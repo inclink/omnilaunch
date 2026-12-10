@@ -470,6 +470,7 @@ void LockScreen::update(float dt, nxui::Input& input, bool sleepSuppressed) {
 }
 
 void LockScreen::render(nxui::Renderer& ren) {
+    m_batteryRect = nxui::Rect();
     if (m_fade <= 0.001f || !m_theme)
         return;
 
@@ -607,12 +608,17 @@ void LockScreen::renderPs5(nxui::Renderer& ren, float w, float h, float ease, fl
     const nxui::Color soft{1.f, 1.f, 1.f, 0.80f * ease};
 
     // Battery, top right: a larger body with the percentage inside it.
+    m_batteryRect = nxui::Rect();
     if (textF && info.batteryPercent >= 0) {
         const float bw = 58.f, bh = 27.f;
         const float bx = w - 64.f - bw + drift, by = 40.f + lift * 0.5f;
         const nxui::Rect body{bx, by, bw, bh};
+        m_batteryRect = body;
         const float lvl = std::clamp(info.batteryPercent / 100.f, 0.f, 1.f);
         ren.drawRoundedRect(body, nxui::Color(1.f, 1.f, 1.f, 0.30f * ease), 8.f);
+        if (m_hideBatteryFill) { // the charger animation fills it (OmniLaunch-Mod)
+            ren.drawRoundedRect({body.right() + 2.f, by + 8.5f, 3.5f, 10.f}, nxui::Color(1.f, 1.f, 1.f, 0.45f * ease), 1.75f);
+        } else {
         const nxui::Color fill = info.batteryPercent <= 15 ? nxui::Color(1.f, 0.36f, 0.32f, ease)
                                : info.charging ? nxui::Color(0.40f, 0.92f, 0.55f, ease)
                                                : nxui::Color(1.f, 1.f, 1.f, 0.95f * ease);
@@ -627,6 +633,7 @@ void LockScreen::renderPs5(nxui::Renderer& ren, float w, float h, float ease, fl
         const nxui::Vec2 sz = textF->measure(pct);
         ren.drawText(pct, {bx + (bw - sz.x * ts) * 0.5f, by + (bh - sz.y * ts) * 0.5f}, textF,
                      nxui::Color(0.06f, 0.07f, 0.10f, 0.92f * ease), ts);
+        }
         if (info.charging) {
             // Small bolt just left of the battery.
             const float cx = bx - 14.f, cy = by + bh * 0.5f;

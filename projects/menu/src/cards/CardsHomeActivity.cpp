@@ -1216,6 +1216,8 @@ void CardsHomeActivity::onUpdate(float dt) {
             }
         }
         m_leaveSession.valid = false;
+        trackGameCards(!m_gameCardsSeen);
+        m_gameCardsSeen = true;
         maybeShowTutorial();
     }
 
@@ -1323,6 +1325,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     switchu::menu::frame_probe::mark("cards-services");
     updateLock(dt);
     pollUsbPrompt();
+    focusInsertedGameCard();
     switchu::menu::frame_probe::mark("cards-lock");
     m_sheet.update(dt);
     m_musicSheet.update(dt, m_core.audioServices());
@@ -1468,6 +1471,12 @@ void CardsHomeActivity::onUpdate(float dt) {
             if (!m_leaveHomebrewPath.empty()) {
                 const std::string hbPath = m_leaveHomebrewPath;
                 m_leaveHomebrewPath.clear();
+                // Remembered before the hand-off (the menu ends with it).
+                if (m_leaveTitleId != 0) {
+                    auto& config = m_core.config();
+                    config.noteOpened(m_leaveTitleId, config.nextLastOpenedAt());
+                    saveConfigNow("last used homebrew");
+                }
                 scheduleLeaveCapture([this, hbPath]() {
                     if (m_core.launcher().launchNro(hbPath, 0, m_leaveUid, true))
                         return;
@@ -1793,7 +1802,10 @@ void CardsHomeActivity::ensureVisibleIcons() {
     if (m_lock.isLocked())
         if (const std::uint64_t running = lockArtId())
             bg = running;
-    m_art.pump(app().gpu(), app().renderer(), m_core.threadPool(), wanted, keep, bg, m_time, 1);
+    // The focused title's background is asked for once the focus rests a
+    // moment (fast scrolling passes titles without decoding their art).
+    const bool focusRests = m_lock.isLocked() || m_time - m_bgChangedAt >= 0.14f || m_bgChangedAt <= 0.f;
+    m_art.pump(app().gpu(), app().renderer(), m_core.threadPool(), wanted, keep, bg, m_time, 1, focusRests);
 }
 
 void CardsHomeActivity::updateStatus(float dt) {
@@ -2297,10 +2309,22 @@ void CardsHomeActivity::activateSelected() {
         return;
     }
     if (m_catalog.at(m_selected).system) {
-        openSystemTile(m_catalog.at(m_selected).app.titleId);
+        const std::uint64_t id = m_catalog.at(m_selected).app.titleId;
+        noteUse(id);
+        openSystemTile(id);
         return;
     }
     launchTitle(m_catalog.at(m_selected));
+}
+
+// Last use of a tile or homebrew (OmniLaunch-Mod): its page puts the last one
+// used first the next time it is built (not under the cursor right now).
+void CardsHomeActivity::noteUse(std::uint64_t id) {
+    if (id == 0 || id == pages::libraryId())
+        return;
+    auto& config = m_core.config();
+    config.noteOpened(id, config.nextLastOpenedAt());
+    saveConfig("last used");
 }
 
 // Live TV (OmniLaunch-Mod): the menu has no video player of its own, so the
@@ -2688,6 +2712,7 @@ void CardsHomeActivity::pollDaemonNotifications() {
             break;
         case switchu::smi::MenuMessage::AppViewFlagsUpdate:
             m_catalog.updateViewFlags(notif.app_id, notif.payload);
+            trackGameCards(false);
             break;
         default:
             break;
@@ -2780,7 +2805,18 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             m_waitRelease = true;
             break;
         }
-        // HOME with nothing to dismiss returns to the suspended game.
+        // OmniLaunch-Mod: HOME inside the menu goes back to the last game,
+        // the first card of the Games row (closing the library, Receive
+        // files, the power menu or a card's menu). Pressed again there with a
+        // game open, it goes back into that game.
+        if (m_cardOptOpen) { closeCardOptions(); m_waitRelease = true; }
+        if (m_powerOpen) { closePowerMenu(); m_waitRelease = true; }
+        if (m_dotsOpen) { m_dotsOpen = false; m_waitRelease = true; }
+        if (m_receiveOpen) closeReceive();
+        if (!atLastGame()) {
+            goToLastGame();
+            break;
+        }
         if (m_core.launcher().suspendedTitleId() != 0)
             resumeSuspended();
         break;
@@ -2994,7 +3030,7 @@ const char* CardsHomeActivity::systemTileIcon(std::uint64_t id) {
     case T::Receive: return "cards/download.png";
     case T::Music: return "music_player.png";
     case T::Updates: return "cards/arrows.png";
-    case T::LiveTv: return "media_center.png";
+    case T::LiveTv: return "tv.png";
     default: return nullptr;
     }
 }
@@ -3080,6 +3116,73 @@ void CardsHomeActivity::openPinOptions(int i) {
     m_audio.playSfx(Sfx::ModalShow);
     m_userSelect->show(pinTitle(i), t.tr("cards.pin_options_body", "Shortcut next to Play"), std::move(buttons), 0, {});
     focusManager().setFocus(m_userSelect.get());
+}
+
+bool CardsHomeActivity::atLastGame() const {
+    return !m_libraryOpen && m_page == AppConfig::CardsPrefs::kGames && m_selected == 0 && !m_topZone &&
+           !m_panelZone;
+}
+
+void CardsHomeActivity::goToLastGame() {
+    if (m_libraryOpen)
+        closeLibrary();
+    if (m_page != AppConfig::CardsPrefs::kGames && !m_core.config().cards.pageHidden(AppConfig::CardsPrefs::kGames))
+        goToPage(AppConfig::CardsPrefs::kGames, -1);
+    m_topZone = false;
+    m_panelZone = false;
+    if (m_catalog.count() > 0 && m_selected != 0) {
+        m_selected = 0;
+        m_detailChangedAt = m_time;
+    }
+    m_audio.playSfx(Sfx::Navigate);
+    m_waitRelease = true;
+}
+
+// A game card just went in (OmniLaunch-Mod): HOME shows it at once.
+void CardsHomeActivity::focusInsertedGameCard() {
+    if (!m_gameCardFocus || m_lock.isLocked() || m_launching || m_leaving || m_catalog.loading())
+        return;
+    if (overlayActive() || m_sheet.isOpen() || m_musicSheet.isOpen() || m_newsSheet.isOpen() || m_moving)
+        return;
+    const std::uint64_t id = m_gameCardFocus;
+    m_gameCardFocus = 0;
+    if (m_receiveOpen)
+        closeReceive();
+    if (m_libraryOpen)
+        closeLibrary();
+    if (m_page != AppConfig::CardsPrefs::kGames)
+        goToPage(AppConfig::CardsPrefs::kGames, -1);
+    m_topZone = false;
+    m_panelZone = false;
+    int index = m_catalog.indexOf(id);
+    if (index < 0) {
+        // Not among the recent games: the library, on it.
+        openLibrary(true);
+        index = m_catalog.indexOf(id);
+    }
+    if (index < 0)
+        return;
+    m_selected = index;
+    if (m_libraryOpen) {
+        const int row = index / layout::kLibCols;
+        m_libraryScroll = static_cast<float>(std::max(0, row - (layout::kLibRowsVisible - 2)));
+    }
+    m_detailChangedAt = m_time;
+    m_audio.playSfx(Sfx::ModalShow);
+    DebugLog::log("[cards] game card inserted: %016llX", static_cast<unsigned long long>(id));
+}
+
+// Inserted game cards now, against the last look: a new one is focused.
+void CardsHomeActivity::trackGameCards(bool firstLoad) {
+    std::vector<std::uint64_t> now;
+    for (const auto& a : m_catalog.all())
+        if (a.isGameCardInserted())
+            now.push_back(a.titleId);
+    if (!firstLoad)
+        for (auto id : now)
+            if (std::find(m_insertedCards.begin(), m_insertedCards.end(), id) == m_insertedCards.end())
+                m_gameCardFocus = id;
+    m_insertedCards = std::move(now);
 }
 
 void CardsHomeActivity::activatePanelPin(int i) {
@@ -3523,6 +3626,8 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
         if (e < 1.f)
             ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, kReturnStartDim * (1.f - e) * alpha));
     }
+    m_lock.setHideBatteryFill(m_status.batteryPercent >= 0 && m_time - m_chargeAnimAt >= 0.f &&
+                              m_time - m_chargeAnimAt <= 2.6f);
     m_lock.render(ren);
     drawChargeAnim(ren);
 }
@@ -3659,15 +3764,21 @@ std::uint64_t CardsHomeActivity::lockArtId() const {
 }
 
 void CardsHomeActivity::drawChargeAnim(nxui::Renderer& ren) {
-    // OmniLaunch-Mod: the charger animation stays on the battery itself, like
-    // a phone: soft rings ripple out of it, the fill rises as liquid with a
-    // moving surface, the bolt pops and a small "Charging" tag drops under it.
+    // OmniLaunch-Mod: the charger animation. The battery itself ripples and
+    // fills like liquid; the "Charging" tag rises out of the charging port at
+    // the bottom of the screen, where the cable goes in.
     const float t = m_time - m_chargeAnimAt;
     constexpr float kTotal = 2.6f;
     if (t < 0.f || t > kTotal || m_status.batteryPercent < 0)
         return;
     const nxui::Color green{0.40f, 0.96f, 0.60f, 1.f};
-    const nxui::Rect body = m_chrome.batteryRect();
+    // On the lock screen the animation plays on the lock's own battery (it
+    // is bigger and sits elsewhere); with the screen off, not at all.
+    const bool onLock = m_lock.isLocked();
+    if (onLock && m_lock.hidesScene())
+        return;
+    const nxui::Rect body = onLock ? m_lock.batteryRect() : m_chrome.batteryRect();
+    const bool hasBody = body.width > 0.f;
     const nxui::Vec2 c{body.x + body.width * 0.5f, body.y + body.height * 0.5f};
     const float out = std::min(1.f, (kTotal - t) / 0.45f);
 
@@ -3687,6 +3798,7 @@ void CardsHomeActivity::drawChargeAnim(nxui::Renderer& ren) {
         }
     }
 
+    if (hasBody) {
     // 1) Ripples: three rounded rings grow out of the battery and fade.
     for (int k = 0; k < 3; ++k) {
         const float rt = (t - 0.12f * static_cast<float>(k) - 0.05f) / 1.1f;
@@ -3711,7 +3823,7 @@ void CardsHomeActivity::drawChargeAnim(nxui::Renderer& ren) {
     const float rise = nxui::Easing::outCubic(std::clamp((t - 0.1f) / 1.3f, 0.f, 1.f));
     const float calm = 1.f - std::clamp((t - 1.6f) / 0.8f, 0.f, 1.f); // wave dies down
     const float fillW = body.width * lvl * rise;
-    constexpr float kR = 7.f; // the battery's corner radius (CardsChrome::drawTopBar)
+    const float kR = onLock ? 8.f : 7.f; // the battery's corner radius (lock / top bar)
     auto inset = [&](float yy) { // how far the rounded corners cut in at this row
         const float d = std::min(yy - body.y, body.bottom() - yy);
         if (d >= kR) return 0.f;
@@ -3761,21 +3873,39 @@ void CardsHomeActivity::drawChargeAnim(nxui::Renderer& ren) {
         ren.drawCircle({bx, by}, 11.f * ps, green.withAlpha(0.25f * (1.f - pop)), 24);
     }
 
-    // 4) "Charging 82%" tag under the battery.
-    const float tagIn = nxui::Easing::outCubic(std::clamp((t - 0.25f) / 0.4f, 0.f, 1.f)) * out;
-    if (tagIn > 0.f) {
-        auto& sf = m_chrome.smallFont();
-        const std::string label = nxui::I18n::instance().tr("cards.charging", "Charging") + "  " +
-                                  std::to_string(m_status.batteryPercent) + "%";
-        const float tw = sf.measure(label).x;
-        const float pw = tw + 30.f;
-        float px = c.x - pw * 0.5f;
-        px = std::min(px, 1268.f - pw);
-        const nxui::Rect pill{px, body.bottom() + 10.f - 8.f * (1.f - tagIn), pw, 30.f};
-        ren.drawRoundedRect(pill, nxui::Color(0.05f, 0.07f, 0.10f, 0.82f * tagIn), 15.f);
-        ren.drawRoundedRectOutline(pill, green.withAlpha(0.5f * tagIn), 15.f, 1.5f);
-        m_chrome.textMid(ren, sf, label, pill.x + 15.f, pill.y + 15.f, green.withAlpha(tagIn));
+    }
+
+    // 4) "Charging 82%" rises out of the charging port (bottom centre),
+    //    rests a moment and sinks back into it.
+    {
+        const float rise = std::clamp((t - 0.15f) / 0.5f, 0.f, 1.f);
+        const float back = 1.f - std::clamp((t - (kTotal - 0.5f)) / 0.5f, 0.f, 1.f);
+        // A little overshoot on the way up (out-back).
+        auto outBack = [](float x) {
+            const float c1 = 1.4f, c3 = c1 + 1.f;
+            return 1.f + c3 * std::pow(x - 1.f, 3.f) + c1 * std::pow(x - 1.f, 2.f);
+        };
+        const float up = rise >= 1.f ? 1.f : outBack(rise);
+        const float k = std::min(up, nxui::Easing::outCubic(back));
+        if (k > 0.f) {
+            auto& sf = m_chrome.smallFont();
+            const std::string label = nxui::I18n::instance().tr("cards.charging", "Charging") + "  " +
+                                      std::to_string(m_status.batteryPercent) + "%";
+            const float tw = sf.measure(label).x;
+            const float pw = tw + 58.f, ph = 38.f;
+            const float restY = 720.f - 30.f - ph;
+            const float y = 720.f + (restY - 720.f) * k;
+            const float a = std::clamp(k * 1.4f, 0.f, 1.f);
+            const nxui::Rect pill{640.f - pw * 0.5f, y, pw, ph};
+            ren.pushClipRect({0.f, 0.f, 1280.f, 714.f}); // it comes out of the port, not over it
+            ren.drawRoundedRect(pill, nxui::Color(0.05f, 0.07f, 0.10f, 0.86f * a), ph * 0.5f);
+            ren.drawRoundedRectOutline(pill, green.withAlpha(0.55f * a), ph * 0.5f, 1.5f);
+            const float bx = pill.x + 22.f, by = pill.y + ph * 0.5f; // bolt
+            ren.drawTriangle({bx + 3.f, by - 10.f}, {bx - 5.f, by + 2.f}, {bx + 1.f, by + 1.f}, green.withAlpha(a));
+            ren.drawTriangle({bx - 1.f, by - 1.f}, {bx + 5.f, by - 2.f}, {bx - 3.f, by + 10.f}, green.withAlpha(a));
+            m_chrome.textMid(ren, sf, label, pill.x + 40.f, by, CardsChrome::kWhite.withAlpha(a));
+            ren.popClipRect();
+        }
     }
 }
-
 } // namespace cards

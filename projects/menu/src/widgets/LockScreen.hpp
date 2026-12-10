@@ -80,6 +80,11 @@ public:
     void onProgress(std::function<void()> cb) { m_progressCb = std::move(cb); }
 
     bool isLocked() const { return m_state != State::Open; }
+    /// OmniLaunch-Mod: where the PS5 lock screen drew its battery last frame
+    /// (empty when it did not), so the charger animation plays on it.
+    const nxui::Rect& batteryRect() const { return m_batteryRect; }
+    /// While the charger animation fills the battery, the lock draws only its body.
+    void setHideBatteryFill(bool hide) { m_hideBatteryFill = hide; }
     /// True once the scrim is opaque enough that the scene behind it is not
     /// worth drawing. Kept separate from isLocked() so the fade still shows it.
     bool hidesScene() const {
@@ -158,6 +163,8 @@ private:
     // this menu that can hold a bright, unchanging shape for hours, which is
     // the condition panels burn in under.
     float m_driftPhase = 0.f;
+    mutable nxui::Rect m_batteryRect{};
+    bool m_hideBatteryFill = false;
 
     std::string m_timeStr;
     std::string m_dateStr;

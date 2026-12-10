@@ -363,7 +363,15 @@ private:
     bool m_usbPromptPending = false;  // the "connected to a computer?" question waits for a settled HOME
     float m_usbWaitSince = -1.f;
     void pollUsbPrompt();
-    void openLiveTv();      // last cable type seen (USB prompt)
+    void openLiveTv();
+    bool atLastGame() const;
+    void noteUse(std::uint64_t id);
+    void goToLastGame();
+    void focusInsertedGameCard();
+    void trackGameCards(bool firstLoad);
+    std::vector<std::uint64_t> m_insertedCards; // game cards in the slot at the last look
+    std::uint64_t m_gameCardFocus = 0;           // a card just inserted, to focus
+    bool m_gameCardsSeen = false;      // last cable type seen (USB prompt)
     bool m_sysclkAvailable = false;  // sys-clk answered when the quick settings opened   // the background "accept?" question is on screen
     bool m_returnToLibrary = false; // set by loadReturnState, used at the first catalog load
     bool m_batteryKnown = false;

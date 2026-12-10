@@ -2134,7 +2134,10 @@
     "wave_s1": "Bloques clásicos",
     "wave_s2": "Arcoíris",
     "wave_s3": "Redondas",
-    "wave_s4": "Puntos"
+    "wave_s4": "Puntos",
+    "receive_ready": "Listo para recibir",
+    "receive_how": "Abre LocalSend en tu teléfono o computadora y elige",
+    "receive_where": "Música: /music     Homebrew: /switch     Imágenes: /imagenes     Otros: /descargas"
   },
   "news": {
     "empty_title": "Sin noticias",

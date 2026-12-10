@@ -259,7 +259,7 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             tv.app.title = config.customTitle(tv.app.titleId, i18n.tr("cards.tile_tv", "Live TV"));
             tv.app.kind = GridEntryKind::Application;
             tv.app.userRequired = false;
-            tv.iconFile = iconpack::resolve("media_center.png", m_assetsRoot + "/icons/media_center.png");
+            tv.iconFile = iconpack::resolve("tv.png", m_assetsRoot + "/icons/tv.png");
             adopt(tv);
             m_entries.insert(m_entries.begin() + 1, std::move(tv));
         }
@@ -330,14 +330,24 @@ void CardsCatalog::sort(const AppConfig& config) {
             return pg::rank(own, a.app.titleId) < pg::rank(own, b.app.titleId);
         });
     };
+    // OmniLaunch-Mod: on System, Homebrew and Media the last one used comes
+    // first (as the PS5 media home); never used ones keep their usual order,
+    // and anything moved by hand keeps its place.
+    auto recentFirst = [this, &config]() {
+        std::stable_sort(m_entries.begin(), m_entries.end(), [&config](const CardEntry& a, const CardEntry& b) {
+            return config.lastOpenedAt(a.app.titleId) > config.lastOpenedAt(b.app.titleId);
+        });
+    };
     if (m_page == pg::Prefs::kNintendo) {
-        byHand(); // fixed tile order unless moved
+        recentFirst();
+        byHand();
         return;
     }
     if (m_page == pg::Prefs::kHomebrew) {
         std::stable_sort(m_entries.begin(), m_entries.end(), [](const CardEntry& a, const CardEntry& b) {
             return lowered(a.app.title) < lowered(b.app.title);
         });
+        recentFirst();
         byHand();
         // The Updates tile stays at the end.
         const auto upd = pg::systemId(pg::SystemTile::Updates);
@@ -372,11 +382,8 @@ void CardsCatalog::sort(const AppConfig& config) {
         std::stable_sort(m_entries.begin(), m_entries.end(), [own](const CardEntry& a, const CardEntry& b) {
             return pg::rank(*own, a.app.titleId) < pg::rank(*own, b.app.titleId);
         });
-        // Media: the Music card opens the page unless moved by hand.
-        const auto music = pg::systemId(pg::SystemTile::Music);
-        if (m_page == pg::Prefs::kMedia && pg::rank(*own, music) == own->size())
-            std::stable_partition(m_entries.begin(), m_entries.end(),
-                                  [music](const CardEntry& e) { return e.app.titleId == music; });
+        // (OmniLaunch-Mod: Music no longer jumps back to the front: the
+        // last one used leads, Music only while nothing was used yet.)
     } else if (config.cardsSort == 1) {
         std::stable_sort(m_entries.begin(), m_entries.end(), [](const CardEntry& a, const CardEntry& b) {
             return lowered(a.app.title) < lowered(b.app.title);

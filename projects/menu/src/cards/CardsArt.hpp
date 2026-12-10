@@ -40,9 +40,11 @@ public:
     /// finished decodes (main thread, at most `uploadBudget`) and drops covers
     /// outside `keep` only when the 48-cover session limit is exceeded.
     /// `now` timestamps new textures for fades and least-recent use.
+    /// `requestFocused` false while the focus is still moving (fast scroll):
+    /// the background and logo of a title only passed over are not decoded.
     void pump(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::ThreadPool& pool,
               const std::vector<std::uint64_t>& wanted, const std::vector<std::uint64_t>& keep,
-              std::uint64_t focused, float now, int uploadBudget);
+              std::uint64_t focused, float now, int uploadBudget, bool requestFocused = true);
 
     /// Page snapshot (CardsSnapshot): shows a saved cover at once, without
     /// fade, until the fresh decode replaces it. Ignored when the title has a

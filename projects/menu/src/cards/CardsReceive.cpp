@@ -238,10 +238,14 @@ void CardsHomeActivity::drawReceive(nxui::Renderer& ren) {
     auto& lf = m_chrome.labelFont();
     auto& sf = m_chrome.smallFont();
 
-    // Nearly opaque so every line reads clearly over any art.
-    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.03f, 0.04f, 0.08f, 0.95f * in));
-    ren.drawText(tr.tr("cards.tile_receive", "Receive files"), {60.f, 44.f - 10.f * (1.f - in)}, &tf, white);
-    ren.drawRect({60.f, 112.f, 1160.f, 1.f}, nxui::Color(1.f, 1.f, 1.f, 0.14f * in));
+    // OmniLaunch-Mod: a quiet, centred screen. One animated mark (files
+    // dropping into a tray), one line to read, the address, and where things
+    // go in small type at the bottom.
+    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.02f, 0.03f, 0.05f, 0.96f * in));
+    {
+        const std::string title = tr.tr("cards.tile_receive", "Receive files");
+        m_chrome.textMid(ren, sf, title, 640.f - sf.measure(title).x * 0.5f, 54.f, dim);
+    }
 
     // Button hint (Switch glyph font + label), bottom right.
     auto hint = [&](nxui::Button b, const std::string& label, float right) {
@@ -250,9 +254,9 @@ void CardsHomeActivity::drawReceive(nxui::Renderer& ren) {
         const float w = m_fontIcons.measure(g).x * gs + 8.f + sf.measure(label).x;
         float x = right - w;
         const nxui::Vec2 m = m_fontIcons.measure(g);
-        ren.drawText(g, {x, 668.f - m.y * gs * 0.5f}, &m_fontIcons, white, gs);
+        ren.drawText(g, {x, 676.f - m.y * gs * 0.5f}, &m_fontIcons, white, gs);
         x += m.x * gs + 8.f;
-        m_chrome.textMid(ren, sf, label, x, 668.f, dim);
+        m_chrome.textMid(ren, sf, label, x, 676.f, dim);
         return w;
     };
 
@@ -265,41 +269,65 @@ void CardsHomeActivity::drawReceive(nxui::Renderer& ren) {
         return;
     }
 
-    // Waiting: how to send, and where things go.
-    const float pulse = 0.5f + 0.5f * std::sin(m_time * 2.2f);
-    const nxui::Vec2 c{230.f, 330.f};
-    for (int i = 0; i < 3; ++i) {
-        const float r = 46.f + i * 30.f + 8.f * pulse;
-        ren.drawRoundedRectOutline({c.x - r, c.y - r, r * 2.f, r * 2.f},
-                                   nxui::Color(1.f, 1.f, 1.f, (0.22f - i * 0.06f) * in), r, 2.f);
+    // The mark: a tray, and small rounded "files" that fall into it in turn.
+    const nxui::Vec2 c{640.f, 268.f};
+    const float breathe = 1.f + 0.025f * std::sin(m_time * 2.0f);
+    {
+        const float r = 66.f * breathe;
+        ren.drawCircle(c, r + 18.f, CardsChrome::accent(0.06f * in), 48);
+        ren.drawCircle(c, r, CardsChrome::accent(0.16f * in), 48);
+        // Tray: a U shape under the centre.
+        const nxui::Color ink = white;
+        const float tw = 54.f, ty = c.y + 18.f;
+        ren.drawRoundedRect({c.x - tw * 0.5f, ty, tw, 5.f}, ink, 2.5f);
+        ren.drawRoundedRect({c.x - tw * 0.5f, ty - 16.f, 5.f, 21.f}, ink, 2.5f);
+        ren.drawRoundedRect({c.x + tw * 0.5f - 5.f, ty - 16.f, 5.f, 21.f}, ink, 2.5f);
+        // Files: each falls from above into the tray and fades as it lands.
+        ren.pushClipRect({c.x - r, c.y - r, r * 2.f, r * 2.f});
+        for (int k = 0; k < 3; ++k) {
+            const float ph = std::fmod(m_time * 0.55f + static_cast<float>(k) / 3.f, 1.f);
+            const float e = ph * ph; // falls faster as it goes
+            const float y = c.y - 58.f + e * 66.f;
+            const float a = std::sin(ph * 3.14159f) * in;
+            const float x = c.x + (static_cast<float>(k) - 1.f) * 12.f;
+            ren.drawRoundedRect({x - 7.f, y - 9.f, 14.f, 18.f}, nxui::Color(1.f, 1.f, 1.f, 0.92f * a), 3.f);
+            ren.drawRect({x - 3.5f, y - 3.f, 7.f, 1.5f}, CardsChrome::accent(0.8f * a));
+            ren.drawRect({x - 3.5f, y + 1.f, 7.f, 1.5f}, CardsChrome::accent(0.8f * a));
+        }
+        ren.popClipRect();
     }
-    ren.drawCircle(c, 42.f, CardsChrome::accent(in), 48);
-    m_chrome.icon(ren, "download", c.x, c.y, 40.f, white);
 
-    float y = 170.f;
-    const float x = 400.f;
-    m_chrome.textMid(ren, lf, tr.tr("cards.receive_step1", "Open LocalSend on your phone or computer"), x, y, white);
-    y += 38.f;
-    const std::string pick = tr.tr("cards.receive_step2", "and choose") + "  \"" + st.alias + "\"";
-    m_chrome.textMid(ren, lf, pick, x, y, white);
-    y += 44.f;
-    const std::string addr = tr.tr("cards.receive_address", "Not in the list? Send to this address:") + "  " +
-                             st.ip;
-    m_chrome.textMid(ren, sf, addr, x, y, dim);
-    y += 30.f;
-    m_chrome.textMid(ren, sf, tr.tr("cards.receive_same_wifi", "Both must be on the same Wi-Fi."), x, y, dim);
-    y += 56.f;
-    struct Row { const char* key; const char* fallback; const char* folder; };
-    static const Row kRows[] = {
-        {"cards.receive_music", "Music (MP3, OGG, WAV)", "/music"},
-        {"cards.receive_homebrew", "Homebrew (.nro)", "/switch"},
-        {"cards.receive_pictures", "Pictures", "/imagenes"},
-        {"cards.receive_other", "Anything else", "/descargas"},
-    };
-    for (const auto& r : kRows) {
-        m_chrome.textMid(ren, sf, tr.tr(r.key, r.fallback), x, y, white);
-        m_chrome.textMid(ren, sf, r.folder, x + 330.f, y, dim);
-        y += 30.f;
+    // Text, centred under the mark.
+    float y = 384.f;
+    {
+        const std::string head = tr.tr("cards.receive_ready", "Ready to receive");
+        auto& tf2 = m_chrome.titleFont();
+        m_chrome.textMid(ren, tf2, head, 640.f - tf2.measure(head).x * 0.5f, y, white);
+        y += 50.f;
+        const std::string how = tr.tr("cards.receive_how", "Open LocalSend on your phone or computer and choose") +
+                                "  " + st.alias;
+        const std::string fitHow = m_chrome.fit(sf, how, 900.f);
+        m_chrome.textMid(ren, sf, fitHow, 640.f - sf.measure(fitHow).x * 0.5f, y, dim);
+        y += 46.f;
+        // The address in a capsule, for "send to address".
+        if (!st.ip.empty()) {
+            const std::string ip = st.ip + " : 53317";
+            const float w = lf.measure(ip).x + 40.f;
+            const nxui::Rect cap{640.f - w * 0.5f, y - 20.f, w, 40.f};
+            ren.drawRoundedRect(cap, nxui::Color(1.f, 1.f, 1.f, 0.08f * in), 20.f);
+            m_chrome.textMid(ren, lf, ip, cap.x + 20.f, y, white);
+            y += 34.f;
+            const std::string same = tr.tr("cards.receive_same_wifi", "Both must be on the same Wi-Fi.");
+            m_chrome.textMid(ren, sf, same, 640.f - sf.measure(same).x * 0.5f, y + 6.f, nxui::Color(1.f, 1.f, 1.f, 0.42f * in));
+        }
+    }
+    // Where things go: one quiet line at the bottom.
+    {
+        const std::string where = tr.tr("cards.receive_where",
+            "Music: /music     Homebrew: /switch     Pictures: /imagenes     Other: /descargas");
+        const std::string fitWhere = m_chrome.fit(sf, where, 1000.f);
+        m_chrome.textMid(ren, sf, fitWhere, 640.f - sf.measure(fitWhere).x * 0.5f, 628.f,
+                         nxui::Color(1.f, 1.f, 1.f, 0.38f * in));
     }
     if (st.phase == P::Waiting || st.phase == P::Off) {
         hint(nxui::Button::B, tr.tr("hint.back", "Back"), 1220.f);

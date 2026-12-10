@@ -205,7 +205,15 @@ void CardsArt::request(nxui::ThreadPool& pool, std::uint64_t titleId, int kind) 
 
 void CardsArt::pump(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::ThreadPool& pool,
                     const std::vector<std::uint64_t>& wanted, const std::vector<std::uint64_t>& keep,
-                    std::uint64_t focused, float now, int uploadBudget) {
+                    std::uint64_t focused, float now, int uploadBudget, bool requestFocused) {
+    // OmniLaunch-Mod: backgrounds and logos of titles that are no longer in
+    // focus are not worth decoding or uploading. While scrolling far, each
+    // title passed over queued a full-size background decode (and its blur)
+    // and then uploaded it: the pool and the render thread fell behind and
+    // the row stuttered until the queue drained.
+    for (auto& j : m_jobs)
+        if (j.kind != 0 && j.titleId != focused && j.cancelled)
+            j.cancelled->store(true);
     // Cancelled decodes are collected once they end, never waited for here.
     for (auto it = m_retired.begin(); it != m_retired.end();) {
         if (!it->valid() || it->wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
@@ -220,6 +228,19 @@ void CardsArt::pump(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::ThreadPool&
         if (!it->future.valid() ||
             it->future.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
             ++it;
+            continue;
+        }
+        if (it->kind != 0 && it->titleId != focused) {
+            // Out of focus meanwhile: dropped, not uploaded (free for the budget).
+            try { it->future.get(); } catch (...) {}
+            auto& map = it->kind == 2 ? m_logos : m_backgrounds;
+            const auto sit = map.find(it->titleId);
+            if (sit != map.end()) {
+                sit->second.requested = false;
+                if (!sit->second.tex)
+                    map.erase(sit);
+            }
+            it = m_jobs.erase(it);
             continue;
         }
         if (uploadBudget <= 0)
@@ -295,7 +316,7 @@ void CardsArt::pump(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::ThreadPool&
     for (std::uint64_t id : wanted)
         if (!m_config || !has(m_config->cards.iconTitles, id))
             request(pool, id, 0);
-    if (focused != 0) {
+    if (focused != 0 && requestFocused) {
         if (!m_config || !has(m_config->cards.plainBackgroundTitles, focused))
             request(pool, focused, 1);
         if (m_config && m_config->cards.titlePics && has(m_config->cards.logoTitles, focused))

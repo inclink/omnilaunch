@@ -2159,7 +2159,10 @@
     "wave_s1": "Classic blocks",
     "wave_s2": "Rainbow",
     "wave_s3": "Rounded",
-    "wave_s4": "Dots"
+    "wave_s4": "Dots",
+    "receive_ready": "Ready to receive",
+    "receive_how": "Open LocalSend on your phone or computer and choose",
+    "receive_where": "Music: /music     Homebrew: /switch     Pictures: /imagenes     Other: /descargas"
   },
   "news": {
     "empty_title": "No news",

@@ -200,83 +200,70 @@ void CardsHomeActivity::closePowerMenu() {
     m_audio.playSfx(Sfx::ModalHide);
 }
 
+namespace {
+// Power menu (OmniLaunch-Mod): a centred column of four large rows over a
+// dark backdrop, PS5 style.
+constexpr float kPowerRowW = 560.f, kPowerRowH = 82.f, kPowerGap = 14.f;
+nxui::Rect powerRow(int i) {
+    const float total = kPowerRowH * 4.f + kPowerGap * 3.f;
+    const float top = 360.f - total * 0.5f + 30.f;
+    return {640.f - kPowerRowW * 0.5f, top + static_cast<float>(i) * (kPowerRowH + kPowerGap), kPowerRowW, kPowerRowH};
+}
+} // namespace
+
+void CardsHomeActivity::runPowerAction(int sel) {
+    closePowerMenu();
+    m_audio.playSfx(Sfx::ConfirmPositive);
+    if (sel == 0) {
+#ifdef SWITCHU_MENU
+        m_core.enterSleep();
+#endif
+    } else if (sel == 1) {
+#ifdef SWITCHU_MENU
+        m_core.launcher().reboot();
+#endif
+    } else if (sel == 2) {
+#ifdef SWITCHU_MENU
+        m_core.launcher().shutdown();
+#endif
+    } else if (sel == 3) {
+        m_hekateQueued = true;
+    }
+}
+
 bool CardsHomeActivity::handlePowerInput(nxui::Input& in) {
     using B = nxui::Button;
-    const nxui::Rect card{180.f, 190.f, 920.f, 340.f};
     if (in.touchDown() || in.touchUp()) {
         const float x = in.touchX(), y = in.touchY();
-        if (!card.contains(x, y)) {
-            closePowerMenu();
-            return true;
-        }
-        const float tileW = 196.f, tileH = 210.f;
-        const float startX = card.x + 40.f, startY = card.y + 88.f;
-        const float gap = (card.width - 80.f - tileW * 4.f) / 3.f;
-        for (int i = 0; i < 4; ++i) {
-            const nxui::Rect r{startX + static_cast<float>(i) * (tileW + gap), startY, tileW, tileH};
-            if (r.contains(x, y)) {
+        for (int i = 0; i < 4; ++i)
+            if (powerRow(i).contains(x, y)) {
                 m_powerSel = i;
-                if (in.touchUp()) {
-                    closePowerMenu();
-                    m_audio.playSfx(Sfx::ConfirmPositive);
-                    if (i == 0) {
-#ifdef SWITCHU_MENU
-                        m_core.enterSleep();
-#endif
-                    } else if (i == 1) {
-#ifdef SWITCHU_MENU
-                        m_core.launcher().reboot();
-#endif
-                    } else if (i == 2) {
-#ifdef SWITCHU_MENU
-                        m_core.launcher().shutdown();
-#endif
-                    } else if (i == 3) {
-                        m_hekateQueued = true;
-                    }
-                    return true;
-                }
+                if (in.touchUp())
+                    runPowerAction(i);
+                return true;
             }
-        }
+        if (in.touchUp())
+            closePowerMenu();
         return true;
     }
     if (in.isDown(B::B) || in.isDown(B::Plus)) {
         closePowerMenu();
         return true;
     }
-    const bool left = in.isDown(B::DLeft) || in.isDown(B::LStickL);
-    const bool right = in.isDown(B::DRight) || in.isDown(B::LStickR);
-    if (left && m_powerSel > 0) {
+    const bool up = in.isDown(B::DUp) || in.isDown(B::LStickU) || in.isDown(B::DLeft) || in.isDown(B::LStickL);
+    const bool down = in.isDown(B::DDown) || in.isDown(B::LStickD) || in.isDown(B::DRight) || in.isDown(B::LStickR);
+    if (up && m_powerSel > 0) {
         --m_powerSel;
         m_audio.playSfx(Sfx::Navigate);
         return true;
     }
-    if (right && m_powerSel < 3) {
+    if (down && m_powerSel < 3) {
         ++m_powerSel;
         m_audio.playSfx(Sfx::Navigate);
         return true;
     }
-    if (in.isDown(B::A)) {
-        const int sel = m_powerSel;
-        closePowerMenu();
-        m_audio.playSfx(Sfx::ConfirmPositive);
-        if (sel == 0) {
-#ifdef SWITCHU_MENU
-            m_core.enterSleep();
-#endif
-        } else if (sel == 1) {
-#ifdef SWITCHU_MENU
-            m_core.launcher().reboot();
-#endif
-        } else if (sel == 2) {
-#ifdef SWITCHU_MENU
-            m_core.launcher().shutdown();
-#endif
-        } else if (sel == 3) {
-            m_hekateQueued = true;
-        }
-        return true;
-    }
+    if (in.isDown(B::A))
+        runPowerAction(m_powerSel);
     return true;
 }
 
@@ -310,70 +297,54 @@ void CardsHomeActivity::drawPower(nxui::Renderer& ren) {
         return;
     m_powerIn = std::min(1.f, m_powerIn + 1.f / 10.f);
     const float a = 1.f - (1.f - m_powerIn) * (1.f - m_powerIn);
-
-    const nxui::Rect card{180.f, 190.f, 920.f, 340.f};
-    drawGlassCard(ren, card, 32.f, a);
-
     auto& tf = m_chrome.titleFont();
     auto& lf = m_chrome.labelFont();
     auto& sf = m_chrome.smallFont();
     auto& i18n = nxui::I18n::instance();
 
-    m_chrome.icon(ren, "power", card.x + 44.f, card.y + 44.f, 26.f, CardsChrome::kWhite.withAlpha(a));
-    m_chrome.textMid(ren, tf, i18n.tr("power.title", "Power"), card.x + 68.f, card.y + 44.f, CardsChrome::kWhite.withAlpha(a));
+    // Deep backdrop so nothing behind competes with the choices.
+    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.01f, 0.015f, 0.03f, 0.84f * a});
+    const std::string title = i18n.tr("cards.power_title", "Power options");
+    const float tw = tf.measure(title).x;
+    const nxui::Rect r0 = powerRow(0);
+    m_chrome.icon(ren, "power", 640.f - tw * 0.5f - 22.f, r0.y - 52.f, 26.f, CardsChrome::kWhite.withAlpha(a));
+    m_chrome.textMid(ren, tf, title, 640.f - tw * 0.5f + 4.f, r0.y - 52.f, CardsChrome::kWhite.withAlpha(a));
 
-    {
-        const std::vector<ui::glyph::ActionHint> hints = {
-            {ui::glyph::button(nxui::Button::A), i18n.tr("hint.select", "Select")},
-            {ui::glyph::button(nxui::Button::B), i18n.tr("hint.back", "Back")},
-        };
-        ui::glyph::drawHintBar(ren, m_fontIcons, sf, hints, card.right() - 32.f, card.y + 57.f, a);
-    }
-
-    struct PowerTileDef {
-        std::string name;
-        std::string about;
-        const char* icon;
-        nxui::Color color;
+    struct Def { std::string name, about; const char* icon; nxui::Color color; };
+    const Def defs[4] = {
+        {i18n.tr("cards.power_sleep", "Sleep"), i18n.tr("cards.power_sleep_desc2", "Pick up right where you left off"),
+         "moon", {0.38f, 0.56f, 1.f, 1.f}},
+        {i18n.tr("cards.power_reboot", "Restart"), i18n.tr("cards.power_reboot_desc2", "Turn the console off and on again"),
+         "restart", {0.25f, 0.82f, 0.68f, 1.f}},
+        {i18n.tr("cards.power_off", "Turn off"), i18n.tr("cards.power_off_desc2", "Shut the console down completely"),
+         "power", {1.f, 0.38f, 0.38f, 1.f}},
+        {i18n.tr("cards.power_hekate", "Restart to Hekate"), i18n.tr("cards.power_hekate_desc2", "Open the Hekate boot menu"),
+         "hekate", {0.70f, 0.50f, 1.f, 1.f}},
     };
-    const PowerTileDef defs[4] = {
-        {i18n.tr("power.sleep", "Suspender"), i18n.tr("cards.power_sleep_desc", "Continuar depois"), "moon", nxui::Color(0.38f, 0.56f, 1.f, 1.f)},
-        {i18n.tr("power.reboot", "Reiniciar"), i18n.tr("cards.power_reboot_desc", "Desligar e ligar"), "restart", nxui::Color(0.25f, 0.82f, 0.68f, 1.f)},
-        {i18n.tr("power.shutdown", "Desligar"), i18n.tr("cards.power_shutdown_desc", "Desligar o console"), "power", nxui::Color(1.f, 0.36f, 0.36f, 1.f)},
-        {i18n.tr("power.hekate", "Hekate"), i18n.tr("cards.power_hekate_desc", "Menu do Hekate"), "hekate", nxui::Color(0.70f, 0.50f, 1.f, 1.f)},
-    };
-
-    const float tileW = 196.f;
-    const float tileH = 210.f;
-    const float startX = card.x + 40.f;
-    const float startY = card.y + 88.f;
-    const float gap = (card.width - 80.f - tileW * 4.f) / 3.f;
-
     for (int i = 0; i < 4; ++i) {
-        const bool selected = (i == m_powerSel);
-        const float dy = selected ? -6.f : 0.f;
-        const nxui::Rect r{startX + static_cast<float>(i) * (tileW + gap), startY + dy, tileW, tileH};
-
-        ren.drawRoundedRect({r.x, r.y + 6.f, r.width, r.height}, {0.f, 0.f, 0.f, (selected ? 0.25f : 0.12f) * a}, 22.f);
-        ren.drawRoundedRect(r, {0.13f, 0.15f, 0.20f, (selected ? 0.80f : 0.55f) * a}, 20.f);
-
-        if (selected) {
-            ren.drawRoundedRectOutline(r, CardsChrome::accent(0.95f * a), 20.f, 2.5f);
-        } else {
-            ren.drawRoundedRectOutline(r, {1.f, 1.f, 1.f, 0.10f * a}, 20.f, 1.f);
+        const bool sel = i == m_powerSel;
+        nxui::Rect r = powerRow(i);
+        r.y += 14.f * (1.f - a) * static_cast<float>(i + 1) * 0.5f;
+        ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (sel ? 0.16f : 0.06f) * a}, r.height * 0.5f);
+        if (sel) {
+            const float pulse = 0.8f + 0.2f * std::sin(m_time * 5.f);
+            ren.drawRoundedRectOutline(r.expanded(3.f), CardsChrome::accent(pulse * a), r.height * 0.5f + 3.f, 2.5f);
         }
-
-        const nxui::Vec2 ic{r.x + r.width * 0.5f, r.y + 62.f};
-        ren.drawCircle(ic, selected ? 38.f : 34.f, defs[i].color.withAlpha((selected ? 0.35f : 0.20f) * a), 36);
-        ren.drawCircle(ic, 28.f, defs[i].color.withAlpha(0.90f * a), 36);
+        const nxui::Vec2 ic{r.x + 46.f, r.y + r.height * 0.5f};
+        if (sel)
+            ren.drawCircle(ic, 31.f, defs[i].color.withAlpha(0.28f * a), 36);
+        ren.drawCircle(ic, 25.f, defs[i].color.withAlpha(0.92f * a), 36);
         m_chrome.icon(ren, defs[i].icon, ic.x, ic.y, 24.f, CardsChrome::kWhite.withAlpha(a));
-
-        const std::string name = defs[i].name;
-        m_chrome.textMid(ren, lf, name, r.x + (r.width - lf.measure(name).x) * 0.5f, r.y + 128.f, CardsChrome::kWhite.withAlpha(a));
-
-        const std::string about = defs[i].about;
-        m_chrome.textMid(ren, sf, about, r.x + (r.width - sf.measure(about).x) * 0.5f, r.y + 162.f, {0.78f, 0.80f, 0.88f, 0.80f * a});
+        const float tx = r.x + 88.f, room = r.width - 88.f - 28.f;
+        m_chrome.textMid(ren, lf, m_chrome.fit(lf, defs[i].name, room), tx, r.y + 29.f, CardsChrome::kWhite.withAlpha(a));
+        m_chrome.textMid(ren, sf, m_chrome.fit(sf, defs[i].about, room), tx, r.y + 56.f,
+                         {0.80f, 0.83f, 0.90f, (sel ? 0.9f : 0.7f) * a});
     }
+    const std::vector<ui::glyph::ActionHint> hints = {
+        {ui::glyph::button(nxui::Button::A), i18n.tr("hint.select", "Select")},
+        {ui::glyph::button(nxui::Button::B), i18n.tr("hint.back", "Back")},
+    };
+    ui::glyph::drawHintBar(ren, m_fontIcons, sf, hints, 1240.f, 696.f, a);
 }
 
 // ── Top bar (E3/E5) ─────────────────────────────────────────────────────────
@@ -1308,6 +1279,21 @@ void CardsHomeActivity::addReceiveOptions(std::vector<CardOptionItem>& items) {
             showToast(t.tr("cards.receive_bg_stopped", "No longer listening in the background"));
         }
     });
+    if (m_receiver && m_receiver->running()) {
+        add(i18n.tr("cards.receive_stop", "Stop the service"), "power", [this]() {
+            auto& cfg = m_core.config();
+            cfg.receiveInBackground = false;
+            cfg.receiveBgUntil = 0;
+            saveConfig("cards receive stop");
+            if (m_receiver) {
+                m_receiver->reject();
+                m_receiver->stop();
+            }
+            m_status.receiveProgress = -1.f;
+            m_audio.playSfx(Sfx::ToggleOff);
+            showToast(nxui::I18n::instance().tr("cards.receive_stopped", "Receive files stopped"));
+        });
+    }
     add(i18n.tr("cards.receive_auto", "Accept automatically") + ": " +
             (c.receiveAutoAccept ? i18n.tr("cards.on", "On") : i18n.tr("cards.off", "Off")),
         "copy", [this]() {

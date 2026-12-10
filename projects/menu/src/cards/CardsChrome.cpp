@@ -223,20 +223,21 @@ void CardsChrome::drawDefaultBackground(nxui::Renderer& r, float time, bool moti
     // brighter) and a vignette. Gradients and translucent circles only.
     r.drawGradientRect(screen, {0.04f, 0.08f, 0.20f, alpha}, {0.01f, 0.015f, 0.05f, alpha});
     const float t = motion ? time : 0.f;
+    // Few, small-ish layers: large translucent circles cost fill rate on
+    // every frame, so this stays light (it was making the HOME slower).
     auto glow = [&](float cx, float cy, float radius, nxui::Color c) {
-        constexpr int kLayers = 12;
+        constexpr int kLayers = 5;
         for (int i = 0; i < kLayers; ++i) {
             const float k = 1.f - static_cast<float>(i) / kLayers;
-            r.drawCircle({cx, cy}, radius * k, c.withAlpha(c.a * alpha), 64);
+            r.drawCircle({cx, cy}, radius * k, c.withAlpha(c.a * alpha), 40);
         }
     };
-    glow(640.f + 30.f * std::sin(t * 0.02f), 330.f, 700.f, nxui::Color(0.12f, 0.20f, 0.55f, 0.018f)); // far
-    glow(980.f + 70.f * std::sin(t * 0.045f), 140.f + 35.f * std::cos(t * 0.06f), 520.f,
-         nxui::Color(0.10f, 0.45f, 0.82f, 0.030f));
-    glow(240.f + 60.f * std::cos(t * 0.05f), 660.f + 30.f * std::sin(t * 0.04f), 470.f,
-         nxui::Color(0.34f, 0.22f, 0.74f, 0.030f));
+    glow(980.f + 70.f * std::sin(t * 0.045f), 140.f + 35.f * std::cos(t * 0.06f), 420.f,
+         nxui::Color(0.10f, 0.45f, 0.82f, 0.06f));
+    glow(240.f + 60.f * std::cos(t * 0.05f), 660.f + 30.f * std::sin(t * 0.04f), 380.f,
+         nxui::Color(0.34f, 0.22f, 0.74f, 0.06f));
     // Specks: three depths.
-    for (int i = 0; i < 26; ++i) {
+    for (int i = 0; i < 14; ++i) {
         const float h1 = std::fmod(static_cast<float>(i) * 0.6180339f, 1.f);
         const float h2 = std::fmod(static_cast<float>(i) * 0.4142135f + 0.3f, 1.f);
         const int depth = i % 3; // 0 far .. 2 near
@@ -274,7 +275,9 @@ void CardsChrome::drawBackground(nxui::Renderer& r, const nxui::Texture* current
                                  const nxui::Texture* currentBlur, const nxui::Texture* previousBlur,
                                  float previousAlpha) {
     const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
-    drawDefaultBackground(r, time, bgMotion);
+    // Under art that already covers the screen it would never be seen.
+    if (!(current && current->valid() && currentAlpha >= 0.999f))
+        drawDefaultBackground(r, time, bgMotion);
     // A very slight zoom only when motion is on: any zoom enlarges the art and
     // softens it (OmniLaunch-Mod).
     const float zoom = bgMotion ? (1.02f + 0.015f * std::sin(time * 0.11f)) : 1.f;
@@ -372,11 +375,21 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
                 r.drawRoundedRect({cap.x + 6.f, cap.bottom() - 6.f, (w - 12.f) * p, 3.f}, kGreen.withAlpha(a), 1.5f);
             }
         } else {
-            // USB: a plug.
-            r.drawRoundedRect({cx - 6.f, y - 9.f, 12.f, 12.f}, kWhite.withAlpha(a), 2.f);
-            r.drawRect({cx - 4.f, y - 14.f, 2.5f, 5.f}, kWhite.withAlpha(a));
-            r.drawRect({cx + 1.5f, y - 14.f, 2.5f, 5.f}, kWhite.withAlpha(a));
-            r.drawRect({cx - 1.5f, y + 3.f, 3.f, 9.f}, kWhite.withAlpha(a));
+            // The USB trident: a stem with an arrow head, a branch ending in
+            // a circle (left) and one ending in a square (right), a round base.
+            const nxui::Color c = kWhite.withAlpha(a);
+            const float top = y - 12.f, bottom = y + 8.f;
+            r.drawRect({cx - 1.f, top + 4.f, 2.f, bottom - top - 4.f}, c);
+            r.drawTriangle({cx - 4.f, top + 5.f}, {cx + 4.f, top + 5.f}, {cx, top - 1.f}, c);
+            r.drawCircle({cx, bottom + 2.f}, 3.f, c, 16);
+            // Left branch: up-left from the stem, to a circle.
+            r.drawRect({cx - 7.f, y - 1.f, 7.f, 2.f}, c);
+            r.drawRect({cx - 8.f, y - 6.f, 2.f, 6.f}, c);
+            r.drawCircle({cx - 7.f, y - 7.5f}, 2.4f, c, 12);
+            // Right branch: lower, to a square.
+            r.drawRect({cx, y + 3.f, 7.f, 2.f}, c);
+            r.drawRect({cx + 6.f, y - 1.f, 2.f, 5.f}, c);
+            r.drawRect({cx + 4.8f, y - 4.f, 4.4f, 4.4f}, c);
             if (w > kBadge + 20.f)
                 textMid(r, m_pill, "PC", cap.x + 40.f, y, kWhite.withAlpha(a));
         }

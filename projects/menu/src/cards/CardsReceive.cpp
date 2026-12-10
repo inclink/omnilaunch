@@ -104,6 +104,7 @@ void CardsHomeActivity::pollReceive() {
             return;
         }
     }
+    m_receiver->abandonIfStalled(20.f); // a sender that vanished must not leave the bar stuck
     const auto st = m_receiver->snapshot();
     using P = localsend::Status::Phase;
     const int phase = static_cast<int>(st.phase);
@@ -160,11 +161,15 @@ void CardsHomeActivity::pollReceive() {
             m_catalog.refreshPageFiles(m_core.threadPool());
         m_audio.playSfx(Sfx::ConfirmPositive);
         if (!m_receiveOpen) {
-            int done = 0;
-            for (const auto& f : st.files) done += f.done ? 1 : 0;
+            int done = 0, failed = 0;
+            for (const auto& f : st.files) { done += f.done ? 1 : 0; failed += f.failed ? 1 : 0; }
             auto& t = nxui::I18n::instance();
-            showToast(t.tr("cards.receive_done", "Received") + ": " + std::to_string(done) + " " +
-                      (done == 1 ? t.tr("cards.receive_file", "file") : t.tr("cards.receive_files", "files")));
+            std::string msg = t.tr("cards.receive_done", "Received") + ": " + std::to_string(done) + " " +
+                              (done == 1 ? t.tr("cards.receive_file", "file") : t.tr("cards.receive_files", "files"));
+            if (failed > 0 || !st.error.empty())
+                msg = t.tr("cards.receive_interrupted", "The transfer was interrupted") +
+                      (done > 0 ? " (" + std::to_string(done) + " " + t.tr("cards.receive_ok", "saved") + ")" : "");
+            showToast(msg);
             m_receiver->acknowledge();
         }
     }

@@ -92,11 +92,15 @@ private:
     // the frame, and a battery pill; also over the lock screen.
     void drawChargeAnim(nxui::Renderer& ren);
     void handleUsbHost(int chargerType);
+    void runPowerAction(int sel);
     // Shortcuts next to Play (OmniLaunch-Mod).
     int pinCount() const;
     const nxui::Texture* pinIcon(int i);
     void togglePin(const CardEntry& card);
     void activatePanelPin(int i);
+    void openPinOptions(int i);
+    std::string pinTitle(int i) const;
+    static const char* systemTileIcon(std::uint64_t id);
     std::map<std::uint64_t, std::unique_ptr<nxui::Texture>> m_pinIcons;
     std::uint64_t lockArtId() const;
     bool tileHasArt(std::uint64_t id) const;

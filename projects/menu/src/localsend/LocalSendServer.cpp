@@ -323,6 +323,22 @@ void Server::reject() {
     m_decided.notify_all();
 }
 
+void Server::abandonIfStalled(float seconds) {
+    std::lock_guard<std::mutex> lk(m_mutex);
+    if (m_status.phase != Status::Phase::Receiving)
+        return;
+    const float idle = std::chrono::duration<float>(std::chrono::steady_clock::now() - m_lastIo).count();
+    if (idle < seconds)
+        return;
+    for (auto& f : m_status.files)
+        if (!f.done) f.failed = true;
+    m_status.phase = Status::Phase::Finished;
+    m_status.error = "stalled";
+    ++m_status.finishedSerial;
+    m_sessionId.clear();
+    DebugLog::log("[localsend] transfer abandoned after %.0f s without data", static_cast<double>(idle));
+}
+
 void Server::acknowledge() {
     std::lock_guard<std::mutex> lk(m_mutex);
     if (m_status.phase == Status::Phase::Finished || m_status.phase == Status::Phase::Error) {
@@ -628,6 +644,7 @@ void Server::handleClient(int fd, std::uint32_t /*peerIp*/) {
             out["files"][f.id] = token;
         }
         m_status.phase = Status::Phase::Receiving;
+        m_lastIo = std::chrono::steady_clock::now();
         const std::string body = out.dump();
         lk.unlock();
         respond(fd, 200, body);
@@ -668,6 +685,7 @@ void Server::handleClient(int fd, std::uint32_t /*peerIp*/) {
             if (!m_running.load() || std::fwrite(d, 1, n, out) != n) return false;
             std::lock_guard<std::mutex> lk(m_mutex);
             if (index < m_status.files.size()) m_status.files[index].received += n;
+            m_lastIo = std::chrono::steady_clock::now();
             return true;
         });
         const bool closed = std::fclose(out) == 0;

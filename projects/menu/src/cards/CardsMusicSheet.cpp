@@ -683,15 +683,28 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
         m_coverUploaded = true;
         if (m_coverPending->valid()) {
             auto tex = std::make_unique<nxui::Texture>();
-            if (tex->loadFromDecoded(ren.gpu(), ren, *m_coverPending))
+            if (tex->loadFromDecoded(ren.gpu(), ren, *m_coverPending)) {
                 m_cover = std::move(tex);
+                m_coverShownAt = m_time;
+            }
         }
     }
-    if (m_cover && m_cover->valid()) {
+    {
+        // Covers cross-fade: the old one fades out, the new one fades and
+        // grows in.
         const float side = 236.f + 10.f * m_bass;
-        const nxui::Rect cv{c.x - side * 0.5f, c.y - side * 0.5f, side, side};
-        ren.drawRoundedRect(cv.expanded(6.f), {0.f, 0.f, 0.f, 0.45f * a}, 24.f);
-        CardsChrome::drawCover(ren, m_cover.get(), cv, 20.f, white.withAlpha(a));
+        auto drawCv = [&](const nxui::Texture* tex, float k) {
+            if (!tex || !tex->valid() || k <= 0.f) return;
+            const float sd = side * (0.94f + 0.06f * k);
+            const nxui::Rect cv{c.x - sd * 0.5f, c.y - sd * 0.5f, sd, sd};
+            ren.drawRoundedRect(cv.expanded(6.f), {0.f, 0.f, 0.f, 0.45f * a * k}, 24.f);
+            CardsChrome::drawCover(ren, tex, cv, 20.f, white.withAlpha(a * k));
+        };
+        const float outK = 1.f - std::clamp((m_time - m_coverOldAt) / 0.3f, 0.f, 1.f);
+        if (m_coverOld && outK > 0.f)
+            drawCv(m_coverOld.get(), outK);
+        if (m_cover)
+            drawCv(m_cover.get(), easeOut(std::clamp((m_time - m_coverShownAt) / 0.35f, 0.f, 1.f)));
     }
 
     // The song: the title of what plays, whichever list it came from.
@@ -952,6 +965,10 @@ void CardsMusicSheet::requestCover(const std::string& path) {
     if (m_coverJob.valid() && m_coverJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
         return; // one at a time; the next frame asks again
     m_coverFor = path;
+    if (m_cover && m_cover->valid()) {
+        m_coverOld = std::move(m_cover); // fades out while the next one loads
+        m_coverOldAt = m_time;
+    }
     m_cover.reset();
     m_coverUploaded = false;
     m_coverPending.reset();

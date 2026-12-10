@@ -13,6 +13,7 @@
 // and is stopped (and joined) by stop() or the destructor.
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <condition_variable>
 #include <cstdint>
@@ -59,6 +60,9 @@ public:
     void reject();
     /// Back to Waiting after a finished or failed transfer.
     void acknowledge();
+    /// A transfer that has not moved for `seconds` is given up (the sender
+    /// vanished): its files are marked failed and the session ends.
+    void abandonIfStalled(float seconds);
 
     /// Where a file named `name` is stored (extension routing, made unique).
     static std::string destinationFor(const std::string& name);
@@ -94,6 +98,7 @@ private:
     int m_decision = 0; // 0 none, 1 accepted, -1 rejected
     std::string m_sessionId;
     std::vector<std::string> m_tokens; // parallel to m_status.files
+    std::chrono::steady_clock::time_point m_lastIo{};
 };
 
 } // namespace localsend

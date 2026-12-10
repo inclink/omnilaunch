@@ -1,6 +1,7 @@
 #include "cards/CardsHomeActivity.hpp"
 #include "localsend/LocalSendServer.hpp"
 #include "usb/Mtp.hpp"
+#include "core/IconPack.hpp"
 #include "bluetooth/BluetoothManager.hpp"
 #include "cards/CardsLayout.hpp"
 #include "cards/CardsAchievements.hpp"
@@ -45,8 +46,8 @@ namespace cards {
 
 namespace {
 // Return to HOME (OmniLaunch-Mod): where the HOME starts from.
-constexpr float kReturnStartScale = 1.035f;
-constexpr float kReturnStartDim = 0.38f;
+constexpr float kReturnStartScale = 1.05f;
+constexpr float kReturnStartDim = 0.6f;
 } // namespace
 
 
@@ -266,25 +267,41 @@ bool CardsHomeActivity::saveLeaveFrame(nxui::Renderer& ren) {
 }
 
 void CardsHomeActivity::updateLeaveSplashHandoff(float dt) {
-    if (m_leaveSplashPhase == LeaveSplashPhase::Hold && m_returnAnimT < 1.f) {
-        // OmniLaunch-Mod: the return animation waits, on its still first frame,
-        // until the live HOME is ready underneath (focused background decoded),
-        // so it never stops half way or reveals a HOME without its background.
-        // The first frames after process start carry huge dt values: skip them.
+    // OmniLaunch-Mod: the return animation starts as soon as frames flow
+    // (or the HOME is ready), and the hand-off from the picture to the live
+    // HOME waits until its background is decoded, so the art never blinks.
+    // The first frames after process start carry huge dt values: skip them.
+    bool liveReady = true;
+    if (m_leaveSplashPhase == LeaveSplashPhase::Hold) {
         ++m_returnFrames;
         m_returnWait += std::min(dt, 0.1f);
         const auto& plainTitles = m_core.config().cards.plainBackgroundTitles;
         const bool plain = std::find(plainTitles.begin(), plainTitles.end(), m_bgId) != plainTitles.end();
         const bool wall = m_wallTex && m_wallTex->valid();
-        const bool liveReady = !m_catalog.loading() && m_catalog.count() > 0 && m_bgId != 0 &&
-                               (wall || plain || (pages::isSystemId(m_bgId) && !tileHasArt(m_bgId)) ||
-                                m_art.backgroundSettled(m_bgId));
-        if (!m_returnAnimStarted && m_returnFrames >= 2 && (liveReady || m_returnWait >= 0.35f)) {
+        liveReady = !m_catalog.loading() && m_catalog.count() > 0 && m_bgId != 0 &&
+                    (wall || plain || (pages::isSystemId(m_bgId) && !tileHasArt(m_bgId)) ||
+                     m_art.backgroundSettled(m_bgId));
+        if (!m_returnAnimStarted && m_returnFrames >= 2 && (liveReady || m_returnWait >= 0.3f)) {
             m_returnAnimStarted = true;
             m_returnSfxPending = true;
         }
         if (!m_returnAnimStarted)
             return;
+    }
+    if (m_returnSfxPending) {
+        m_returnSfxPending = false;
+        m_audio.playSfx(Sfx::HomeReturn);
+    }
+    if (m_returnAnimT < 1.f)
+        m_returnAnimT = std::min(1.f, m_returnAnimT + std::min(dt, 1.f / 30.f) / 0.55f);
+    if (m_leaveSplashPhase == LeaveSplashPhase::Hold) {
+        m_leaveSplashHoldRemaining -= std::min(dt, 1.f / 30.f);
+        if (m_leaveSplashHoldRemaining <= 0.f && m_returnAnimT >= 1.f && (liveReady || m_returnWait >= 1.5f)) {
+            m_leaveSplashHoldRemaining = 0.f;
+            m_leaveSplashPhase = LeaveSplashPhase::Fade;
+            DebugLog::log("[cards] splash crossfade begin");
+        }
+        return;
     }
     if (m_returnSfxPending) {
         m_returnSfxPending = false;
@@ -1218,7 +1235,9 @@ void CardsHomeActivity::onUpdate(float dt) {
     m_status.musicPlaying = m_audio.isPlaying() && !m_audio.isPaused();
     if (m_core.config().waveEnabled) {
         float target[AudioManager::kBands]{};
-        const bool playing = m_audio.isPlaying() && !m_audio.isPaused();
+        // Only the owner's music (the player) moves the wave, not the menu's.
+        const bool playing = m_audio.isPlaying() && !m_audio.isPaused() &&
+                             m_core.audioServices().queue != home::HomeAudio::Queue::Home;
         if (playing)
             m_audio.spectrum(target);
         for (int i = 0; i < AudioManager::kBands; ++i) {
@@ -2080,11 +2099,18 @@ void CardsHomeActivity::handleInput() {
         if (in.isHeld(B::Plus)) {
             if (m_time - m_plusAt >= 0.45f) {
                 m_plusPending = false;
-                openCardOptions(true);
+                if (m_panelZone && m_panelIndex >= 2)
+                    openPinOptions(m_panelIndex - 2);
+                else
+                    openCardOptions(true);
             }
             return;
         }
         m_plusPending = false;
+        if (m_panelZone && m_panelIndex >= 2) {
+            openPinOptions(m_panelIndex - 2); // a shortcut: its own small menu
+            return;
+        }
         openCardOptions(false);
         return;
     }
@@ -2800,7 +2826,11 @@ const nxui::Texture* CardsHomeActivity::pinIcon(int i) {
         CardsCatalog::decodeCardIcon(icon, id, how.substr(5), {});
     else if (how.rfind("hb:", 0) == 0)
         CardsCatalog::decodeCardIcon(icon, id, {}, how.substr(3));
-    else if (!pages::isSystemId(id) && !pages::isHomebrewId(id))
+    else if (pages::isSystemId(id)) {
+        if (const char* rel = systemTileIcon(id))
+            CardsCatalog::decodeCardIcon(icon, id,
+                                         iconpack::resolve(rel, std::string(kAssets) + "/icons/" + rel), {});
+    } else if (!pages::isHomebrewId(id))
         CardsCatalog::decodeCardIcon(icon, id, {}, {});
     auto tex = std::make_unique<nxui::Texture>();
     if (icon.w <= 0 || !tex->loadFromPixels(app().gpu(), app().renderer(), icon.rgba.data(), icon.w, icon.h))
@@ -2837,6 +2867,104 @@ void CardsHomeActivity::togglePin(const CardEntry& card) {
     if (m_panelIndex >= 2 + pinCount())
         m_panelIndex = 1;
     saveConfig("cards panel pins");
+}
+
+// Icon file of a System page tile (and the other built-in tiles).
+const char* CardsHomeActivity::systemTileIcon(std::uint64_t id) {
+    using T = pages::SystemTile;
+    switch (pages::systemTileOf(id)) {
+    case T::Album: return "album.png";
+    case T::Controllers: return "controller.png";
+    case T::MiiEditor: return "mii_editor.png";
+    case T::Internet: return "network.png";
+    case T::Users: return "switch_logo_white.png";
+    case T::QuickSettings: return "toggle.png";
+    case T::Receive: return "cards/download.png";
+    case T::Music: return "music_player.png";
+    case T::Updates: return "cards/arrows.png";
+    default: return nullptr;
+    }
+}
+
+std::string CardsHomeActivity::pinTitle(int i) const {
+    const auto& c = m_core.config().cards;
+    if (i < 0 || i >= static_cast<int>(c.panelPins.size()))
+        return {};
+    const std::uint64_t id = c.panelPins[static_cast<std::size_t>(i)];
+    const int idx = m_catalog.indexOf(id);
+    if (idx >= 0)
+        return m_catalog.at(idx).app.title;
+    for (const auto& a : m_catalog.all())
+        if (a.titleId == id)
+            return a.title;
+    auto& t = nxui::I18n::instance();
+    using T = pages::SystemTile;
+    if (pages::isSystemId(id)) {
+        switch (pages::systemTileOf(id)) {
+        case T::Music: return t.tr("cards.menu_music", "Music");
+        case T::Receive: return t.tr("cards.tile_receive", "Receive files");
+        case T::QuickSettings: return t.tr("cards.tile_quick", "Quick settings");
+        case T::Album: return t.tr("cards.tile_album", "Album");
+        case T::Controllers: return t.tr("cards.tile_controllers", "Controllers");
+        case T::Internet: return t.tr("cards.tile_internet", "Internet");
+        case T::Users: return t.tr("cards.tile_users", "Users");
+        case T::MiiEditor: return t.tr("cards.tile_mii", "Mii Maker");
+        case T::Updates: return t.tr("cards.menu_updates", "Updates");
+        default: break;
+        }
+    }
+    const std::string how = i < static_cast<int>(c.panelPinIcons.size()) ? c.panelPinIcons[static_cast<std::size_t>(i)]
+                                                                          : std::string();
+    if (how.rfind("hb:", 0) == 0) {
+        const std::string p = how.substr(3);
+        const auto slash = p.find_last_of('/');
+        const auto dot = p.find_last_of('.');
+        return p.substr(slash + 1, dot != std::string::npos && dot > slash ? dot - slash - 1 : std::string::npos);
+    }
+    return t.tr("cards.panel_shortcut", "Shortcut");
+}
+
+// + on a shortcut next to Play: remove it or move it within the row.
+void CardsHomeActivity::openPinOptions(int i) {
+    if (!m_userSelect || i < 0 || i >= pinCount())
+        return;
+    auto& t = nxui::I18n::instance();
+    auto move = [this, i](int d) {
+        auto& c = m_core.config().cards;
+        c.panelPinIcons.resize(c.panelPins.size());
+        const int j = i + d;
+        if (j < 0 || j >= static_cast<int>(c.panelPins.size()))
+            return;
+        std::swap(c.panelPins[static_cast<std::size_t>(i)], c.panelPins[static_cast<std::size_t>(j)]);
+        std::swap(c.panelPinIcons[static_cast<std::size_t>(i)], c.panelPinIcons[static_cast<std::size_t>(j)]);
+        c.panelTitleId = c.panelPins.front();
+        m_panelIndex = 2 + j;
+        saveConfig("cards panel pins order");
+        m_audio.playSfx(Sfx::Navigate);
+    };
+    std::vector<OverlayDialog::ButtonDef> buttons;
+    buttons.push_back({t.tr("button.cancel", "Cancel"), []() {}, true});
+    if (i > 0)
+        buttons.push_back({t.tr("cards.pin_left", "Move left"), [move]() { move(-1); }, true});
+    if (i + 1 < pinCount())
+        buttons.push_back({t.tr("cards.pin_right", "Move right"), [move]() { move(1); }, true});
+    buttons.push_back({t.tr("cards.panel_unpin2", "Remove from the shortcuts"), [this, i]() {
+        auto& c = m_core.config().cards;
+        c.panelPinIcons.resize(c.panelPins.size());
+        if (i < static_cast<int>(c.panelPins.size())) {
+            m_pinIcons.erase(c.panelPins[static_cast<std::size_t>(i)]);
+            c.panelPins.erase(c.panelPins.begin() + i);
+            c.panelPinIcons.erase(c.panelPinIcons.begin() + i);
+        }
+        c.panelTitleId = c.panelPins.empty() ? 0 : c.panelPins.front();
+        m_panelIndex = pinCount() > 0 ? std::min(m_panelIndex, 1 + pinCount()) : 1;
+        saveConfig("cards panel pins");
+        m_audio.playSfx(Sfx::ToggleOff);
+        showToast(nxui::I18n::instance().tr("cards.panel_unpinned", "Removed from the shortcuts"));
+    }, true});
+    m_audio.playSfx(Sfx::ModalShow);
+    m_userSelect->show(pinTitle(i), t.tr("cards.pin_options_body", "Shortcut next to Play"), std::move(buttons), 0, {});
+    focusManager().setFocus(m_userSelect.get());
 }
 
 void CardsHomeActivity::activatePanelPin(int i) {

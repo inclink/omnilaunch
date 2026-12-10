@@ -105,6 +105,9 @@ private:
     std::shared_ptr<nxui::DecodedImage> m_coverPending;
     std::future<void> m_coverJob;
     mutable bool m_coverUploaded = false;
+    mutable float m_coverShownAt = 0.f;
+    std::unique_ptr<nxui::Texture> m_coverOld; // fading out
+    float m_coverOldAt = 0.f;
     std::function<void()> m_onSave;
     std::function<void()> m_onMenuTracks;
     std::vector<TrackInfo> m_themeTracks;

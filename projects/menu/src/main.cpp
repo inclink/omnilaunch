@@ -1,15 +1,12 @@
 
-#include "core/WiiUMenuApp.hpp"
 #include "core/IconPack.hpp"
-#include "sidebar/SidebarManager.hpp"
-#include "core/DecodedAssetCache.hpp"
-#include "widgets/WaraWaraBackground.hpp"
+#include <nxui/Activity.hpp>
+#include <nxui/core/I18n.hpp>
 #include <string>
 #include <vector>
 #include "core/DebugLog.hpp"
 #include "core/Config.hpp"
 #include "core/NsService.hpp"
-#include "tutorial/TutorialActivity.hpp"
 #include "home/HomeCore.hpp"
 #include "home/HomeFrontend.hpp"
 #include "services/NtpClient.hpp"
@@ -27,6 +24,12 @@
 #include <switchu/smi_protocol.hpp>
 #endif
 #include <switch.h>
+
+#ifdef SWITCHU_HOMEBREW
+static constexpr const char* SD_ASSETS = "romfs:";
+#else
+static constexpr const char* SD_ASSETS = "sdmc:/switch/OmniLaunch";
+#endif
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
 #include <cstdio>
@@ -438,29 +441,7 @@ int main(int argc, char* argv[]) {
         // I18n::initialize() then mostly finds them done.
         nxui::I18n::instance().prefetch(std::string(SD_ASSETS) + "/i18n",
                                         homeCore.config().uiLanguageOverride);
-        // Classic's wallpaper still (the poster of a video theme): its 1080p
-        // decode ran on the render thread inside onCreate on every HOME return.
-        if (!recoveryRequested && homeCore.config().tutorialCompleted
-            && homeCore.config().homeStyle == home::HomeStyle::Classic)
-            WaraWaraBackground::prefetchStill(WaraWaraBackground::stillHint());
         iconpack::setActive(recoveryRequested ? std::string() : homeCore.config().iconPack);
-        // Classic's sidebar icons, decoded while either frontend starts, so
-        // the first switch to Classic does not wait on the card for them.
-        if (!recoveryRequested) {
-            SidebarManager::prewarmIcons(homeCore.threadPool(), SD_ASSETS);
-            // The rest of Classic's small icons (WiiUMenuApp::loadStaticTextures
-            // and ensureXmbTextures), resolved exactly as they will be.
-            const std::string iconDir = std::string(SD_ASSETS) + "/icons/";
-            std::vector<std::string> paths;
-            for (const char* file : {"gamecard.png", "page_arrow_left.png", "page_arrow_right.png",
-                                     "widget_battery_switch.png", "widget_battery_joycon_left.png",
-                                     "widget_battery_joycon_right.png", "widget_battery_controller.png",
-                                     "album.png", "settings.png", "controller.png", "power.png",
-                                     "themes.png", "mii_editor.png", "media_center.png", "network.png",
-                                     "browser.png", "homebrew.png"})
-                paths.push_back(iconpack::resolve(file, iconDir + file));
-            decoded_assets::prewarm(homeCore.threadPool(), paths);
-        }
         app.setBeforeGpuShutdown([&homeCore] {
             homeCore.runShutdownPhase(home::ShutdownPhase::GpuResources);
         });
@@ -470,13 +451,9 @@ int main(int argc, char* argv[]) {
         auto makeMenuActivity = [&homeCore](bool fromTutorial = false) -> std::unique_ptr<nxui::Activity> {
             return home::makeFrontend(homeCore, homeCore.config().homeStyle, fromTutorial);
         };
-        if (homeCore.config().tutorialCompleted)
-            app.setActivity(makeMenuActivity(false));
-        else {
-            auto tutorial = std::make_unique<TutorialActivity>(homeCore, makeMenuActivity);
-            app.setActivity(std::move(tutorial));
-        }
-        // D2: a live switch whose frontend fails to start falls back to Classic.
+        // OmniLaunch-Mod: no welcome tutorial; Cards (PS5 style) opens directly.
+        app.setActivity(makeMenuActivity(false));
+        // A frontend that fails to start is rebuilt (see installFrontendRecovery).
         home::installFrontendRecovery(app, homeCore);
         DebugLog::log("[hb] app.initialize...");
         app.setLogSink([](const char* msg) { DebugLog::log("%s", msg); });
@@ -506,13 +483,9 @@ int main(int argc, char* argv[]) {
         auto makeMenuActivity = [&homeCore](bool fromTutorial = false) -> std::unique_ptr<nxui::Activity> {
             return home::makeFrontend(homeCore, homeCore.config().homeStyle, fromTutorial);
         };
-        if (homeCore.config().tutorialCompleted)
-            app.setActivity(makeMenuActivity(false));
-        else {
-            auto tutorial = std::make_unique<TutorialActivity>(homeCore, makeMenuActivity);
-            app.setActivity(std::move(tutorial));
-        }
-        // D2: a live switch whose frontend fails to start falls back to Classic.
+        // OmniLaunch-Mod: no welcome tutorial; Cards (PS5 style) opens directly.
+        app.setActivity(makeMenuActivity(false));
+        // A frontend that fails to start is rebuilt (see installFrontendRecovery).
         home::installFrontendRecovery(app, homeCore);
         DebugLog::log("[menu] app.initialize...");
         {

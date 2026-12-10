@@ -1,5 +1,10 @@
 #include "ThemePreset.hpp"
-#include "video/VideoPlayer.hpp"
+#include <string>
+// OmniLaunch-Mod: video wallpapers were removed; no file is treated as a video
+// theme any more.
+namespace switchu::video {
+static inline bool isVideoPath(const std::string&) { return false; }
+}
 #include <cstring>
 #include <cstdlib>
 #include <filesystem>

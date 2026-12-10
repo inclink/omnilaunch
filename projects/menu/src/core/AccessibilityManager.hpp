@@ -1,8 +1,6 @@
 #pragma once
 
 #include <nxui/widgets/Widget.hpp>
-#include <SDL2/SDL_mixer.h>
-#include <espeak-ng/speak_lib.h>
 #include <string>
 #include <vector>
 
@@ -11,9 +9,7 @@ public:
     AccessibilityManager() = default;
     ~AccessibilityManager();
 
-    // Records the configuration but only spins up espeak-ng when speech is
-    // actually enabled. Engine startup scans espeak-ng-data off the SD card and
-    // costs a few hundred milliseconds, so users with speech off never pay it.
+    // OmniLaunch-Mod: speech is disabled; initialize() records nothing.
     bool initialize(bool enabled, const std::string& voice = "fr",
                     const std::string& dataRoot = {});
     void shutdown();
@@ -44,32 +40,10 @@ public:
                                  bool forceContext = false);
 
 private:
-    std::string describeWidget(nxui::Widget* widget, const std::string& context);
-    std::string composeStructuredFocus(const std::string& context,
-                                       const std::string& position,
-                                       const std::string& summary,
-                                       bool forceContext = false);
-    bool ensureEngine();
-    static int synthCallback(short* wav, int numsamples, espeak_EVENT* events);
-    void appendSynthSamples(short* wav, int numsamples);
-    void playSynthBuffer();
-    void releaseCurrentSpeech();
-
-    std::vector<short> m_synthPcm;
-    std::vector<unsigned char> m_mixBuffer;
-    Mix_Chunk* m_ttsChunk = nullptr;
-    int m_ttsChannel = -1;
-    int m_sampleRate = 0;
-    static AccessibilityManager* s_activeSynthTarget;
-
-    bool m_initialized = false;
-    bool m_engineFailed = false;
-    std::string m_dataRoot;
-    bool m_enabled = true;
-    bool m_speakHints = true;
+    // OmniLaunch-Mod: the espeak-ng voice was removed. The interface is kept so
+    // widgets compile unchanged; every call is a no-op.
+    bool m_enabled = false;
+    bool m_speakHints = false;
     bool m_speakContextEveryFocus = false;
     int m_speechRate = 190;
-    std::string m_voice = "en-us";
-    std::string m_lastAnnouncement;
-    std::string m_lastFocusContext;
 };

@@ -1,33 +1,53 @@
 #pragma once
-// Geometry of the Cards HOME (requirements C-SK-1, C-SK-3, C-SK-5).
-// Figures adapted from upstream/homenx @ 0448cd4,
+// Geometry of the Cards HOME, PS5-style layout (OmniLaunch-Mod).
+// Originally adapted from upstream/homenx @ 0448cd4,
 // projects/cards/src/CardsActivity.cpp:51-62 (CardsNX build 185), with
 // attribution recorded in integration/provenance/homenx-intake.md.
+//
+// PS5 layout:
+//   - Top bar: page tabs on the left, a compact icon cluster on the right.
+//   - Row of small square tiles near the top; the focused one is larger and
+//     stays anchored at the left edge while the row scrolls.
+//   - The game art fills the screen; title/logo, info and the Play button
+//     sit at the lower left with no glass panel over the art.
 
 #include <nxui/core/Types.hpp>
 
 namespace cards::layout {
 
-inline constexpr float kTopY = 47.f;
-inline constexpr float kCircle = 77.f;
+// ── Top bar ────────────────────────────────────────────────────────────────
+inline constexpr float kTopY = 40.f;      // vertical centre of the top bar
+inline constexpr float kCircle = 46.f;    // focus/hover circle of a top icon
+inline constexpr float kTopIcon = 26.f;   // icon glyph size
+inline constexpr float kTabsX = 60.f;     // first page tab
+// Top bar icon centres. Order left to right must follow TopButton:
+// Menu, Sort, [User pill], Bell, Music, Power, Settings.
+inline constexpr float kMenuX = 724.f, kSortX = 772.f, kPillRight = 1064.f;
+inline constexpr float kBellX = 1094.f, kMusicX = 1140.f, kPowerX = 1186.f, kGearX = 1232.f;
 
-inline constexpr float kCardW = 240.f;
-inline constexpr float kCardH = 340.f;
-inline constexpr float kCardGrowW = 10.f;
-inline constexpr float kCardGrowH = 14.f;
-inline constexpr float kCardMidY = 298.f;
-inline constexpr float kCardPitch = 250.f;
-inline constexpr float kCardFirstX = 136.f;
-inline constexpr float kCardRadius = 26.f;
-inline constexpr float kCardLift = 7.f;
+// ── Tile row ───────────────────────────────────────────────────────────────
+inline constexpr float kRowX = 60.f;      // left edge of the focused tile
+inline constexpr float kRowTop = 100.f;   // tiles are top-aligned here
+inline constexpr float kTileS = 112.f;    // unfocused tile side
+inline constexpr float kTileB = 164.f;    // focused tile side
+inline constexpr float kTileGap = 16.f;
+inline constexpr float kCardPitch = kTileS + kTileGap; // per-card scroll step
+inline constexpr float kCardRadius = 18.f;
+inline constexpr int kVisibleAhead = 10;  // tiles to keep loaded after the focus
 
-// Top bar circle centres (moved here from CardsChrome.cpp so touch hit testing
-// and drawing share one source of truth).
-inline constexpr float kMenuX = 134.f, kDiscordX = 219.f, kSortX = 304.f, kPillRight = 872.f;
-inline constexpr float kBellX = 908.f, kMusicX = 976.f, kPowerX = 1061.f, kGearX = 1146.f;
-
-inline const nxui::Rect kPanel{186.f, 503.f, 907.f, 207.f};
-inline constexpr float kPanelRadius = 35.f;
+// ── Info area (lower left, replaces the old glass panel) ──────────────────
+inline constexpr float kInfoX = 60.f;
+inline constexpr float kLogoTop = 318.f;  // top of the logo / big title box
+inline constexpr float kLogoMaxW = 520.f;
+inline constexpr float kLogoMaxH = 120.f;
+inline constexpr float kInfoLineY = 462.f; // centre of the playtime line
+inline const nxui::Rect kPlay{kInfoX, 494.f, 230.f, 60.f};
+inline constexpr float kBtnCy = 494.f + 30.f;
+inline constexpr float kDotsCx = kInfoX + 230.f + 44.f;
+inline constexpr float kPanelBtnCx = kDotsCx + 66.f;
+inline constexpr float kBtnD = 60.f;       // round buttons next to Play
+// Touch / focus region of the info area.
+inline const nxui::Rect kPanel{40.f, 300.f, 720.f, 290.f};
 
 /// Pure placement of card `index` for a row scrolled to `scroll` (in cards).
 /// Returns false when the card is off screen. `chosen` is 1 for the focused

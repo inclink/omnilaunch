@@ -509,7 +509,10 @@
       "new_games_detected": "juegos o accesos directos nuevos detectados.\n\n¿Quieres buscar y descargar portadas y arte de SteamGridDB?",
       "https_clock_hint": "Error de HTTPS. Si el reloj de la consola es incorrecto, corrígelo en Ajustes > Sistema (sincronizar el reloj por Internet o ajustar la fecha y la hora a mano).",
       "language": "Idioma de búsqueda",
-      "language_desc": "Idioma preferido para búsquedas de títulos en SteamGridDB."
+      "language_desc": "Idioma preferido para búsquedas de títulos en SteamGridDB.",
+      "pair_sd": "Leer de la tarjeta SD",
+      "pair_type": "Escribirla",
+      "pair_choice_sd": "Pon la clave en config/OmniLaunch/steamgriddb.txt de la tarjeta SD, o escríbela aquí."
     },
     "controllers": {
       "test": "Probar dispositivos de entrada",
@@ -1941,7 +1944,10 @@
     "music_theme_source": "Música de temas",
     "music_theme_loading": "Buscando música de los temas...",
     "music_theme_empty": "Ningún tema instalado tiene música.",
-    "music_empty": "Aún no hay canciones. Descarga algunas en la Tienda de temas."
+    "music_empty": "Aún no hay canciones. Descarga algunas en la Tienda de temas.",
+    "art_sgdb_file_missing": "No hay una clave válida en config/OmniLaunch/steamgriddb.txt",
+    "now_playing": "Jugando ahora",
+    "launch_ps5": "Estilo PS5"
   },
   "news": {
     "empty_title": "Sin noticias",

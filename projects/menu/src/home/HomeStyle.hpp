@@ -13,10 +13,9 @@ enum class HomeStyle {
     Cards,
 };
 
-inline HomeStyle parseHomeStyle(std::string_view value) {
-    if (value == "cards")
-        return HomeStyle::Cards;
-    return HomeStyle::Classic;
+inline HomeStyle parseHomeStyle(std::string_view /*value*/) {
+    // OmniLaunch-Mod: Cards is the only frontend; old "classic" configs map to it.
+    return HomeStyle::Cards;
 }
 
 inline const char* homeStyleName(HomeStyle style) {

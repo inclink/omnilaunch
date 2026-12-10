@@ -2,7 +2,6 @@
 #include "cards/CardsHomeActivity.hpp"
 #include "core/DebugLog.hpp"
 #include "core/LeaveFrameCache.hpp"
-#include "core/WiiUMenuApp.hpp"
 #include "home/HomeCore.hpp"
 #include <nxui/Application.hpp>
 #include <nxui/core/Input.hpp>
@@ -16,41 +15,29 @@ namespace {
 // The style of the frontend most recently built by makeFrontend. A switch
 // compares against this, not config.homeStyle, which a recovery may have
 // rewritten.
-HomeStyle g_builtStyle = HomeStyle::Classic;
+HomeStyle g_builtStyle = HomeStyle::Cards;
 } // namespace
 
 HomeStyle effectiveHomeStyle(HomeStyle requested) {
     return requested;
 }
 
-std::unique_ptr<nxui::Activity> makeFrontend(HomeCore& core, HomeStyle style,
-                                             bool fromTutorial) {
-    const HomeStyle effective = effectiveHomeStyle(style);
-    DebugLog::log("[home] frontend '%s'", homeStyleName(effective));
-    g_builtStyle = effective;
-    if (effective == HomeStyle::Cards)
-        return std::make_unique<cards::CardsHomeActivity>(core);
-
-    auto activity = std::make_unique<WiiUMenuApp>(core);
-    activity->setTutorialStartupFade(fromTutorial);
-    return activity;
+std::unique_ptr<nxui::Activity> makeFrontend(HomeCore& core, HomeStyle /*style*/,
+                                             bool /*fromTutorial*/) {
+    // OmniLaunch-Mod: the Classic frontend was removed; Cards (PS5 style) is
+    // the only HOME. The style argument is kept for API compatibility.
+    DebugLog::log("[home] frontend 'cards'");
+    g_builtStyle = HomeStyle::Cards;
+    return std::make_unique<cards::CardsHomeActivity>(core);
 }
 
 void installFrontendRecovery(nxui::Application& app, HomeCore& core) {
+    // With a single frontend there is nothing to fall back to: rebuild Cards.
+    // Repeated start-up failures are handled by the daemon's safe mode.
     app.setActivityRecovery([&core]() -> std::unique_ptr<nxui::Activity> {
-        DebugLog::log("[home] frontend '%s' failed to start; recovering to classic",
-                      homeStyleName(g_builtStyle));
-        auto& config = core.config();
-        if (config.homeStyle != HomeStyle::Classic) {
-            config.homeStyle = HomeStyle::Classic;
-            config.save();
-#ifdef SWITCHU_MENU
-            switchu::commitSdCard("home style recovery");
-#endif
-        }
-        // A recovered Classic is still reached by a switch.
+        DebugLog::log("[home] frontend failed to start; rebuilding cards");
         core.markFrontendSwitch();
-        return makeFrontend(core, HomeStyle::Classic);
+        return makeFrontend(core, HomeStyle::Cards);
     });
 }
 
@@ -73,11 +60,6 @@ bool switchFrontend(nxui::Application& app, HomeCore& core, HomeStyle style) {
         return false;
     auto& config = core.config();
     config.homeStyle = style;
-    // When switching to Classic, retire any legacy IconGrid cards layout mode
-    // so Classic always opens in its clean Classic UI.
-    if (style == HomeStyle::Classic && config.appLayoutMode == AppLayoutMode::Cards) {
-        config.appLayoutMode = AppLayoutMode::Grid;
-    }
     if (!config.save())
         DebugLog::log("[home] homeStyle save failed");
 #ifdef SWITCHU_MENU

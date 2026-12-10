@@ -163,17 +163,8 @@ rule("switch")
                 -- "notes" carries the installed version's release notes, so the
                 -- Update tab can say what changed before any network call.
                 -- "certs" holds the bundled root CAs NetService falls back to.
-                for _, sub in ipairs({"fonts", "sounds", "icons", "i18n", "shaders", "espeak-ng-data", "themes", "notes", "avatars", "data", "certs"}) do
+                for _, sub in ipairs({"fonts", "sounds", "icons", "i18n", "shaders", "themes", "notes", "avatars", "data", "certs"}) do
                     local src = path.join(romfs, sub)
-                    if sub == "espeak-ng-data" then
-                        local generated = path.join(os.projectdir(), "build/espeak-ng-native/espeak-ng-data")
-                        local vendored = path.join(os.projectdir(), "lib/espeak-ng/espeak-ng-data")
-                        if os.isdir(generated) then
-                            src = generated
-                        elseif os.isdir(vendored) then
-                            src = vendored
-                        end
-                    end
                     if os.isdir(src) then
                         local dst = path.join(assetsdir, sub)
                         os.mkdir(dst)

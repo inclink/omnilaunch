@@ -56,7 +56,7 @@ struct AppConfig {
     std::string defaultProfileUid;
     bool  tutorialCompleted = false;
     // HOME frontend (HomeNX C7). Saved as "classic"/"cards"; Classic default.
-    home::HomeStyle homeStyle = home::HomeStyle::Classic;
+    home::HomeStyle homeStyle = home::HomeStyle::Cards;
     // Cards HOME row order (HomeNX D1c), separate from Classic's sortMode:
     // 0 = last opened (default), 1 = title A-Z, 2 = most played,
     // 3 = my order (Move mode, HomeNX E2).

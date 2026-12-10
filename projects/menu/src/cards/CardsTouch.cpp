@@ -8,7 +8,8 @@ namespace {
 bool inCircle(float x, float y, float cx, float cy, float r) {
     return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r;
 }
-constexpr float kRowTop = 100.f, kRowBottom = 490.f, kTopBarBottom = 95.f;
+// PS5 layout: top bar ends ~y 75, the tile row spans y 100..264 (focused tile).
+constexpr float kRowTop = 85.f, kRowBottom = 285.f, kTopBarBottom = 78.f;
 } // namespace
 
 Result hitTest(float x, float y, const Context& ctx) {
@@ -16,15 +17,13 @@ Result hitTest(float x, float y, const Context& ctx) {
     Result none;
     if (y < kTopBarBottom) {
         const float cy = L::kTopY;
-        if (inCircle(x, y, L::kMenuX, cy, 40.f)) return {Act::TopButton, kMenu};
-        if (inCircle(x, y, L::kDiscordX, cy, 40.f)) return {Act::TopButton, kDiscord};
-        if (inCircle(x, y, L::kSortX, cy, 40.f)) return {Act::TopButton, kSort};
+        if (inCircle(x, y, L::kMenuX, cy, 24.f)) return {Act::TopButton, kMenu};
+        if (inCircle(x, y, L::kSortX, cy, 24.f)) return {Act::TopButton, kSort};
         if (ctx.userHit.contains(x, y)) return {Act::TopButton, kUser};
-        if (ctx.showPlayers && ctx.playersHit.contains(x, y)) return {Act::TopButton, kNextendo};
-        if (inCircle(x, y, L::kBellX, cy, 32.f)) return {Act::TopButton, kBell};
-        if (inCircle(x, y, L::kMusicX, cy, 40.f)) return {Act::TopButton, kMusic};
-        if (inCircle(x, y, L::kPowerX, cy, 40.f)) return {Act::TopButton, kPower};
-        if (inCircle(x, y, L::kGearX, cy, 40.f)) return {Act::TopButton, kSettings};
+        if (inCircle(x, y, L::kBellX, cy, 24.f)) return {Act::TopButton, kBell};
+        if (inCircle(x, y, L::kMusicX, cy, 24.f)) return {Act::TopButton, kMusic};
+        if (inCircle(x, y, L::kPowerX, cy, 24.f)) return {Act::TopButton, kPower};
+        if (inCircle(x, y, L::kGearX, cy, 24.f)) return {Act::TopButton, kSettings};
         return none;
     }
     if (y >= kRowTop && y <= kRowBottom) {
@@ -46,14 +45,13 @@ Result hitTest(float x, float y, const Context& ctx) {
         return none;
     }
     if (L::kPanel.contains(x, y)) {
-        const float by = L::kPanel.bottom() - 97.f, cy = by + 38.5f;
-        if (ctx.panelButtonEnabled &&
-            inCircle(x, y, L::kPanel.right() - 22.f - 38.5f, cy, 40.f))
+        const float cy = L::kBtnCy;
+        const float r = L::kBtnD * 0.5f + 4.f;
+        if (ctx.panelButtonEnabled && inCircle(x, y, L::kPanelBtnCx, cy, r))
             return {Act::PanelButton, 2};
         if (ctx.count > 0) {
-            const nxui::Rect play{L::kPanel.x + 18.f, by, 262.f, 77.f};
-            if (play.contains(x, y)) return {Act::PanelPlay, 0};
-            if (inCircle(x, y, play.right() + 46.f, cy, 40.f)) return {Act::PanelDots, 1};
+            if (L::kPlay.contains(x, y)) return {Act::PanelPlay, 0};
+            if (inCircle(x, y, L::kDotsCx, cy, r)) return {Act::PanelDots, 1};
         }
     }
     return none;

@@ -84,6 +84,47 @@ void CardsChrome::drawCover(nxui::Renderer& r, const nxui::Texture* tex, const n
         r.drawTextureSub(tex, src, dst, tint);
 }
 
+void CardsChrome::drawArt(nxui::Renderer& r, const nxui::Texture* tex, float alpha, float zoom, float panX,
+                          float panY) {
+    if (!tex || !tex->valid() || alpha <= 0.f)
+        return;
+    const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
+    const float aspect = static_cast<float>(tex->width()) / static_cast<float>(tex->height());
+    // Close enough to 16:9 (1.78): fill the screen as before.
+    if (aspect >= 1.5f && aspect <= 2.1f) {
+        drawCover(r, tex, screen, 0.f, kWhite.withAlpha(alpha), zoom, panX, panY);
+        return;
+    }
+    // Backdrop: the same art cropped to fill, kept dark so its softness and
+    // crop do not show.
+    drawCover(r, tex, screen, 0.f, nxui::Color(0.30f, 0.30f, 0.32f, alpha), 1.f, 0.f, 0.f);
+    const nxui::Color shade{0.02f, 0.03f, 0.06f, 1.f};
+    if (aspect > 2.1f) {
+        // Wide hero (e.g. SteamGridDB 1920x620): full width at the top, sharp,
+        // fading into the backdrop below.
+        const float w = 1280.f * zoom;
+        const float h = w / aspect;
+        const nxui::Rect dst{(1280.f - w) * 0.5f, 0.f, w, h};
+        r.drawTexture(tex, dst, kWhite.withAlpha(alpha));
+        const float fade = h * 0.40f;
+        r.drawGradientRect({0.f, dst.bottom() - fade, 1280.f, fade + 1.f}, shade.withAlpha(0.f),
+                           shade.withAlpha(0.70f * alpha));
+        return;
+    }
+    // Portrait or square (e.g. a 600x900 cover): full height on the right,
+    // fading into the backdrop on its left edge.
+    const float h = 720.f * zoom;
+    const float w = h * aspect;
+    const nxui::Rect dst{1280.f - w, (720.f - h) * 0.5f, w, h};
+    r.drawTexture(tex, dst, kWhite.withAlpha(alpha));
+    constexpr int kStrips = 24;
+    const float fadeW = std::min(220.f, w * 0.45f);
+    for (int i = 0; i < kStrips; ++i) {
+        const float a = 0.70f * alpha * (1.f - static_cast<float>(i) / kStrips);
+        r.drawRect({dst.x + fadeW * i / kStrips, dst.y, fadeW / kStrips + 1.f, dst.height}, shade.withAlpha(a));
+    }
+}
+
 void CardsChrome::icon(nxui::Renderer& r, const char* name, float cx, float cy, float size, const nxui::Color& tint) {
     if (!name || !*name)
         return; // a circle with no glyph (e.g. a picture drawn over it)
@@ -171,49 +212,54 @@ void CardsChrome::drawBackground(nxui::Renderer& r, const nxui::Texture* current
                                  const nxui::Texture* previous, float time, int hazePercent, bool bgMotion) {
     const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
     r.drawGradientRect(screen, {0.36f, 0.41f, 0.55f, 1.f}, {0.22f, 0.25f, 0.34f, 1.f});
-    const float zoom = bgMotion ? (1.06f + 0.03f * std::sin(time * 0.11f)) : 1.04f;
+    // A very slight zoom only when motion is on: any zoom enlarges the art and
+    // softens it (OmniLaunch-Mod).
+    const float zoom = bgMotion ? (1.02f + 0.015f * std::sin(time * 0.11f)) : 1.f;
     const float panX = bgMotion ? 0.25f * std::sin(time * 0.07f) : 0.f;
     const float panY = bgMotion ? 0.2f * std::cos(time * 0.05f) : 0.f;
     if (previous && currentAlpha < 1.f)
-        drawCover(r, previous, screen, 0.f, kWhite, zoom, panX * 0.1f, panY * 0.1f);
+        drawArt(r, previous, 1.f, zoom, panX * 0.1f, panY * 0.1f);
     if (current)
-        drawCover(r, current, screen, 0.f, kWhite.withAlpha(currentAlpha), zoom, panX * 0.1f, panY * 0.1f);
-    // Haze (0..80 %) and depth at the edges.
-    const float haze = std::clamp(hazePercent, 0, 80) * 0.01f;
+        drawArt(r, current, currentAlpha, zoom, panX * 0.1f, panY * 0.1f);
+    // Haze (0..80 %): softened to 40 % of the setting so the art reads
+    // clearly (PS5 look). Legibility comes from the scrims instead: a dark band
+    // behind the top bar and a deep fade over the lower part of the screen,
+    // where the title, info and Play button sit.
+    const float haze = std::clamp(hazePercent, 0, 80) * 0.01f * 0.4f;
     if (haze > 0.001f)
-        r.drawRect(screen, {0.38f, 0.43f, 0.56f, haze});
-    r.drawGradientRect({0.f, 0.f, 1280.f, 140.f}, {0.05f, 0.06f, 0.10f, 0.35f}, {0.05f, 0.06f, 0.10f, 0.f});
-    r.drawGradientRect({0.f, 560.f, 1280.f, 160.f}, {0.05f, 0.06f, 0.10f, 0.f}, {0.05f, 0.06f, 0.10f, 0.40f});
+        r.drawRect(screen, {0.10f, 0.12f, 0.18f, haze});
+    r.drawGradientRect({0.f, 0.f, 1280.f, 120.f}, {0.02f, 0.03f, 0.06f, 0.55f}, {0.02f, 0.03f, 0.06f, 0.f});
+    r.drawGradientRect({0.f, 280.f, 1280.f, 440.f}, {0.02f, 0.03f, 0.06f, 0.f}, {0.02f, 0.03f, 0.06f, 0.82f});
 }
 
 void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopButton focused, bool topZone,
                              float time) {
+    // PS5-style top bar: plain white icons on the right (no glass circles);
+    // only the focused one gets a soft circle and the accent ring. The left
+    // side is left free for the page tabs drawn by CardsHomeActivity.
     const float y = kTopY;
     auto on = [&](TopButton b) { return topZone && focused == b; };
-    glassCircle(r, kMenuX, y, kCircle, on(TopButton::Menu), "dots", 34.f, time);
-    glassCircle(r, kDiscordX, y, kCircle, on(TopButton::Discord), "discord", 40.f, time);
-    glassCircle(r, kSortX, y, kCircle, on(TopButton::Sort), "sort", 34.f, time);
+    const float pulse = 0.8f + 0.2f * std::sin(time * 5.f);
+    auto topIcon = [&](float cx, const char* name, bool focus, float size) {
+        if (focus) {
+            r.drawCircle({cx, y}, kCircle * 0.5f, {1.f, 1.f, 1.f, 0.22f}, 32);
+            r.drawRoundedRectOutline({cx - kCircle * 0.5f, y - kCircle * 0.5f, kCircle, kCircle}, accent(pulse),
+                                     kCircle * 0.5f, 2.5f);
+        }
+        icon(r, name, cx, y, size, focus ? kWhite : kWhite.withAlpha(0.88f));
+    };
+    topIcon(kMenuX, "dots", on(TopButton::Menu), kTopIcon);
+    topIcon(kSortX, "sort", on(TopButton::Sort), kTopIcon);
 
-    // The pill: avatar, clock, battery, SoC temperature, free space.
-    const float face = 34.f, gap = 16.f;
+    // Compact status: avatar, clock, battery. Temperature and free space are
+    // left out to keep the bar clean.
+    const float face = 30.f, gap = 12.f;
     const std::string battery = st.batteryPercent >= 0 ? std::to_string(st.batteryPercent) + "%" : "--";
-    char temp[16] = "";
-    if (st.socCelsius > 0.f)
-        std::snprintf(temp, sizeof(temp), "%.0f\xC2\xB0", st.socCelsius);
     const float wClock = m_pill.measure(st.clock).x;
     const float wBattery = m_pill.measure(battery).x;
-    const float wTemp = temp[0] ? 24.f + m_pill.measure(temp).x + 6.f + 22.f : 0.f;
-    const float wFree = st.freeSpace.empty() ? 0.f : 26.f + m_pill.measure(st.freeSpace).x;
-    const std::string players = st.nextendoPlayers == -1 ? "?" : (st.nextendoPlayers >= 0 ? std::to_string(st.nextendoPlayers) : "");
-    const float wPlayers = (st.nextendoPlayers >= -1) ? (24.f + 6.f + m_pill.measure(players).x) : 0.f;
-    const float bolt = st.charging ? 18.f : 0.f;
-    const float width = 9.f + face + 14.f + wClock + gap + bolt + wBattery +
-                        (wTemp > 0.f ? gap + wTemp : 0.f) + (wFree > 0.f ? gap + wFree : 0.f) +
-                        (wPlayers > 0.f ? gap + wPlayers : 0.f) + 18.f;
-    const nxui::Rect pill{kPillRight - width, y - 26.f, width, 52.f};
-    r.drawRoundedRect(pill, glassTint(1.f), 26.f);
-    r.drawRoundedRectOutline(pill, kGlassEdge, 26.f, 1.5f);
-    float x = pill.x + 9.f;
+    const float bolt = st.charging ? 16.f : 0.f;
+    const float width = face + 12.f + wClock + gap + bolt + wBattery;
+    float x = kPillRight - width;
     const nxui::Rect faceRect{x, y - face * 0.5f, face, face};
     m_userHit = faceRect.expanded(8.f);
     m_playersHit = nxui::Rect();
@@ -221,78 +267,29 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
         r.drawTextureRounded(st.avatar, faceRect, face * 0.5f, kWhite);
     else
         r.drawCircle({x + face * 0.5f, y}, face * 0.5f, {1.f, 1.f, 1.f, 0.3f}, 32);
-    r.drawCircle({x + face - 3.f, y + face * 0.5f - 3.f}, 7.f, {0.08f, 0.09f, 0.12f, 1.f}, 16);
-    r.drawCircle({x + face - 3.f, y + face * 0.5f - 3.f}, 5.f, kGreen, 16);
-    if (on(TopButton::User)) {
-        const float pulse = 0.8f + 0.2f * std::sin(time * 5.f);
+    if (on(TopButton::User))
         r.drawRoundedRectOutline({faceRect.x - 5.f, faceRect.y - 5.f, face + 10.f, face + 10.f}, accent(pulse),
-                                 face * 0.65f, 3.f);
-    }
-    x += face + 14.f;
+                                 face * 0.5f + 5.f, 2.5f);
+    x += face + 12.f;
     textMid(r, m_pill, st.clock, x, y, kWhite);
     x += wClock + gap;
     if (st.charging) {
-        // Lightning bolt (two triangles), as the CardsNX charging mark.
-        r.drawTriangle({x + 8.f, y - 11.f}, {x - 1.f, y + 2.f}, {x + 7.f, y + 1.f}, kGreen);
-        r.drawTriangle({x + 6.f, y - 1.f}, {x + 13.f, y - 2.f}, {x + 4.f, y + 11.f}, kGreen);
+        r.drawTriangle({x + 7.f, y - 10.f}, {x - 1.f, y + 2.f}, {x + 6.f, y + 1.f}, kGreen);
+        r.drawTriangle({x + 5.f, y - 1.f}, {x + 12.f, y - 2.f}, {x + 3.f, y + 10.f}, kGreen);
         x += bolt;
     }
-    textMid(r, m_pill, battery, x, y, kWhite);
-    x += wBattery;
-    if (wTemp > 0.f) {
-        x += gap;
-        icon(r, "thermo", x + 10.f, y, 22.f, kWhite);
-        x += 24.f;
-        textMid(r, m_pill, temp, x, y, kWhite);
-        x += m_pill.measure(temp).x + 6.f;
-        const float level = std::clamp((st.socCelsius - 30.f) / 40.f, 0.f, 1.f);
-        const nxui::Color barColor = st.socCelsius >= 60.f ? nxui::Color(1.f, 0.231f, 0.188f, 1.f)
-                                   : st.socCelsius >= 48.f ? nxui::Color(1.f, 0.62f, 0.04f, 1.f)
-                                                           : kGreen;
-        r.drawRoundedRect({x, y - 3.f, 22.f, 6.f}, {1.f, 1.f, 1.f, 0.25f}, 3.f);
-        r.drawRoundedRect({x, y - 3.f, std::max(6.f, 22.f * level), 6.f}, barColor, 3.f);
-        x += 22.f;
-    }
-    if (wFree > 0.f) {
-        x += gap;
-        // SD card glyph: a small rounded outline with 3 contact lines in cyan.
-        const nxui::Color sd{0.39f, 0.82f, 1.f, 1.f};
-        const nxui::Rect cardRect{x + 2.f, y - 10.f, 15.f, 20.f};
-        r.drawRoundedRectOutline(cardRect, sd, 3.f, 2.f);
-        for (int i = 0; i < 3; ++i)
-            r.drawRect({cardRect.x + 3.5f + 3.f * static_cast<float>(i), cardRect.y + 3.f, 1.5f, 4.f}, sd);
-        x += 26.f;
-        textMid(r, m_pill, st.freeSpace, x, y, kWhite);
-        x += m_pill.measure(st.freeSpace).x;
-    }
-    if (wPlayers > 0.f) {
-        x += gap;
-        const nxui::Rect playersHit{x - 4.f, y - 20.f, wPlayers + 8.f, 40.f};
-        m_playersHit = playersHit;
-        icon(r, "friends", x + 12.f, y, 22.f, kWhite);
-        textMid(r, m_pill, players, x + 24.f + 6.f, y, kWhite);
-        if (on(TopButton::Nextendo)) {
-            const float pulse = 0.8f + 0.2f * std::sin(time * 5.f);
-            r.drawRoundedRectOutline(playersHit, accent(pulse), 20.f, 2.5f);
-        }
-        x += wPlayers;
-    }
+    textMid(r, m_pill, battery, x, y, kWhite.withAlpha(0.88f));
 
-    // Bell (smaller, no circle), music, power, settings.
-    if (on(TopButton::Bell)) {
-        const float pulse = 0.8f + 0.2f * std::sin(time * 5.f);
-        r.drawRoundedRectOutline({kBellX - 26.f, y - 26.f, 52.f, 52.f}, accent(pulse), 26.f, 3.f);
-    }
-    icon(r, "bell", kBellX, y, 30.f, kWhite);
-    glassCircle(r, kMusicX, y, kCircle, on(TopButton::Music), "music", 34.f, time);
+    topIcon(kBellX, "bell", on(TopButton::Bell), kTopIcon);
+    topIcon(kMusicX, "music", on(TopButton::Music), kTopIcon);
     if (st.musicPlaying) {
         for (int i = 0; i < 3; ++i) {
-            const float hgt = 3.f + 5.f * (0.5f + 0.5f * std::sin(time * (5.f + i * 1.7f) + i));
-            r.drawRect({kMusicX - 7.f + i * 5.5f, y + 25.f - hgt, 3.f, hgt}, kWhite.withAlpha(0.85f));
+            const float hgt = 2.f + 4.f * (0.5f + 0.5f * std::sin(time * (5.f + i * 1.7f) + i));
+            r.drawRect({kMusicX - 6.f + i * 5.f, y + 21.f - hgt, 3.f, hgt}, kWhite.withAlpha(0.85f));
         }
     }
-    glassCircle(r, kPowerX, y, kCircle, on(TopButton::Power), "power", 34.f, time);
-    glassCircle(r, kGearX, y, kCircle, on(TopButton::Settings), "gear", 36.f, time);
+    topIcon(kPowerX, "power", on(TopButton::Power), kTopIcon);
+    topIcon(kGearX, "gear", on(TopButton::Settings), kTopIcon + 2.f);
 }
 
 } // namespace cards

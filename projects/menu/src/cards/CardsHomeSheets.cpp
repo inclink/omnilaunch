@@ -6,6 +6,7 @@
 #include "cards/CardsAchievements.hpp"
 #include "cards/CardsArtSources.hpp"
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/CardsLayout.hpp"
 #include "cards/CardsPages.hpp"
 #include "cards/CardsDotsNavigation.hpp"
 #include "core/DebugLog.hpp"
@@ -18,7 +19,6 @@
 #include "widgets/ProgressDialog.hpp"
 #include "launcher/HekateReboot.hpp"
 #include "settings/SystemPrefs.hpp"
-#include "widgets/LockPassword.hpp"
 #include "net/NetService.hpp"
 #include "usb/Mtp.hpp"
 #include "themeshop/ThemeHttp.hpp"
@@ -43,6 +43,8 @@
 #include <sys/statvfs.h>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <switch.h>
 
 namespace cards {
@@ -77,10 +79,8 @@ bool CardsHomeActivity::overlayActive(bool ignoreFetch) const {
     return (m_userSelect && m_userSelect->isActive()) || (m_text && m_text->isActive()) ||
            (m_profiles && m_profiles->isActive()) ||
            (m_quick && m_quick->isActive()) || (m_deleteProgress && m_deleteProgress->isActive()) ||
-           (m_selfUpdateProgress && m_selfUpdateProgress->isActive()) ||
            (!ignoreFetch && m_fetchProgress && m_fetchProgress->isActive()) ||
-           (m_picker && m_picker->isActive()) || (m_padTest && m_padTest->isActive()) ||
-           (m_discordPanel && m_discordPanel->isActive());
+           (m_picker && m_picker->isActive()) || (m_padTest && m_padTest->isActive());
 }
 
 namespace {
@@ -382,18 +382,6 @@ void CardsHomeActivity::activateTop() {
     case TopButton::Menu: openDotsMenu(); return;
     case TopButton::Sort: openSortSheet(); return;
     case TopButton::User: openUsersSheet(); return;
-    case TopButton::Nextendo: {
-        const int count = m_core.nextendo().totalOnline();
-        if (count < 0) {
-            showToast(i18n.tr("cards.nextendo_counting", "Counting Nextendo players..."));
-        } else {
-            std::string msg = i18n.tr("cards.nextendo_players_count", "{n} players online in Nextendo.");
-            const auto pos = msg.find("{n}");
-            if (pos != std::string::npos) msg.replace(pos, 3, std::to_string(count));
-            showToast(msg);
-        }
-        return;
-    }
     case TopButton::Bell: openNotificationsSheet(); return;
     case TopButton::Settings: openSettingsSheet(); return;
     case TopButton::Power:
@@ -402,47 +390,11 @@ void CardsHomeActivity::activateTop() {
     case TopButton::Music:
         openMusicSheet();
         return;
-    case TopButton::Discord:
-        openDiscord();
-        return;
     default:
         break;
     }
 }
 
-void CardsHomeActivity::ensureDiscordPanel() {
-    if (!m_discordPanel) {
-        m_discordPanel = std::make_shared<discord::DiscordPanel>();
-        m_discordPanel->setFont(&m_chrome.labelFont());
-        m_discordPanel->setSmallFont(&m_chrome.smallFont());
-        m_discordPanel->setIconFont(&m_fontIcons);
-        m_discordPanel->setService(&m_core.discord(), &m_core);
-        discord::DiscordPanel::Callbacks cb;
-        cb.onClosed = [this]() {
-            focusManager().setFocus(nullptr);
-        };
-        cb.onNavigate = [this]() { m_audio.playSfx(Sfx::Navigate); };
-        cb.onActivate = [this]() { m_audio.playSfx(Sfx::Activate); };
-        cb.onReply = [this](discord::Snowflake chanId, const std::string& name) {
-            requestText("Discord: " + name, "Type your message", "", [this, chanId](const std::string& text) {
-                m_core.discord().sendMessage(m_core, chanId, text);
-            });
-        };
-        cb.onUserTokenLogin = [this]() {
-            requestText("Discord Token", "Enter Discord account token", "", [this](const std::string& tok) {
-                m_core.discord().signInWithToken(m_core, tok);
-            });
-        };
-        m_discordPanel->setCallbacks(std::move(cb));
-    }
-}
-
-void CardsHomeActivity::openDiscord() {
-    m_audio.playSfx(Sfx::ModalShow);
-    ensureDiscordPanel();
-    m_discordPanel->show();
-    focusManager().setFocus(m_discordPanel.get());
-}
 
 void CardsHomeActivity::openMusicSheet() {
     // The service worker publishes its library and queue before the sheet reads.
@@ -483,7 +435,6 @@ void CardsHomeActivity::openDotsMenu() {
         m_dotsTiles.push_back({std::move(label), icon, color, std::move(run)});
     };
     tile(i18n.tr("cards.menu_news", "News"), "news", nxui::Color(0.95f, 0.25f, 0.25f, 1.f), [this]() { openNewsSheet(); });
-    tile("Discord", "discord", nxui::Color(0.35f, 0.40f, 0.95f, 1.f), [this]() { openDiscord(); });
     tile(i18n.tr("cards.menu_users", "Users"), "friends", nxui::Color(1.f, 0.6f, 0.2f, 1.f), [this]() { openUsersSheet(); });
     tile(i18n.tr("cards.menu_music", "Music"), "music", nxui::Color(0.95f, 0.35f, 0.6f, 1.f), [this]() { openMusicSheet(); });
     tile(i18n.tr("cards.menu_quick", "Quick settings"), "sun", nxui::Color(1.f, 0.78f, 0.25f, 1.f), [this]() { openQuickSettings(); });
@@ -529,7 +480,8 @@ void CardsHomeActivity::openDotsMenu() {
 
 namespace {
 constexpr int kDotsCols = 4;
-constexpr float kDotsX = 97.f, kDotsY = 93.f, kDotsW = 468.f;
+// Dropdown under the "..." top button (PS5 layout: the button sits right of centre).
+constexpr float kDotsW = 468.f, kDotsX = layout::kMenuX - 37.f, kDotsY = 74.f;
 constexpr float kDotsTile = 102.f, kDotsGap = 9.f;
 
 nxui::Rect dotsPanelRect(std::size_t tiles) {
@@ -623,7 +575,7 @@ void CardsHomeActivity::drawDots(nxui::Renderer& ren) {
     ren.drawRoundedRect(p, {0.10f, 0.11f, 0.15f, 0.90f * a}, 20.f);
     ren.drawRoundedRectOutline(p, {1.f, 1.f, 1.f, 0.14f * a}, 20.f, 1.5f);
     // Pointer notch under the "..." button.
-    ren.drawTriangle({134.f - 10.f, p.y + 1.f}, {134.f + 10.f, p.y + 1.f}, {134.f, p.y - 9.f},
+    ren.drawTriangle({layout::kMenuX - 10.f, p.y + 1.f}, {layout::kMenuX + 10.f, p.y + 1.f}, {layout::kMenuX, p.y - 9.f},
                      {0.10f, 0.11f, 0.15f, 0.90f * a});
 
     auto& sf = m_chrome.smallFont();
@@ -1011,7 +963,7 @@ void CardsHomeActivity::drawMoveHint(nxui::Renderer& ren) {
     const std::string hint = i18n.tr("cards.move_hint", "Left/Right  Move     A  Drop     B  Cancel");
     auto& f = m_chrome.labelFont();
     const float w = f.measure(hint).x + 48.f;
-    const nxui::Rect box{640.f - w * 0.5f, 104.f, w, 44.f};
+    const nxui::Rect box{640.f - w * 0.5f, 272.f, w, 44.f};
     ren.drawRoundedRect(box, CardsChrome::accent(0.85f), 22.f);
     m_chrome.textMid(ren, f, hint, box.x + 24.f, box.y + 22.f, CardsChrome::kWhite);
 }
@@ -1637,6 +1589,25 @@ void CardsHomeActivity::typeSgdbKey() {
                 [this](const std::string& entered) { saveSgdbKey(entered); });
 }
 
+// OmniLaunch-Mod: read the key from a text file on the SD card, so it can be
+// pasted on a PC instead of typed with the pad. The phone pairing used the
+// original author's service, which this community build cannot reach.
+void CardsHomeActivity::loadSgdbKeyFromSd() {
+    static constexpr const char* kKeyFile = "sdmc:/config/OmniLaunch/steamgriddb.txt";
+    auto& t = nxui::I18n::instance();
+    std::ifstream in(kKeyFile);
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::string key;
+    for (char c : text)
+        if (std::isxdigit(static_cast<unsigned char>(c))) key += c;
+    if (key.size() != 32) {
+        showToast(t.tr("cards.art_sgdb_file_missing",
+                       "No valid key in config/OmniLaunch/steamgriddb.txt"));
+        return;
+    }
+    saveSgdbKey(key);
+}
+
 void CardsHomeActivity::saveSgdbKey(const std::string& entered) {
     std::string key;
     for (char c : entered)
@@ -1844,20 +1815,6 @@ void CardsHomeActivity::openNotificationsSheet() {
         }
     }
 #endif
-    // Discord: only messages that arrived while the menu was open (newest
-    // first), not the whole DM list -- that is the Discord panel's job.
-    for (auto it = m_discordNotices.rbegin(); it != m_discordNotices.rend(); ++it) {
-        CardsSheet::Row r;
-        r.label = "Discord: " + it->title;
-        r.detail = it->text;
-        r.onA = [this, chanId = it->channelId, guildId = it->guildId, name = it->title]() {
-            m_sheet.close();
-            m_discordNotices.clear();
-            openDiscord();
-            if (m_discordPanel) m_discordPanel->openChat(chanId, guildId, name);
-        };
-        rows.push_back(std::move(r));
-    }
     if (rows.empty()) {
         CardsSheet::Row r;
         r.label = i18n.tr("cards.notify_empty", "All caught up");
@@ -2206,29 +2163,6 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             reopen();
         };
         s.rows.push_back(std::move(panel));
-        Row style;
-        style.label = i18n.tr("cards.home_style", "HOME style");
-        style.value = []() { return nxui::I18n::instance().tr("cards.home_style_cards", "Cards"); };
-        style.detail = i18n.tr("cards.home_style_switch_hint", "A: switch to Classic");
-        style.onA = [this]() {
-            m_sheet.close();
-            m_switchQueued = true;
-            m_switchTarget = home::HomeStyle::Classic;
-        };
-        s.rows.push_back(std::move(style));
-        Row nextendo;
-        nextendo.label = i18n.tr("cards.nextendo_players", "Nextendo players");
-        nextendo.value = [this]() {
-            return onOff(m_core.config().cards.showNextendo);
-        };
-        nextendo.toggle = [this]() { return m_core.config().cards.showNextendo; };
-        nextendo.onChange = [this, reopen](int) {
-            auto& c = m_core.config().cards;
-            c.showNextendo = !c.showNextendo;
-            saveConfig("cards nextendo players");
-            reopen();
-        };
-        s.rows.push_back(std::move(nextendo));
         Row scan;
         scan.label = i18n.tr("cards.set_scan", "Look for new software");
         scan.detail = i18n.tr("cards.set_scan_desc", "Reads the installed list and the Homebrew folder again");
@@ -2328,7 +2262,7 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         r.value = [this]() {
             auto& t = nxui::I18n::instance();
             return m_core.config().cardsLaunchStyle == 1 ? t.tr("cards.launch_zoom", "Card zoom")
-                                                         : t.tr("cards.launch_fade", "Simple fade");
+                                                         : t.tr("cards.launch_ps5", "PS5 style");
         };
         r.onChange = [this](int) {
             auto& c = m_core.config();
@@ -2530,28 +2464,7 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             settings::system_prefs::setDockedNativeRender(!settings::system_prefs::dockedNativeRender());
         };
         s.rows.push_back(std::move(native));
-        Row ingame;
-        ingame.label = i18n.tr("settings.omnilaunch.ingame_discord", "Discord messages during games (experimental)");
-        ingame.detail = settings::system_prefs::ultrahandNotificationsPresent()
-            ? i18n.tr("settings.omnilaunch.ingame_discord_desc",
-                      "New direct messages appear as Ultrahand notifications, checked every 2 to 4 minutes. Uses your account token; Discord may flag automated use.")
-            : i18n.tr("settings.omnilaunch.ingame_discord_needs",
-                      "Needs Ultrahand with notifications turned on.");
-        ingame.toggle = []() { return settings::system_prefs::inGameDiscord(); };
-        ingame.onChange = [](int) {
-            settings::system_prefs::setInGameDiscord(!settings::system_prefs::inGameDiscord());
-        };
-        s.rows.push_back(std::move(ingame));
 #endif
-        Row tut;
-        tut.label = i18n.tr("cards.set_tutorial", "Show the welcome tour again");
-        tut.onA = [this]() {
-            m_sheet.close();
-            m_tutorialCard = 1;
-            m_tutorialIn = 0.f;
-            m_popupBackdropValid = false;
-        };
-        s.rows.push_back(std::move(tut));
         Row mtp;
         mtp.label = i18n.tr("cards.set_mtp", "Connect to a computer");
         mtp.detail = i18n.tr("cards.set_mtp_desc", "Plug in a USB cable: the SD card shows up as a drive (MTP)");
@@ -2763,73 +2676,7 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         all["about"] = std::move(s);
     }
 
-    {
-        CardsSheet::Section s{i18n.tr("cards.set_lock", "Lock screen"), {}, "moon", nxui::Color(0.39f, 0.40f, 0.95f)};
-        Row enabled;
-        enabled.label = i18n.tr("cards.set_lock", "Lock screen");
-        enabled.detail = i18n.tr("cards.set_lock_desc", "After sleep. A password always locks.");
-        enabled.value = [this]() { return onOff(m_core.config().cards.lockScreen); };
-        enabled.toggle = [this]() { return m_core.config().cards.lockScreen; };
-        enabled.onChange = [this](int) {
-            auto& c = m_core.config().cards;
-            c.lockScreen = !c.lockScreen;
-            saveConfig("cards lock screen");
-        };
-        s.rows.push_back(std::move(enabled));
-        Row lockMusic;
-        lockMusic.label = i18n.tr("cards.set_lock_music", "Music on the lock screen");
-        lockMusic.value = [this]() { return onOff(m_core.config().cards.lockMusic); };
-        lockMusic.toggle = [this]() { return m_core.config().cards.lockMusic; };
-        lockMusic.onChange = [this](int) {
-            auto& c = m_core.config().cards;
-            c.lockMusic = !c.lockMusic;
-            saveConfig("cards lock music");
-        };
-        s.rows.push_back(std::move(lockMusic));
-        Row r;
-        r.label = i18n.tr("cards.lock_now", "Lock now");
-        r.onA = [this]() { m_sheet.close(); ensureClockFont(); m_lock.lockNow(); };
-        s.rows.push_back(std::move(r));
-        // E9 password (C-UI-16), shared with Classic's lock screen.
-        Row password;
-        password.label = i18n.tr("cards.lock_password", "Password");
-        password.value = [this]() {
-            auto& t = nxui::I18n::instance();
-            return m_lock.passwordActive() ? t.tr("cards.lock_password_on", "On") : t.tr("cards.lock_password_off", "Off");
-        };
-        password.detail = i18n.tr("cards.lock_password_desc",
-                                  "4 to 8 D-pad presses. Forgot it: HOME, then hold Minus + Plus for 3 s.");
-        password.onA = [this]() {
-            m_sheet.close();
-            ensureClockFont();
-            m_lock.beginPasswordSetup([this](const std::string& presses) {
-#ifdef SWITCHU_MENU
-                const bool ok = lockpw::save(lockpw::sha256Hex, presses);
-                switchu::commitSdCard("lock password");
-                lockpw::attach(m_lock);
-                showToast(ok ? nxui::I18n::instance().tr("cards.lock_password_saved", "Password saved")
-                             : nxui::I18n::instance().tr("cards.lock_password_failed", "The password could not be saved"));
-#else
-                (void)presses;
-#endif
-            });
-        };
-        s.rows.push_back(std::move(password));
-        Row removePw;
-        removePw.label = i18n.tr("cards.lock_password_remove", "Remove password");
-        removePw.enabled = m_lock.passwordActive();
-        removePw.onA = [this]() {
-#ifdef SWITCHU_MENU
-            lockpw::save(lockpw::sha256Hex, "");
-            switchu::commitSdCard("lock password removed");
-            lockpw::attach(m_lock);
-#endif
-            m_sheet.close();
-            showToast(nxui::I18n::instance().tr("cards.lock_password_removed", "Password removed"));
-        };
-        s.rows.push_back(std::move(removePw));
-        all["lock"] = std::move(s);
-    }
+    // OmniLaunch-Mod: the lock screen section (lock, password) was removed.
     {
         CardsSheet::Section s{i18n.tr("cards.tile_internet", "Internet"), {}, "wifi", nxui::Color(0.08f, 0.72f, 0.65f)};
 #ifdef SWITCHU_MENU
@@ -2990,14 +2837,14 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
                 : t.tr("cards.art_sgdb_set", "Set");
         };
         sgdbKey.onA = [this]() {
-            // Typing a 32-character key with the pad is slow; the phone can send it.
+            // Typing a 32-character key with the pad is slow; a file on the SD is easier.
             auto& t = nxui::I18n::instance();
             m_audio.playSfx(Sfx::ModalShow);
             m_userSelect->show(t.tr("cards.art_sgdb_key", "SteamGridDB API key"),
-                               t.tr("settings.steamgriddb.pair_choice",
-                                    "Send the key from your phone by scanning a QR code, or type it here."),
-                               {{t.tr("settings.steamgriddb.pair_phone", "Use phone"),
-                                 [this]() { startSgdbKeyPairing(); }, true},
+                               t.tr("settings.steamgriddb.pair_choice_sd",
+                                    "Put the key in config/OmniLaunch/steamgriddb.txt on the SD card, or type it here."),
+                               {{t.tr("settings.steamgriddb.pair_sd", "Read from SD card"),
+                                 [this]() { loadSgdbKeyFromSd(); }, true},
                                 {t.tr("settings.steamgriddb.pair_type", "Type it"),
                                  [this]() { typeSgdbKey(); }, true},
                                 {t.tr("button.cancel", "Cancel"), []() {}, true}},
@@ -3050,7 +2897,6 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
     }
     {
         CardsSheet::Section s{i18n.tr("cards.set_updates", "Updates"), {}, "arrows", nxui::Color(0.98f, 0.45f, 0.09f)};
-        s.rows.push_back(selfUpdateRow());
         Row hb;
         hb.label = i18n.tr("cards.hb_title", "Homebrew updates");
         hb.value = [this]() {
@@ -3063,14 +2909,14 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         all["updates"] = std::move(s);
     }
     // Saved order: unknown keys dropped, new keys appended.
-    static const char* kKeys[] = {"home", "look", "lock", "sound", "internet", "bluetooth", "console", "images", "updates", "about"};
+    static const char* kKeys[] = {"home", "look", "sound", "internet", "bluetooth", "console", "images", "updates", "about"};
     auto& order = m_core.config().cards.settingsOrder;
     std::vector<std::string> fixed;
     for (const auto& k : order)
         if (all.count(k) && std::find(fixed.begin(), fixed.end(), k) == fixed.end())
             fixed.push_back(k);
     for (const char* k : kKeys)
-        if (std::find(fixed.begin(), fixed.end(), std::string(k)) == fixed.end())
+        if (all.count(k) && std::find(fixed.begin(), fixed.end(), std::string(k)) == fixed.end())
             fixed.push_back(k);
     order = fixed;
     std::vector<CardsSheet::Section> out;
@@ -3084,58 +2930,12 @@ void CardsHomeActivity::openSettingsSheet() {
     openSettingsAt(0, 0);
 }
 
-// ── Welcome tour (E9 safe part, C-UI-1) ─────────────────────────────────────
-void CardsHomeActivity::maybeShowTutorial() {
-    if (m_core.config().cards.tutorialDone || m_tutorialCard > 0 || m_tutorialBlocked)
-        return;
-    m_tutorialCard = 1;
-    m_tutorialIn = 0.f;
-    m_popupBackdropValid = false;
-}
+// ── Welcome tour ───────────────────────────────────────────────────────────
+// OmniLaunch-Mod: the welcome tour was removed. These stay as no-ops so the
+// tutorial state in CardsHomeActivity (always 0) needs no other changes.
+void CardsHomeActivity::maybeShowTutorial() {}
 
-void CardsHomeActivity::drawTutorial(nxui::Renderer& ren) {
-    if (m_tutorialCard <= 0)
-        return;
-    auto& i18n = nxui::I18n::instance();
-    struct Card { const char* tk; const char* tf; const char* bk; const char* bf; };
-    static const Card kCards[] = {
-        {"cards.tut1_title", "Welcome to Cards", "cards.tut1_body",
-         "Your software as cards. Left/Right to browse, A to play."},
-        {"cards.tut2_title", "Card options", "cards.tut2_body",
-         "Press + on a card to move it, rename it or send it to Media."},
-        {"cards.tut3_title", "Pages", "cards.tut3_body", "ZL and ZR change page: Games, Homebrew, Nintendo and Media."},
-        {"cards.tut4_title", "Quick settings", "cards.tut4_body", "Click the left stick for quick settings: volume and power."},
-    };
-    const Card& c = kCards[std::clamp(m_tutorialCard, 1, 4) - 1];
-    const float a = m_tutorialIn;
-    // Same frosted glass as the power menu and the sheets (blurred screen copy
-    // under a translucent tint), not an opaque coloured box.
-    const nxui::Rect p{290.f, 190.f, 700.f, 320.f};
-    drawGlassCard(ren, p, 30.f, a);
-    m_chrome.textMid(ren, m_chrome.titleFont(), i18n.tr(c.tk, c.tf), p.x + 40.f, p.y + 60.f,
-                     CardsChrome::kWhite.withAlpha(a));
-    // The body wraps (it was cut to one line with "..."); four lines fit
-    // between the title and the page dots.
-    const auto body = m_chrome.wrap(m_chrome.labelFont(), i18n.tr(c.bk, c.bf), p.width - 80.f, 4);
-    for (std::size_t l = 0; l < body.size(); ++l)
-        m_chrome.textMid(ren, m_chrome.labelFont(), body[l], p.x + 40.f,
-                         p.y + 120.f + 32.f * static_cast<float>(l), {0.85f, 0.87f, 0.93f, a});
-    for (int i = 1; i <= 4; ++i)
-        ren.drawCircle({p.x + p.width * 0.5f - 30.f + 20.f * static_cast<float>(i - 1), p.bottom() - 70.f},
-                       i == m_tutorialCard ? 5.f : 4.f, {1.f, 1.f, 1.f, (i == m_tutorialCard ? 0.95f : 0.35f) * a},
-                       12);
-    // Button glyph capsules, like every other OmniLaunch hint bar.
-    const std::vector<ui::glyph::ActionHint> hints{
-        {ui::glyph::button(nxui::Button::A), i18n.tr("cards.tut_next", "Next")},
-        {ui::glyph::button(nxui::Button::B), i18n.tr("cards.tut_skip", "Skip")},
-    };
-    float hintsW = 0.f;
-    for (const auto& h : hints)
-        hintsW += ui::glyph::capsuleWidth(m_chrome.iconFont(), m_chrome.smallFont(), h.icon, h.label) + 10.f;
-    ui::glyph::drawHintBar(ren, m_chrome.iconFont(), m_chrome.smallFont(), hints,
-                           p.x + (p.width + hintsW - 10.f) * 0.5f, p.bottom() - 22.f, a);
-}
-
+void CardsHomeActivity::drawTutorial(nxui::Renderer&) {}
 
 void CardsHomeActivity::reorderSettingsSection(int delta) {
     const int at = m_sheet.section();

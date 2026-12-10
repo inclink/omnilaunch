@@ -189,8 +189,8 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             m_entries.push_back(std::move(c));
         }
         if (media) {
-            // Media apps fetched on first use (as CardsNX): TikTok and the
-            // BrowseNX browser. The card keeps one stable id before and after
+            // Media app fetched on first use (as CardsNX): the BrowseNX
+            // browser (OmniLaunch-Mod: the TikTok card was removed). The card keeps one stable id before and after
             // the download; A downloads it (progress dialog), then opens it.
             auto& i18n = nxui::I18n::instance();
             auto fetchCard = [&](const std::string& installed, const char* dest, const char* url,
@@ -214,8 +214,6 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
                 adopt(c);
                 m_entries.push_back(std::move(c));
             };
-            fetchCard(m_files.tiktok,
-                      pg::kTikTokNro, pg::kTikTokUrl, "TikTok");
             fetchCard(m_files.browser, home::kBrowserNro, home::kBrowserUrl,
                       i18n.tr("cards.tile_browser", "Browser"));
         }

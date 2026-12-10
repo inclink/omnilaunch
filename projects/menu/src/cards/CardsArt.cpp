@@ -16,8 +16,10 @@ namespace {
 // Covers are 600x900 or larger; a card is 250x354 at most. Decoding at 512
 // keeps one cover near 1 MB of GPU memory instead of 2-4 MB.
 constexpr int kCoverMaxSide = 512;
-// The background is drawn full screen; decode at 1280 for sharp 720p presentation.
-constexpr int kBackgroundMaxSide = 1280;
+// The background is drawn full screen. 1920 keeps wide 1920x620 heroes at their
+// full size (capping the long side at 1280 left them 413 px tall, then blown up
+// to 720). Only the focused title's background stays resident.
+constexpr int kBackgroundMaxSide = 1920;
 // Snapshot covers only bridge the first frames; 320 px keeps a page file small.
 constexpr int kSnapCoverMaxSide = 320;
 

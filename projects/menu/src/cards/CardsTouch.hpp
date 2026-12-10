@@ -34,9 +34,9 @@ struct Result {
     int index = -1;  // card index, TopButton ordinal, or drag target card
 };
 
-/// Top bar ordinals match cards::TopButton (Menu, Discord, Sort, User,
-/// Nextendo, Bell, Music, Power, Settings); the activity static_asserts it.
-enum TopSlot { kMenu = 0, kDiscord, kSort, kUser, kNextendo, kBell, kMusic, kPower, kSettings };
+/// Top bar ordinals match cards::TopButton (Menu, Sort, User, Bell, Music,
+/// Power, Settings); the activity static_asserts it.
+enum TopSlot { kMenu = 0, kSort, kUser, kBell, kMusic, kPower, kSettings };
 
 /// Pure hit test: which control is under (x, y). `index` is -1 for no hit.
 Result hitTest(float x, float y, const Context& ctx);

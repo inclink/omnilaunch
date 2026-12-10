@@ -51,6 +51,17 @@ public:
     void setTheme(const nxui::Theme* theme) { m_theme = theme; }
     void setUse12HourClock(bool enabled) { m_use12Hour = enabled; }
 
+    /// PS5-style skin (OmniLaunch-Mod). When a backdrop is set it replaces the
+    /// theme scrim (called with the fade alpha), and the info lines are shown:
+    /// battery top right and a "now playing" card for a suspended title.
+    struct Info {
+        int batteryPercent = -1;
+        bool charging = false;
+        std::string playingTitle; // empty = no title running
+    };
+    void setBackdrop(std::function<void(nxui::Renderer&, float)> fn) { m_backdrop = std::move(fn); }
+    void setInfo(std::function<Info()> fn) { m_info = std::move(fn); }
+
     void onLocked(std::function<void()> cb)   { m_lockedCb = std::move(cb); }
     void onUnlocked(std::function<void()> cb) { m_unlockedCb = std::move(cb); }
     /// Every press that is not the third one, so the app can click.
@@ -147,6 +158,8 @@ private:
     std::function<void()> m_unlockedCb;
     std::function<void()> m_progressCb;
     std::function<void()> m_sleepCb;
+    std::function<void(nxui::Renderer&, float)> m_backdrop;
+    std::function<Info()> m_info;
 
     // Password mode.
     std::size_t m_pwLength = 0;

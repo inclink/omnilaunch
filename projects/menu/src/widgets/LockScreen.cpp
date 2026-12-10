@@ -424,15 +424,64 @@ void LockScreen::render(nxui::Renderer& ren) {
 
     const float ease = nxui::Easing::outCubic(fade);
 
-    // The scrim is the theme's own background rather than flat black, so a
-    // light theme locks to a pale screen instead of a hole.
-    ren.drawRect({0.f, 0.f, w, h}, m_theme->background.withAlpha(0.93f * ease));
-
     const float drift = std::sin(m_driftPhase / kDriftPeriod * 6.2831853f) * kDriftRange;
     // Everything rises into place; on the way out it simply fades.
     const float rise = (1.f - ease) * 14.f;
 
-    if (m_clockFont && !m_timeStr.empty()) {
+    if (m_backdrop) {
+        // PS5-style lock (OmniLaunch-Mod): the game's art, dimmed, with the
+        // clock large on the left and a "now playing" card under it.
+        ren.drawRect({0.f, 0.f, w, h}, nxui::Color(0.02f, 0.03f, 0.06f, ease));
+        m_backdrop(ren, ease);
+        ren.drawRect({0.f, 0.f, w, h}, nxui::Color(0.f, 0.f, 0.f, 0.42f * ease));
+        ren.drawGradientRect({0.f, h * 0.35f, w, h * 0.65f}, nxui::Color(0.02f, 0.03f, 0.06f, 0.f),
+                             nxui::Color(0.02f, 0.03f, 0.06f, 0.85f * ease));
+        const Info info = m_info ? m_info() : Info{};
+        const nxui::Color white{1.f, 1.f, 1.f, ease};
+        const nxui::Color soft{1.f, 1.f, 1.f, 0.72f * ease};
+        if (m_captionFont && info.batteryPercent >= 0) {
+            const std::string bat = (info.charging ? "+ " : "") + std::to_string(info.batteryPercent) + "%";
+            const nxui::Vec2 sz = m_captionFont->measure(bat);
+            const float bx = w - 60.f - 34.f + drift, by = 44.f;
+            // Battery outline with its fill level.
+            const nxui::Rect body{bx, by, 30.f, 15.f};
+            ren.drawRoundedRectOutline(body, soft, 3.f, 1.5f);
+            ren.drawRect({body.right() + 1.f, by + 4.f, 3.f, 7.f}, soft);
+            const float lvl = std::clamp(info.batteryPercent / 100.f, 0.f, 1.f);
+            const nxui::Color fill = info.batteryPercent <= 15 ? nxui::Color(1.f, 0.35f, 0.3f, ease)
+                                   : info.charging ? nxui::Color(0.35f, 0.9f, 0.5f, ease) : white;
+            ren.drawRoundedRect({bx + 3.f, by + 3.f, 24.f * lvl, 9.f}, fill, 1.5f);
+            ren.drawText(bat, {bx - sz.x - 12.f, by + 7.5f - sz.y * 0.5f}, m_captionFont, white, 1.f);
+        }
+        float y = h * 0.30f + rise + drift * 0.4f;
+        const float x = 80.f + drift;
+        if (m_clockFont && !m_timeStr.empty()) {
+            const nxui::Vec2 timeSz = m_clockFont->measure(m_timeStr);
+            ren.drawText(m_timeStr, {x, y}, m_clockFont, white, 1.f);
+            y += timeSz.y + 6.f;
+        }
+        if (m_captionFont && !m_dateStr.empty()) {
+            ren.drawText(m_dateStr, {x + 6.f, y}, m_captionFont, soft, 1.25f);
+            y += m_captionFont->measure(m_dateStr).y * 1.25f + 34.f;
+        }
+        if (m_captionFont && !info.playingTitle.empty()) {
+            const std::string head = i18n.tr("cards.now_playing", "Now playing");
+            const nxui::Vec2 hs = m_captionFont->measure(head);
+            const nxui::Vec2 ts = m_captionFont->measure(info.playingTitle);
+            const float cardW = std::min(620.f, std::max(hs.x, ts.x * 1.2f) + 56.f);
+            const nxui::Rect card{x, y, cardW, 78.f};
+            ren.drawRoundedRect(card, nxui::Color(1.f, 1.f, 1.f, 0.12f * ease), 16.f);
+            ren.drawRoundedRect({card.x, card.y, 5.f, card.height}, nxui::Color(0.35f, 0.9f, 0.5f, ease), 2.5f);
+            ren.drawText(head, {card.x + 26.f, card.y + 14.f}, m_captionFont,
+                         nxui::Color(0.45f, 0.95f, 0.6f, ease), 0.9f);
+            ren.drawText(info.playingTitle, {card.x + 26.f, card.y + 38.f}, m_captionFont, white, 1.2f);
+        }
+    } else
+    // The scrim is the theme's own background rather than flat black, so a
+    // light theme locks to a pale screen instead of a hole.
+    ren.drawRect({0.f, 0.f, w, h}, m_theme->background.withAlpha(0.93f * ease));
+
+    if (!m_backdrop && m_clockFont && !m_timeStr.empty()) {
         // Left-anchored rather than centred. The clock is the one thing worth
         // reading here, and against the left margin it sits where the menu's own
         // headings sit instead of turning the screen into a poster.
@@ -473,7 +522,9 @@ void LockScreen::render(nxui::Renderer& ren) {
         const float grow = newest ? nxui::Easing::outCubic(pop) * 3.f : 0.f;
         const nxui::Rect r{beadX0 + i * (beadW + beadGap) - grow, beadY - grow * 0.5f,
                            beadW + grow * 2.f, beadH + grow};
-        if (filled) {
+        if (m_backdrop) {
+            ren.drawRoundedRect(r, nxui::Color(1.f, 1.f, 1.f, (filled ? 0.95f : 0.25f) * ease), r.height * 0.5f);
+        } else if (filled) {
             ren.drawRoundedRect(r, m_theme->textPrimary.withAlpha(ease), r.height * 0.5f);
         } else {
             ren.drawRoundedRect(r, m_theme->panelBase.withAlpha(0.5f * ease), r.height * 0.5f);
@@ -500,7 +551,8 @@ void LockScreen::render(nxui::Renderer& ren) {
                            "Enter your password with the D-pad. Forgot it? Press HOME");
         const nxui::Vec2 sz = m_captionFont->measure(hint);
         ren.drawText(hint, {(w - sz.x) * 0.5f + drift, beadY - sz.y - 22.f},
-                     m_captionFont, m_theme->textSecondary.withAlpha(0.8f * ease), 1.f);
+                     m_captionFont, m_backdrop ? nxui::Color(1.f, 1.f, 1.f, 0.8f * ease)
+                                               : m_theme->textSecondary.withAlpha(0.8f * ease), 1.f);
 
         // Visual progress bar while holding the recovery combo
         if (m_recoveryHeld > 0.f) {

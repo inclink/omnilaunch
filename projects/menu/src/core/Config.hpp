@@ -34,7 +34,7 @@ struct AppConfig {
     // stay audible above it. Both were louder before and were turned down by
     // nearly everyone who was asked.
     float musicVolume  = 0.15f;
-    float sfxVolume    = 0.25f;
+    float sfxVolume    = 0.5f;
     int   gridColumns  = 5;
     int   gridRows     = 3;
     // Classic icon size, percent of the layout's own size (grid, line, flow).

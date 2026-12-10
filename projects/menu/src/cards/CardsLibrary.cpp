@@ -1,0 +1,220 @@
+// Game library (OmniLaunch-Mod). The HOME row shows only the most recently
+// played games and ends in a "Game library" tile, as on the PS5. That tile
+// opens this full-screen grid with every game, in the order chosen with Y.
+// It reuses the Games page of CardsCatalog in library mode, so icons, launch
+// and the running badge work exactly as on the row.
+
+#include "cards/CardsHomeActivity.hpp"
+#include "cards/CardsLayout.hpp"
+#include "cards/CardsPages.hpp"
+#include "core/ButtonGlyph.hpp"
+#include "core/DebugLog.hpp"
+#include "home/HomeCore.hpp"
+#include <nxui/Application.hpp>
+#include <nxui/core/Animation.hpp>
+#include <nxui/core/I18n.hpp>
+#include <nxui/core/Input.hpp>
+#include <nxui/core/Renderer.hpp>
+#include <algorithm>
+#include <cmath>
+
+namespace cards {
+
+void CardsHomeActivity::openLibrary() {
+    if (m_libraryOpen)
+        return;
+    m_libraryOpen = true;
+    m_libraryIn = m_time; // open time, for the fade-in
+    m_libraryScroll = 0.f;
+    m_topZone = false;
+    m_panelZone = false;
+    m_catalog.setLibraryMode(true);
+    m_catalog.setPage(AppConfig::CardsPrefs::kGames, m_core.config());
+    m_selected = 0;
+    m_scroll = 0.f;
+    m_audio.playSfx(Sfx::ModalShow);
+    m_waitRelease = true; // the A that opened it must not launch the first game
+    DebugLog::log("[cards] library open (%d games)", m_catalog.count());
+}
+
+void CardsHomeActivity::closeLibrary() {
+    if (!m_libraryOpen)
+        return;
+    m_libraryOpen = false;
+    m_catalog.setLibraryMode(false);
+    m_catalog.setPage(AppConfig::CardsPrefs::kGames, m_core.config());
+    const int lib = m_catalog.indexOf(pages::libraryId());
+    m_selected = lib >= 0 ? lib : 0;
+    m_scroll = static_cast<float>(m_selected);
+    m_audio.playSfx(Sfx::ModalHide);
+    m_waitRelease = true;
+}
+
+bool CardsHomeActivity::libraryCellRect(int index, nxui::Rect& out) const {
+    if (index < 0)
+        return false;
+    const int row = index / layout::kLibCols;
+    const int col = index % layout::kLibCols;
+    const float y = layout::kLibTop + (static_cast<float>(row) - m_libraryScroll) * layout::kLibPitchY;
+    if (y < layout::kLibTop - layout::kLibPitchY || y > 720.f)
+        return false;
+    out = {layout::kLibX + col * (layout::kLibTile + layout::kLibGap), y, layout::kLibTile, layout::kLibTile};
+    return true;
+}
+
+void CardsHomeActivity::handleLibraryInput() {
+    auto& in = app().input();
+    using B = nxui::Button;
+    const int n = m_catalog.count();
+    if (in.isDown(B::B)) {
+        closeLibrary();
+        return;
+    }
+    if (in.isDown(B::Y)) {
+        // Recent -> A-Z -> most played -> recent.
+        auto& cfg = m_core.config();
+        cfg.cardsSort = cfg.cardsSort == 0 ? 1 : cfg.cardsSort == 1 ? 2 : 0;
+        const std::uint64_t keep = (m_selected >= 0 && m_selected < n) ? m_catalog.at(m_selected).app.titleId : 0;
+        m_catalog.sort(cfg);
+        const int idx = keep ? m_catalog.indexOf(keep) : 0;
+        m_selected = std::max(0, idx);
+        m_scroll = static_cast<float>(m_selected);
+        m_audio.playSfx(Sfx::SpaceChange);
+        saveConfig("library sort");
+        return;
+    }
+    if (n == 0)
+        return;
+    if (in.isDown(B::A)) {
+        activateSelected();
+        return;
+    }
+#ifdef SWITCHU_MENU
+    if (in.isDown(B::X) && isRunningCard(m_catalog.at(m_selected).app.titleId)) {
+        confirmCloseSuspended();
+        return;
+    }
+#endif
+    int next = m_selected;
+    if (in.isDown(B::DLeft) || in.isDown(B::LStickL) || in.isDown(B::RStickL))
+        next = std::max(0, m_selected - 1);
+    else if (in.isDown(B::DRight) || in.isDown(B::LStickR) || in.isDown(B::RStickR))
+        next = std::min(n - 1, m_selected + 1);
+    else if (in.isDown(B::DUp) || in.isDown(B::LStickU) || in.isDown(B::RStickU))
+        next = m_selected - layout::kLibCols >= 0 ? m_selected - layout::kLibCols : m_selected;
+    else if (in.isDown(B::DDown) || in.isDown(B::LStickD) || in.isDown(B::RStickD)) {
+        const int lastRow = (n - 1) / layout::kLibCols;
+        const int row = m_selected / layout::kLibCols;
+        if (row < lastRow)
+            next = std::min(n - 1, m_selected + layout::kLibCols);
+    }
+    if (next != m_selected) {
+        m_selected = next;
+        m_scroll = static_cast<float>(m_selected); // the background follows at once
+        m_detailChangedAt = m_time;
+        m_audio.playSfx(Sfx::Navigate);
+    }
+
+    // Touch: a tap selects a tile, a tap on the selected one opens it.
+    if (in.touchUp()) {
+        const float x = in.touchX(), y = in.touchY();
+        for (int i = 0; i < n; ++i) {
+            nxui::Rect r;
+            if (libraryCellRect(i, r) && r.contains(x, y)) {
+                if (i == m_selected) {
+                    activateSelected();
+                } else {
+                    m_selected = i;
+                    m_scroll = static_cast<float>(i);
+                    m_audio.playSfx(Sfx::Navigate);
+                }
+                return;
+            }
+        }
+    }
+}
+
+void CardsHomeActivity::drawLibrary(nxui::Renderer& ren) {
+    auto& tr = nxui::I18n::instance();
+    const int n = m_catalog.count();
+    const float in = nxui::Easing::outCubic(std::clamp((m_time - m_libraryIn) / 0.25f, 0.f, 1.f));
+
+    // Keep the selected row on screen (rows 0..kLibRowsVisible-1), smoothly.
+    const int row = std::max(0, m_selected) / layout::kLibCols;
+    float target = m_libraryScroll;
+    if (row < target)
+        target = static_cast<float>(row);
+    else if (row > target + (layout::kLibRowsVisible - 2))
+        target = static_cast<float>(row - (layout::kLibRowsVisible - 2));
+    m_libraryScroll += (target - m_libraryScroll) * 0.25f;
+    if (std::abs(target - m_libraryScroll) < 0.002f)
+        m_libraryScroll = target;
+
+    // Darker than HOME so the grid reads over any art.
+    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.02f, 0.03f, 0.06f, 0.62f * in));
+
+    // Header: title + count on the left, sort and buttons on the right.
+    const nxui::Color white = CardsChrome::kWhite.withAlpha(in);
+    const nxui::Color dim{1.f, 1.f, 1.f, 0.65f * in};
+    auto& tf = m_chrome.titleFont();
+    const std::string title = tr.tr("cards.library", "Game library");
+    ren.drawText(title, {60.f, 44.f - 10.f * (1.f - in)}, &tf, white);
+    const std::string count = std::to_string(n) + " " + tr.tr("cards.library_games", "games");
+    m_chrome.textMid(ren, m_chrome.smallFont(), count, 62.f + tf.measure(title).x + 18.f, 44.f + tf.measure(title).y * 0.5f,
+                     dim);
+    const int sortMode = m_core.config().cardsSort;
+    const std::string sortName = sortMode == 1 ? tr.tr("cards.sort_title", "Title")
+                               : sortMode == 2 ? tr.tr("cards.sort_played", "Most played")
+                                               : tr.tr("cards.sort_recent", "Recently played");
+    // Button hints: glyphs from the Switch icon font, labels in the UI font.
+    auto& sf = m_chrome.smallFont();
+    const float gs = 0.75f;
+    const std::string gy = ui::glyph::button(nxui::Button::Y);
+    const std::string gb = ui::glyph::button(nxui::Button::B);
+    const std::string back = tr.tr("hint.back", "Back");
+    const float total = (m_fontIcons.measure(gy).x + m_fontIcons.measure(gb).x) * gs + 8.f * 2.f +
+                        sf.measure(sortName).x + sf.measure(back).x + 34.f;
+    float hx = 1220.f - total;
+    const float hy = 64.f;
+    auto glyph = [&](const std::string& g) {
+        const nxui::Vec2 m = m_fontIcons.measure(g);
+        ren.drawText(g, {hx, hy - m.y * gs * 0.5f}, &m_fontIcons, white, gs);
+        hx += m.x * gs + 8.f;
+    };
+    glyph(gy);
+    m_chrome.textMid(ren, sf, sortName, hx, hy, dim);
+    hx += sf.measure(sortName).x + 34.f;
+    glyph(gb);
+    m_chrome.textMid(ren, sf, back, hx, hy, dim);
+    ren.drawRect({60.f, 112.f, 1160.f, 1.f}, nxui::Color(1.f, 1.f, 1.f, 0.14f * in));
+
+    if (n == 0) {
+        const std::string empty = tr.tr("cards.library_empty", "No games installed");
+        m_chrome.textMid(ren, m_chrome.labelFont(), empty, 640.f - m_chrome.labelFont().measure(empty).x * 0.5f, 360.f,
+                         dim);
+        return;
+    }
+
+    // Tiles: clipped to the area under the header (a partial row at the bottom
+    // shows there is more below).
+    ren.pushClipRect({0.f, 120.f, 1280.f, 600.f});
+    for (int i = 0; i < n; ++i) {
+        nxui::Rect r;
+        if (!libraryCellRect(i, r))
+            continue;
+        r.y += 18.f * (1.f - in);
+        const bool focused = i == m_selected;
+        drawCard(ren, i, r, focused ? 1.f : 0.5f);
+    }
+    ren.popClipRect();
+
+    // Name of the focused game under its tile, PS5 style.
+    nxui::Rect fr;
+    if (m_selected >= 0 && m_selected < n && libraryCellRect(m_selected, fr) && fr.bottom() + 26.f < 712.f) {
+        const std::string name = m_chrome.fit(sf, m_catalog.at(m_selected).app.title, layout::kLibTile + 60.f);
+        const float w = sf.measure(name).x;
+        m_chrome.textMid(ren, sf, name, fr.x + (fr.width - w) * 0.5f, fr.bottom() + 16.f, white);
+    }
+}
+
+} // namespace cards

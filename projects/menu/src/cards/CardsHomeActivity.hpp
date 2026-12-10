@@ -72,6 +72,13 @@ private:
 #endif
     void moveSelection(int delta);
     void activateSelected();
+    // Game library (OmniLaunch-Mod): full-screen grid of every game, opened
+    // from the tile at the end of the recent games row.
+    void openLibrary();
+    void closeLibrary();
+    void handleLibraryInput();
+    void drawLibrary(nxui::Renderer& ren);
+    bool libraryCellRect(int index, nxui::Rect& out) const;
     void launchTitle(const CardEntry& entry);
     void startLaunch(std::uint64_t titleId, AccountUid uid);
     void startLaunchHomebrew(const std::string& path);
@@ -302,6 +309,9 @@ private:
     int m_pageDir = 1;
     // Move mode (E2).
     bool m_moving = false;
+    bool m_libraryOpen = false;
+    float m_libraryIn = 0.f;     // open animation 0..1
+    float m_libraryScroll = 0.f; // first visible row (smoothed)
     bool m_playtimeSortDeferred = false;
     int m_moveFrom = -1;
     std::vector<std::uint64_t> m_moveBackup;
@@ -519,6 +529,10 @@ private:
     void armEarlyLeaveCapture();
     // Return-to-HOME animation progress (0..1) and its one-shot sound.
     float m_returnAnimT = 1.f;
+    bool m_returnAnimStarted = true;
+    int m_returnFrames = 0;
+    float m_returnWait = 0.f;
+    std::uint64_t m_splashBgId = 0;
     bool m_returnSfxPending = false;
     std::function<void()> m_leaveCaptureAfter;
     std::uint64_t m_leavePreviewSuspendedTitleId = 0;

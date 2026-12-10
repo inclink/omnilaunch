@@ -64,6 +64,13 @@ public:
     bool pollPageFiles(nxui::ThreadPool& pool, const AppConfig& config);
     void noteInstalled(std::uint64_t titleId);
     int page() const { return m_page; }
+    /// Games page as the full library (true) or the PS5 row of recent games
+    /// ending in the Library tile (false, the default). Takes effect on the
+    /// next setPage/rebuild. (OmniLaunch-Mod)
+    void setLibraryMode(bool on) { m_libraryMode = on; }
+    bool libraryMode() const { return m_libraryMode; }
+    /// Games in the library (all of them), known after the last Games build.
+    int libraryTotal() const { return m_libraryTotal; }
     /// Rebuilds the current page (after a rename or a move to/from Media).
     void rebuild(const AppConfig& config) { setPage(m_page, config); }
     /// Where the Nintendo page finds its tile icons.
@@ -111,6 +118,8 @@ private:
     static void decodeCardIcon(IconStreamer::DecodedIcon& out, std::uint64_t titleId, const std::string& iconFile,
                                const std::string& hbPath);
 
+    bool m_libraryMode = false;
+    int m_libraryTotal = 0;
     std::vector<AppEntry> m_all;        // every installed title, loader order
     std::vector<CardEntry> m_entries;   // the current page
     std::vector<PendingIcon> m_pending;

@@ -27,6 +27,11 @@ public:
     const nxui::Texture* cover(std::uint64_t titleId) const;
     /// Wide background (hero, else the cover), or nullptr.
     const nxui::Texture* background(std::uint64_t titleId) const;
+    /// Tiny soft copy of the background (OmniLaunch-Mod): stretched over the
+    /// screen it reads as a blur behind art that does not fill it. nullptr if none.
+    const nxui::Texture* backgroundBlur(std::uint64_t titleId) const;
+    /// True once the background has either loaded or is known to be absent.
+    bool backgroundSettled(std::uint64_t titleId) const;
     /// Seconds since the title's cover/background became visible (fade-in).
     float coverAge(std::uint64_t titleId, float now) const;
     float backgroundAge(std::uint64_t titleId, float now) const;
@@ -68,6 +73,7 @@ public:
 private:
     struct Slot {
         std::unique_ptr<nxui::Texture> tex;
+        std::unique_ptr<nxui::Texture> blur; // backgrounds only
         float shownAt = 0.f;
         float usedAt = 0.f;
         bool requested = false;
@@ -79,6 +85,7 @@ private:
         std::uint64_t titleId = 0;
         int kind = 0; // 0 cover, 1 background, 2 logo
         std::shared_ptr<nxui::DecodedImage> image;
+        std::shared_ptr<nxui::DecodedImage> blur; // backgrounds only
         std::shared_ptr<SnapItem> snap;
         std::shared_ptr<std::atomic<bool>> cancelled;
         std::future<void> future;

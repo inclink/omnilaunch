@@ -1947,7 +1947,10 @@
     "music_empty": "Aún no hay canciones. Descarga algunas en la Tienda de temas.",
     "art_sgdb_file_missing": "No hay una clave válida en config/OmniLaunch/steamgriddb.txt",
     "now_playing": "Jugando ahora",
-    "launch_ps5": "Estilo PS5"
+    "launch_ps5": "Estilo PS5",
+    "library": "Biblioteca de juegos",
+    "library_games": "juegos",
+    "library_empty": "No hay juegos instalados"
   },
   "news": {
     "empty_title": "Sin noticias",

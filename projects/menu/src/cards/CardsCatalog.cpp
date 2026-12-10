@@ -177,11 +177,24 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             m_entries.push_back(std::move(c));
         }
 #endif
+        // Homebrew installed as a title (NSP forwarders) lives here too, not
+        // among the games. It still launches as an application.
+        for (const auto& a : m_all) {
+            if (!pg::isForwarderId(a.titleId) || config.cards.isMedia(a.titleId))
+                continue;
+            CardEntry c;
+            c.app = a;
+            c.app.title = config.customTitle(a.titleId, a.title);
+            adopt(c);
+            m_entries.push_back(std::move(c));
+        }
     } else {
         const bool media = page == pg::Prefs::kMedia;
         for (const auto& a : m_all) {
             if (config.cards.isMedia(a.titleId) != media)
                 continue;
+            if (!media && pg::isForwarderId(a.titleId))
+                continue; // forwarders are on the Homebrew page
             CardEntry c;
             c.app = a;
             c.app.title = config.customTitle(a.titleId, a.title);
@@ -216,6 +229,23 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             };
             fetchCard(m_files.browser, home::kBrowserNro, home::kBrowserUrl,
                       i18n.tr("cards.tile_browser", "Browser"));
+        }
+        if (page == pg::Prefs::kGames) {
+            m_libraryTotal = static_cast<int>(m_entries.size());
+            if (!m_libraryMode && !m_entries.empty()) {
+                // PS5 HOME: the most recently played games, then "Game library".
+                sort(config); // recent first in this mode
+                if (static_cast<int>(m_entries.size()) > pg::kRecentGames)
+                    m_entries.erase(m_entries.begin() + pg::kRecentGames, m_entries.end());
+                auto& i18n = nxui::I18n::instance();
+                CardEntry lib;
+                lib.system = true;
+                lib.app.titleId = pg::libraryId();
+                lib.app.title = i18n.tr("cards.library", "Game library");
+                lib.app.kind = GridEntryKind::Application;
+                lib.app.userRequired = false;
+                m_entries.push_back(std::move(lib));
+            }
         }
         sort(config);
     }
@@ -276,6 +306,17 @@ void CardsCatalog::sort(const AppConfig& config) {
             return lowered(a.app.title) < lowered(b.app.title);
         });
         byHand();
+        return;
+    }
+    if (m_page == pg::Prefs::kGames && !m_libraryMode) {
+        // The HOME row is always "recently played"; the sort setting applies
+        // to the Game library. The Library tile stays last.
+        std::stable_sort(m_entries.begin(), m_entries.end(), [&config](const CardEntry& a, const CardEntry& b) {
+            const bool la = a.app.titleId == pg::libraryId(), lb = b.app.titleId == pg::libraryId();
+            if (la != lb)
+                return lb;
+            return config.lastOpenedAt(a.app.titleId) > config.lastOpenedAt(b.app.titleId);
+        });
         return;
     }
     // Ties keep last-opened order, so "most played" with no figures yet and

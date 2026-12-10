@@ -85,42 +85,34 @@ void CardsChrome::drawCover(nxui::Renderer& r, const nxui::Texture* tex, const n
 }
 
 void CardsChrome::drawArt(nxui::Renderer& r, const nxui::Texture* tex, float alpha, float zoom, float panX,
-                          float panY) {
+                          float panY, const nxui::Texture* blur) {
     if (!tex || !tex->valid() || alpha <= 0.f)
         return;
     const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
     const float aspect = static_cast<float>(tex->width()) / static_cast<float>(tex->height());
-    // Close enough to 16:9 (1.78): fill the screen as before.
-    if (aspect >= 1.5f && aspect <= 2.1f) {
+    // Landscape art of any width (16:9 key art, 3:1 SteamGridDB heroes): fill
+    // the whole screen, cropping the sides, like the PS5 and the Steam library
+    // do. Heroes are composed for that crop. (OmniLaunch-Mod)
+    if (aspect >= 1.3f) {
         drawCover(r, tex, screen, 0.f, kWhite.withAlpha(alpha), zoom, panX, panY);
         return;
     }
-    // Backdrop: the same art cropped to fill, kept dark so its softness and
-    // crop do not show.
-    drawCover(r, tex, screen, 0.f, nxui::Color(0.30f, 0.30f, 0.32f, alpha), 1.f, 0.f, 0.f);
-    const nxui::Color shade{0.02f, 0.03f, 0.06f, 1.f};
-    if (aspect > 2.1f) {
-        // Wide hero (e.g. SteamGridDB 1920x620): full width at the top, sharp,
-        // fading into the backdrop below.
-        const float w = 1280.f * zoom;
-        const float h = w / aspect;
-        const nxui::Rect dst{(1280.f - w) * 0.5f, 0.f, w, h};
-        r.drawTexture(tex, dst, kWhite.withAlpha(alpha));
-        const float fade = h * 0.40f;
-        r.drawGradientRect({0.f, dst.bottom() - fade, 1280.f, fade + 1.f}, shade.withAlpha(0.f),
-                           shade.withAlpha(0.70f * alpha));
-        return;
-    }
-    // Portrait or square (e.g. a 600x900 cover): full height on the right,
-    // fading into the backdrop on its left edge.
+    // Portrait or square (e.g. a 600x900 cover): a blurred, dimmed copy fills
+    // the screen and the art itself sits whole and sharp on the right.
+    if (blur && blur->valid())
+        drawCover(r, blur, screen, 0.f, nxui::Color(0.62f, 0.62f, 0.66f, alpha), zoom, 0.f, 0.f);
+    else
+        drawCover(r, tex, screen, 0.f, nxui::Color(0.22f, 0.22f, 0.25f, alpha), 1.f, 0.f, 0.f);
     const float h = 720.f * zoom;
     const float w = h * aspect;
     const nxui::Rect dst{1280.f - w, (720.f - h) * 0.5f, w, h};
     r.drawTexture(tex, dst, kWhite.withAlpha(alpha));
+    // Soft left edge so the sharp art melts into the blur.
     constexpr int kStrips = 24;
-    const float fadeW = std::min(220.f, w * 0.45f);
+    const float fadeW = std::min(160.f, w * 0.35f);
+    const nxui::Color shade{0.05f, 0.06f, 0.09f, 1.f};
     for (int i = 0; i < kStrips; ++i) {
-        const float a = 0.70f * alpha * (1.f - static_cast<float>(i) / kStrips);
+        const float a = 0.55f * alpha * (1.f - static_cast<float>(i) / kStrips);
         r.drawRect({dst.x + fadeW * i / kStrips, dst.y, fadeW / kStrips + 1.f, dst.height}, shade.withAlpha(a));
     }
 }
@@ -209,7 +201,8 @@ void CardsChrome::glassCircle(nxui::Renderer& r, float cx, float cy, float d, bo
 }
 
 void CardsChrome::drawBackground(nxui::Renderer& r, const nxui::Texture* current, float currentAlpha,
-                                 const nxui::Texture* previous, float time, int hazePercent, bool bgMotion) {
+                                 const nxui::Texture* previous, float time, int hazePercent, bool bgMotion,
+                                 const nxui::Texture* currentBlur, const nxui::Texture* previousBlur) {
     const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
     r.drawGradientRect(screen, {0.36f, 0.41f, 0.55f, 1.f}, {0.22f, 0.25f, 0.34f, 1.f});
     // A very slight zoom only when motion is on: any zoom enlarges the art and
@@ -218,9 +211,9 @@ void CardsChrome::drawBackground(nxui::Renderer& r, const nxui::Texture* current
     const float panX = bgMotion ? 0.25f * std::sin(time * 0.07f) : 0.f;
     const float panY = bgMotion ? 0.2f * std::cos(time * 0.05f) : 0.f;
     if (previous && currentAlpha < 1.f)
-        drawArt(r, previous, 1.f, zoom, panX * 0.1f, panY * 0.1f);
+        drawArt(r, previous, 1.f, zoom, panX * 0.1f, panY * 0.1f, previousBlur);
     if (current)
-        drawArt(r, current, currentAlpha, zoom, panX * 0.1f, panY * 0.1f);
+        drawArt(r, current, currentAlpha, zoom, panX * 0.1f, panY * 0.1f, currentBlur);
     // Haze (0..80 %): softened to 40 % of the setting so the art reads
     // clearly (PS5 look). Legibility comes from the scrims instead: a dark band
     // behind the top bar and a deep fade over the lower part of the screen,
@@ -281,13 +274,6 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
     textMid(r, m_pill, battery, x, y, kWhite.withAlpha(0.88f));
 
     topIcon(kBellX, "bell", on(TopButton::Bell), kTopIcon);
-    topIcon(kMusicX, "music", on(TopButton::Music), kTopIcon);
-    if (st.musicPlaying) {
-        for (int i = 0; i < 3; ++i) {
-            const float hgt = 2.f + 4.f * (0.5f + 0.5f * std::sin(time * (5.f + i * 1.7f) + i));
-            r.drawRect({kMusicX - 6.f + i * 5.f, y + 21.f - hgt, 3.f, hgt}, kWhite.withAlpha(0.85f));
-        }
-    }
     topIcon(kPowerX, "power", on(TopButton::Power), kTopIcon);
     topIcon(kGearX, "gear", on(TopButton::Settings), kTopIcon + 2.f);
 }

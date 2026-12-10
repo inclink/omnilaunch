@@ -22,8 +22,9 @@ inline constexpr float kTopIcon = 26.f;   // icon glyph size
 inline constexpr float kTabsX = 60.f;     // first page tab
 // Top bar icon centres. Order left to right must follow TopButton:
 // Menu, Sort, [User pill], Bell, Music, Power, Settings.
-inline constexpr float kMenuX = 724.f, kSortX = 772.f, kPillRight = 1064.f;
-inline constexpr float kBellX = 1094.f, kMusicX = 1140.f, kPowerX = 1186.f, kGearX = 1232.f;
+inline constexpr float kMenuX = 770.f, kSortX = 818.f, kPillRight = 1110.f;
+// Music has no top icon any more (OmniLaunch-Mod): the player lives in the "..." menu.
+inline constexpr float kBellX = 1140.f, kMusicX = -1000.f, kPowerX = 1186.f, kGearX = 1232.f;
 
 // ── Tile row ───────────────────────────────────────────────────────────────
 inline constexpr float kRowX = 60.f;      // left edge of the focused tile
@@ -53,5 +54,12 @@ inline const nxui::Rect kPanel{40.f, 300.f, 720.f, 290.f};
 /// Returns false when the card is off screen. `chosen` is 1 for the focused
 /// card and falls to 0 one card away.
 bool cardRect(int index, float scroll, nxui::Rect& out, float& chosen);
+
+// Game library grid (OmniLaunch-Mod).
+inline constexpr int kLibCols = 6;
+inline constexpr int kLibRowsVisible = 3;
+inline constexpr float kLibTile = 150.f, kLibGap = 26.f, kLibPitchY = 186.f;
+inline constexpr float kLibX = (1280.f - (kLibCols * kLibTile + (kLibCols - 1) * kLibGap)) * 0.5f;
+inline constexpr float kLibTop = 168.f;
 
 } // namespace cards::layout

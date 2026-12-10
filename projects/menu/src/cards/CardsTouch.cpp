@@ -21,7 +21,6 @@ Result hitTest(float x, float y, const Context& ctx) {
         if (inCircle(x, y, L::kSortX, cy, 24.f)) return {Act::TopButton, kSort};
         if (ctx.userHit.contains(x, y)) return {Act::TopButton, kUser};
         if (inCircle(x, y, L::kBellX, cy, 24.f)) return {Act::TopButton, kBell};
-        if (inCircle(x, y, L::kMusicX, cy, 24.f)) return {Act::TopButton, kMusic};
         if (inCircle(x, y, L::kPowerX, cy, 24.f)) return {Act::TopButton, kPower};
         if (inCircle(x, y, L::kGearX, cy, 24.f)) return {Act::TopButton, kSettings};
         return none;

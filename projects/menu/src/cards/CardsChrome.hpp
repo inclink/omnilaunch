@@ -42,18 +42,18 @@ public:
     nxui::Font& smallFont() { return m_small; }
     nxui::Font& iconFont() { return m_glyphs; }
 
-    /// Full-screen game art that respects the image's shape (OmniLaunch-Mod):
-    /// 16:9 art fills the screen; very wide heroes and portrait covers are
-    /// shown whole and sharp over a dark copy of themselves, instead of being
-    /// cropped and blown up.
+    /// Full-screen game art (OmniLaunch-Mod): landscape art fills the screen
+    /// (sides cropped); portrait/square art is shown whole on the right over a
+    /// blurred copy of itself (`blur`, from CardsArt::backgroundBlur).
     static void drawArt(nxui::Renderer& r, const nxui::Texture* tex, float alpha, float zoom = 1.f,
-                        float panX = 0.f, float panY = 0.f);
+                        float panX = 0.f, float panY = 0.f, const nxui::Texture* blur = nullptr);
     /// Art fill (crop to cover), as upstream drawCover.
     static void drawCover(nxui::Renderer& r, const nxui::Texture* tex, const nxui::Rect& dst, float radius,
                           const nxui::Color& tint, float zoom = 1.f, float panX = 0.f, float panY = 0.f);
 
     void drawBackground(nxui::Renderer& r, const nxui::Texture* current, float currentAlpha,
-                        const nxui::Texture* previous, float time, int hazePercent = 45, bool bgMotion = true);
+                        const nxui::Texture* previous, float time, int hazePercent = 45, bool bgMotion = true,
+                        const nxui::Texture* currentBlur = nullptr, const nxui::Texture* previousBlur = nullptr);
     void drawTopBar(nxui::Renderer& r, const StatusSnapshot& status, TopButton focused, bool topZone, float time);
     /// Pill hit areas from the last drawTopBar (empty when not drawn), for touch.
     const nxui::Rect& userHit() const { return m_userHit; }

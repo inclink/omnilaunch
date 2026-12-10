@@ -118,7 +118,9 @@ bool CardsHomeActivity::presentInitialFrame(nxui::Renderer& ren) {
                                             1280.f * kStartScale, 720.f * kStartScale});
         ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, 0.85f));
         m_returnAnimT = 0.f;
-        m_returnSfxPending = true;
+        m_returnAnimStarted = false;
+        m_returnFrames = 0;
+        m_returnWait = 0.f;
         m_leaveSplashDrawn = true;
         m_leaveSplashPhase = LeaveSplashPhase::Hold;
         m_leaveSplashHoldRemaining = kLeaveSplashHoldDur;
@@ -245,14 +247,33 @@ bool CardsHomeActivity::saveLeaveFrame(nxui::Renderer& ren) {
 }
 
 void CardsHomeActivity::updateLeaveSplashHandoff(float dt) {
+    if (m_leaveSplashPhase == LeaveSplashPhase::Hold && m_returnAnimT < 1.f) {
+        // OmniLaunch-Mod: the return animation waits, on its still first frame,
+        // until the live HOME is ready underneath (focused background decoded),
+        // so it never stops half way or reveals a HOME without its background.
+        // The first frames after process start carry huge dt values: skip them.
+        ++m_returnFrames;
+        m_returnWait += std::min(dt, 0.1f);
+        const auto& plainTitles = m_core.config().cards.plainBackgroundTitles;
+        const bool plain = std::find(plainTitles.begin(), plainTitles.end(), m_bgId) != plainTitles.end();
+        const bool wall = m_wallTex && m_wallTex->valid();
+        const bool liveReady = !m_catalog.loading() && m_catalog.count() > 0 && m_bgId != 0 &&
+                               (wall || plain || pages::isSystemId(m_bgId) || m_art.backgroundSettled(m_bgId));
+        if (!m_returnAnimStarted && m_returnFrames >= 3 && (liveReady || m_returnWait >= 0.9f)) {
+            m_returnAnimStarted = true;
+            m_returnSfxPending = true;
+        }
+        if (!m_returnAnimStarted)
+            return;
+    }
     if (m_returnSfxPending) {
         m_returnSfxPending = false;
         m_audio.playSfx(Sfx::HomeReturn);
     }
     if (m_returnAnimT < 1.f)
-        m_returnAnimT = std::min(1.f, m_returnAnimT + dt / 0.45f);
+        m_returnAnimT = std::min(1.f, m_returnAnimT + std::min(dt, 1.f / 30.f) / 0.42f);
     if (m_leaveSplashPhase == LeaveSplashPhase::Hold) {
-        m_leaveSplashHoldRemaining -= dt;
+        m_leaveSplashHoldRemaining -= std::min(dt, 1.f / 30.f);
         if (m_leaveSplashHoldRemaining <= 0.f && m_returnAnimT >= 1.f) {
             m_leaveSplashHoldRemaining = 0.f;
             m_leaveSplashPhase = LeaveSplashPhase::Fade;
@@ -524,8 +545,32 @@ bool CardsHomeActivity::onCreate() {
     m_lock.setFonts(&m_fontClock, &m_fontSmall);
     m_lock.setTheme(&m_lockTheme);
     m_lock.setUse12HourClock(m_core.config().clockUse12Hour);
-    // OmniLaunch-Mod: no lock screen or password. LockScreen still runs the
-    // sleep countdown and the low-power black screen.
+    // OmniLaunch-Mod: PS5-style lock screen on wake (no password): the focused
+    // or running game's art, a large clock, battery and "now playing".
+    m_lock.setBackdrop([this](nxui::Renderer& r, float alpha) {
+        const bool wall = m_wallTex && m_wallTex->valid();
+        if (wall) {
+            CardsChrome::drawArt(r, m_wallTex.get(), alpha);
+        } else if (const auto* bg = m_bgId ? m_art.background(m_bgId) : nullptr) {
+            CardsChrome::drawArt(r, bg, alpha, 1.f, 0.f, 0.f, m_art.backgroundBlur(m_bgId));
+        } else {
+            r.drawGradientRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.20f, 0.24f, 0.36f, alpha),
+                               nxui::Color(0.06f, 0.07f, 0.12f, alpha));
+        }
+    });
+    m_lock.setInfo([this]() {
+        LockScreen::Info info;
+        info.batteryPercent = m_status.batteryPercent;
+        info.charging = m_status.charging;
+#ifdef SWITCHU_MENU
+        const std::uint64_t running = runningCardId();
+        if (running != 0) {
+            const int idx = m_catalog.indexOf(running);
+            info.playingTitle = idx >= 0 ? m_catalog.at(idx).app.title : std::string();
+        }
+#endif
+        return info;
+    });
     m_lock.onSleepRequested([this]() {
         if (m_userSelect)
             m_userSelect->hide();
@@ -1197,6 +1242,8 @@ void CardsHomeActivity::onUpdate(float dt) {
                 m_musicSheet.handleInput(app().input(), m_core.audioServices(), m_core.config());
             } else if (m_newsSheet.isOpen()) {
                 m_newsSheet.handleInput(app().input(), dt, m_chrome, m_audio);
+            } else if (m_libraryOpen) {
+                handleLibraryInput();
             } else if (m_moving) {
                 handleMoveInput();
             } else {
@@ -1485,8 +1532,13 @@ void CardsHomeActivity::pumpPageSnapshot(int first, int last, int landFirst, int
 }
 
 void CardsHomeActivity::ensureVisibleIcons() {
-    const int first = static_cast<int>(std::floor(m_scroll)) - 1;
-    const int last = static_cast<int>(std::ceil(m_scroll)) + layout::kVisibleAhead;
+    int first = static_cast<int>(std::floor(m_scroll)) - 1;
+    int last = static_cast<int>(std::ceil(m_scroll)) + layout::kVisibleAhead;
+    if (m_libraryOpen) {
+        // Library grid: the rows on screen plus one row each side.
+        first = (static_cast<int>(std::floor(m_libraryScroll)) - 1) * layout::kLibCols;
+        last = (static_cast<int>(std::floor(m_libraryScroll)) + layout::kLibRowsVisible + 1) * layout::kLibCols - 1;
+    }
     // The landing window is decoded and saved too, on pages whose images all
     // stay resident anyway (no extra eviction pressure).
     int landFirst = -1, landLast = -1;
@@ -1628,7 +1680,7 @@ void CardsHomeActivity::ensureClockFont() {
     if (m_fontClock.valid())
         return;
     const std::string fontPath = std::string(kAssets) + "/fonts/DejaVuSans.ttf";
-    if (!m_fontClock.load(app().gpu(), app().renderer(), fontPath, 72))
+    if (!m_fontClock.load(app().gpu(), app().renderer(), fontPath, 120))
         DebugLog::log("[cards] clock font load failed");
 }
 
@@ -1888,12 +1940,15 @@ void CardsHomeActivity::handleInput() {
         constexpr int kTopCount = static_cast<int>(TopButton::Count);
         const bool l = in.isDown(B::DLeft) || (in.isDown(B::LStickL) || in.isDown(B::RStickL));
         const bool r = in.isDown(B::DRight) || (in.isDown(B::LStickR) || in.isDown(B::RStickR));
+        constexpr int kMusicSlot = static_cast<int>(TopButton::Music); // no top icon (OmniLaunch-Mod)
         if (l && m_topIndex > 0) {
             --m_topIndex;
+            if (m_topIndex == kMusicSlot) --m_topIndex;
             m_audio.playSfx(Sfx::Navigate);
         }
         if (r && m_topIndex < kTopCount - 1) {
             ++m_topIndex;
+            if (m_topIndex == kMusicSlot) ++m_topIndex;
             m_audio.playSfx(Sfx::Navigate);
         }
         if (in.isDown(B::DDown) || (in.isDown(B::LStickD) || in.isDown(B::RStickD)) || in.isDown(B::B)) {
@@ -1985,6 +2040,10 @@ void CardsHomeActivity::handleInput() {
 void CardsHomeActivity::activateSelected() {
     if (m_selected < 0 || m_selected >= m_catalog.count())
         return;
+    if (m_catalog.at(m_selected).app.titleId == pages::libraryId()) {
+        openLibrary();
+        return;
+    }
     if (m_catalog.at(m_selected).system) {
         openSystemTile(m_catalog.at(m_selected).app.titleId);
         return;
@@ -2299,10 +2358,16 @@ void CardsHomeActivity::pollDaemonNotifications() {
         case switchu::smi::MenuMessage::SleepSequence:
             m_touch.cancel();
             m_touchPageIds.clear();
+            // Lock on the way under (OmniLaunch-Mod: always, PS5 style); WakeUp
+            // locks too in case Horizon suspended the applet first.
+            ensureClockFont();
+            m_lock.lockNow();
             break;
         case switchu::smi::MenuMessage::WakeUp:
             m_touch.cancel();
             m_touchPageIds.clear();
+            ensureClockFont();
+            m_lock.lockNow();
             // A lock taken by hand still shows itself on wake.
             if (m_lock.isLocked())
                 m_lock.showAfterSystemWake();
@@ -2421,7 +2486,24 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
                         {0.f, 0.f, 0.f, shadow}, layout::kCardRadius + 2.f);
 
     const bool hasIcon = entry.icon && entry.icon->valid();
-    if (hasIcon && !entry.system && !entry.needsDownload) {
+    if (id == pages::libraryId()) {
+        // "Game library" tile (OmniLaunch-Mod): glass with a 3x3 grid glyph.
+        ren.drawRoundedRect(card, {0.20f, 0.23f, 0.31f, 0.88f}, layout::kCardRadius);
+        ren.drawRoundedRectOutline(card, {1.f, 1.f, 1.f, 0.16f}, layout::kCardRadius, 1.f);
+        const float cell = card.width * 0.13f, gap = card.width * 0.05f;
+        const float gx = card.x + (card.width - (cell * 3.f + gap * 2.f)) * 0.5f;
+        const float gy = card.y + card.height * 0.22f;
+        for (int r = 0; r < 3; ++r)
+            for (int c = 0; c < 3; ++c)
+                ren.drawRoundedRect({gx + c * (cell + gap), gy + r * (cell + gap), cell, cell},
+                                    {1.f, 1.f, 1.f, 0.9f}, cell * 0.25f);
+        auto& f = m_chrome.smallFont();
+        const std::string name = m_chrome.fit(f, entry.app.title, card.width - 12.f);
+        const float w = f.measure(name).x;
+        const float scale = std::min(1.f, card.width / 150.f);
+        m_chrome.textMid(ren, f, name, card.x + (card.width - w) * 0.5f, card.bottom() - card.height * 0.16f,
+                         CardsChrome::kWhite.withAlpha(0.6f + 0.4f * scale));
+    } else if (hasIcon && !entry.system && !entry.needsDownload) {
         ren.drawTextureRounded(entry.icon.get(), card, layout::kCardRadius, CardsChrome::kWhite);
     } else {
         ren.drawRoundedRect(card, {0.20f, 0.23f, 0.31f, 0.88f}, layout::kCardRadius);
@@ -2631,51 +2713,33 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
 
 void CardsHomeActivity::drawLaunch(nxui::Renderer& ren) {
     const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
+    const int style = m_core.config().cardsLaunchStyle;
     if (m_launching && !m_leaving) {
-        // Between the animation and the hand-off: stay black (no menu flash).
-        ren.drawRect(screen, nxui::Color(0.f, 0.f, 0.f, 1.f));
+        // Between the animation and the hand-off (OmniLaunch-Mod): keep the
+        // game's art on screen, as it ended, until the system takes over.
+        ren.drawRect(screen, nxui::Color(0.02f, 0.03f, 0.06f, 1.f));
+        if (m_leaveIsResume || style != 1) {
+            if (const auto* bg = m_art.background(m_leaveTitleId))
+                CardsChrome::drawArt(ren, bg, 1.f, 1.06f, 0.f, 0.f, m_art.backgroundBlur(m_leaveTitleId));
+        } else {
+            ren.drawRect(screen, nxui::Color(0.f, 0.f, 0.f, 1.f));
+        }
         return;
     }
     if (!m_leaving)
         return;
     const float t = std::clamp(m_leaveT, 0.f, 1.f);
-    const int style = m_core.config().cardsLaunchStyle;
 
     if (m_leaveIsResume || style != 1) {
         // PS5-style launch / resume (OmniLaunch-Mod): the game's art rises over
-        // the menu and slowly pushes in, its logo (or title) settles in the
-        // centre, then everything fades to black for the hand-off.
+        // the menu and slowly pushes in, and stays there for the hand-off.
+        // Just the art: no logo or title on top of it.
         const bool resume = m_leaveIsResume;
         const float artIn = nxui::Easing::outQuad(std::clamp((t - 0.03f) / (resume ? 0.45f : 0.35f), 0.f, 1.f));
         const float push = nxui::Easing::inOutCubic(t);
         ren.drawRect(screen, nxui::Color(0.02f, 0.03f, 0.06f, artIn));
         if (const auto* bg = m_art.background(m_leaveTitleId))
-            CardsChrome::drawArt(ren, bg, artIn, 1.f + 0.06f * push);
-        ren.drawRect(screen, nxui::Color(0.f, 0.f, 0.f, 0.25f * artIn));
-
-        const float logoIn = nxui::Easing::outCubic(std::clamp((t - 0.12f) / 0.38f, 0.f, 1.f));
-        if (logoIn > 0.f) {
-            const float scale = 0.94f + 0.06f * logoIn;
-            const nxui::Color white = CardsChrome::kWhite.withAlpha(logoIn);
-            if (const auto* logo = m_art.logo(m_leaveTitleId)) {
-                const float fit = std::min(560.f / logo->width(), 200.f / logo->height()) * scale;
-                const float w = logo->width() * fit, h = logo->height() * fit;
-                ren.drawTexture(logo, {640.f - w * 0.5f, 360.f - h * 0.5f, w, h}, white);
-            } else {
-                const int idx = m_catalog.indexOf(m_leaveTitleId);
-                const std::string title = idx >= 0 ? m_catalog.at(idx).app.title : std::string();
-                if (!title.empty()) {
-                    auto& tf = m_chrome.titleFont();
-                    const float big = 1.5f * scale;
-                    const std::string line = m_chrome.fit(tf, title, 1000.f / big);
-                    const nxui::Vec2 sz = tf.measure(line);
-                    ren.drawText(line, {640.f - sz.x * big * 0.5f, 360.f - sz.y * big * 0.5f}, &tf, white, big);
-                }
-            }
-        }
-        const float black = nxui::Easing::inQuad(std::clamp((t - (resume ? 0.55f : 0.62f)) / 0.38f, 0.f, 1.f));
-        if (black > 0.f)
-            ren.drawRect(screen, nxui::Color(0.f, 0.f, 0.f, black));
+            CardsChrome::drawArt(ren, bg, artIn, 1.f + 0.06f * push, 0.f, 0.f, m_art.backgroundBlur(m_leaveTitleId));
         return;
     }
 
@@ -2743,12 +2807,19 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     const bool plain = std::find(plainTitles.begin(), plainTitles.end(), m_bgId) != plainTitles.end();
     const bool wall = m_wallTex && m_wallTex->valid();
     const nxui::Texture* bg = wall ? m_wallTex.get() : !plain && m_bgId ? m_art.background(m_bgId) : nullptr;
-    const float bgIn = wall ? 1.f : bg ? std::min(1.f, m_art.backgroundAge(m_bgId, m_time) / 0.6f) : 0.f;
+    // A background that was already up under the return splash stays fully in
+    // after it (no second fade-in = no "refresh" flash). (OmniLaunch-Mod)
+    if (bg && leaveSplashActive())
+        m_splashBgId = m_bgId;
+    const float bgIn = wall ? 1.f : bg ? (m_bgId == m_splashBgId ? 1.f : std::min(1.f, m_art.backgroundAge(m_bgId, m_time) / 0.6f)) : 0.f;
     const nxui::Texture* prev = !wall && !plain && m_bgPrevId ? m_art.background(m_bgPrevId) : nullptr;
     m_chrome.drawBackground(ren, bg, bgIn, prev, m_time, m_core.config().cards.haze,
-                            m_core.config().cards.bgMotion);
+                            m_core.config().cards.bgMotion,
+                            (!wall && bg) ? m_art.backgroundBlur(m_bgId) : nullptr,
+                            prev ? m_art.backgroundBlur(m_bgPrevId) : nullptr);
 
-    m_chrome.drawTopBar(ren, m_status, static_cast<TopButton>(m_topIndex), m_topZone, m_time);
+    if (!m_libraryOpen)
+        m_chrome.drawTopBar(ren, m_status, static_cast<TopButton>(m_topIndex), m_topZone, m_time);
     auto& tr = nxui::I18n::instance();
     const std::string pageLabel = m_page == AppConfig::CardsPrefs::kGames ? tr.tr("cards.page_games", "Games")
         : m_page == AppConfig::CardsPrefs::kHomebrew ? tr.tr("cards.page_homebrew", "Homebrew")
@@ -2759,7 +2830,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     const bool zoomLeaving = m_leaving && m_core.config().cardsLaunchStyle == 1;
     // Page change (E1): the new row slides in from the side it came from.
     const float slide = (1.f - m_pageIn) * (1.f - m_pageIn) * 160.f * static_cast<float>(m_pageDir);
-    for (int i = 0; i < m_catalog.count(); ++i) {
+    for (int i = 0; i < m_catalog.count() && !m_libraryOpen; ++i) {
         if (i == m_selected)
             continue;
         if (zoomLeaving && i == m_leaveIndex)
@@ -2771,7 +2842,9 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
             drawCard(ren, i, r, chosen);
         }
     }
-    if (m_selected >= 0 && m_selected < m_catalog.count()) {
+    if (m_libraryOpen) {
+        drawLibrary(ren);
+    } else if (m_selected >= 0 && m_selected < m_catalog.count()) {
         if (!(zoomLeaving && m_selected == m_leaveIndex)) {
             nxui::Rect r;
             float chosen = 0.f;
@@ -2786,9 +2859,11 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
             }
         }
     }
-    if (!m_moving)
-        drawHintChips(ren, pageLabel);
-    drawPanel(ren);
+    if (!m_libraryOpen) {
+        if (!m_moving)
+            drawHintChips(ren, pageLabel);
+        drawPanel(ren);
+    }
     drawLaunch(ren);
 
     const std::string banner = m_time < m_toastUntil ? m_toast : std::string();

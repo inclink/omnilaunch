@@ -67,7 +67,8 @@ enum class SystemTile : int {
     SwitchOnline,
     Friends,
     News,
-    Browser // retired tile id (BrowseNX is a Media card now); kept for saved orders
+    Browser, // retired tile id (BrowseNX is a Media card now); kept for saved orders
+    Library  // OmniLaunch-Mod: "Game library" tile at the end of the recent games row
 };
 /// Media page app fetched on first use (as CardsNX).
 inline constexpr const char* kTikTokNro = "sdmc:/switch/TikTok/TikTok.nro";
@@ -75,5 +76,12 @@ inline constexpr const char* kTikTokUrl =
     "https://github.com/ad3333m/tiktok-nx/releases/download/latest/TikTok.nro";
 inline std::uint64_t systemId(SystemTile t) { return kSystemIdBase | static_cast<std::uint64_t>(t); }
 inline SystemTile systemTileOf(std::uint64_t id) { return static_cast<SystemTile>(id & 0xFFu); }
+inline std::uint64_t libraryId() { return systemId(SystemTile::Library); }
+/// Installed title that is not a retail game: every Nintendo-issued
+/// application id starts with 0x01, NSP forwarders of homebrew use other
+/// ranges (usually 0x05). Those go to the Homebrew page. (OmniLaunch-Mod)
+inline bool isForwarderId(std::uint64_t id) { return (id >> 56) != 0x01; }
+/// Games shown on the HOME row before the Library tile (PS5 style).
+inline constexpr int kRecentGames = 12;
 
 } // namespace cards::pages

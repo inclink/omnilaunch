@@ -1972,7 +1972,10 @@
     "music_empty": "No songs yet. Download some in the Theme Shop.",
     "art_sgdb_file_missing": "No valid key in config/OmniLaunch/steamgriddb.txt",
     "now_playing": "Now playing",
-    "launch_ps5": "PS5 style"
+    "launch_ps5": "PS5 style",
+    "library": "Game library",
+    "library_games": "games",
+    "library_empty": "No games installed"
   },
   "news": {
     "empty_title": "No news",

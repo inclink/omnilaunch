@@ -28,6 +28,56 @@ bool isFile(const std::string& path) {
     return !path.empty() && stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
 }
 
+// Blur source (OmniLaunch-Mod): the art reduced to ~40 px on its long side by
+// box averaging, then softened with a few box passes. Drawn stretched over the
+// screen with linear filtering it looks like a strong gaussian blur, for
+// almost no memory and no shader.
+void makeBlur(const nxui::DecodedImage& src, nxui::DecodedImage& out) {
+    constexpr int kSide = 40;
+    if (!src.valid())
+        return;
+    const float k = static_cast<float>(kSide) / static_cast<float>(std::max(src.width, src.height));
+    const int w = std::max(2, static_cast<int>(src.width * k + 0.5f));
+    const int h = std::max(2, static_cast<int>(src.height * k + 0.5f));
+    std::vector<float> acc(static_cast<std::size_t>(w) * h * 4, 0.f);
+    std::vector<int> cnt(static_cast<std::size_t>(w) * h, 0);
+    for (int y = 0; y < src.height; ++y) {
+        const int ty = std::min(h - 1, y * h / src.height);
+        const std::uint8_t* row = src.rgba.data() + static_cast<std::size_t>(y) * src.width * 4;
+        for (int x = 0; x < src.width; ++x) {
+            const int tx = std::min(w - 1, x * w / src.width);
+            const std::size_t i = static_cast<std::size_t>(ty) * w + tx;
+            for (int c = 0; c < 4; ++c) acc[i * 4 + c] += row[x * 4 + c];
+            ++cnt[i];
+        }
+    }
+    for (std::size_t i = 0; i < cnt.size(); ++i)
+        for (int c = 0; c < 4; ++c)
+            acc[i * 4 + c] = cnt[i] ? acc[i * 4 + c] / cnt[i] : 0.f;
+    std::vector<float> tmp(acc.size());
+    for (int pass = 0; pass < 3; ++pass) {
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                for (int c = 0; c < 4; ++c) {
+                    float sum = 0.f; int n = 0;
+                    for (int dy = -1; dy <= 1; ++dy)
+                        for (int dx = -1; dx <= 1; ++dx) {
+                            const int xx = std::clamp(x + dx, 0, w - 1), yy = std::clamp(y + dy, 0, h - 1);
+                            sum += acc[(static_cast<std::size_t>(yy) * w + xx) * 4 + c]; ++n;
+                        }
+                    tmp[(static_cast<std::size_t>(y) * w + x) * 4 + c] = sum / n;
+                }
+        acc.swap(tmp);
+    }
+    out.width = w;
+    out.height = h;
+    out.rgba.resize(acc.size());
+    for (std::size_t i = 0; i < acc.size(); ++i)
+        out.rgba[i] = static_cast<std::uint8_t>(std::clamp(acc[i], 0.f, 255.f));
+    out.rgba.shrink_to_fit();
+    out.status = src.status;
+}
+
 } // namespace
 
 std::string CardsArt::coverPath(std::uint64_t titleId) {
@@ -83,6 +133,17 @@ const nxui::Texture* CardsArt::background(std::uint64_t titleId) const {
                                                                                     : nullptr;
 }
 
+const nxui::Texture* CardsArt::backgroundBlur(std::uint64_t titleId) const {
+    auto it = m_backgrounds.find(titleId);
+    return it != m_backgrounds.end() && it->second.blur && it->second.blur->valid() ? it->second.blur.get()
+                                                                                      : nullptr;
+}
+
+bool CardsArt::backgroundSettled(std::uint64_t titleId) const {
+    auto it = m_backgrounds.find(titleId);
+    return it != m_backgrounds.end() && (it->second.missing || (it->second.tex && it->second.tex->valid()));
+}
+
 float CardsArt::coverAge(std::uint64_t titleId, float now) const {
     auto it = m_covers.find(titleId);
     return it != m_covers.end() && it->second.tex ? now - it->second.shownAt : 0.f;
@@ -109,7 +170,10 @@ void CardsArt::request(nxui::ThreadPool& pool, std::uint64_t titleId, int kind) 
     job.cancelled = std::make_shared<std::atomic<bool>>(false);
     if (kind == 0)
         job.snap = std::make_shared<SnapItem>();
+    if (kind == 1)
+        job.blur = std::make_shared<nxui::DecodedImage>();
     auto image = job.image;
+    auto blur = job.blur;
     auto snap = job.snap;
     auto cancelled = job.cancelled;
     const auto contains = [titleId](const std::vector<std::uint64_t>& list) {
@@ -117,7 +181,7 @@ void CardsArt::request(nxui::ThreadPool& pool, std::uint64_t titleId, int kind) 
     };
     const bool coverBg = m_config && contains(m_config->cards.coverBackgroundTitles);
     try {
-        job.future = pool.submit([image, snap, cancelled, titleId, kind, coverBg]() {
+        job.future = pool.submit([image, blur, snap, cancelled, titleId, kind, coverBg]() {
             if (cancelled->load())
                 return;
             std::string path = kind == 2 ? SteamGridDbManager::validLogoPath(titleId)
@@ -127,6 +191,8 @@ void CardsArt::request(nxui::ThreadPool& pool, std::uint64_t titleId, int kind) 
                 return;
             *image = nxui::Texture::decodeFile(path, kind == 1 ? kBackgroundMaxSide : kCoverMaxSide);
             // Cover pixels for the page snapshot, reduced and made off the UI thread.
+            if (blur && image->valid() && !cancelled->load())
+                makeBlur(*image, *blur);
             if (snap && image->valid() && !cancelled->load())
                 *snap = makeSnapItem(titleId, 1, image->rgba.data(), image->width, image->height, kSnapCoverMaxSide);
         });
@@ -168,6 +234,11 @@ void CardsArt::pump(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::ThreadPool&
                     slot.shownAt = now; // replacing a snapshot cover: no second fade
                 slot.tex = std::move(tex);
                 slot.fresh = true;
+                if (it->blur && it->blur->valid()) {
+                    auto soft = std::make_unique<nxui::Texture>();
+                    if (soft->loadFromDecoded(gpu, ren, *it->blur))
+                        slot.blur = std::move(soft);
+                }
                 if (it->snap && it->snap->rgba)
                     slot.snap = it->snap;
             } else {

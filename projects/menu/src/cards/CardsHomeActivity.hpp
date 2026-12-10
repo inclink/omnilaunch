@@ -37,6 +37,7 @@
 #include <cstdint>
 #include <future>
 #include "core/HomeLed.hpp"
+#include "core/Rumble.hpp"
 #include <map>
 #include <memory>
 #include <mutex>
@@ -365,6 +366,8 @@ private:
     float m_usbWaitSince = -1.f;
     void pollUsbPrompt();
     void openLiveTv();
+    void confirmPowerAction(int sel);
+    void doPowerAction(int sel);
     bool atLastGame() const;
     void noteUse(std::uint64_t id);
     void goToLastGame();
@@ -374,7 +377,9 @@ private:
     std::uint64_t m_gameCardFocus = 0;           // a card just inserted, to focus
     bool m_gameCardsSeen = false;      // last cable type seen (USB prompt)
     bool m_sysclkAvailable = false;
-    homeled::Controller m_homeLed;    // HOME button light while Receive files listens
+    homeled::Controller m_homeLed;
+    rumble::Notifier m_rumble;        // soft taps on the controller for notices
+    void notifyBuzz();    // HOME button light while Receive files listens
     float m_receiveDoneAt = -100.f;   // files just arrived (the light flashes)
     void updateHomeLed();  // sys-clk answered when the quick settings opened   // the background "accept?" question is on screen
     bool m_returnToLibrary = false; // set by loadReturnState, used at the first catalog load

@@ -1328,6 +1328,9 @@ void CardsHomeActivity::onUpdate(float dt) {
     updateLock(dt);
     pollUsbPrompt();
     focusInsertedGameCard();
+    m_rumble.update(m_time);
+    CardsChrome::setChargeColorChoice(m_core.config().batteryChargeColor);
+    m_lock.setChargeColor(CardsChrome::chargeColor());
     switchu::menu::frame_probe::mark("cards-lock");
     m_sheet.update(dt);
     m_musicSheet.update(dt, m_core.audioServices());
@@ -3131,6 +3134,11 @@ void CardsHomeActivity::openPinOptions(int i) {
     focusManager().setFocus(m_userSelect.get());
 }
 
+void CardsHomeActivity::notifyBuzz() {
+    if (m_core.config().rumbleNotify && !m_lock.isLocked())
+        m_rumble.notify(m_time);
+}
+
 bool CardsHomeActivity::atLastGame() const {
     return !m_libraryOpen && m_page == AppConfig::CardsPrefs::kGames && m_selected == 0 && !m_topZone &&
            !m_panelZone;
@@ -3784,7 +3792,7 @@ void CardsHomeActivity::drawChargeAnim(nxui::Renderer& ren) {
     constexpr float kTotal = 2.6f;
     if (t < 0.f || t > kTotal || m_status.batteryPercent < 0)
         return;
-    const nxui::Color green{0.40f, 0.96f, 0.60f, 1.f};
+    const nxui::Color green = CardsChrome::chargeColor(); // soft green or white (setting)
     // On the lock screen the animation plays on the lock's own battery (it
     // is bigger and sits elsewhere); with the screen off, not at all.
     const bool onLock = m_lock.isLocked();
@@ -3912,7 +3920,7 @@ void CardsHomeActivity::drawChargeAnim(nxui::Renderer& ren) {
             const nxui::Rect pill{640.f - pw * 0.5f, y, pw, ph};
             ren.pushClipRect({0.f, 0.f, 1280.f, 714.f}); // it comes out of the port, not over it
             ren.drawRoundedRect(pill, nxui::Color(0.05f, 0.07f, 0.10f, 0.86f * a), ph * 0.5f);
-            ren.drawRoundedRectOutline(pill, green.withAlpha(0.55f * a), ph * 0.5f, 1.5f);
+            ren.drawRoundedRectOutline(pill, green.withAlpha(0.7f * a), ph * 0.5f, 2.6f);
             const float bx = pill.x + 22.f, by = pill.y + ph * 0.5f; // bolt
             ren.drawTriangle({bx + 3.f, by - 10.f}, {bx - 5.f, by + 2.f}, {bx + 1.f, by + 1.f}, green.withAlpha(a));
             ren.drawTriangle({bx - 1.f, by - 1.f}, {bx + 5.f, by - 2.f}, {bx - 3.f, by + 10.f}, green.withAlpha(a));

@@ -85,6 +85,7 @@ public:
     const nxui::Rect& batteryRect() const { return m_batteryRect; }
     /// While the charger animation fills the battery, the lock draws only its body.
     void setHideBatteryFill(bool hide) { m_hideBatteryFill = hide; }
+    void setChargeColor(const nxui::Color& c) { m_chargeColor = c; }
     /// True once the scrim is opaque enough that the scene behind it is not
     /// worth drawing. Kept separate from isLocked() so the fade still shows it.
     bool hidesScene() const {
@@ -165,6 +166,7 @@ private:
     float m_driftPhase = 0.f;
     mutable nxui::Rect m_batteryRect{};
     bool m_hideBatteryFill = false;
+    nxui::Color m_chargeColor{0.47f, 0.84f, 0.58f, 1.f};
 
     std::string m_timeStr;
     std::string m_dateStr;

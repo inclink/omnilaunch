@@ -574,9 +574,9 @@ constexpr float kExtW = 470.f, kExtH = 688.f, kExtTop = 16.f, kExtMargin = 16.f;
 constexpr float kExtStatusY = 60.f, kExtStatusH = 86.f;
 constexpr float kExtMiniY = 158.f, kExtRowH = 54.f;
 constexpr float kExtSlider0 = 220.f, kExtSliderH = 58.f, kExtSliderGap = 64.f;
-constexpr float kExtToggle0 = 414.f, kExtToggleH = 44.f, kExtToggleGap = 50.f;
-constexpr float kExtPerfY = 566.f, kExtPerfH = 50.f;
-constexpr float kExtPowerY = 626.f, kExtPowerH = 50.f;
+constexpr float kExtToggle0 = 414.f, kExtToggleH = 42.f, kExtToggleGap = 48.f;
+constexpr float kExtPerfY = 562.f, kExtPerfH = 48.f;
+constexpr float kExtPowerY = 618.f, kExtPowerH = 62.f;
 } // namespace
 
 nxui::Rect QuickSettingsOverlay::computePanelRect() const {
@@ -1276,8 +1276,8 @@ void QuickSettingsOverlay::renderExtended(nxui::Renderer& ren, const nxui::Rect&
         ren.drawRoundedRect(body, nxui::Color(1.f, 1.f, 1.f, 0.25f * alpha), 7.f);
         if (m_batteryPercent >= 0) {
             const float lvl = std::clamp(m_batteryPercent / 100.f, 0.f, 1.f);
-            const nxui::Color fill = m_batteryPercent <= 15 ? nxui::Color(1.f, 0.36f, 0.32f, alpha)
-                                   : m_batteryCharging ? nxui::Color(0.40f, 0.92f, 0.55f, alpha) : white;
+            const nxui::Color fill = m_batteryCharging ? m_chargeColor.withAlpha(alpha)
+                                   : m_batteryPercent <= 20 ? nxui::Color(1.f, 0.36f, 0.32f, alpha) : white;
             ren.pushClipRect({body.x, body.y, body.width * lvl, body.height});
             ren.drawRoundedRect(body, fill, 7.f);
             ren.popClipRect();
@@ -1290,7 +1290,7 @@ void QuickSettingsOverlay::renderExtended(nxui::Renderer& ren, const nxui::Rect&
         const std::string chg = m_batteryCharging ? i18n.tr("cards.charging", "Charging")
                                                   : i18n.tr("quicksettings.on_battery", "On battery");
         textMid(ellipsize(chg, kSmall, half - 30.f), st.x + 18.f, st.bottom() - 10.f,
-                m_batteryCharging ? nxui::Color(0.40f, 0.92f, 0.55f, alpha) : soft, kSmall * 0.95f);
+                m_batteryCharging ? m_chargeColor.withAlpha(alpha) : soft, kSmall * 0.95f);
     }
     ren.drawRect({st.x + half, st.y + 14.f, 1.f, st.height - 28.f}, nxui::Color(1.f, 1.f, 1.f, 0.12f * alpha));
     {
@@ -1403,31 +1403,51 @@ void QuickSettingsOverlay::renderExtended(nxui::Renderer& ren, const nxui::Rect&
         textMid(v, card.right() - 16.f - vw, card.y + card.height * 0.5f, white, kLabel);
     }
 
-    // Power: four even tiles, icon over a short label.
+    // Power: four even tiles, a round coloured badge with a drawn icon over
+    // a short label (OmniLaunch-Mod: drawn shapes, no font glyphs).
+    auto arc = [&](nxui::Vec2 c, float r, float a0, float a1, const nxui::Color& col, float th) {
+        const int seg = 18;
+        for (int k = 0; k < seg; ++k) {
+            const float t0 = a0 + (a1 - a0) * k / seg, t1 = a0 + (a1 - a0) * (k + 1) / seg;
+            ren.drawLine({c.x + std::cos(t0) * r, c.y + std::sin(t0) * r},
+                         {c.x + std::cos(t1) * r, c.y + std::sin(t1) * r}, col, th);
+        }
+    };
     auto powerTile = [&](PowerAction pa, const std::string& label, const nxui::Color& tint) {
         const nxui::Rect b = computePowerButtonRect(pa);
         const bool focused = m_selectedItem == ItemIndex::PowerActions && m_selectedPower == pa;
-        ren.drawRoundedRect(b, tint.withAlpha((focused ? 0.40f : 0.16f) * alpha), 14.f);
+        ren.drawRoundedRect(b, focused ? tint.withAlpha(0.28f * alpha) : cardBg, 16.f);
         if (focused)
-            ren.drawRoundedRectOutline(b, tint.withAlpha(alpha), 14.f, 1.6f);
-        const float icy = b.y + 17.f;
-        const float icx = b.x + b.width * 0.5f;
+            ren.drawRoundedRectOutline(b, tint.withAlpha(alpha), 16.f, 2.f);
+        const nxui::Vec2 ic{b.x + b.width * 0.5f, b.y + 22.f};
+        ren.drawCircle(ic, 15.f, tint.withAlpha((focused ? 1.f : 0.85f) * alpha), 28);
+        const nxui::Color ink{1.f, 1.f, 1.f, alpha};
+        constexpr float kPi = 3.14159265f;
         if (pa == PowerAction::Sleep) {
-            drawMoonIcon(ren, {icx, icy}, white, 0.85f);
-        } else if (pa == PowerAction::Hekate) {
-            textMid("H", icx - sf->measure("H").x * 0.45f, icy, white, 0.9f);
-        } else if (m_iconFont) {
-            const std::string g = utf8Codepoint(pa == PowerAction::Reboot ? 0xE08F : 0xE0B8);
-            const nxui::Vec2 m = m_iconFont->measure(g);
-            ren.drawText(g, {icx - m.x * 0.32f, icy - m.y * 0.32f}, m_iconFont, white, 0.64f);
+            drawMoonIcon(ren, {ic.x, ic.y}, ink, 0.8f);
+        } else if (pa == PowerAction::Reboot) {
+            // Circular arrow: an open ring with a head at its end.
+            arc(ic, 7.5f, -kPi * 0.35f, kPi * 1.45f, ink, 2.2f);
+            const float ea = -kPi * 0.35f;
+            const nxui::Vec2 e{ic.x + std::cos(ea) * 7.5f, ic.y + std::sin(ea) * 7.5f};
+            ren.drawTriangle({e.x - 1.f, e.y - 5.f}, {e.x + 5.f, e.y + 1.5f}, {e.x - 3.5f, e.y + 3.f}, ink);
+        } else if (pa == PowerAction::Shutdown) {
+            // The power symbol: a ring open at the top and a bar through it.
+            arc(ic, 7.5f, -kPi * 0.5f + 0.55f, kPi * 1.5f - 0.55f, ink, 2.2f);
+            ren.drawRoundedRect({ic.x - 1.2f, ic.y - 10.f, 2.4f, 10.f}, ink, 1.2f);
+        } else {
+            // Hekate: a boot chip (rounded square) with a small arrow up.
+            ren.drawRoundedRectOutline({ic.x - 7.f, ic.y - 7.f, 14.f, 14.f}, ink, 3.f, 2.f);
+            ren.drawTriangle({ic.x, ic.y - 4.f}, {ic.x - 3.5f, ic.y + 1.f}, {ic.x + 3.5f, ic.y + 1.f}, ink);
+            ren.drawRect({ic.x - 1.f, ic.y + 1.f, 2.f, 3.5f}, ink);
         }
-        const float ls = fitScale(label, 0.62f, b.width - 10.f);
+        const float ls = fitScale(label, 0.6f, b.width - 8.f);
         const float lw = sf->measure(label).x * ls;
-        textMid(label, icx - lw * 0.5f, b.bottom() - 13.f, focused ? white : soft, ls);
+        textMid(label, ic.x - lw * 0.5f, b.bottom() - 11.f, focused ? white : soft, ls);
     };
-    powerTile(PowerAction::Sleep, i18n.tr("quicksettings.sleep", "Sleep"), nxui::Color(0.25f, 0.55f, 0.95f, 1.f));
-    powerTile(PowerAction::Reboot, i18n.tr("quicksettings.reboot", "Restart"), nxui::Color(0.95f, 0.65f, 0.20f, 1.f));
-    powerTile(PowerAction::Shutdown, i18n.tr("quicksettings.power_off", "Turn off"), nxui::Color(0.95f, 0.30f, 0.35f, 1.f));
+    powerTile(PowerAction::Sleep, i18n.tr("quicksettings.sleep", "Sleep"), nxui::Color(0.28f, 0.52f, 0.92f, 1.f));
+    powerTile(PowerAction::Reboot, i18n.tr("quicksettings.reboot", "Restart"), nxui::Color(0.92f, 0.60f, 0.22f, 1.f));
+    powerTile(PowerAction::Shutdown, i18n.tr("quicksettings.power_off", "Turn off"), nxui::Color(0.90f, 0.32f, 0.36f, 1.f));
     if (powerCount() > 3)
-        powerTile(PowerAction::Hekate, "Hekate", nxui::Color(0.55f, 0.40f, 0.95f, 1.f));
+        powerTile(PowerAction::Hekate, "Hekate", nxui::Color(0.55f, 0.42f, 0.92f, 1.f));
 }

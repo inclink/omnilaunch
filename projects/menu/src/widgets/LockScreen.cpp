@@ -619,9 +619,9 @@ void LockScreen::renderPs5(nxui::Renderer& ren, float w, float h, float ease, fl
         if (m_hideBatteryFill) { // the charger animation fills it (OmniLaunch-Mod)
             ren.drawRoundedRect({body.right() + 2.f, by + 8.5f, 3.5f, 10.f}, nxui::Color(1.f, 1.f, 1.f, 0.45f * ease), 1.75f);
         } else {
-        const nxui::Color fill = info.batteryPercent <= 15 ? nxui::Color(1.f, 0.36f, 0.32f, ease)
-                               : info.charging ? nxui::Color(0.40f, 0.92f, 0.55f, ease)
-                                               : nxui::Color(1.f, 1.f, 1.f, 0.95f * ease);
+        const nxui::Color fill = info.charging ? m_chargeColor.withAlpha(ease)
+                               : info.batteryPercent <= 20 ? nxui::Color(1.f, 0.36f, 0.32f, ease)
+                                                           : nxui::Color(1.f, 1.f, 1.f, 0.95f * ease);
         if (lvl > 0.f) {
             ren.pushClipRect({bx, by, bw * lvl, bh});
             ren.drawRoundedRect(body, fill, 8.f);

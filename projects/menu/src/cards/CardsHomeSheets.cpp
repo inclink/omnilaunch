@@ -214,6 +214,37 @@ nxui::Rect powerRow(int i) {
 
 void CardsHomeActivity::runPowerAction(int sel) {
     closePowerMenu();
+    confirmPowerAction(sel);
+}
+
+// OmniLaunch-Mod: every power action asks first (Cancel / the action), from
+// the power menu and from the quick settings alike.
+void CardsHomeActivity::confirmPowerAction(int sel) {
+    if (sel < 0 || sel > 3)
+        return;
+    if (!m_userSelect) {
+        doPowerAction(sel);
+        return;
+    }
+    auto& t = nxui::I18n::instance();
+    static const char* kTitleKeys[] = {"cards.power_sleep", "cards.power_reboot", "cards.power_off", "cards.power_hekate"};
+    static const char* kTitles[] = {"Sleep", "Restart", "Turn off", "Restart to Hekate"};
+    static const char* kAskKeys[] = {"cards.power_ask_sleep", "cards.power_ask_reboot", "cards.power_ask_off",
+                                     "cards.power_ask_hekate"};
+    static const char* kAsks[] = {"The console goes to sleep. Everything stays where it is.",
+                                  "The console turns off and on again. A game that is open will close.",
+                                  "The console turns off completely. A game that is open will close.",
+                                  "The console restarts into Hekate's boot menu. A game that is open will close."};
+    const std::string title = t.tr(kTitleKeys[sel], kTitles[sel]);
+    m_audio.playSfx(Sfx::ModalShow);
+    m_userSelect->show(title + "?", t.tr(kAskKeys[sel], kAsks[sel]),
+                       {{t.tr("button.cancel", "Cancel"), []() {}, true},
+                        {title, [this, sel]() { doPowerAction(sel); }, true}},
+                       0, {});
+    focusManager().setFocus(m_userSelect.get());
+}
+
+void CardsHomeActivity::doPowerAction(int sel) {
     m_audio.playSfx(Sfx::ConfirmPositive);
     if (sel == 0) {
 #ifdef SWITCHU_MENU
@@ -2235,20 +2266,10 @@ void CardsHomeActivity::openQuickSettings() {
             m_core.config().sfxVolume = v;
             m_audio.setSfxVolume(m_core.config().cards.sounds ? v : 0.f);
         };
-        cbs.onSleepRequested = [this]() {
-            closeQuickSettings();
-#ifdef SWITCHU_MENU
-            m_core.enterSleep();
-#endif
-        };
-        // Restart / turn off go through the confirmation dialog.
-        auto power = [this]() {
-            closeQuickSettings();
-            m_topIndex = static_cast<int>(TopButton::Power);
-            activateTop();
-        };
-        cbs.onRebootRequested = power;
-        cbs.onShutdownRequested = power;
+        // Every power action asks first (OmniLaunch-Mod).
+        cbs.onSleepRequested = [this]() { closeQuickSettings(); confirmPowerAction(0); };
+        cbs.onRebootRequested = [this]() { closeQuickSettings(); confirmPowerAction(1); };
+        cbs.onShutdownRequested = [this]() { closeQuickSettings(); confirmPowerAction(2); };
         cbs.onActivityLogRequested = [this]() {
             closeQuickSettings();
             showToast(nxui::I18n::instance().tr("cards.coming_soon", "Coming in a later update"));
@@ -2277,10 +2298,7 @@ void CardsHomeActivity::openQuickSettings() {
             if (dir < 0) m_audio.previousTrack();
             else m_audio.nextTrack();
         };
-        cbs.onHekateRequested = [this]() {
-            closeQuickSettings();
-            m_hekateQueued = true;
-        };
+        cbs.onHekateRequested = [this]() { closeQuickSettings(); confirmPowerAction(3); };
         cbs.onNavigateSfx = [this]() { m_audio.playSfx(Sfx::Navigate); };
         cbs.onActivateSfx = [this]() { m_audio.playSfx(Sfx::Activate); };
         cbs.onToggleOffSfx = [this]() { m_audio.playSfx(Sfx::ToggleOff); };
@@ -2292,6 +2310,7 @@ void CardsHomeActivity::openQuickSettings() {
     m_sysclkAvailable = sysclk::available();
     m_quick->setInitialValues(0.5f, wantedMusicVolume(), m_core.config().sfxVolume, false, true);
     m_quick->setBatteryStatus(m_status.batteryPercent, m_status.charging);
+    m_quick->setChargeColor(CardsChrome::chargeColor());
     m_quick->show();
     m_overlayLatch = true;
     focusManager().setFocus(m_quick.get());
@@ -2665,6 +2684,19 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             startWallpaper(c.shuffleWall);
         };
         s.rows.push_back(std::move(shuffleWall));
+        Row batt;
+        batt.label = i18n.tr("cards.set_batt_color", "Battery colour while charging");
+        batt.detail = i18n.tr("cards.set_batt_color_desc", "Below 20 % the battery turns red");
+        batt.value = [this]() {
+            auto& t = nxui::I18n::instance();
+            return m_core.config().batteryChargeColor == 1 ? t.tr("cards.wave_c1", "White") : t.tr("cards.wave_c2", "Green");
+        };
+        batt.onChange = [this](int) {
+            auto& c = m_core.config();
+            c.batteryChargeColor = c.batteryChargeColor == 1 ? 0 : 1;
+            saveConfig("battery colour");
+        };
+        s.rows.push_back(std::move(batt));
         all["look"] = std::move(s);
     }
     { // Sound: shared with Classic, stored once at the top level.
@@ -2740,6 +2772,19 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             saveConfig("cards sounds");
         };
         s.rows.push_back(std::move(sounds));
+        Row buzz;
+        buzz.label = i18n.tr("cards.set_rumble", "Vibrate for notices");
+        buzz.detail = i18n.tr("cards.set_rumble_desc", "A soft tap on the controller when files arrive or updates are found");
+        buzz.value = [this]() { return onOff(m_core.config().rumbleNotify); };
+        buzz.toggle = [this]() { return m_core.config().rumbleNotify; };
+        buzz.onChange = [this](int) {
+            auto& c = m_core.config();
+            c.rumbleNotify = !c.rumbleNotify;
+            saveConfig("rumble notices");
+            if (c.rumbleNotify)
+                m_rumble.notify(m_time); // feel it once
+        };
+        s.rows.push_back(std::move(buzz));
         all["sound"] = std::move(s);
     }
     { // Console: the system pages that own network and controllers.

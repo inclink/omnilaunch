@@ -79,6 +79,7 @@ public:
     /// Cards layout: mini player and Bluetooth instead of the activity log,
     /// and a fourth power tile (Hekate). Classic keeps the default layout.
     void setExtended(bool extended) { m_extended = extended; }
+    void setChargeColor(const nxui::Color& c) { m_chargeColor = c; }
 
     void show();
     void hide();
@@ -146,6 +147,7 @@ private:
     // Real-time battery & thermal status
     int   m_batteryPercent = -1;
     bool  m_batteryCharging = false;
+    nxui::Color m_chargeColor{0.47f, 0.84f, 0.58f, 1.f};
     float m_socTemp = -1.f;
     float m_pcbTemp = -1.f;
     bool  m_hasSocTemp = false;

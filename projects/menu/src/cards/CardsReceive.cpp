@@ -91,13 +91,14 @@ void CardsHomeActivity::startBackgroundReceive() {
 // transfer is asked for or comes in, three flashes when it arrives; off as
 // soon as the service stops.
 void CardsHomeActivity::updateHomeLed() {
+    m_status.receiveListening = m_receiver && m_receiver->running();
     using M = homeled::Mode;
     M want = M::Off;
     if (m_core.config().receiveLed && m_receiver && m_receiver->running() && !m_leaving && !m_launching) {
         using P = localsend::Status::Phase;
         const auto phase = m_receiver->snapshot().phase;
         want = (phase == P::Asking || phase == P::Receiving) ? M::Busy
-             : m_time - m_receiveDoneAt < 1.6f ? M::Done : M::Breathing;
+             : m_time - m_receiveDoneAt < 2.2f ? M::Done : M::Breathing;
     }
     if (want == M::Off)
         m_homeLed.off();
@@ -140,9 +141,11 @@ void CardsHomeActivity::pollReceive() {
             // Accept automatically (setting): no question, just a note.
             m_receiver->accept();
             m_audio.playSfx(Sfx::Activate);
+            notifyBuzz();
             showToast(nxui::I18n::instance().tr("cards.receive_receiving", "Receiving from") + " " + st.sender);
         } else if (st.phase == P::Asking) {
             m_audio.playSfx(Sfx::ModalShow);
+            notifyBuzz(); // someone wants to send something
             if (!m_receiveOpen && m_userSelect) {
                 // In the background: ask with a dialog over whatever is open.
                 auto& t = nxui::I18n::instance();
@@ -183,8 +186,10 @@ void CardsHomeActivity::pollReceive() {
     }
     if (st.finishedSerial != m_receiveSerial) {
         m_receiveSerial = st.finishedSerial;
-        if (std::any_of(st.files.begin(), st.files.end(), [](const localsend::IncomingFile& f) { return f.done; }))
+        if (std::any_of(st.files.begin(), st.files.end(), [](const localsend::IncomingFile& f) { return f.done; })) {
             m_receiveDoneAt = m_time;
+            notifyBuzz(); // it arrived
+        }
         bool music = false, homebrew = false;
         for (const auto& f : st.files) {
             if (!f.done) continue;

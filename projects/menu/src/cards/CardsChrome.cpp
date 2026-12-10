@@ -15,6 +15,11 @@ const nxui::Color CardsChrome::kWhite{1.f, 1.f, 1.f, 1.f};
 const nxui::Color CardsChrome::kGlassEdge{1.f, 1.f, 1.f, 0.20f};
 const nxui::Color CardsChrome::kGreen{0.204f, 0.78f, 0.349f, 1.f};
 
+nxui::Color CardsChrome::chargeColor() {
+    // A calmer green than kGreen (less saturated), or white.
+    return s_chargeChoice == 1 ? nxui::Color(0.96f, 0.97f, 1.f, 1.f) : nxui::Color(0.47f, 0.84f, 0.58f, 1.f);
+}
+
 const CardsChrome::AccentDef CardsChrome::kAccents[kAccentCount] = {
     {"White",  nxui::Color(1.f, 1.f, 1.f, 1.f)},
     {"Blue",   nxui::Color(0.36f, 0.68f, 1.f, 1.f)},
@@ -391,7 +396,8 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
     const float dt = std::clamp(time - m_islandTime, 0.f, 0.05f);
     m_islandTime = time;
     enum { kReceive = 0, kMusic = 1, kUsb = 2 };
-    const bool want[3] = {st.receiveProgress >= 0.f, !st.localSong.empty(), st.usbConnected};
+    const bool want[3] = {st.receiveProgress >= 0.f || st.receiveListening, !st.localSong.empty(), st.usbConnected};
+    const bool receiving = st.receiveProgress >= 0.f;
     constexpr float kBadge = 40.f, kGap = 10.f;
     // Right to left from the clock: USB (small, fixed), the transfer, then
     // the song, which gives up width first (its title is cut) so nothing is
@@ -404,7 +410,13 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
         int shown = 0;
         float fixed = 0.f;
         for (int i : {kUsb, kReceive})
-            if (want[i]) { target[i] = kFull[i]; fixed += kFull[i]; ++shown; }
+            if (want[i]) {
+                // Receive files only listening: just its round icon.
+                const float full = (i == kReceive && !receiving) ? kBadge : kFull[i];
+                target[i] = full;
+                fixed += full;
+                ++shown;
+            }
         if (want[kMusic]) ++shown;
         const float gaps = shown > 1 ? kGap * static_cast<float>(shown - 1) : 0.f;
         if (want[kMusic])
@@ -470,19 +482,29 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
                 r.drawText(title, {cap.x + 44.f, y - tsz.y * ts * 0.5f}, &m_pill, kWhite.withAlpha(0.92f * a), ts);
             }
         } else if (i == kReceive) {
-            // Arrow into a tray; a ring of progress around it when compact.
-            r.drawRect({cx - 1.5f, y - 10.f, 3.f, 12.f}, kWhite.withAlpha(a));
-            r.drawTriangle({cx - 7.f, y + 1.f}, {cx + 7.f, y + 1.f}, {cx, y + 8.f}, kWhite.withAlpha(a));
-            r.drawRect({cx - 9.f, y + 10.f, 18.f, 2.f}, kWhite.withAlpha(0.8f * a));
+            // One icon for both states (OmniLaunch-Mod): a tray with an arrow.
+            // Listening: it rests and breathes softly. Receiving: the arrow
+            // keeps dropping into the tray, with the progress beside it.
             const float p = std::clamp(st.receiveProgress, 0.f, 1.f);
-            if (w > kBadge + 20.f) {
+            const float breathe = receiving ? 1.f : 0.65f + 0.35f * (0.5f + 0.5f * std::sin(time * 2.2f));
+            const nxui::Color ink = kWhite.withAlpha(a * breathe);
+            const float drop = receiving ? std::fmod(time * 1.6f, 1.f) : 0.f;
+            const float ay = y - 3.f + (receiving ? (drop * 7.f - 3.f) : 0.f);
+            const float aa = receiving ? std::sin(drop * 3.14159f) : 1.f;
+            r.drawRect({cx - 1.5f, ay - 8.f, 3.f, 9.f}, ink.withAlpha(ink.a * aa));
+            r.drawTriangle({cx - 6.f, ay + 1.f}, {cx + 6.f, ay + 1.f}, {cx, ay + 7.f}, ink.withAlpha(ink.a * aa));
+            // Tray (U).
+            r.drawRect({cx - 9.f, y + 9.f, 18.f, 2.f}, ink);
+            r.drawRect({cx - 9.f, y + 4.f, 2.f, 6.f}, ink);
+            r.drawRect({cx + 7.f, y + 4.f, 2.f, 6.f}, ink);
+            if (receiving && w > kBadge + 20.f) {
                 const std::string pct = std::to_string(static_cast<int>(p * 100.f)) + "%";
                 textMid(r, m_pill, pct, cap.x + 44.f, y - 3.f, kWhite.withAlpha(a));
                 const nxui::Rect bar{cap.x + 44.f, y + 9.f, w - 62.f, 3.f};
                 r.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.25f * a}, 1.5f);
-                r.drawRoundedRect({bar.x, bar.y, bar.width * p, 3.f}, kGreen.withAlpha(a), 1.5f);
-            } else {
-                r.drawRoundedRect({cap.x + 6.f, cap.bottom() - 6.f, (w - 12.f) * p, 3.f}, kGreen.withAlpha(a), 1.5f);
+                r.drawRoundedRect({bar.x, bar.y, bar.width * p, 3.f}, chargeColor().withAlpha(a), 1.5f);
+            } else if (receiving) {
+                r.drawRoundedRect({cap.x + 6.f, cap.bottom() - 6.f, (w - 12.f) * p, 3.f}, chargeColor().withAlpha(a), 1.5f);
             }
         } else {
             // The USB trident: a stem with an arrow head, a branch ending in
@@ -516,13 +538,16 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
     const float y = kTopY;
     auto on = [&](TopButton b) { return topZone && focused == b; };
     const float pulse = 0.8f + 0.2f * std::sin(time * 5.f);
+    // Each icon sits in its own soft circle (OmniLaunch-Mod); the focused one
+    // gets a brighter circle and the accent ring.
     auto topIcon = [&](float cx, const char* name, bool focus, float size) {
-        if (focus) {
-            r.drawCircle({cx, y}, kCircle * 0.5f, {1.f, 1.f, 1.f, 0.22f}, 32);
-            r.drawRoundedRectOutline({cx - kCircle * 0.5f, y - kCircle * 0.5f, kCircle, kCircle}, accent(pulse),
-                                     kCircle * 0.5f, 2.5f);
-        }
-        icon(r, name, cx, y, size, focus ? kWhite : kWhite.withAlpha(0.88f));
+        const float rr = kCircle * 0.5f - 3.f;
+        r.drawCircle({cx, y}, rr, {0.f, 0.f, 0.f, 0.28f}, 36);
+        r.drawCircle({cx, y}, rr, {1.f, 1.f, 1.f, focus ? 0.26f : 0.10f}, 36);
+        if (focus)
+            r.drawRoundedRectOutline({cx - rr - 3.f, y - rr - 3.f, (rr + 3.f) * 2.f, (rr + 3.f) * 2.f}, accent(pulse),
+                                     rr + 3.f, 2.5f);
+        icon(r, name, cx, y, size * 0.82f, focus ? kWhite : kWhite.withAlpha(0.92f));
     };
     // OmniLaunch-Mod: no "..." menu, Sort or notifications icons any more.
 
@@ -554,8 +579,8 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
     r.drawText(st.clock, {x, y - clockSz.y * kClockScale * 0.5f}, &m_pill, kWhite, kClockScale);
     x += wClock + gap;
     if (st.charging) {
-        r.drawTriangle({x + 7.5f, y - 11.f}, {x - 1.f, y + 2.5f}, {x + 6.f, y + 1.f}, kGreen);
-        r.drawTriangle({x + 5.f, y - 1.f}, {x + 12.5f, y - 2.5f}, {x + 3.5f, y + 11.f}, kGreen);
+        r.drawTriangle({x + 7.5f, y - 11.f}, {x - 1.f, y + 2.5f}, {x + 6.f, y + 1.f}, chargeColor());
+        r.drawTriangle({x + 5.f, y - 1.f}, {x + 12.5f, y - 2.5f}, {x + 3.5f, y + 11.f}, chargeColor());
         x += bolt;
     }
     const nxui::Rect body{x, y - bh * 0.5f, bw, bh};
@@ -563,8 +588,10 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
     r.drawRoundedRect(body, {1.f, 1.f, 1.f, 0.28f}, 7.f);
     if (st.batteryPercent >= 0 && !hideBatteryFill) {
         const float lvl = std::clamp(st.batteryPercent / 100.f, 0.f, 1.f);
-        const nxui::Color fill = st.batteryPercent <= 15 ? nxui::Color(1.f, 0.36f, 0.32f, 1.f)
-                               : st.charging ? kGreen : nxui::Color(1.f, 1.f, 1.f, 0.95f);
+        // Charging: the chosen colour; on battery at 20 % or less: red.
+        const nxui::Color fill = st.charging ? chargeColor()
+                               : st.batteryPercent <= 20 ? nxui::Color(1.f, 0.36f, 0.32f, 1.f)
+                                                         : nxui::Color(1.f, 1.f, 1.f, 0.95f);
         if (lvl > 0.f) {
             r.pushClipRect({body.x, body.y, body.width * lvl, body.height});
             r.drawRoundedRect(body, fill, 7.f);

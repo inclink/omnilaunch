@@ -13,36 +13,44 @@ namespace homeled {
 namespace {
 
 HidsysNotificationLedPattern pattern(Mode mode) {
+    // Smoothness: the light never drops to fully off while it breathes, and
+    // each swing is split into several mini cycles, each one fading over many
+    // PWM steps. A single 0 -> peak -> 0 cycle read as "on, off, on".
     HidsysNotificationLedPattern p;
     std::memset(&p, 0, sizeof(p));
+    auto ramp = [&p](const u8* levels, int n, u8 steps, u8 hold) {
+        for (int k = 0; k < n && k < 16; ++k)
+            p.miniCycles[k] = {levels[k], steps, hold, 0};
+        p.totalMiniCycles = static_cast<u8>(std::max(0, std::min(15, n - 1)));
+    };
     switch (mode) {
-    case Mode::Breathing:
-        // 100 ms steps: up to 40 % over 1.5 s, hold, down over 1.5 s, rest.
-        p.baseMiniCycleDuration = 0x8;
-        p.totalMiniCycles = 0x1;   // two mini cycles
-        p.totalFullCycles = 0x0;   // forever
-        p.startIntensity = 0x0;
-        p.miniCycles[0] = {0x6, 0xF, 0x2, 0};
-        p.miniCycles[1] = {0x0, 0xF, 0x5, 0};
+    case Mode::Breathing: {
+        // ~4 s per breath, between a faint glow (1) and a soft peak (8).
+        static const u8 lv[] = {0x2, 0x4, 0x6, 0x8, 0x8, 0x6, 0x4, 0x2, 0x1, 0x1};
+        p.baseMiniCycleDuration = 0x3; // 37.5 ms per step
+        p.totalFullCycles = 0x0;       // forever
+        p.startIntensity = 0x1;
+        ramp(lv, 10, 0xA, 0x1);        // each mini cycle fades over 10 steps (~0.4 s)
         break;
-    case Mode::Busy:
-        // 25 ms steps: quick bright pulses, about two a second.
-        p.baseMiniCycleDuration = 0x2;
-        p.totalMiniCycles = 0x1;
+    }
+    case Mode::Busy: {
+        // Quicker, brighter waves (about one a second), still faded.
+        static const u8 lv[] = {0x5, 0xA, 0xF, 0xA, 0x5, 0x3};
+        p.baseMiniCycleDuration = 0x2; // 25 ms
         p.totalFullCycles = 0x0;
-        p.startIntensity = 0x2;
-        p.miniCycles[0] = {0xF, 0x6, 0x2, 0};
-        p.miniCycles[1] = {0x2, 0x8, 0x4, 0};
+        p.startIntensity = 0x3;
+        ramp(lv, 6, 0x6, 0x1);
         break;
-    case Mode::Done:
-        // Three full flashes, then the light rests off until Breathing again.
-        p.baseMiniCycleDuration = 0x3;
-        p.totalMiniCycles = 0x1;
+    }
+    case Mode::Done: {
+        // Three smooth bright swells, then it rests until Breathing again.
+        static const u8 lv[] = {0x8, 0xF, 0x8, 0x2};
+        p.baseMiniCycleDuration = 0x2;
         p.totalFullCycles = 0x3;
-        p.startIntensity = 0x0;
-        p.miniCycles[0] = {0xF, 0x2, 0x3, 0};
-        p.miniCycles[1] = {0x0, 0x3, 0x3, 0};
+        p.startIntensity = 0x1;
+        ramp(lv, 4, 0x6, 0x2);
         break;
+    }
     case Mode::Off:
     default:
         break; // all zero: off
@@ -109,7 +117,7 @@ void Controller::update(Mode want, float now) {
     // "Done" plays once, then the light goes back to breathing.
     if (want == Mode::Done) {
         if (m_applied != Mode::Done)
-            m_doneUntil = now + 1.6f;
+            m_doneUntil = now + 2.2f;
     } else if (m_applied == Mode::Done && now < m_doneUntil && want == Mode::Breathing) {
         want = Mode::Done;
     }

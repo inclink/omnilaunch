@@ -176,6 +176,7 @@ void CardsHomeActivity::pollHomebrewUpdates() {
         // HomeNX's toast: once per change, not on every visit.
         showToast(replaceAll(tr.tr("cards.hb_available", "{n} homebrew apps have an update (Menu > Updates)."),
                              "{n}", std::to_string(m_hbPending.size())));
+        notifyBuzz(); // a soft tap on the controller (OmniLaunch-Mod)
     }
     if (m_hbSheetWanted && (sheetWasOurs || !m_sheet.isOpen()))
         openHomebrewUpdates();

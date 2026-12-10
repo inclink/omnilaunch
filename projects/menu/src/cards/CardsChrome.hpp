@@ -30,6 +30,7 @@ struct StatusSnapshot {
     std::string localSong;    // the owner's song playing (mini player), empty = none
     bool localPaused = false;
     float receiveProgress = -1.f; // Receive files in progress (0..1), < 0 none
+    bool receiveListening = false; // Receive files is on (its island shows, idle)
     bool usbConnected = false;    // SD shared with a computer (MTP)
 };
 
@@ -100,6 +101,10 @@ public:
     static const nxui::Color kWhite;
     static const nxui::Color kGlassEdge;
     static const nxui::Color kGreen;
+    /// Battery colour while charging (OmniLaunch-Mod setting): a soft green or white.
+    static nxui::Color chargeColor();
+    static void setChargeColorChoice(int choice) { s_chargeChoice = choice; }
+    static inline int s_chargeChoice = 0;
     static nxui::Color glassTint(float a = 1.f);
     static nxui::Color accent(float a = 1.f);
 

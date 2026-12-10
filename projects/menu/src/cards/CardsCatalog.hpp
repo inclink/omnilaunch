@@ -8,6 +8,7 @@
 #include "core/GridModel.hpp"
 #include "launcher/IconStreamer.hpp"
 #include "homebrew/HomebrewStore.hpp"
+#include "cards/RetroSystems.hpp"
 #include <nxui/core/Texture.hpp>
 #include <cstdint>
 #include <future>
@@ -42,6 +43,10 @@ struct CardEntry {
     std::string homebrewPath;
     std::string author;
     std::string version;
+    // OmniLaunch-Mod: a ROM of a retro system page (opened with its core).
+    bool isRom = false;
+    int romPage = -1;
+    std::string romPath;
 };
 
 class CardsCatalog {
@@ -127,7 +132,12 @@ private:
     struct PageFiles {
         std::vector<HomebrewApp> homebrew;
         std::string tiktok, browser;
+        std::vector<std::pair<int, std::vector<retro::Rom>>> roms; // per retro page
     };
+    void publishRetroPages();
+    void loadRetroPages();
+    bool m_retroPagesLoaded = false;
+    std::vector<int> m_retroPagesSaved;
     PageFiles m_files;
     std::shared_ptr<PageFiles> m_fileResult;
     std::future<void> m_fileFuture;

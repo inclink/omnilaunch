@@ -352,6 +352,7 @@ constexpr const char* kLoaderNro = "sdmc:/switch/OmniLaunch/bin/loader.nro";
 constexpr const char* kHbmenu = "sdmc:/hbmenu.nro";
 constexpr const char* kHbmenuOriginal = "sdmc:/hbmenu.nro.omnilaunch-original";
 constexpr const char* kLoaderNext = "sdmc:/config/OmniLaunch/hbl_next.txt";
+constexpr const char* kLoaderArgs = "sdmc:/config/OmniLaunch/hbl_args.txt"; // OmniLaunch-Mod: argv[1]
 constexpr const char* kChained = "sdmc:/config/OmniLaunch/hbl_chained.txt";
 constexpr const char* kApplicationOnly = "sdmc:/config/OmniLaunch/homebrew_application_only";
 
@@ -621,7 +622,7 @@ void AppletLauncher::restoreUserHbmenu() {
     DebugLog::log("[launcher] player's hbmenu.nro restored");
 }
 bool AppletLauncher::launchNro(const std::string& path, uint64_t hostTitleId, AccountUid uid,
-                               bool applicationOnly) {
+                               bool applicationOnly, const std::string& content) {
     // The daemon refuses a homebrew launch while an application runs or is
     // suspended; refusing here first keeps the suspended homebrew's loader
     // and hbl_running.txt untouched (nothing below may run in that state).
@@ -653,6 +654,14 @@ bool AppletLauncher::launchNro(const std::string& path, uint64_t hostTitleId, Ac
     };
     if (!writeSingleLine(kLoaderNext, path))
         return abandon("launch target not written");
+    // The loader passes this file to the homebrew as argv[1] (a ROM for a
+    // RetroArch core). Absent: a plain launch.
+    if (!content.empty()) {
+        if (!writeSingleLine(kLoaderArgs, content))
+            return abandon("launch content not written");
+    } else {
+        std::filesystem::remove(kLoaderArgs, ec);
+    }
     std::filesystem::remove(kChained, ec);
     if (applicationOnly) {
         if (!writeFileChecked(kApplicationOnly, "", 0))
@@ -719,7 +728,7 @@ void AppletLauncher::launchUserPage(AccountUid) {}
 void AppletLauncher::enterSleep()              {}
 void AppletLauncher::shutdown()                {}
 void AppletLauncher::reboot()                  {}
-bool AppletLauncher::launchNro(const std::string&, uint64_t, AccountUid, bool) { return false; }
+bool AppletLauncher::launchNro(const std::string&, uint64_t, AccountUid, bool, const std::string&) { return false; }
 bool AppletLauncher::prepareHbl()              { return false; }
 bool AppletLauncher::installLoader()           { return false; }
 void AppletLauncher::restoreUserHbmenu()       {}

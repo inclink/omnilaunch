@@ -1,4 +1,5 @@
 #include "cards/CardsArt.hpp"
+#include "cards/RetroSystems.hpp"
 #include "core/DebugLog.hpp"
 #include "core/Config.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
@@ -83,6 +84,9 @@ void makeBlur(const nxui::DecodedImage& src, nxui::DecodedImage& out) {
 std::string CardsArt::coverPath(std::uint64_t titleId) {
     if (titleId == 0)
         return {};
+    // A ROM (OmniLaunch-Mod): the owner's picture beside it, or in covers/.
+    if (retro::isRomId(titleId))
+        return retro::romCover(retro::romPathOf(titleId));
     char upper[17];
     char lower[17];
     std::snprintf(upper, sizeof(upper), "%016llX", static_cast<unsigned long long>(titleId));

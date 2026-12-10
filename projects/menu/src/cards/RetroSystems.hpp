@@ -1,0 +1,54 @@
+#pragma once
+// OmniLaunch-Mod: retro systems as HOME pages (Arcade, SNES, GBA, N64, PS1,
+// PSP, and PS2 / GameCube for their emulators and ports). ROMs live in
+// sdmc:/roms/<system>/; each opens straight into the game with a RetroArch
+// core NRO (the ROM path is passed to it). Known PC ports and standalone
+// emulators show on their system's page too.
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace retro {
+
+struct System {
+    int page;                         // CardsPrefs page id (10..17)
+    const char* key;                  // i18n key (cards.sys_*)
+    const char* name;                 // fallback name
+    const char* icon;                 // romfs icon for its ROM cards
+    std::vector<const char*> dirs;    // under sdmc:/roms/ (first is the one to use)
+    std::vector<const char*> exts;    // lower-case, with the dot
+    std::vector<const char*> cores;   // sdmc:/retroarch/cores/<core>_libretro_libnx.nro, best first
+    std::vector<const char*> ports;   // lower-case pieces of NRO file names that belong here
+};
+
+const std::vector<System>& systems();
+const System* byPage(int page);
+inline bool isRetroPage(int page) { return page >= 10 && page <= 17; }
+
+struct Rom {
+    std::string path;   // full sdmc: path
+    std::string title;  // shown name ("Super Mario World")
+};
+
+/// Pool thread: the ROMs of one system (two folder levels, sorted by title).
+std::vector<Rom> scan(const System& sys);
+/// The first core of the system that is on the SD card, or "".
+std::string coreFor(const System& sys);
+/// Card id of a ROM (top byte 0xFD, never a real title id).
+std::uint64_t romId(const std::string& path);
+inline bool isRomId(std::uint64_t id) { return (id & 0xFF00000000000000ULL) == 0xFD00000000000000ULL; }
+/// The system page a homebrew belongs to by its file name (ports), or -1.
+int portPage(const std::string& nroPath);
+/// A cover the owner put next to the ROM or in roms/<system>/covers, or "".
+std::string romCover(const std::string& romPath);
+/// Name of any HOME page (built-in or retro), short enough for the tab row.
+std::string pageName(int page);
+/// Pages that have something to show (ROMs or ports); the others stay hidden.
+void setAvailable(const std::vector<int>& pages);
+bool available(int page);
+/// Remembers / looks up the ROM behind a card id (art lookups on the pool).
+void rememberRom(std::uint64_t id, const std::string& path);
+std::string romPathOf(std::uint64_t id);
+
+} // namespace retro

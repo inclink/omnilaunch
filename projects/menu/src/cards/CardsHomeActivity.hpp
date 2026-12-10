@@ -361,11 +361,16 @@ private:
     bool m_moving = false;
     bool m_libraryOpen = false;
     bool m_receiveAsking = false;
+    float m_tabScroll = -1.f;        // page tab row scroll (many pages)
     int m_lastChargerType = -1;
     bool m_usbPromptPending = false;  // the "connected to a computer?" question waits for a settled HOME
     float m_usbWaitSince = -1.f;
     void pollUsbPrompt();
     void openLiveTv();
+    void launchRom(const CardEntry& card);
+    std::string m_leaveRomPath;
+    mutable bool m_runningRomRead = false;      // running_rom.txt read (once per menu)
+    mutable std::uint64_t m_runningRomId = 0; // the ROM handed to the core being launched
     void confirmPowerAction(int sel);
     void doPowerAction(int sel);
     bool atLastGame() const;

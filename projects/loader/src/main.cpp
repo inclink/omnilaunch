@@ -17,6 +17,8 @@ constexpr const char* kNext = "sdmc:/config/OmniLaunch/hbl_next.txt";
 constexpr const char* kOriginal = "sdmc:/hbmenu.nro.omnilaunch-original";
 constexpr const char* kHbmenu = "sdmc:/hbmenu.nro";
 constexpr const char* kChained = "sdmc:/config/OmniLaunch/hbl_chained.txt";
+// OmniLaunch-Mod: a file for the homebrew's argv[1] (a ROM for a RetroArch core).
+constexpr const char* kArgs = "sdmc:/config/OmniLaunch/hbl_args.txt";
 
 bool exists(const std::string& path) {
     struct stat st;
@@ -57,12 +59,14 @@ std::string processId() {
     return buf;
 }
 
-bool chain(const std::string& path) {
+bool chain(const std::string& path, const std::string& content = {}) {
     if (!exists(path) || path == "sdmc:/hbmenu.nro") {
         note("chain-missing", path, 0);
         return false;
     }
-    const std::string args = "\"" + path + "\"";
+    std::string args = "\"" + path + "\"";
+    if (!content.empty())
+        args += " \"" + content + "\"";
     const Result rc = envSetNextLoad(path.c_str(), args.c_str());
     note(R_SUCCEEDED(rc) ? "chain" : "chain-failed", path, rc);
     if (R_FAILED(rc)) return false;
@@ -127,8 +131,10 @@ int main(int argc, char** argv) {
 
     const std::string next = readLine(kNext);
     if (!next.empty()) {
+        const std::string content = readLine(kArgs);
         std::remove(kNext);
-        if (chain(next))
+        std::remove(kArgs);
+        if (chain(next, content))
             return 0;
     }
 

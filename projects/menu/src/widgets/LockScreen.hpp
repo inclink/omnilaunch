@@ -166,6 +166,7 @@ private:
     float m_driftPhase = 0.f;
     mutable nxui::Rect m_batteryRect{};
     bool m_hideBatteryFill = false;
+    float m_animTime = 0.f; // marquee of the song title
     nxui::Color m_chargeColor{0.47f, 0.84f, 0.58f, 1.f};
 
     std::string m_timeStr;

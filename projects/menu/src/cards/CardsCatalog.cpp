@@ -12,6 +12,7 @@
 #include <nxui/core/ThreadPool.hpp>
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <system_error>
 
@@ -24,6 +25,10 @@ void CardsCatalog::startLoad(AppListLoader& loader, nxui::ThreadPool& pool) {
     loader.setPrefetchIcons(false);
     loader.startAsync(pool);
     m_loading = true;
+    if (!m_retroPagesLoaded) {
+        m_retroPagesLoaded = true;
+        loadRetroPages();
+    }
     refreshPageFiles(pool);
 }
 
@@ -82,6 +87,10 @@ void CardsCatalog::refreshPageFiles(nxui::ThreadPool& pool) {
             if (std::filesystem::exists(pages::kTikTokNro, ec)) result->tiktok = pages::kTikTokNro;
             result->browser = home::installedBrowserPath();
 #endif
+            // Retro systems (OmniLaunch-Mod): their ROM folders, off the UI thread.
+            for (const auto& sys : retro::systems())
+                if (!sys.dirs.empty())
+                    result->roms.emplace_back(sys.page, retro::scan(sys));
         });
         m_fileResult = std::move(result);
     } catch (...) {}
@@ -97,13 +106,59 @@ bool CardsCatalog::pollPageFiles(nxui::ThreadPool& pool, const AppConfig& config
         if (!m_rescanQueued) { m_files = std::move(*m_fileResult); changed = true; }
     } catch (...) {}
     m_fileResult.reset();
-    if (changed && (m_page == pages::Prefs::kHomebrew || m_page == pages::Prefs::kMedia))
+    if (changed)
+        publishRetroPages();
+    if (changed && (m_page == pages::Prefs::kHomebrew || m_page == pages::Prefs::kMedia || retro::isRetroPage(m_page)))
         setPage(m_page, config);
     if (m_rescanQueued) {
         m_rescanQueued = false;
         refreshPageFiles(pool);
     }
     return changed;
+}
+
+// Which retro pages have something: ROMs, or a port / emulator of theirs.
+namespace {
+constexpr const char* kRetroPagesFile = "sdmc:/config/OmniLaunch/retro_pages.txt";
+}
+
+// The retro pages known to have games, from the last run: tabs (and the page
+// HOME comes back to) are right from the first frame, before the scan ends.
+void CardsCatalog::loadRetroPages() {
+    std::vector<int> pagesWith;
+    if (FILE* f = std::fopen(kRetroPagesFile, "r")) {
+        int p = 0;
+        while (std::fscanf(f, "%d", &p) == 1)
+            if (retro::isRetroPage(p))
+                pagesWith.push_back(p);
+        std::fclose(f);
+    }
+    retro::setAvailable(pagesWith);
+    m_retroPagesSaved = pagesWith;
+}
+
+void CardsCatalog::publishRetroPages() {
+    std::vector<int> pagesWith;
+    for (const auto& [page, list] : m_files.roms)
+        if (!list.empty())
+            pagesWith.push_back(page);
+#ifdef SWITCHU_MENU
+    for (const HomebrewApp& hb : m_files.homebrew) {
+        const int p = retro::portPage(hb.path);
+        if (p >= 0 && std::find(pagesWith.begin(), pagesWith.end(), p) == pagesWith.end())
+            pagesWith.push_back(p);
+    }
+#endif
+    std::sort(pagesWith.begin(), pagesWith.end());
+    retro::setAvailable(pagesWith);
+    if (pagesWith != m_retroPagesSaved) {
+        if (FILE* f = std::fopen(kRetroPagesFile, "w")) {
+            for (int p : pagesWith)
+                std::fprintf(f, "%d\n", p);
+            std::fclose(f);
+        }
+        m_retroPagesSaved = pagesWith;
+    }
 }
 
 void CardsCatalog::noteInstalled(std::uint64_t titleId) {
@@ -158,6 +213,47 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             adopt(c);
             m_entries.push_back(std::move(c));
         }
+    } else if (retro::isRetroPage(page)) {
+        // A retro system: its ROMs, then its ports and emulators (homebrew).
+        const retro::System* sys = retro::byPage(page);
+        for (const auto& [p, list] : m_files.roms) {
+            if (p != page || !sys) continue;
+            const std::string icon = iconpack::resolve(sys->icon, m_assetsRoot + "/icons/" + sys->icon);
+            for (const auto& rom : list) {
+                CardEntry c;
+                c.isRom = true;
+                c.romPage = page;
+                c.romPath = rom.path;
+                c.app.titleId = retro::romId(rom.path);
+                c.app.title = config.customTitle(c.app.titleId, rom.title);
+                c.app.englishTitle = rom.title;
+                c.app.kind = GridEntryKind::Application;
+                c.app.userRequired = false;
+                c.iconFile = icon;
+                c.author = sys->name;
+                retro::rememberRom(c.app.titleId, rom.path);
+                adopt(c);
+                m_entries.push_back(std::move(c));
+            }
+        }
+#ifdef SWITCHU_MENU
+        for (const HomebrewApp& hb : m_files.homebrew) {
+            if (retro::portPage(hb.path) != page) continue;
+            CardEntry c;
+            c.isHomebrew = true;
+            c.homebrewPath = hb.path;
+            c.author = hb.author;
+            c.version = hb.version;
+            c.app.title = hb.name.empty() ? std::filesystem::path(c.homebrewPath).stem().string() : hb.name;
+            c.app.englishTitle = c.app.title;
+            c.app.titleId = pg::homebrewId(c.homebrewPath);
+            c.app.title = config.customTitle(c.app.titleId, c.app.title);
+            c.app.kind = GridEntryKind::Application;
+            c.app.userRequired = false;
+            adopt(c);
+            m_entries.push_back(std::move(c));
+        }
+#endif
     } else if (page == pg::Prefs::kHomebrew) {
 #ifdef SWITCHU_MENU
         for (const HomebrewApp& hb : m_files.homebrew) {
@@ -338,8 +434,8 @@ void CardsCatalog::sort(const AppConfig& config) {
             return config.lastOpenedAt(a.app.titleId) > config.lastOpenedAt(b.app.titleId);
         });
     };
-    if (m_page == pg::Prefs::kNintendo) {
-        recentFirst();
+    if (m_page == pg::Prefs::kNintendo || retro::isRetroPage(m_page)) {
+        recentFirst(); // retro: recent first, then A-Z (as scanned)
         byHand();
         return;
     }

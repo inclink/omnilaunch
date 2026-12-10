@@ -50,8 +50,10 @@ public:
                               switchu::smi::LaunchTransitionTrace& trace);
     void launchApplication(uint64_t titleId, AccountUid uid,
                            switchu::smi::LaunchTransitionTrace trace);
+    /// `content`: a file handed to the homebrew as its first argument (a ROM
+    /// for a RetroArch core; OmniLaunch-Mod). Empty for a plain launch.
     bool launchNro(const std::string& path, uint64_t hostTitleId = 0, AccountUid uid = {},
-                   bool applicationOnly = false);
+                   bool applicationOnly = false, const std::string& content = {});
     static bool prepareHbl();
     static bool installLoader();
     /// Puts the player's sdmc:/hbmenu.nro back (and recovers a cut-short swap).

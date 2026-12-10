@@ -83,7 +83,10 @@ struct AppConfig {
         for (const auto& r : homebrewOpenRules)
             if (r.size() > 1 && low(r.substr(1)) == p)
                 return r[0] == '+';
-        return p.find("tsvitch") != std::string::npos || p.find("iptvplayer") != std::string::npos;
+        // TV players, and RetroArch cores (a retro game must not be lost to
+        // HOME before it is saved): kept open unless the owner says otherwise.
+        return p.find("tsvitch") != std::string::npos || p.find("iptvplayer") != std::string::npos ||
+               p.find("/retroarch/cores/") != std::string::npos;
     }
     bool receiveInBackground = false; // OmniLaunch-Mod: LocalSend listens while the HOME is open
     int receiveBgMinutes = 5;         // 0 = always

@@ -403,7 +403,7 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
     // the song, which gives up width first (its title is cut) so nothing is
     // ever pushed over the page tabs.
     static const int kOrder[3] = {kUsb, kReceive, kMusic};
-    static const float kFull[3] = {150.f, 250.f, 108.f};
+    static const float kFull[3] = {150.f, 280.f, 108.f};
     const float room = std::max(0.f, right - m_islandsLeft);
     float target[3] = {0.f, 0.f, 0.f};
     {
@@ -419,8 +419,18 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
             }
         if (want[kMusic]) ++shown;
         const float gaps = shown > 1 ? kGap * static_cast<float>(shown - 1) : 0.f;
-        if (want[kMusic])
+        if (want[kMusic]) {
+            // The song comes first: when it would be too short to read, the
+            // transfer and USB give their width up (round badges) before it does.
+            constexpr float kMusicMin = 210.f;
+            if (room - fixed - gaps < kMusicMin)
+                for (int i : {kReceive, kUsb})
+                    if (want[i] && target[i] > kBadge) {
+                        fixed -= target[i] - kBadge;
+                        target[i] = kBadge;
+                    }
             target[kMusic] = std::clamp(room - fixed - gaps, kBadge, kFull[kMusic]);
+        }
         // Still too wide: the transfer and USB become round badges.
         float total = gaps;
         for (int i = 0; i < 3; ++i) total += target[i];
@@ -476,10 +486,23 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
                 r.drawRoundedRect({cx - 8.f + k * 6.f, y + 7.f - hh, 4.f, hh}, kGreen.withAlpha(a), 2.f);
             }
             if (w > kBadge + 20.f) {
+                // The title glides slowly (with rests) when it does not fit.
                 const float ts = 0.8f;
-                const std::string title = fit(m_pill, st.localSong, (w - 60.f) / ts);
-                const nxui::Vec2 tsz = m_pill.measure(title);
-                r.drawText(title, {cap.x + 44.f, y - tsz.y * ts * 0.5f}, &m_pill, kWhite.withAlpha(0.92f * a), ts);
+                const nxui::Vec2 tsz = m_pill.measure(st.localSong);
+                const float avail = w - 58.f;
+                const float tw = tsz.x * ts;
+                float off = 0.f;
+                if (tw > avail) {
+                    const float travel = tw - avail, speed = 26.f, move = travel / speed;
+                    const float cycle = 1.8f + move + 1.8f + move;
+                    const float t = std::fmod(time, cycle);
+                    off = t < 1.8f ? 0.f : t < 1.8f + move ? (t - 1.8f) * speed
+                        : t < 3.6f + move ? travel : travel - (t - 3.6f - move) * speed;
+                }
+                r.pushClipRect({cap.x + 44.f, cap.y, avail, cap.height});
+                r.drawText(st.localSong, {cap.x + 44.f - off, y - tsz.y * ts * 0.5f}, &m_pill,
+                           kWhite.withAlpha(0.92f * a), ts);
+                r.popClipRect();
             }
         } else if (i == kReceive) {
             // One icon for both states (OmniLaunch-Mod): a tray with an arrow.

@@ -1,4 +1,5 @@
 #include "cards/CardsPages.hpp"
+#include "cards/RetroSystems.hpp"
 #include <algorithm>
 
 namespace cards::pages {
@@ -6,8 +7,8 @@ namespace cards::pages {
 std::vector<int> shown(const Prefs& prefs) {
     std::vector<int> out;
     for (int p : prefs.pageOrder)
-        if (!prefs.pageHidden(p))
-            out.push_back(p);
+        if (!prefs.pageHidden(p) && (!retro::isRetroPage(p) || retro::available(p)))
+            out.push_back(p); // a retro system page shows only with games in it
     if (out.empty() && !prefs.pageOrder.empty())
         out.push_back(prefs.pageOrder.front()); // one always shows
     if (out.empty())

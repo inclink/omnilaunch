@@ -359,6 +359,7 @@ void LockScreen::updateClock(float dt) {
 }
 
 void LockScreen::update(float dt, nxui::Input& input, bool sleepSuppressed) {
+    m_animTime += dt;
     if (m_beadPop > 0.f)
         m_beadPop = std::max(0.f, m_beadPop - dt);
     if (m_inputGrace > 0.f)
@@ -691,14 +692,46 @@ void LockScreen::renderPs5(nxui::Renderer& ren, float w, float h, float ease, fl
     m_mediaShown = false;
     for (auto& r : m_mediaRects) r = nxui::Rect();
     if (textF && !info.musicTitle.empty()) {
-        const float bottom = glassCard(y, i18n.tr("cards.lock_music", "Music"), soft, info.musicTitle, info.musicProgress);
-        // Previous / play-pause / next, like a phone's lock screen player.
-        const float cy = bottom + 34.f;
-        const float bx[3] = {x + 30.f, x + 100.f, x + 170.f};
+        // OmniLaunch-Mod: one clean player card, about as wide as the clock:
+        // the song (gliding slowly when it does not fit), its progress, and
+        // previous / play-pause / next inside the card.
+        const float cardW = std::max(400.f, std::min(620.f, clockW + 8.f));
+        const nxui::Rect card{x, y, cardW, 138.f};
+        ren.drawRoundedRect(card, nxui::Color(1.f, 1.f, 1.f, 0.13f * ease), 20.f);
+        ren.drawText(i18n.tr("cards.lock_music", "Music"), {card.x + 22.f, card.y + 12.f}, textF, soft, 0.6f);
+        // Title: a slow back-and-forth glide with rests at both ends.
+        const float ts = 0.82f;
+        const float avail = card.width - 44.f;
+        const float tw = textF->measure(info.musicTitle).x * ts;
+        float off = 0.f;
+        if (tw > avail) {
+            const float travel = tw - avail;
+            const float speed = 28.f; // px per second: slow enough to read
+            const float move = travel / speed;
+            const float cycle = 1.6f + move + 1.6f + move;
+            const float t = std::fmod(m_animTime, cycle);
+            off = t < 1.6f ? 0.f
+                : t < 1.6f + move ? (t - 1.6f) * speed
+                : t < 3.2f + move ? travel
+                                  : travel - (t - 3.2f - move) * speed;
+        }
+        ren.pushClipRect({card.x + 22.f, card.y + 30.f, avail, 34.f});
+        ren.drawText(info.musicTitle, {card.x + 22.f - off, card.y + 34.f}, textF, white, ts);
+        ren.popClipRect();
+        if (info.musicProgress >= 0.f) {
+            const nxui::Rect bar{card.x + 22.f, card.y + 74.f, card.width - 44.f, 3.f};
+            ren.drawRoundedRect(bar, nxui::Color(1.f, 1.f, 1.f, 0.22f * ease), 1.5f);
+            ren.drawRoundedRect({bar.x, bar.y, bar.width * std::clamp(info.musicProgress, 0.f, 1.f), bar.height}, white,
+                                1.5f);
+        }
+        // Controls, centred in the card.
+        const float cy = card.y + 108.f;
+        const float mid = card.x + card.width * 0.5f;
+        const float bx[3] = {mid - 74.f, mid, mid + 74.f};
         for (int i = 0; i < 3; ++i) {
-            const float r = i == 1 ? 26.f : 22.f;
+            const float r = i == 1 ? 24.f : 20.f;
             m_mediaRects[i] = {bx[i] - r, cy - r, r * 2.f, r * 2.f};
-            ren.drawCircle({bx[i], cy}, r, nxui::Color(1.f, 1.f, 1.f, (i == 1 ? 0.22f : 0.13f) * ease), 32);
+            ren.drawCircle({bx[i], cy}, r, nxui::Color(1.f, 1.f, 1.f, (i == 1 ? 0.24f : 0.12f) * ease), 32);
             const nxui::Color ic = white;
             if (i == 1) {
                 if (info.musicPaused) {
@@ -714,11 +747,6 @@ void LockScreen::renderPs5(nxui::Renderer& ren, float w, float h, float ease, fl
                     ren.drawTriangle({ox - dir * 7.f, cy - 8.f}, {ox - dir * 7.f, cy + 8.f}, {ox + dir * 4.f, cy}, ic);
                 }
             }
-        }
-        // Shoulder buttons do the same.
-        if (textF) {
-            const std::string lr = "L / R";
-            ren.drawText(lr, {x + 210.f, cy - textF->measure(lr).y * 0.3f}, textF, soft, 0.6f);
         }
         m_mediaShown = true;
     }

@@ -44,6 +44,7 @@
 #include <sys/statvfs.h>
 #include <cstring>
 #include "core/SysClk.hpp"
+#include "cards/RetroSystems.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -609,7 +610,7 @@ void CardsHomeActivity::drawDots(nxui::Renderer& ren) {
         if (focus)
             ren.drawRoundedRectOutline({chip.x - 3.f, chip.y - 3.f, chip.width + 6.f, chip.height + 6.f},
                                        CardsChrome::accent(a), 29.f, 2.5f);
-        const std::string name = m_chrome.fit(sf, i18n.tr(pageKey(page), pageFallback(page)), chip.width - 12.f);
+        const std::string name = m_chrome.fit(sf, retro::pageName(page), chip.width - 12.f);
         const nxui::Color ink = current ? nxui::Color{0.08f, 0.09f, 0.12f, a} : white;
         m_chrome.textMid(ren, sf, name, chip.x + (chip.width - sf.measure(name).x) * 0.5f, chip.y + 26.f, ink);
     }
@@ -2353,7 +2354,9 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             // OmniLaunch-Mod: the place in the order is shown, and the focus
             // follows the page when it moves (it used to stay put, so the
             // names seemed to swap under it).
-            r.label = std::to_string(pagePos) + ".  " + i18n.tr(pageKey(page), pageFallback(page));
+            r.label = std::to_string(pagePos) + ".  " + retro::pageName(page);
+            if (retro::isRetroPage(page) && !retro::available(page))
+                r.label += "  " + i18n.tr("cards.page_empty", "(no games yet)");
             r.detail = i18n.tr("cards.page_pos", "Place {n} of {total}  ·  ‹ › move it  ·  A show / hide");
             for (auto [key, val] : {std::pair<const char*, int>{"{n}", pagePos}, {"{total}", pageCount}}) {
                 const auto at = r.detail.find(key);

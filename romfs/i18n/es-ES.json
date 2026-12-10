@@ -2151,7 +2151,18 @@
     "set_batt_color": "Color de la batería al cargar",
     "set_batt_color_desc": "Con 20 % o menos (sin cargar) se pone roja",
     "set_rumble": "Vibrar con avisos",
-    "set_rumble_desc": "Un toque suave en el mando cuando llegan archivos o hay actualizaciones"
+    "set_rumble_desc": "Un toque suave en el mando cuando llegan archivos o hay actualizaciones",
+    "sys_arcade": "Arcade",
+    "sys_snes": "SNES",
+    "sys_gba": "GBA",
+    "sys_n64": "N64",
+    "sys_ps1": "PS1",
+    "sys_psp": "PSP",
+    "sys_ps2": "PS2",
+    "sys_gc": "GameCube",
+    "page_empty": "(sin juegos todavía)",
+    "retro_no_core_title": "Falta el emulador",
+    "retro_no_core_body": "Este sistema se abre con RetroArch. Copia RetroArch para Switch a la SD (sus núcleos van en /retroarch/cores/). Aquí se necesita:"
   },
   "news": {
     "empty_title": "Sin noticias",

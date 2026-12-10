@@ -3,6 +3,7 @@
 #include "usb/Mtp.hpp"
 #include "core/IconPack.hpp"
 #include "core/SysClk.hpp"
+#include "cards/RetroSystems.hpp"
 #include "bluetooth/BluetoothManager.hpp"
 #include "cards/CardsLayout.hpp"
 #include "cards/CardsAchievements.hpp"
@@ -59,6 +60,7 @@ constexpr const char* kAssets = "romfs:";
 #else
 constexpr const char* kAssets = "sdmc:/switch/OmniLaunch";
 #endif
+constexpr const char* kRunningRomFile = "sdmc:/config/OmniLaunch/running_rom.txt";
 
 constexpr float kRepeatDelay = 0.35f;
 constexpr float kRepeatRate = 0.09f;
@@ -1482,8 +1484,10 @@ void CardsHomeActivity::onUpdate(float dt) {
                     config.noteOpened(m_leaveTitleId, config.nextLastOpenedAt());
                     saveConfigNow("last used homebrew");
                 }
-                scheduleLeaveCapture([this, hbPath]() {
-                    if (m_core.launcher().launchNro(hbPath, 0, m_leaveUid, true))
+                const std::string romPath = m_leaveRomPath;
+                m_leaveRomPath.clear();
+                scheduleLeaveCapture([this, hbPath, romPath]() {
+                    if (m_core.launcher().launchNro(hbPath, 0, m_leaveUid, true, romPath))
                         return;
                     // Failed before the hand-off: the menu stays, say why.
                     m_launching = false;
@@ -2397,7 +2401,56 @@ void CardsHomeActivity::startLaunchHomebrew(const std::string& path) {
     armEarlyLeaveCapture();
 }
 
+// A ROM (OmniLaunch-Mod): its system's RetroArch core opens straight into it.
+void CardsHomeActivity::launchRom(const CardEntry& card) {
+    const retro::System* sys = retro::byPage(card.romPage);
+    if (!sys)
+        return;
+    const std::string core = retro::coreFor(*sys);
+    auto& t = nxui::I18n::instance();
+    if (core.empty()) {
+        if (!m_userSelect)
+            return;
+        std::string want = std::string(sys->cores.empty() ? "" : sys->cores.front()) + "_libretro_libnx.nro";
+        m_audio.playSfx(Sfx::ModalShow);
+        m_userSelect->show(t.tr("cards.retro_no_core_title", "Missing emulator"),
+                           t.tr("cards.retro_no_core_body",
+                                "This system opens with RetroArch. Copy RetroArch for Switch to the SD card "
+                                "(its cores go in /retroarch/cores/). Needed here:") + "\n" + want,
+                           {{t.tr("button.ok", "OK"), []() {}, true}}, 0, {});
+        focusManager().setFocus(m_userSelect.get());
+        return;
+    }
+#ifdef SWITCHU_MENU
+    if (isRunningCard(card.app.titleId)) { // this game, left open: back into it
+        resumeSuspended();
+        return;
+    }
+    if (m_core.launcher().suspendedTitleId() != 0) {
+        showSuspendedCloseDialog();
+        return;
+    }
+    if (m_launching || m_leaving)
+        return;
+    m_leaveRomPath = card.romPath;
+    startLaunchHomebrew(core);
+    if (!m_leaving) {
+        m_leaveRomPath.clear();
+        return;
+    }
+    // Which ROM the core has open: its card glows and resumes it after HOME.
+    if (FILE* f = std::fopen(kRunningRomFile, "w")) {
+        std::fputs(card.romPath.c_str(), f);
+        std::fclose(f);
+    }
+#endif
+}
+
 void CardsHomeActivity::launchTitle(const CardEntry& card) {
+    if (card.isRom) {
+        launchRom(card);
+        return;
+    }
     if (card.needsDownload) {
         // Media app not on the SD card (TikTok, BrowseNX, as CardsNX).
         startAppFetch(card);
@@ -2530,6 +2583,22 @@ std::uint64_t CardsHomeActivity::runningCardId() const {
     // the running copy lives, so its glow and X-to-close work.
     if (nro == home::kLegacyBrowserNro)
         return pages::homebrewId(home::kBrowserNro);
+    // A RetroArch core: the card is the ROM it was opened with (OmniLaunch-Mod).
+    if (nro.find("/retroarch/cores/") != std::string::npos) {
+        // Read once per menu (it changes only with a launch, which ends it).
+        if (!m_runningRomRead) {
+            m_runningRomRead = true;
+            if (FILE* f = std::fopen(kRunningRomFile, "r")) {
+                char buf[1024] = {};
+                const std::size_t n = std::fread(buf, 1, sizeof(buf) - 1, f);
+                std::fclose(f);
+                if (n > 0)
+                    m_runningRomId = retro::romId(std::string(buf, n));
+            }
+        }
+        if (m_runningRomId)
+            return m_runningRomId;
+    }
     return pages::homebrewId(nro);
 }
 
@@ -3457,9 +3526,10 @@ void CardsHomeActivity::drawLaunch(nxui::Renderer& ren) {
         ren.drawRect(screen, nxui::Color(0.f, 0.f, 0.f, black));
 }
 
-// PS5-style page tabs at the top left (ZL / ZR switch pages).
+// PS5-style page tabs at the top left (ZL / ZR switch pages). With the retro
+// system pages the row can be longer than its room: it then scrolls so the
+// current page stays in view, cut softly at both ends (OmniLaunch-Mod).
 void CardsHomeActivity::drawHintChips(nxui::Renderer& ren, const std::string& /*pageLabel*/) {
-    auto& tr = nxui::I18n::instance();
     auto& lf = m_chrome.labelFont();
     const float y = layout::kTopY;
     const float gs = 0.95f;
@@ -3469,22 +3539,40 @@ void CardsHomeActivity::drawHintChips(nxui::Renderer& ren, const std::string& /*
     float x = layout::kTabsX;
     ren.drawText(zl, {x, y - gh * 0.5f}, &m_fontIcons, CardsChrome::kWhite.withAlpha(0.8f), gs);
     x += m_fontIcons.measure(zl).x * gs + 14.f;
-    for (int page : pages::shown(m_core.config().cards)) {
-        const std::string label = page == AppConfig::CardsPrefs::kGames ? tr.tr("cards.page_games", "Games")
-            : page == AppConfig::CardsPrefs::kHomebrew ? tr.tr("cards.page_homebrew", "Homebrew")
-            : page == AppConfig::CardsPrefs::kNintendo ? tr.tr("cards.page_nintendo", "Nintendo")
-                                                        : tr.tr("cards.page_media", "Media");
-        const bool cur = page == m_page;
-        const float w = lf.measure(label).x;
-        m_chrome.textMid(ren, lf, label, x, y, cur ? CardsChrome::kWhite : CardsChrome::kWhite.withAlpha(0.50f));
-        if (cur)
-            ren.drawRoundedRect({x, y + 16.f, w, 3.f}, CardsChrome::kWhite, 1.5f);
-        x += w + 26.f;
+    const auto shown = pages::shown(m_core.config().cards);
+    std::vector<std::string> labels;
+    std::vector<float> widths;
+    float total = 0.f, curStart = 0.f, curW = 0.f;
+    for (int page : shown) {
+        labels.push_back(retro::pageName(page));
+        widths.push_back(lf.measure(labels.back()).x);
+        if (page == m_page) { curStart = total; curW = widths.back(); }
+        total += widths.back() + 26.f;
     }
-    x -= 12.f;
+    total -= 26.f;
+    const float room = 560.f;
+    const float zrW = m_fontIcons.measure(zr).x * gs;
+    // Scroll: keep the current tab inside the room, eased.
+    float want = 0.f;
+    if (total > room)
+        want = std::clamp(curStart + curW * 0.5f - room * 0.5f, 0.f, total - room);
+    if (m_tabScroll < 0.f) m_tabScroll = want;
+    m_tabScroll += (want - m_tabScroll) * 0.2f;
+    const float visible = std::min(total, room);
+    ren.pushClipRect({x - 2.f, y - 26.f, visible + 4.f, 52.f});
+    float tx = x - (total > room ? m_tabScroll : 0.f);
+    for (std::size_t k = 0; k < shown.size(); ++k) {
+        const bool cur = shown[k] == m_page;
+        m_chrome.textMid(ren, lf, labels[k], tx, y, cur ? CardsChrome::kWhite : CardsChrome::kWhite.withAlpha(0.50f));
+        if (cur)
+            ren.drawRoundedRect({tx, y + 16.f, widths[k], 3.f}, CardsChrome::kWhite, 1.5f);
+        tx += widths[k] + 26.f;
+    }
+    ren.popClipRect();
+    x += visible + 14.f;
     ren.drawText(zr, {x, y - gh * 0.5f}, &m_fontIcons, CardsChrome::kWhite.withAlpha(0.8f), gs);
     // The status islands (top right) stop short of the tabs.
-    m_chrome.setIslandsLeftLimit(x + m_fontIcons.measure(zr).x * gs + 28.f);
+    m_chrome.setIslandsLeftLimit(x + zrW + 28.f);
 }
 
 void CardsHomeActivity::onRender(nxui::Renderer& ren) {
@@ -3534,10 +3622,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
         m_chrome.drawTopBar(ren, m_status, static_cast<TopButton>(m_topIndex), m_topZone, m_time);
     }
     auto& tr = nxui::I18n::instance();
-    const std::string pageLabel = m_page == AppConfig::CardsPrefs::kGames ? tr.tr("cards.page_games", "Games")
-        : m_page == AppConfig::CardsPrefs::kHomebrew ? tr.tr("cards.page_homebrew", "Homebrew")
-        : m_page == AppConfig::CardsPrefs::kNintendo ? tr.tr("cards.page_nintendo", "Nintendo")
-                                                    : tr.tr("cards.page_media", "Media");
+    const std::string pageLabel = retro::pageName(m_page);
 
     // Neighbours first, focused card last so its outline sits on top.
     const bool zoomLeaving = m_leaving && m_core.config().cardsLaunchStyle == 1;

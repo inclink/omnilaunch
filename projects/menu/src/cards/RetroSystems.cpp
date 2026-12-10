@@ -1,0 +1,167 @@
+#include "cards/RetroSystems.hpp"
+#include <algorithm>
+#include <cctype>
+#include <filesystem>
+#include <functional>
+#include <mutex>
+#include <unordered_map>
+#include <nxui/core/I18n.hpp>
+
+namespace retro {
+
+namespace {
+std::string lower(std::string s) {
+    for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+bool isFile(const std::string& p) {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(p, ec);
+}
+std::vector<int> g_available;
+std::mutex g_romsMutex;
+std::unordered_map<std::uint64_t, std::string> g_roms;
+} // namespace
+
+const std::vector<System>& systems() {
+    static const std::vector<System> s = {
+        {10, "cards.sys_arcade", "Arcade", "consoles/arcade.png", {"arcade", "mame", "fbneo"}, {".zip", ".7z"},
+         {"fbneo", "mame2003_plus", "mame2003", "fbalpha2012"}, {}},
+        {11, "cards.sys_snes", "SNES", "consoles/snes.png", {"snes", "sfc"}, {".sfc", ".smc", ".zip"},
+         {"snes9x", "snes9x2010", "bsnes"}, {}},
+        {12, "cards.sys_gba", "Game Boy Advance", "consoles/gameboy_advance.png", {"gba"}, {".gba", ".zip"},
+         {"mgba", "gpsp", "vba_next"}, {"mgba"}},
+        {13, "cards.sys_n64", "Nintendo 64", "consoles/nintendo_64.png", {"n64"}, {".z64", ".n64", ".v64", ".zip"},
+         {"mupen64plus_next", "parallel_n64"}, {"soh", "2s2h", "2ship", "starship", "sm64", "spaghetti"}},
+        {14, "cards.sys_ps1", "PlayStation", "consoles/psx.png", {"ps1", "psx"}, {".cue", ".chd", ".pbp", ".m3u"},
+         {"pcsx_rearmed", "swanstation"}, {}},
+        {15, "cards.sys_psp", "PSP", "consoles/psp.png", {"psp"}, {".iso", ".cso", ".pbp", ".chd"},
+         {"ppsspp"}, {"ppsspp"}},
+        // Emulators and ports only (their own pickers open the games).
+        {16, "cards.sys_ps2", "PlayStation 2", "consoles/ps2.png", {}, {}, {}, {"nethersx2", "re3", "revc", "reiii"}},
+        {17, "cards.sys_gc", "GameCube", "consoles/gamecube.png", {}, {}, {}, {"dolphiin", "dolphin"}},
+    };
+    return s;
+}
+
+const System* byPage(int page) {
+    for (const auto& s : systems())
+        if (s.page == page) return &s;
+    return nullptr;
+}
+
+std::uint64_t romId(const std::string& path) {
+    return 0xFD00000000000000ULL | (std::hash<std::string>{}(path) & 0x00FFFFFFFFFFFFFFULL);
+}
+
+namespace {
+// "Super Mario World (USA) [!]" -> "Super Mario World"
+std::string niceTitle(const std::string& stem) {
+    std::string out;
+    int depth = 0;
+    for (char c : stem) {
+        if (c == '(' || c == '[') { ++depth; continue; }
+        if ((c == ')' || c == ']') && depth > 0) { --depth; continue; }
+        if (depth == 0) out.push_back(c == '_' ? ' ' : c);
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    while (!out.empty() && out.front() == ' ') out.erase(out.begin());
+    return out.empty() ? stem : out;
+}
+
+void scanDir(const System& sys, const std::filesystem::path& dir, int depth, std::vector<Rom>& out) {
+    std::error_code ec;
+    for (auto it = std::filesystem::directory_iterator(dir, ec); !ec && it != std::filesystem::directory_iterator();
+         it.increment(ec)) {
+        const auto& p = it->path();
+        if (it->is_directory(ec)) {
+            const std::string name = lower(p.filename().string());
+            if (depth < 1 && name != "covers" && name != "images" && name.rfind('.', 0) != 0)
+                scanDir(sys, p, depth + 1, out);
+            continue;
+        }
+        const std::string ext = lower(p.extension().string());
+        if (std::find_if(sys.exts.begin(), sys.exts.end(), [&ext](const char* e) { return ext == e; }) == sys.exts.end())
+            continue;
+        out.push_back({p.string(), niceTitle(p.stem().string())});
+        if (out.size() >= 4000) return; // a sane limit for one page
+    }
+}
+} // namespace
+
+std::vector<Rom> scan(const System& sys) {
+    std::vector<Rom> out;
+    for (const char* d : sys.dirs) {
+        const std::string dir = std::string("sdmc:/roms/") + d;
+        std::error_code ec;
+        if (std::filesystem::is_directory(dir, ec))
+            scanDir(sys, dir, 0, out);
+    }
+    // PS1: a .bin listed by a .cue is not a game of its own (only .cue/.chd... are listed anyway).
+    std::sort(out.begin(), out.end(), [](const Rom& a, const Rom& b) { return lower(a.title) < lower(b.title); });
+    return out;
+}
+
+std::string coreFor(const System& sys) {
+    for (const char* c : sys.cores) {
+        const std::string p = std::string("sdmc:/retroarch/cores/") + c + "_libretro_libnx.nro";
+        if (isFile(p)) return p;
+    }
+    return {};
+}
+
+int portPage(const std::string& nroPath) {
+    const std::string name = lower(std::filesystem::path(nroPath).stem().string());
+    for (const auto& s : systems())
+        for (const char* piece : s.ports)
+            if (name.find(piece) != std::string::npos)
+                return s.page;
+    return -1;
+}
+
+std::string romCover(const std::string& romPath) {
+    const std::filesystem::path p(romPath);
+    const std::string stem = p.stem().string();
+    const std::filesystem::path dir = p.parent_path();
+    for (const char* ext : {".png", ".jpg", ".jpeg"}) {
+        const std::string a = (dir / (stem + ext)).string();
+        if (isFile(a)) return a;
+        const std::string b = (dir / "covers" / (stem + ext)).string();
+        if (isFile(b)) return b;
+        const std::string c = (dir.parent_path() / "covers" / (stem + ext)).string();
+        if (isFile(c)) return c;
+    }
+    return {};
+}
+
+std::string pageName(int page) {
+    auto& t = nxui::I18n::instance();
+    switch (page) {
+    case 0: return t.tr("cards.page_games", "Games");
+    case 1: return t.tr("cards.page_homebrew", "Homebrew");
+    case 2: return t.tr("cards.page_nintendo", "Nintendo");
+    case 3: return t.tr("cards.page_media", "Media");
+    default: break;
+    }
+    if (const System* s = byPage(page))
+        return t.tr(s->key, s->name);
+    return t.tr("cards.page_games", "Games");
+}
+
+void setAvailable(const std::vector<int>& pages) { g_available = pages; }
+bool available(int page) {
+    return std::find(g_available.begin(), g_available.end(), page) != g_available.end();
+}
+
+void rememberRom(std::uint64_t id, const std::string& path) {
+    std::lock_guard<std::mutex> lk(g_romsMutex);
+    g_roms[id] = path;
+}
+
+std::string romPathOf(std::uint64_t id) {
+    std::lock_guard<std::mutex> lk(g_romsMutex);
+    const auto it = g_roms.find(id);
+    return it == g_roms.end() ? std::string() : it->second;
+}
+
+} // namespace retro

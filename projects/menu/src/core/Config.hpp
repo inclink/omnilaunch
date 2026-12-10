@@ -1,6 +1,7 @@
 #include <mutex>
 #include <memory>
 #pragma once
+#include <cctype>
 #include "core/AppLayoutMode.hpp"
 #include "home/HomeStyle.hpp"
 #include <algorithm>
@@ -69,6 +70,21 @@ struct AppConfig {
     bool mtpEnabled = true;
     int usbMode = 0;                  // OmniLaunch-Mod: 0 ask, 1 always share, 2 only charge
     bool closeHomebrewOnHome = true;
+    // OmniLaunch-Mod: per-homebrew exceptions to closeHomebrewOnHome, "+path"
+    // keep open / "-path" close. TV players (TsVitch, IPTV Player) stay open
+    // unless listed with "-".
+    std::vector<std::string> homebrewOpenRules;
+    bool keepHomebrewOpen(const std::string& path) const {
+        auto low = [](std::string v) {
+            for (auto& ch : v) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            return v;
+        };
+        const std::string p = low(path);
+        for (const auto& r : homebrewOpenRules)
+            if (r.size() > 1 && low(r.substr(1)) == p)
+                return r[0] == '+';
+        return p.find("tsvitch") != std::string::npos || p.find("iptvplayer") != std::string::npos;
+    }
     bool receiveInBackground = false; // OmniLaunch-Mod: LocalSend listens while the HOME is open
     int receiveBgMinutes = 5;         // 0 = always
     std::int64_t receiveBgUntil = 0;  // epoch seconds when it turns itself off (0 = no limit)

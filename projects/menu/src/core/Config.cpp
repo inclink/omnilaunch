@@ -174,6 +174,7 @@ bool AppConfig::load() {
     readJsonOpt(j, "mtpEnabled", mtpEnabled);
     readJsonOpt(j, "usbMode", usbMode);
     readJsonOpt(j, "closeHomebrewOnHome", closeHomebrewOnHome);
+    readJsonOpt(j, "homebrewOpenRules", homebrewOpenRules);
     readJsonOpt(j, "receiveInBackground", receiveInBackground);
     readJsonOpt(j, "receiveBgMinutes", receiveBgMinutes);
     readJsonOpt(j, "receiveBgUntil", receiveBgUntil);
@@ -488,6 +489,7 @@ bool AppConfig::save() const {
     j["mtpEnabled"] = mtpEnabled;
     j["usbMode"] = usbMode;
     j["closeHomebrewOnHome"] = closeHomebrewOnHome;
+    j["homebrewOpenRules"] = homebrewOpenRules;
     j["receiveInBackground"] = receiveInBackground;
     j["receiveBgMinutes"] = receiveBgMinutes;
     j["receiveBgUntil"] = receiveBgUntil;

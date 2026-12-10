@@ -1256,7 +1256,9 @@ void CardsHomeActivity::onUpdate(float dt) {
     // close it (setting, on by default). Once, on the first frame.
     if (!m_hbCloseChecked) {
         m_hbCloseChecked = true;
-        if (m_core.config().closeHomebrewOnHome && !m_core.launcher().runningHomebrew().empty() &&
+        const std::string hbRunning = m_core.launcher().runningHomebrew();
+        if (m_core.config().closeHomebrewOnHome && !hbRunning.empty() &&
+            !m_core.config().keepHomebrewOpen(hbRunning) && // TV players and apps marked "keep open"
             m_core.transitionReason() != switchu::smi::MenuTransitionReason::WakeLock) {
             DebugLog::log("[cards] closing homebrew left open: %s", m_core.launcher().runningHomebrew().c_str());
             m_core.launcher().terminateApplication();
@@ -2357,7 +2359,17 @@ void CardsHomeActivity::openLiveTv() {
         return;
     }
 #ifdef SWITCHU_MENU
+    // The TV player left open behind HOME: straight back into it.
     if (m_core.launcher().suspendedTitleId() != 0) {
+        std::string running = m_core.launcher().runningHomebrew();
+        auto low = [](std::string v) {
+            for (auto& ch : v) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            return v;
+        };
+        if (!running.empty() && low(running) == low(found)) {
+            resumeSuspended();
+            return;
+        }
         showSuspendedCloseDialog();
         return;
     }

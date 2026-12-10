@@ -1143,6 +1143,26 @@ void CardsHomeActivity::openCardOptions(bool full) {
         closeCardOptions();
         openLocalImagePicker(titleId);
     });
+    if (card.isHomebrew && m_core.config().closeHomebrewOnHome && !path.empty()) {
+        // OmniLaunch-Mod: this homebrew stays open behind HOME (a player, a
+        // download...) or closes like the rest.
+        const bool keep = m_core.config().keepHomebrewOpen(path);
+        add(i18n.tr("cards.hb_keep_open", "On HOME") + ": " +
+                (keep ? i18n.tr("cards.hb_keep", "keep open") : i18n.tr("cards.hb_close", "close")),
+            "home", [this, path, keep]() {
+                auto& rules = m_core.config().homebrewOpenRules;
+                rules.erase(std::remove_if(rules.begin(), rules.end(),
+                                           [&path](const std::string& r) { return r.size() > 1 && r.substr(1) == path; }),
+                            rules.end());
+                rules.push_back((keep ? "-" : "+") + path);
+                m_audio.playSfx(keep ? Sfx::ToggleOff : Sfx::ThemeToggle);
+                saveConfig("homebrew open rule");
+                closeCardOptions();
+                showToast(nxui::I18n::instance().tr(keep ? "cards.hb_will_close" : "cards.hb_will_stay",
+                                                    keep ? "It will close when you go back to HOME"
+                                                         : "It will stay open when you go back to HOME"));
+            });
+    }
     if (card.isHomebrew) {
         // HomeNX "Show as card image": the homebrew icon fills the card
         // instead of a cover (toggle of the per-title icon choice).
@@ -1515,8 +1535,13 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
 
         // Actions, stacked.
         m_cardOptQuickRects.clear();
-        const float bw = std::min(360.f, card.right() - 32.f - tx), bh = 54.f, gap = 10.f;
+        const float bw = std::min(360.f, card.right() - 32.f - tx);
         float by = card.y + 112.f;
+        // Every action fits in the card: rows get slimmer when there are many.
+        const float n = static_cast<float>(std::max<std::size_t>(1, m_cardOptItems.size()));
+        const float avail = card.bottom() - 20.f - by;
+        const float gap = n * 64.f - 10.f > avail ? 6.f : 10.f;
+        const float bh = std::clamp((avail + gap) / n - gap, 38.f, 54.f);
         for (std::size_t i = 0; i < m_cardOptItems.size(); ++i) {
             const auto& item = m_cardOptItems[i];
             const bool chosen = static_cast<int>(i) == m_cardOptSel;

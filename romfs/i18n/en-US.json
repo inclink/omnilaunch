@@ -2163,7 +2163,12 @@
     "receive_ready": "Ready to receive",
     "receive_how": "Open LocalSend on your phone or computer and choose",
     "receive_where": "Music: /music     Homebrew: /switch     Pictures: /imagenes     Other: /descargas",
-    "receive_led": "HOME button light"
+    "receive_led": "HOME button light",
+    "hb_keep_open": "On HOME",
+    "hb_keep": "keep open",
+    "hb_close": "close",
+    "hb_will_close": "It will close when you go back to HOME",
+    "hb_will_stay": "It will stay open when you go back to HOME"
   },
   "news": {
     "empty_title": "No news",

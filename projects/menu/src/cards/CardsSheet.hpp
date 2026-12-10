@@ -39,11 +39,16 @@ public:
     void open(std::string title, std::vector<Section> sections, int section = 0, int row = 0);
     void close();
     bool isOpen() const { return m_open; }
+    /// True while the close animation plays (still drawn, takes no input).
+    bool isClosing() const { return m_closing; }
     /// Called when B closes the sheet.
     void onClosed(std::function<void()> cb) { m_onClosed = std::move(cb); }
     /// Sfx hooks.
     void onNavigate(std::function<void()> cb) { m_nav = std::move(cb); }
     void onActivate(std::function<void()> cb) { m_act = std::move(cb); }
+    /// A switch row changed (true = now on), and a value row stepped (-1 / +1).
+    void onToggle(std::function<void(bool)> cb) { m_toggled = std::move(cb); }
+    void onStep(std::function<void(int)> cb) { m_stepped = std::move(cb); }
 
     int section() const { return m_section; }
     int row() const { return m_row; }
@@ -81,6 +86,11 @@ private:
     int m_repeatDir = 0;
     std::function<void()> m_onClosed, m_nav, m_act;
     std::function<void(int)> m_reorderSection;
+    std::function<void(bool)> m_toggled;
+    std::function<void(int)> m_stepped;
+    bool m_closing = false;
+    void beginClose();
+    void changeRow(const Row& row, int dir);
 };
 
 } // namespace cards

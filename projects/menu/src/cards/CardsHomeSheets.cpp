@@ -983,7 +983,7 @@ nxui::Rect cardOptionRow(std::size_t n, std::size_t i, float dy) {
     const float tx = kOptCard.x + 32.f + 260.f + 36.f;
     const float maxW = kOptCard.x + kOptCard.width - 32.f - tx;
     const float top = kOptCard.y + kOptRowsY + dy;
-    if (i == 0) return {tx, top, maxW, 52.f};
+    if (i == 0) return {tx, top, std::min(maxW, 240.f), 52.f}; // compact Play (OmniLaunch-Mod)
     const std::size_t k = i - 1;
     const std::size_t rows = std::max<std::size_t>(1, (n - 1 + 1) / 2);
     const float pitch = std::min(54.f, (kOptCard.height - kOptRowsY - 40.f - 60.f) / static_cast<float>(rows));
@@ -1002,9 +1002,10 @@ void CardsHomeActivity::openHomebrewOptions() {
     openCardOptions();
 }
 
-void CardsHomeActivity::openCardOptions() {
+void CardsHomeActivity::openCardOptions(bool full) {
     if (m_selected < 0 || m_selected >= m_catalog.count())
         return;
+    m_cardOptFull = full;
     auto& i18n = nxui::I18n::instance();
     const CardEntry& card = m_catalog.at(m_selected);
     const std::uint64_t titleId = card.app.titleId;
@@ -1240,6 +1241,28 @@ void CardsHomeActivity::openCardOptions() {
     }
 #endif
 
+    if (!full) {
+        // Quick view (OmniLaunch-Mod): only the main actions, then "More".
+        const std::string keep[] = {
+            playLabel,
+            i18n.tr("cards.opt_move", "Move"),
+            i18n.tr("game.delete_software", "Delete"),
+            i18n.tr("cards.hb_delete", "Delete"),
+            i18n.tr("cards.close_software", "Close software"),
+            i18n.tr("cards.hb_update_one", "Update"),
+        };
+        std::vector<CardOptionItem> quick;
+        for (auto& item : m_cardOptItems)
+            if (std::find(std::begin(keep), std::end(keep), item.label) != std::end(keep))
+                quick.push_back(std::move(item));
+        CardOptionItem more;
+        more.label = i18n.tr("cards.opt_more", "More");
+        more.icon = "dots";
+        more.run = [this]() { openCardOptions(true); };
+        quick.push_back(std::move(more));
+        m_cardOptItems = std::move(quick);
+    }
+
     m_cardOptSel = 0;
     m_cardOptIn = 0.f;
     m_popupBackdropValid = false;
@@ -1259,7 +1282,8 @@ bool CardsHomeActivity::handleCardOptionsInput(nxui::Input& in) {
         }
         if (in.touchUp()) {
             for (std::size_t i = 0; i < m_cardOptItems.size(); ++i) {
-                const nxui::Rect r = cardOptionRow(m_cardOptItems.size(), i, 0.f);
+                const nxui::Rect r = m_cardOptFull ? cardOptionRow(m_cardOptItems.size(), i, 0.f)
+                                   : (i < m_cardOptQuickRects.size() ? m_cardOptQuickRects[i] : nxui::Rect());
                 if (r.contains(x, y)) {
                     m_cardOptSel = static_cast<int>(i);
                     auto run = m_cardOptItems[i].run;
@@ -1276,7 +1300,10 @@ bool CardsHomeActivity::handleCardOptionsInput(nxui::Input& in) {
     const bool left = in.isDown(B::DLeft) || in.isDown(B::LStickL);
     const bool right = in.isDown(B::DRight) || in.isDown(B::LStickR);
     int s = m_cardOptSel;
-    if (s == 0) {
+    if (!m_cardOptFull) {
+        if (left && s > 0) --s;
+        else if (right && s + 1 < n) ++s;
+    } else if (s == 0) {
         if (down && n > 1) s = 1;
     } else {
         const int k = s - 1;
@@ -1363,14 +1390,83 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
     if (!m_cardOptVersion.empty()) {
         about += (about.empty() ? "" : "   ") + m_cardOptVersion;
     }
-    m_chrome.textMid(ren, sf, about, tx, card.y + 96.f, CardsChrome::kWhite.withAlpha(0.72f * a));
+    if (m_cardOptFull)
+        m_chrome.textMid(ren, sf, about, tx, card.y + 96.f, CardsChrome::kWhite.withAlpha(0.72f * a));
 
     {
-        const std::vector<ui::glyph::ActionHint> hints = {
+        std::vector<ui::glyph::ActionHint> hints = {
             {ui::glyph::button(nxui::Button::A), i18n.tr("hint.select", "Select")},
             {ui::glyph::button(nxui::Button::B), i18n.tr("hint.back", "Back")},
         };
+        if (!m_cardOptFull)
+            hints.insert(hints.begin(), {ui::glyph::button(nxui::Button::Plus),
+                                         i18n.tr("cards.hold_more", "Hold: all options")});
         ui::glyph::drawHintBar(ren, m_fontIcons, sf, hints, card.right() - 24.f, card.bottom() - 12.f, a);
+    }
+
+    if (!m_cardOptFull) {
+        // Quick view (OmniLaunch-Mod): the game's facts, then a row of the
+        // main actions (compact Play first).
+        float y = card.y + 120.f;
+        auto fact = [&](const std::string& label, const std::string& value) {
+            if (value.empty()) return;
+            m_chrome.textMid(ren, sf, label, tx, y, CardsChrome::kWhite.withAlpha(0.6f * a));
+            m_chrome.textMid(ren, lf, m_chrome.fit(lf, value, maxW - 190.f), tx + 190.f, y,
+                             CardsChrome::kWhite.withAlpha(a));
+            y += 40.f;
+        };
+        if (m_cardOptSystem) {
+            fact(i18n.tr("cards.info_kind", "Kind"), i18n.tr("cards.system_app", "System Application"));
+        } else if (m_cardOptIsHomebrew) {
+            fact(i18n.tr("cards.info_kind", "Kind"), i18n.tr("cards.homebrew", "Homebrew"));
+            fact(i18n.tr("cards.info_author", "Author"), m_cardOptAuthor);
+            fact(i18n.tr("cards.info_version", "Version"), m_cardOptVersion);
+        } else {
+            const std::uint64_t played = m_core.config().playtimeOf(id);
+            fact(i18n.tr("cards.info_played", "Time played"),
+                 played > 0 ? switchu::menu::playtime::format(played) : i18n.tr("cards.not_played", "Not played yet"));
+            if (m_details.titleId == id && m_details.lastPlayed && *m_details.lastPlayed > 0)
+                fact(i18n.tr("cards.info_last", "Last played"), lastPlayedText(*m_details.lastPlayed));
+            fact(i18n.tr("cards.info_version", "Version"),
+                 !m_cardOptVersion.empty() ? m_cardOptVersion : (m_details.titleId == id ? m_details.version : ""));
+            if (m_cardOptIndex >= 0 && m_cardOptIndex < m_catalog.count())
+                fact(i18n.tr("cards.info_kind", "Kind"),
+                     m_catalog.at(m_cardOptIndex).app.isGameCard() ? i18n.tr("cards.info_cart", "Game card")
+                                                                   : i18n.tr("cards.info_installed", "Installed"));
+        }
+
+        // Action row.
+        m_cardOptQuickRects.clear();
+        float bx = tx;
+        const float by = card.bottom() - 112.f, bh = 56.f;
+        for (std::size_t i = 0; i < m_cardOptItems.size(); ++i) {
+            const auto& item = m_cardOptItems[i];
+            const bool chosen = static_cast<int>(i) == m_cardOptSel;
+            const float lw = lf.measure(item.label).x;
+            float w = lw + 74.f;
+            if (bx + w > card.right() - 24.f) w = std::max(56.f, card.right() - 24.f - bx);
+            const nxui::Rect r{bx, by, w, bh};
+            m_cardOptQuickRects.push_back(r);
+            if (item.primary)
+                ren.drawRoundedRect(r, CardsChrome::kWhite.withAlpha((chosen ? 1.f : 0.9f) * a), bh * 0.5f);
+            else
+                ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (chosen ? 0.22f : 0.10f) * a}, bh * 0.5f);
+            if (chosen)
+                ren.drawRoundedRectOutline(r.expanded(3.f), CardsChrome::accent(a), bh * 0.5f + 3.f, 2.5f);
+            const float d = bh - 16.f;
+            const nxui::Color disc = item.primary ? nxui::Color(0.f, 0.f, 0.f, 0.85f * a)
+                                   : item.danger ? nxui::Color(0.95f, 0.28f, 0.25f, 0.9f * a)
+                                   : nxui::Color(0.25f, 0.28f, 0.35f, 0.75f * a);
+            ren.drawCircle({r.x + 8.f + d * 0.5f, r.y + bh * 0.5f}, d * 0.5f, disc, 32);
+            if (item.icon)
+                m_chrome.icon(ren, item.icon, r.x + 8.f + d * 0.5f, r.y + bh * 0.5f, d * 0.55f,
+                              CardsChrome::kWhite.withAlpha(a));
+            const nxui::Color ink = item.primary ? nxui::Color(0.f, 0.f, 0.f, a)
+                                  : item.danger ? nxui::Color(1.f, 0.5f, 0.46f, a) : CardsChrome::kWhite.withAlpha(a);
+            m_chrome.textMid(ren, lf, m_chrome.fit(lf, item.label, w - d - 30.f), r.x + d + 20.f, r.y + bh * 0.5f, ink);
+            bx += w + 12.f;
+        }
+        return;
     }
 
     for (std::size_t i = 0; i < m_cardOptItems.size(); ++i) {
@@ -1405,8 +1501,19 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
                               : item.danger ? nxui::Color(1.f, 0.45f, 0.42f, a)
                               : CardsChrome::kWhite.withAlpha(a);
         const float room = row.width - 24.f - d - 14.f;
-        const std::string lblFit = m_chrome.fit(lf, item.label, room);
-        m_chrome.textMid(ren, lf, lblFit, row.x + 18.f + d, cy, ink);
+        const float full = lf.measure(item.label).x;
+        if (chosen && full > room) {
+            // Too long: the chosen one scrolls so it can be read whole.
+            const float over = full - room + 12.f;
+            const float cycle = 2.f + over / 40.f;
+            const float ph = std::fmod(m_time, cycle * 2.f);
+            const float k = std::clamp((ph < cycle ? ph : cycle * 2.f - ph) / cycle * 1.4f - 0.2f, 0.f, 1.f);
+            ren.pushClipRect({row.x + 18.f + d, row.y, room, row.height});
+            m_chrome.textMid(ren, lf, item.label, row.x + 18.f + d - over * k, cy, ink);
+            ren.popClipRect();
+        } else {
+            m_chrome.textMid(ren, lf, m_chrome.fit(lf, item.label, room), row.x + 18.f + d, cy, ink);
+        }
     }
 }
 
@@ -2126,6 +2233,17 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             saveConfig("cards ask user");
         };
         s.rows.push_back(std::move(ask));
+        Row hbClose;
+        hbClose.label = i18n.tr("cards.set_hb_close", "Close homebrew when going back to HOME");
+        hbClose.detail = i18n.tr("cards.set_hb_close_desc",
+                                 "A homebrew left open keeps running and slows the menu down");
+        hbClose.value = [this]() { return onOff(m_core.config().closeHomebrewOnHome); };
+        hbClose.toggle = [this]() { return m_core.config().closeHomebrewOnHome; };
+        hbClose.onChange = [this](int) {
+            m_core.config().closeHomebrewOnHome = !m_core.config().closeHomebrewOnHome;
+            saveConfig("cards hb close");
+        };
+        s.rows.push_back(std::move(hbClose));
         Row panel;
         panel.label = i18n.tr("cards.panel_button", "Panel button");
         panel.value = [this]() {
@@ -2209,13 +2327,13 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         s.rows.push_back(std::move(acc));
 
         Row gl;
-        gl.label = i18n.tr("cards.set_glass", "Glass style");
+        gl.label = i18n.tr("cards.set_menu_bg", "Menu background");
         gl.value = [this]() {
             auto& t = nxui::I18n::instance();
             const int idx = std::clamp(m_core.config().cards.glass, 0, 2);
             return t.tr(std::string("cards.glass_") + std::to_string(idx), CardsChrome::kGlassNames[idx]);
         };
-        gl.detail = i18n.tr("cards.set_glass_desc", "Buttons, the bar and the panel");
+        gl.detail = i18n.tr("cards.set_menu_bg_desc", "How much of the HOME shows behind Settings and the other menus");
         gl.onChange = [this](int d) {
             auto& c = m_core.config();
             c.cards.glass = (c.cards.glass + d + 3) % 3;
@@ -2225,12 +2343,12 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         s.rows.push_back(std::move(gl));
 
         Row hz;
-        hz.label = i18n.tr("cards.set_haze", "Background softness");
+        hz.label = i18n.tr("cards.set_darken", "Darken background");
         hz.value = [this]() { return std::to_string(m_core.config().cards.haze) + "%"; };
-        hz.detail = i18n.tr("cards.set_haze_desc", "Haze over the game's art");
+        hz.detail = i18n.tr("cards.set_darken_desc", "Dims the game's art so the icons stand out");
         hz.onChange = [this](int d) {
             auto& c = m_core.config();
-            c.cards.haze = std::clamp(c.cards.haze + d * 5, 0, 80);
+            c.cards.haze = std::clamp(c.cards.haze + d * 5, 0, 90);
             saveConfig("cards haze");
         };
         s.rows.push_back(std::move(hz));
@@ -2284,28 +2402,6 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             saveConfig("cards clock");
         };
         s.rows.push_back(std::move(clock));
-        Row freeRow;
-        freeRow.label = i18n.tr("cards.set_show_free", "Free space in the bar");
-        freeRow.value = [this]() { return onOff(m_core.config().cards.showFree); };
-        freeRow.toggle = [this]() { return m_core.config().cards.showFree; };
-        freeRow.onChange = [this](int) {
-            auto& c = m_core.config().cards;
-            c.showFree = !c.showFree;
-            m_statusTimer = 0.f;
-            saveConfig("cards show free");
-        };
-        s.rows.push_back(std::move(freeRow));
-        Row tempRow;
-        tempRow.label = i18n.tr("cards.set_show_temp", "Temperature in the bar");
-        tempRow.value = [this]() { return onOff(m_core.config().cards.showTemp); };
-        tempRow.toggle = [this]() { return m_core.config().cards.showTemp; };
-        tempRow.onChange = [this](int) {
-            auto& c = m_core.config().cards;
-            c.showTemp = !c.showTemp;
-            m_statusTimer = 0.f;
-            saveConfig("cards show temp");
-        };
-        s.rows.push_back(std::move(tempRow));
         Row wallRow; // HomeNX "Background"
         wallRow.label = i18n.tr("cards.set_wallpaper", "Background picture");
         wallRow.detail = i18n.tr("cards.set_wallpaper_desc", "One of your pictures behind everything");
@@ -2467,33 +2563,31 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         };
         s.rows.push_back(std::move(native));
 #endif
+        // OmniLaunch-Mod: what a USB cable to a computer does. Ask (default)
+        // shows a prompt on connection; Always shares the SD card at once;
+        // Never only charges.
         Row mtp;
-        mtp.label = i18n.tr("cards.set_mtp", "Connect to a computer");
-        mtp.detail = i18n.tr("cards.set_mtp_desc", "Plug in a USB cable: the SD card shows up as a drive (MTP)");
+        mtp.label = i18n.tr("cards.set_usb_mode", "When connected to a computer");
+        mtp.detail = i18n.tr("cards.set_usb_mode_desc", "Share the SD card over USB (MTP) or only charge");
         mtp.value = [this]() {
             auto& t = nxui::I18n::instance();
-            if (!m_core.config().mtpEnabled)
-                return onOff(false);
-#ifdef SWITCHU_MENU
-            return switchu::usb::mtpConnected() ? t.tr("cards.set_mtp_on", "Connected")
-                                                : t.tr("cards.set_mtp_ready", "Ready");
-#else
-            return std::string();
-#endif
+            const int m = m_core.config().usbMode;
+            std::string v = m == 1 ? t.tr("cards.usb_always", "Always share")
+                          : m == 2 ? t.tr("cards.usb_never", "Only charge")
+                                   : t.tr("cards.usb_ask", "Ask");
+            if (switchu::usb::mtpConnected())
+                v += "  \u00B7  " + t.tr("cards.set_mtp_on", "Connected");
+            return v;
         };
-        mtp.toggle = [this]() { return m_core.config().mtpEnabled; };
-        mtp.onChange = [this](int) {
+        mtp.onChange = [this](int d) {
             auto& c = m_core.config();
-            c.mtpEnabled = !c.mtpEnabled;
-#ifdef SWITCHU_MENU
-            // Start/stop the responder now; the setting also decides it at
-            // every HOME start. Stopping joins the thread (short).
-            if (c.mtpEnabled)
+            c.usbMode = (c.usbMode + d + 3) % 3;
+            c.mtpEnabled = c.usbMode != 2;
+            if (c.usbMode == 1)
                 switchu::usb::mtpStart();
-            else
+            else if (c.usbMode == 2)
                 switchu::usb::mtpStop();
-#endif
-            saveConfig("cards mtp");
+            saveConfig("cards usb mode");
         };
         s.rows.push_back(std::move(mtp));
         Row lang;
@@ -2659,22 +2753,6 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         freeSd.value = [freeText]() { return freeText; };
         freeSd.enabled = false;
         s.rows.push_back(std::move(freeSd));
-        Row order;
-        order.label = i18n.tr("cards.set_tab_order", "Settings tab order");
-        order.detail = i18n.tr("cards.set_tab_order_desc", "X / Y move the section you are on");
-        order.enabled = false;
-        s.rows.push_back(std::move(order));
-        Row perf;
-        perf.label = i18n.tr("cards.set_perf_log", "Performance log");
-        perf.detail = i18n.tr("cards.set_perf_log_desc", "Start-up times and slow frames in config/OmniLaunch/perf.log");
-        perf.value = [this]() { return onOff(m_core.config().cards.perfLog); };
-        perf.toggle = [this]() { return m_core.config().cards.perfLog; };
-        perf.onChange = [this](int) {
-            auto& c = m_core.config().cards;
-            c.perfLog = !c.perfLog;
-            saveConfig("cards perf log");
-        };
-        s.rows.push_back(std::move(perf));
         all["about"] = std::move(s);
     }
 

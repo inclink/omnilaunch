@@ -61,23 +61,23 @@ struct ActionHint {
 
 inline float capsuleWidth(nxui::Font& iconFont, nxui::Font& textFont,
                           const std::string& icon, const std::string& label,
-                          float iconScale = 0.68f, float textScale = 0.54f) {
-    constexpr float kPadX = 12.f;
-    constexpr float kGap = 6.f;
+                          float iconScale = 1.0f, float textScale = 1.0f) {
+    constexpr float kPadX = 14.f;
+    constexpr float kGap = 8.f;
     return kPadX * 2.f + iconFont.measure(icon).x * iconScale + kGap + textFont.measure(label).x * textScale;
 }
 
 inline void drawCapsule(nxui::Renderer& ren, nxui::Font& iconFont, nxui::Font& textFont,
                         const ActionHint& hint, const nxui::Rect& cap, float alpha = 1.f,
-                        float iconScale = 0.68f, float textScale = 0.54f) {
+                        float iconScale = 1.0f, float textScale = 1.0f) {
+    // OmniLaunch-Mod: full-size Switch button glyph and readable label in a
+    // soft capsule (the old 16 px glyphs were hard to make out).
     const float radius = cap.height * 0.5f;
-    ren.drawRoundedRect({cap.x, cap.y + 2.f, cap.width, cap.height},
-                        nxui::Color(0.f, 0.f, 0.f, 0.20f * alpha), radius);
-    ren.drawRoundedRect(cap, nxui::Color(0.12f, 0.14f, 0.20f, 0.65f * alpha), radius);
-    ren.drawRoundedRectOutline(cap, nxui::Color(1.f, 1.f, 1.f, 0.22f * alpha), radius, 1.2f);
+    ren.drawRoundedRect(cap, nxui::Color(0.f, 0.f, 0.f, 0.32f * alpha), radius);
+    ren.drawRoundedRectOutline(cap, nxui::Color(1.f, 1.f, 1.f, 0.14f * alpha), radius, 1.f);
 
-    constexpr float kPadX = 12.f;
-    constexpr float kGap = 6.f;
+    constexpr float kPadX = 14.f;
+    constexpr float kGap = 8.f;
     const nxui::Vec2 iconSz = iconFont.measure(hint.icon);
     const float iconW = iconSz.x * iconScale;
     ren.drawText(hint.icon, {cap.x + kPadX, cap.y + (cap.height - iconSz.y * iconScale) * 0.5f},
@@ -90,7 +90,7 @@ inline void drawCapsule(nxui::Renderer& ren, nxui::Font& iconFont, nxui::Font& t
 
 inline void drawHintBar(nxui::Renderer& ren, nxui::Font& iconFont, nxui::Font& textFont,
                         const std::vector<ActionHint>& hints, float rightX, float bottomY,
-                        float alpha = 1.f, float capH = 26.f, float capGap = 10.f) {
+                        float alpha = 1.f, float capH = 36.f, float capGap = 12.f) {
     if (hints.empty() || alpha <= 0.01f)
         return;
     float x = rightX;

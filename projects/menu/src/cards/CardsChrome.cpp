@@ -239,9 +239,11 @@ void CardsChrome::drawBackground(nxui::Renderer& r, const nxui::Texture* current
     // clearly (PS5 look). Legibility comes from the scrims instead: a dark band
     // behind the top bar and a deep fade over the lower part of the screen,
     // where the title, info and Play button sit.
-    const float haze = std::clamp(hazePercent, 0, 80) * 0.01f * 0.4f;
-    if (haze > 0.001f)
-        r.drawRect(screen, {0.10f, 0.12f, 0.18f, haze});
+    // OmniLaunch-Mod: "Darken background" (0..90 %) is a real dimming now, so
+    // the icons stand out from bright art.
+    const float haze = std::clamp(hazePercent, 0, 90) * 0.01f;
+    if (haze > 0.001f && (current || previous))
+        r.drawRect(screen, {0.01f, 0.015f, 0.03f, haze});
     r.drawGradientRect({0.f, 0.f, 1280.f, 120.f}, {0.02f, 0.03f, 0.06f, 0.55f}, {0.02f, 0.03f, 0.06f, 0.f});
     r.drawGradientRect({0.f, 280.f, 1280.f, 440.f}, {0.02f, 0.03f, 0.06f, 0.f}, {0.02f, 0.03f, 0.06f, 0.82f});
 }

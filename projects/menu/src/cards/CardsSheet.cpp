@@ -16,13 +16,16 @@ namespace cards {
 namespace {
 constexpr float kSingleW = 760.f;
 constexpr float kSingleH = 560.f;
-constexpr float kMultiW  = 1040.f;
-constexpr float kMultiH  = 616.f;
+// Settings (two columns) fill the screen (OmniLaunch-Mod).
+constexpr float kMultiW  = 1280.f;
+constexpr float kMultiH  = 720.f;
+constexpr float kSideX = 36.f, kSideTop = 104.f, kSideW = 300.f;
+constexpr float kContentX = 368.f, kContentTop = 96.f, kContentBottomPad = 76.f;
 constexpr float kRowH = 54.f;
 constexpr int kVisibleRows = 7;
 // The Settings content card is 506 px tall: nine rows fit, and the rows past
 // them were only reachable by walking down blind (no sign they existed).
-constexpr int kVisibleRowsTwoCols = 9;
+constexpr int kVisibleRowsTwoCols = 10;
 // A detail longer than its row wraps instead of ending in "...": each extra
 // line makes that row this much taller, up to kMaxDetailLines lines.
 constexpr float kDetailLineH = 20.f;
@@ -80,13 +83,35 @@ void CardsSheet::open(std::string title, std::vector<Section> sections, int sect
         m_backdropCacheValid = false;
     }
     m_open = true;
+    m_closing = false;
     m_repeatDir = 0;
     clampFocus();
 }
 
 void CardsSheet::close() {
+    // Programmatic close (a sheet replaced by another view): no animation.
     m_open = false;
+    m_closing = false;
     m_backdropCacheValid = false;
+}
+
+// B: slide/fade out, then close (OmniLaunch-Mod: smooth in and out).
+void CardsSheet::beginClose() {
+    m_closing = true;
+    m_repeatDir = 0;
+    if (m_onClosed) m_onClosed();
+}
+
+void CardsSheet::changeRow(const Row& row, int dir) {
+    row.onChange(dir);
+    if (row.toggle) {
+        if (m_toggled) m_toggled(row.toggle());
+        else if (m_act) m_act();
+    } else if (m_stepped) {
+        m_stepped(dir);
+    } else if (m_act) {
+        m_act();
+    }
 }
 
 void CardsSheet::clampFocus() {
@@ -115,6 +140,8 @@ void CardsSheet::moveRow(int dir) {
 bool CardsSheet::handleInput(nxui::Input& in, float dt) {
     if (!m_open)
         return false;
+    if (m_closing)
+        return true;
     using B = nxui::Button;
 
     if (m_sections.size() > 1) {
@@ -149,8 +176,7 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
                 if (m_nav) m_nav();
                 return true;
             }
-            m_open = false;
-            if (m_onClosed) m_onClosed();
+            beginClose();
             return true;
         }
         if (!m_focusInContent) {
@@ -188,8 +214,7 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
         }
     } else {
         if (in.isDown(B::B)) {
-            m_open = false;
-            if (m_onClosed) m_onClosed();
+            beginClose();
             return true;
         }
     }
@@ -204,9 +229,9 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
         const float py = kY + 18.f * (1.f - m_in) * (1.f - m_in);
 
         // Sidebar tap in twoCols
-        if (twoCols && x >= kX + 20.f && x <= kX + 256.f && y >= py + 64.f) {
-            const float secH = std::min(48.f, (kH - 110.f) / static_cast<float>(m_sections.size()));
-            const int s = static_cast<int>((y - (py + 64.f)) / (secH + 2.f));
+        if (twoCols && x >= kSideX && x <= kSideX + kSideW && y >= py + kSideTop) {
+            const float secH = std::min(56.f, (kH - kSideTop - 40.f) / static_cast<float>(m_sections.size()));
+            const int s = static_cast<int>((y - (py + kSideTop)) / (secH + 4.f));
             if (s >= 0 && s < static_cast<int>(m_sections.size())) {
                 m_section = s;
                 m_focusInContent = false;
@@ -219,9 +244,9 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
             }
         }
 
-        const float top = py + 78.f + (twoCols ? 0.f : (m_sections.size() > 1 ? 52.f : 0.f));
-        const float rowLeft = twoCols ? (kX + 268.f + 14.f) : (kX + 24.f);
-        const float rowRight = twoCols ? (kX + kW - 20.f) : (kX + kW - 24.f);
+        const float top = twoCols ? py + kContentTop + 10.f : py + 78.f + (m_sections.size() > 1 ? 52.f : 0.f);
+        const float rowLeft = twoCols ? (kContentX + 14.f) : (kX + 24.f);
+        const float rowRight = twoCols ? (1280.f - 48.f) : (kX + kW - 24.f);
         if (x >= rowLeft && x <= rowRight && y >= top && y < top + rowsAreaHeight()) {
             const int last = lastVisibleFrom(m_scroll);
             int i = m_scroll;
@@ -236,8 +261,8 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
                 m_row = i;
                 const Row row = list[static_cast<std::size_t>(i)];
                 if (activate && row.enabled) {
-                    if (row.onA) row.onA();
-                    else if (row.onChange) row.onChange(1);
+                    if (row.onA) { if (m_act) m_act(); row.onA(); }
+                    else if (row.onChange) changeRow(row, 1);
                 } else if (m_nav) m_nav();
                 return true;
             }
@@ -276,8 +301,7 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
     }
 
     if ((l || r) && row.onChange) {
-        if (m_act) m_act();
-        row.onChange(l ? -1 : 1);
+        changeRow(row, l ? -1 : 1);
         return true;
     }
     if (in.isDown(B::A)) {
@@ -285,8 +309,7 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
             if (m_act) m_act();
             row.onA();
         } else if (row.onChange) {
-            if (m_act) m_act();
-            row.onChange(1);
+            changeRow(row, 1);
         }
     }
     return true;
@@ -295,7 +318,16 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
 void CardsSheet::update(float dt) {
     if (!m_open)
         return;
-    m_in = std::min(1.f, m_in + dt / 0.18f);
+    if (m_closing) {
+        m_in = std::max(0.f, m_in - dt / 0.20f);
+        if (m_in <= 0.f) {
+            m_open = false;
+            m_closing = false;
+            m_backdropCacheValid = false;
+        }
+        return;
+    }
+    m_in = std::min(1.f, m_in + dt / 0.24f);
     // Row heights are measured while drawing; keep the focused row on screen
     // once a wrapped detail has made the rows above it taller.
     clampFocus();
@@ -322,6 +354,12 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
     const float kY = (720.f - kH) * 0.5f;
     const nxui::Rect p{kX, kY + 18.f * (1.f - a), kW, kH};
 
+    // "Menu background" setting (OmniLaunch-Mod): how much of the HOME shows
+    // through the sheets. Clear / Frosted / Dark.
+    const int glass = CardsChrome::currentGlass();
+    const float shade = glass == 0 ? 0.30f : glass == 2 ? 0.86f : 0.58f;
+    const float radius = twoCols ? 0.f : 30.f;
+
     // Cached backdrop for sheets (HomeNX E8, C-PF-3).
     bool drawnGlass = false;
 #ifdef SWITCHU_MENU
@@ -332,18 +370,23 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
             ren.copyOffscreen(nxui::GpuDevice::OFF_SHARP_A, nxui::GpuDevice::OFF_DIALOG);
             m_backdropCacheValid = true;
         }
-        ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.45f * a});
-        ren.drawLiquidGlass(nxui::GpuDevice::OFF_DIALOG, p, 30.f, CardsChrome::glassTint(1.f), a, 0.35f);
+        if (!twoCols)
+            ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.45f * a});
+        ren.drawLiquidGlass(nxui::GpuDevice::OFF_DIALOG, twoCols ? nxui::Rect{0.f, 0.f, 1280.f, 720.f} : p, radius,
+                            CardsChrome::glassTint(1.f), a, twoCols ? 0.f : 0.35f);
         drawnGlass = true;
     }
 #endif
+    const nxui::Rect back = twoCols ? nxui::Rect{0.f, 0.f, 1280.f, 720.f} : p;
     if (!drawnGlass) {
-        ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.45f * a});
-        ren.drawRoundedRect(p, {0.08f, 0.09f, 0.13f, 0.86f * a}, 30.f);
+        if (!twoCols)
+            ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.45f * a});
+        ren.drawRoundedRect(back, {0.06f, 0.07f, 0.10f, std::max(0.86f, shade) * a}, radius);
     } else {
-        ren.drawRoundedRect(p, {0.04f, 0.05f, 0.08f, 0.45f * a}, 30.f);
+        ren.drawRoundedRect(back, {0.03f, 0.04f, 0.07f, shade * a}, radius);
     }
-    ren.drawRoundedRectOutline(p, {1.f, 1.f, 1.f, 0.16f * a}, 30.f, 1.5f);
+    if (!twoCols)
+        ren.drawRoundedRectOutline(p, {1.f, 1.f, 1.f, 0.16f * a}, 30.f, 1.5f);
     const nxui::Color white = CardsChrome::kWhite.withAlpha(a);
     const nxui::Color dim{0.78f, 0.80f, 0.88f, a};
 
@@ -353,40 +396,45 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
 
     if (twoCols) {
         // Two-column layout (HomeNX Settings)
-        chrome.icon(ren, "gear", p.x + 36.f, p.y + 36.f, 24.f, white);
-        chrome.textMid(ren, tf, chrome.fit(tf, m_title, 220.f), p.x + 56.f, p.y + 36.f, white);
+        chrome.icon(ren, "gear", p.x + kSideX + 20.f, p.y + 52.f, 30.f, white);
+        chrome.textMid(ren, tf, chrome.fit(tf, m_title, 400.f), p.x + kSideX + 48.f, p.y + 52.f, white);
 
         // Left sidebar tabs
-        const float secW = 236.f;
-        const float secX = p.x + 20.f;
-        const float secY = p.y + 64.f;
-        const float secH = std::min(48.f, (p.height - 110.f) / static_cast<float>(m_sections.size()));
+        const float secW = kSideW;
+        const float secX = p.x + kSideX;
+        const float secY = p.y + kSideTop;
+        const float secH = std::min(56.f, (p.height - kSideTop - 40.f) / static_cast<float>(m_sections.size()));
 
         for (std::size_t s = 0; s < m_sections.size(); ++s) {
             const auto& sec = m_sections[s];
-            const nxui::Rect secR{secX, secY + static_cast<float>(s) * (secH + 2.f), secW, secH};
+            const nxui::Rect secR{secX, secY + static_cast<float>(s) * (secH + 4.f), secW, secH};
             const bool selected = (static_cast<int>(s) == m_section);
             const bool focused = selected && !m_focusInContent;
 
             if (selected) {
-                ren.drawRoundedRect(secR, {1.f, 1.f, 1.f, 0.16f * a}, 12.f);
+                ren.drawRoundedRect(secR, {1.f, 1.f, 1.f, 0.14f * a}, secH * 0.5f);
             }
             if (focused) {
-                ren.drawRoundedRectOutline(secR, CardsChrome::accent(a), 12.f, 2.f);
+                ren.drawRoundedRectOutline(secR, CardsChrome::accent(a), secH * 0.5f, 2.f);
             }
 
             if (!sec.icon.empty()) {
-                ren.drawCircle({secR.x + 18.f, secR.y + secH * 0.5f}, 13.f, sec.iconColor.withAlpha(0.85f * a), 24);
-                chrome.icon(ren, sec.icon.c_str(), secR.x + 18.f, secR.y + secH * 0.5f, 16.f, white);
+                ren.drawCircle({secR.x + 26.f, secR.y + secH * 0.5f}, 17.f, sec.iconColor.withAlpha(0.9f * a), 28);
+                chrome.icon(ren, sec.icon.c_str(), secR.x + 26.f, secR.y + secH * 0.5f, 20.f, white);
             }
-            const float tx = sec.icon.empty() ? secR.x + 16.f : secR.x + 38.f;
+            const float tx = sec.icon.empty() ? secR.x + 18.f : secR.x + 54.f;
             chrome.textMid(ren, lf, chrome.fit(lf, sec.title, secW - (tx - secR.x) - 10.f), tx, secR.y + secH * 0.5f, white);
         }
 
         // Right content card
-        const nxui::Rect contentR{p.x + 268.f, p.y + 60.f, p.width - 288.f, p.height - 110.f};
-        ren.drawRoundedRect(contentR, {0.05f, 0.06f, 0.09f, 0.40f * a}, 18.f);
-        ren.drawRoundedRectOutline(contentR, {1.f, 1.f, 1.f, 0.10f * a}, 18.f, 1.f);
+        const nxui::Rect contentR{p.x + kContentX, p.y + kContentTop, 1280.f - kContentX - 36.f,
+                                  p.height - kContentTop - kContentBottomPad};
+        ren.drawRoundedRect(contentR, {0.f, 0.f, 0.f, 0.18f * a}, 22.f);
+        // Section title over its rows.
+        {
+            const auto& sec = m_sections[static_cast<std::size_t>(m_section)];
+            chrome.textMid(ren, lf, sec.title, contentR.x + 6.f, contentR.y - 24.f, dim);
+        }
 
         const auto& rows = m_sections[static_cast<std::size_t>(m_section)].rows;
         if (!rows.empty()) {
@@ -463,7 +511,7 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
         hints.push_back({ui::glyph::button(nxui::Button::L) + " " + ui::glyph::button(nxui::Button::R),
                          i18n.tr("hint.section", "Section")});
         hints.push_back({ui::glyph::button(nxui::Button::B), i18n.tr("hint.back", "Back")});
-        ui::glyph::drawHintBar(ren, chrome.iconFont(), chrome.smallFont(), hints, p.right() - 24.f, p.bottom() - 14.f, a);
+        ui::glyph::drawHintBar(ren, chrome.iconFont(), chrome.smallFont(), hints, p.right() - 36.f, p.bottom() - 20.f, a);
 
     } else {
         // Single-column sheet

@@ -537,7 +537,7 @@ int main(int argc, char* argv[]) {
                       nxui::GpuDevice::physicalWidth(), nxui::GpuDevice::physicalHeight(),
                       nxui::GpuDevice::renderScale(), nxui::GpuDevice::imageBudget() / 1048576.0);
         if (app.initialize()) {
-            if (homeCore.config().mtpEnabled) {
+            if (homeCore.config().usbMode == 1 && homeCore.config().mtpEnabled) { // OmniLaunch-Mod: "Ask" starts it on permission
                 DebugLog::log("[menu] starting USB MTP server...");
                 switchu::usb::mtpStart();
             } else {

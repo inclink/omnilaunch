@@ -90,6 +90,9 @@ private:
     // Charger connected (OmniLaunch-Mod): light from the USB-C port, around
     // the frame, and a battery pill; also over the lock screen.
     void drawChargeAnim(nxui::Renderer& ren);
+    void handleUsbHost(int chargerType);
+    bool m_usbPrompted = false;
+    bool m_hbCloseChecked = false;
     void launchTitle(const CardEntry& entry);
     void startLaunch(std::uint64_t titleId, AccountUid uid);
     void startLaunchHomebrew(const std::string& path);
@@ -114,7 +117,7 @@ private:
     void updateStatus(float dt);
     void loadAvatar();
     void activateTop();
-    void openCardOptions();
+    void openCardOptions(bool full = true);
     void closeCardOptions();
     bool handleCardOptionsInput(nxui::Input& in);
     void drawCardOptions(nxui::Renderer& ren);
@@ -397,6 +400,10 @@ private:
         bool primary = false;
     };
     bool m_cardOptOpen = false;
+    bool m_cardOptFull = true;   // false: the quick info view (+ tapped)
+    mutable std::vector<nxui::Rect> m_cardOptQuickRects; // quick view buttons, for touch
+    bool m_plusPending = false;  // + went down: tap = info, hold = all options
+    float m_plusAt = 0.f;
     float m_cardOptIn = 0.f;
     int m_cardOptSel = 0;
     std::vector<CardOptionItem> m_cardOptItems;
@@ -552,6 +559,9 @@ private:
     int m_returnFrames = 0;
     float m_returnWait = 0.f;
     std::uint64_t m_splashBgId = 0;
+    float m_bgPrevStart = 1.f;   // alpha the previous art had when focus moved
+    float m_lastBgAlpha = 0.f;   // last frame: current art alpha
+    float m_lastPrevAlpha = 0.f; // last frame: previous art alpha (as seen)
     bool m_resumeOnUnlock = false; // opened by a wake with a title running (WakeLock)
     bool m_resumeFromLock = false; // that resume is under way
     bool m_returnSfxPending = false;

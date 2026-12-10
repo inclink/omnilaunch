@@ -168,7 +168,7 @@ void CardsHomeActivity::drawLibrary(nxui::Renderer& ren) {
                                                : tr.tr("cards.sort_recent", "Recently played");
     // Button hints: glyphs from the Switch icon font, labels in the UI font.
     auto& sf = m_chrome.smallFont();
-    const float gs = 0.75f;
+    const float gs = 1.0f;
     const std::string gy = ui::glyph::button(nxui::Button::Y);
     const std::string gb = ui::glyph::button(nxui::Button::B);
     const std::string back = tr.tr("hint.back", "Back");

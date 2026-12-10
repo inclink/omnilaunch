@@ -147,6 +147,9 @@ bool AppConfig::load() {
     }
     readJsonOpt(j, "uiLanguageOverride", uiLanguageOverride);
     readJsonOpt(j, "mtpEnabled", mtpEnabled);
+    readJsonOpt(j, "usbMode", usbMode);
+    readJsonOpt(j, "closeHomebrewOnHome", closeHomebrewOnHome);
+    usbMode = std::clamp(usbMode, 0, 2);
     readJsonOpt(j, "soundPreset", soundPreset);
     readJsonOpt(j, "iconPack", iconPack);
     readJsonOpt(j, "defaultProfileEnabled", defaultProfileEnabled);
@@ -432,6 +435,8 @@ bool AppConfig::save() const {
     j["sidebarOrder"] = sidebarOrder;
     j["uiLanguageOverride"] = uiLanguageOverride;
     j["mtpEnabled"] = mtpEnabled;
+    j["usbMode"] = usbMode;
+    j["closeHomebrewOnHome"] = closeHomebrewOnHome;
     j["soundPreset"] = (m_safe && !m_touchedSound) ? m_savedSound : soundPreset;
     j["defaultProfileEnabled"] = defaultProfileEnabled;
     j["defaultProfileUid"] = defaultProfileEnabled ? defaultProfileUid : std::string();
@@ -650,5 +655,5 @@ void AppConfig::CardsPrefs::normalize() {
 
     if (accent < 0 || accent >= 7) accent = 1;
     if (glass < 0 || glass >= 3) glass = 1;
-    haze = std::clamp(haze, 0, 80);
+    haze = std::clamp(haze, 0, 90);
 }

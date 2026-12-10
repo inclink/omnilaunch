@@ -1,5 +1,6 @@
 #include "cards/CardsHomeActivity.hpp"
 #include "localsend/LocalSendServer.hpp"
+#include "usb/Mtp.hpp"
 #include "bluetooth/BluetoothManager.hpp"
 #include "cards/CardsLayout.hpp"
 #include "cards/CardsAchievements.hpp"
@@ -663,6 +664,9 @@ bool CardsHomeActivity::onCreate() {
     // Sheets (E3+): sfx hooks; QS / keyboard reuse Classic's widgets (E6, E9).
     m_sheet.onNavigate([this] { m_audio.playSfx(Sfx::Navigate); });
     m_sheet.onActivate([this] { m_audio.playSfx(Sfx::Activate); });
+    // Switches sound like switches (PS5 "Switch On/Off"), values like sliders.
+    m_sheet.onToggle([this](bool on) { m_audio.playSfx(on ? Sfx::ThemeToggle : Sfx::ToggleOff); });
+    m_sheet.onStep([this](int d) { m_audio.playSfx(d < 0 ? Sfx::SliderDown : Sfx::SliderUp); });
     m_sheet.onClosed([this] {
         if (m_achievementsCancel) m_achievementsCancel->store(true);
         m_audio.playSfx(Sfx::ModalHide);
@@ -1164,6 +1168,18 @@ void CardsHomeActivity::onUpdate(float dt) {
     switchu::menu::frame_probe::mark("cards-config-save");
     updateLeaveSplashHandoff(dt);
     pollReceive();
+#ifdef SWITCHU_MENU
+    // A homebrew left open behind HOME keeps running and slows the menu down:
+    // close it (setting, on by default). Once, on the first frame.
+    if (!m_hbCloseChecked) {
+        m_hbCloseChecked = true;
+        if (m_core.config().closeHomebrewOnHome && !m_core.launcher().runningHomebrew().empty() &&
+            m_core.transitionReason() != switchu::smi::MenuTransitionReason::WakeLock) {
+            DebugLog::log("[cards] closing homebrew left open: %s", m_core.launcher().runningHomebrew().c_str());
+            m_core.launcher().terminateApplication();
+        }
+    }
+#endif
 
     nxui::AnimationManager::instance().update(dt);
     finishAudioLoad();
@@ -1416,11 +1432,18 @@ void CardsHomeActivity::onUpdate(float dt) {
         // The art to fade from is the one actually on screen: when the current
         // id never got its art up (fast scrolling), the older one is still
         // showing and must stay the "previous", or it vanishes at once.
-        const bool currentShown = m_bgId && m_art.background(m_bgId) &&
-            (m_bgId == m_splashBgId ||
-             std::min(m_art.backgroundAge(m_bgId, m_time), m_time - m_bgChangedAt) > 0.3f);
-        if (currentShown || !m_bgPrevId || !m_art.background(m_bgPrevId))
+        // Fade from whatever is really on screen (alphas from the last frame):
+        // the current art, or the older one still showing under it, or none.
+        // A stale art that had already faded away is never brought back.
+        if (m_lastBgAlpha >= 0.05f && m_lastBgAlpha >= m_lastPrevAlpha) {
             m_bgPrevId = m_bgId;
+            m_bgPrevStart = m_lastBgAlpha;
+        } else if (m_lastPrevAlpha >= 0.05f) {
+            m_bgPrevStart = m_lastPrevAlpha; // keep m_bgPrevId
+        } else {
+            m_bgPrevId = 0;
+            m_bgPrevStart = 0.f;
+        }
         m_bgId = focusedId;
         m_bgChangedAt = m_time;
         if (m_bgId != m_splashBgId)
@@ -1998,6 +2021,18 @@ bool CardsHomeActivity::handleTouchInput() {
 void CardsHomeActivity::handleInput() {
     auto& in = app().input();
     using B = nxui::Button;
+    if (m_plusPending) {
+        if (in.isHeld(B::Plus)) {
+            if (m_time - m_plusAt >= 0.45f) {
+                m_plusPending = false;
+                openCardOptions(true);
+            }
+            return;
+        }
+        m_plusPending = false;
+        openCardOptions(false);
+        return;
+    }
     // Global shortcuts are available from every focus zone.
     if (in.isDown(B::ZL) || in.isDown(B::ZR)) {
         const int d = in.isDown(B::ZR) ? 1 : -1;
@@ -2012,9 +2047,9 @@ void CardsHomeActivity::handleInput() {
         return;
     }
     if (in.isDown(B::Plus)) {
-        DebugLog::log("[cards] plus -> options (sel=%d count=%d top=%d panel=%d)", m_selected, m_catalog.count(),
-                      m_topZone ? 1 : 0, m_panelZone ? 1 : 0);
-        openCardOptions();
+        // Tap: the game's info and main actions. Hold: every option.
+        m_plusPending = true;
+        m_plusAt = m_time;
         return;
     }
     if (m_topZone) {
@@ -2153,7 +2188,7 @@ void CardsHomeActivity::startLaunchHomebrew(const std::string& path) {
                          ? m_catalog.at(m_selected).app.titleId
                          : 0;
     m_leaveUid = {};
-    m_leaveDur = m_core.config().cardsLaunchStyle == 1 ? 0.90f : 0.85f;
+    m_leaveDur = m_core.config().cardsLaunchStyle == 1 ? 0.90f : 1.4f; // PS5 style: the art stays up longer
     m_audio.playSfx(Sfx::LaunchGame);
     armEarlyLeaveCapture();
 }
@@ -2270,7 +2305,7 @@ void CardsHomeActivity::startLaunch(std::uint64_t titleId, AccountUid uid) {
     m_leaveTitleId = titleId;
     m_leaveUid = uid;
     const int style = m_core.config().cardsLaunchStyle;
-    m_leaveDur = (style == 1) ? 0.60f : 0.85f; // 0: PS5-style launch
+    m_leaveDur = (style == 1) ? 0.60f : 1.4f; // 0: PS5-style launch, art held longer
     m_audio.playSfx(Sfx::LaunchGame);
     armEarlyLeaveCapture();
 #else
@@ -2446,6 +2481,7 @@ void CardsHomeActivity::pollDaemonNotifications() {
             m_status.batteryPercent =
                 static_cast<int>(switchu::smi::batteryPayloadPercentage(notif.payload));
             m_status.charging = switchu::smi::batteryPayloadCharging(notif.payload);
+            handleUsbHost(static_cast<int>(switchu::smi::batteryPayloadChargerType(notif.payload)));
             // Charger just plugged in (not the first report after start).
             if (m_batteryKnown && !wasCharging && m_status.charging) {
                 m_chargeAnimAt = m_time;
@@ -2887,12 +2923,12 @@ void CardsHomeActivity::drawHintChips(nxui::Renderer& ren, const std::string& /*
     auto& tr = nxui::I18n::instance();
     auto& lf = m_chrome.labelFont();
     const float y = layout::kTopY;
-    const float gs = 0.55f;
+    const float gs = 0.95f;
     const std::string zl = ui::glyph::button(nxui::Button::ZL);
     const std::string zr = ui::glyph::button(nxui::Button::ZR);
     const float gh = m_fontIcons.measure(zl).y * gs;
     float x = layout::kTabsX;
-    ren.drawText(zl, {x, y - gh * 0.5f}, &m_fontIcons, CardsChrome::kWhite.withAlpha(0.55f), gs);
+    ren.drawText(zl, {x, y - gh * 0.5f}, &m_fontIcons, CardsChrome::kWhite.withAlpha(0.8f), gs);
     x += m_fontIcons.measure(zl).x * gs + 14.f;
     for (int page : pages::shown(m_core.config().cards)) {
         const std::string label = page == AppConfig::CardsPrefs::kGames ? tr.tr("cards.page_games", "Games")
@@ -2907,7 +2943,7 @@ void CardsHomeActivity::drawHintChips(nxui::Renderer& ren, const std::string& /*
         x += w + 26.f;
     }
     x -= 12.f;
-    ren.drawText(zr, {x, y - gh * 0.5f}, &m_fontIcons, CardsChrome::kWhite.withAlpha(0.55f), gs);
+    ren.drawText(zr, {x, y - gh * 0.5f}, &m_fontIcons, CardsChrome::kWhite.withAlpha(0.8f), gs);
 }
 
 void CardsHomeActivity::onRender(nxui::Renderer& ren) {
@@ -2928,11 +2964,17 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     // out to the default background.
     const bool noArt = !wall && m_bgId && !pages::isSystemId(m_bgId) && !bg &&
                        (plain || m_art.backgroundSettled(m_bgId));
-    float prevAlpha = 1.f;
-    // Fade the old art only once it is known nothing replaces it (a slow
-    // decode keeps it up, for a direct cross-fade).
-    if (!bg && prev && (noArt || !m_bgId || pages::isSystemId(m_bgId)))
-        prevAlpha = 1.f - std::clamp((m_time - m_bgChangedAt) / 0.5f, 0.f, 1.f);
+    float prevAlpha = prev ? m_bgPrevStart : 0.f;
+    // Fade the old art out once it is known nothing replaces it, or after a
+    // second of waiting for a slow decode (a fast one cross-fades directly).
+    if (!bg && prev) {
+        const float since = m_time - m_bgChangedAt;
+        const bool nothingComing = noArt || !m_bgId || pages::isSystemId(m_bgId);
+        const float t0 = nothingComing ? 0.f : 1.0f;
+        prevAlpha *= 1.f - std::clamp((since - t0) / 0.5f, 0.f, 1.f);
+    }
+    m_lastBgAlpha = bg && !wall ? bgIn : 0.f;
+    m_lastPrevAlpha = prev ? prevAlpha * (1.f - m_lastBgAlpha) : 0.f;
     m_chrome.drawBackground(ren, bg, bgIn, prevAlpha > 0.f ? prev : nullptr, m_time, m_core.config().cards.haze,
                             m_core.config().cards.bgMotion,
                             (!wall && bg) ? m_art.backgroundBlur(m_bgId) : nullptr,
@@ -3049,6 +3091,56 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     }
     m_lock.render(ren);
     drawChargeAnim(ren);
+}
+
+// USB to a computer (OmniLaunch-Mod). A computer's USB port shows up as a
+// low-power charger (no USB-PD). With "Ask", the SD card is only shared after
+// the owner allows it; the answer lasts until the cable is unplugged (two
+// marker files, since the menu restarts on every return to HOME).
+void CardsHomeActivity::handleUsbHost(int chargerType) {
+#ifdef SWITCHU_MENU
+    static constexpr const char* kAllowed = "sdmc:/config/OmniLaunch/.usb_allowed";
+    static constexpr const char* kDeclined = "sdmc:/config/OmniLaunch/.usb_declined";
+    auto exists = [](const char* p) { std::error_code ec; return std::filesystem::exists(p, ec); };
+    auto mark = [](const char* p) { if (FILE* f = std::fopen(p, "wb")) std::fclose(f); };
+    auto unmark = [](const char* p) { std::error_code ec; std::filesystem::remove(p, ec); };
+    const int mode = m_core.config().usbMode;
+    if (chargerType == 0) {
+        unmark(kAllowed);
+        unmark(kDeclined);
+        m_usbPrompted = false;
+        if (mode == 0 && switchu::usb::mtpRunning())
+            switchu::usb::mtpStop();
+        return;
+    }
+    const bool computerLike = chargerType == 2 || chargerType == 3;
+    if (mode != 0 || !computerLike || m_usbPrompted)
+        return;
+    if (exists(kAllowed)) {
+        if (!switchu::usb::mtpRunning())
+            switchu::usb::mtpStart();
+        return;
+    }
+    if (exists(kDeclined) || !m_userSelect)
+        return;
+    m_usbPrompted = true;
+    auto& t = nxui::I18n::instance();
+    m_audio.playSfx(Sfx::ModalShow);
+    m_userSelect->show(
+        t.tr("cards.usb_prompt_title", "Connected to a computer?"),
+        t.tr("cards.usb_prompt_body",
+             "Allow the computer to open the SD card? It shows up as a drive while the cable is connected."),
+        {{t.tr("cards.usb_only_charge", "Only charge"), [mark]() { mark(kDeclined); }, true},
+         {t.tr("cards.usb_allow", "Allow access"), [this, mark]() {
+              mark(kAllowed);
+              switchu::usb::mtpStart();
+              showToast(nxui::I18n::instance().tr("cards.usb_allowed", "The SD card is open on the computer"));
+          }, true}},
+        0, {});
+    focusManager().setFocus(m_userSelect.get());
+#else
+    (void)chargerType;
+#endif
 }
 
 void CardsHomeActivity::drawChargeAnim(nxui::Renderer& ren) {

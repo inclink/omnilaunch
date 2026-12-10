@@ -141,7 +141,7 @@ void CardsHomeActivity::drawReceive(nxui::Renderer& ren) {
     // Button hint (Switch glyph font + label), bottom right.
     auto hint = [&](nxui::Button b, const std::string& label, float right) {
         const std::string g = ui::glyph::button(b);
-        const float gs = 0.75f;
+        const float gs = 1.0f;
         const float w = m_fontIcons.measure(g).x * gs + 8.f + sf.measure(label).x;
         float x = right - w;
         const nxui::Vec2 m = m_fontIcons.measure(g);

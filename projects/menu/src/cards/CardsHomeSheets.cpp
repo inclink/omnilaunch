@@ -418,6 +418,17 @@ void CardsHomeActivity::openMusicSheet() {
         m_core.audioServices().reloadMusicTracks(m_core.config(), {});
     });
     m_musicSheet.onSfx([this](Sfx s) { m_audio.playSfx(s); });
+    m_musicSheet.onSave([this]() { saveConfig("cards music player"); });
+    m_musicSheet.onMenuTracks([this]() {
+        // The menu's background songs changed: rebuild that queue now (it
+        // plays again only when the owner's own music is not on).
+        auto& svc = m_core.audioServices();
+        if (svc.queue == home::HomeAudio::Queue::Home) {
+            svc.reloadMusicTracks(m_core.config(), {});
+            if (m_core.config().musicEnabled && !m_audio.isPlaying())
+                m_audio.play();
+        }
+    });
     m_musicSheet.open(m_core.audioServices(), m_core.config(), &m_core.threadPool());
 }
 
@@ -1049,23 +1060,15 @@ void CardsHomeActivity::openCardOptions(bool full) {
     // HomeNX: each kind of card has its own menu. An applet (Nintendo page
     // tile) only moves, renames and goes on the panel button.
     auto panelPin = [&]() {
-        const bool isPinned = (m_core.config().cards.panelTitleId == titleId);
-        if (!isPinned) {
-            add(i18n.tr("cards.panel_pin", "Put on panel button"), "copy", [this, titleId]() {
-                m_core.config().cards.panelTitleId = titleId;
-                m_core.config().cards.panelButtonEnabled = true;
-                saveConfig("cards panel shortcut");
-                closeCardOptions();
-                showToast(nxui::I18n::instance().tr("cards.panel_pinned_toast", "Placed on panel button"));
-            });
-        } else {
-            add(i18n.tr("cards.panel_unpin", "Remove from panel button"), "copy", [this]() {
-                m_core.config().cards.panelTitleId = 0;
-                saveConfig("cards panel shortcut");
-                closeCardOptions();
-                showToast(nxui::I18n::instance().tr("cards.panel_unpinned_toast", "Removed from panel button (News restored)"));
-            });
-        }
+        const auto& pins = m_core.config().cards.panelPins;
+        const bool isPinned = std::find(pins.begin(), pins.end(), titleId) != pins.end();
+        const int idx = m_selected;
+        add(isPinned ? i18n.tr("cards.panel_unpin2", "Remove from the shortcuts")
+                     : i18n.tr("cards.panel_pin2", "Add next to Play"), "copy", [this, idx]() {
+            closeCardOptions();
+            if (idx >= 0 && idx < m_catalog.count())
+                togglePin(m_catalog.at(idx));
+        });
     };
     if (card.system) {
         add(i18n.tr("cards.opt_move", "Move"), "arrows", [this]() {
@@ -1077,11 +1080,14 @@ void CardsHomeActivity::openCardOptions(bool full) {
             renameSelected();
         });
         panelPin();
-        m_cardOptSel = 0;
-        m_cardOptIn = 0.f;
-        m_popupBackdropValid = false;
-        m_cardOptOpen = true;
-        m_audio.playSfx(Sfx::ModalShow);
+        if (titleId == pages::systemId(pages::SystemTile::Receive))
+            addReceiveOptions(m_cardOptItems);
+        // A picture of your own as this tile's background (OmniLaunch-Mod).
+        add(i18n.tr("cards.bg_from_sd", "Background from the SD card"), "sun", [this, titleId]() {
+            closeCardOptions();
+            openLocalImagePicker(titleId);
+        });
+        finishCardOptions(full, playLabel);
         return;
     }
 
@@ -1160,6 +1166,10 @@ void CardsHomeActivity::openCardOptions(bool full) {
         closeCardOptions();
         openTitlePicker(titleId, title, SteamGridDbManager::ArtworkKind::Hero);
     });
+    add(i18n.tr("cards.bg_from_sd", "Background from the SD card"), "sun", [this, titleId]() {
+        closeCardOptions();
+        openLocalImagePicker(titleId);
+    });
     if (card.isHomebrew) {
         // HomeNX "Show as card image": the homebrew icon fills the card
         // instead of a cover (toggle of the per-title icon choice).
@@ -1223,6 +1233,16 @@ void CardsHomeActivity::openCardOptions(bool full) {
                           }
                           if (m_core.config().cards.panelTitleId == titleId)
                               m_core.config().cards.panelTitleId = 0;
+                          {
+                              auto& c = m_core.config().cards;
+                              c.panelPinIcons.resize(c.panelPins.size());
+                              for (std::size_t k = 0; k < c.panelPins.size(); ++k)
+                                  if (c.panelPins[k] == titleId) {
+                                      c.panelPins.erase(c.panelPins.begin() + static_cast<std::ptrdiff_t>(k));
+                                      c.panelPinIcons.erase(c.panelPinIcons.begin() + static_cast<std::ptrdiff_t>(k));
+                                      break;
+                                  }
+                          }
                           m_catalog.setPage(m_page, m_core.config());
                           m_selected = std::clamp(m_selected, 0, std::max(0, m_catalog.count() - 1));
                           m_scroll = static_cast<float>(m_selected);
@@ -1242,29 +1262,67 @@ void CardsHomeActivity::openCardOptions(bool full) {
     }
 #endif
 
-    // Receive files tile: keep listening in the background (OmniLaunch-Mod).
-    const std::string bgLabel = m_core.config().receiveInBackground
-        ? i18n.tr("cards.receive_bg_off", "Stop receiving in the background")
-        : i18n.tr("cards.receive_bg_on", "Receive in the background");
-    if (titleId == pages::systemId(pages::SystemTile::Receive)) {
-        add(bgLabel, "download", [this]() {
-            auto& c = m_core.config();
-            c.receiveInBackground = !c.receiveInBackground;
-            saveConfig("cards receive bg");
-            auto& t = nxui::I18n::instance();
-            if (c.receiveInBackground) {
-                startBackgroundReceive();
-                m_audio.playSfx(Sfx::ThemeToggle);
-                showToast(t.tr("cards.receive_bg_started", "Receiving in the background while the HOME is open"));
-            } else {
-                if (m_receiver && !m_receiveOpen) m_receiver->stop();
-                m_audio.playSfx(Sfx::ToggleOff);
-            }
-        });
-    }
+    finishCardOptions(full, playLabel);
+}
 
+// Receive files options (OmniLaunch-Mod), added to its tile's menu.
+void CardsHomeActivity::addReceiveOptions(std::vector<CardOptionItem>& items) {
+    auto& i18n = nxui::I18n::instance();
+    auto& c = m_core.config();
+    auto add = [&items](std::string label, const char* icon, std::function<void()> fn) {
+        CardOptionItem item;
+        item.label = std::move(label);
+        item.icon = icon;
+        item.run = std::move(fn);
+        item.essential = true;
+        items.push_back(std::move(item));
+    };
+    // Listening in the background: off, for 5 / 15 / 30 minutes, or always.
+    std::string bg = i18n.tr("cards.receive_bg", "Listen in the background") + ": ";
+    if (!c.receiveInBackground)
+        bg += i18n.tr("cards.off", "Off");
+    else if (c.receiveBgMinutes <= 0)
+        bg += i18n.tr("cards.receive_always", "Always");
+    else
+        bg += std::to_string(c.receiveBgMinutes) + " min";
+    add(bg, "download", [this]() {
+        auto& cfg = m_core.config();
+        static const int kSteps[] = {0, 5, 15, 30, -1}; // 0 off, -1 always
+        int cur = !cfg.receiveInBackground ? 0 : cfg.receiveBgMinutes <= 0 ? 4
+                : cfg.receiveBgMinutes == 5 ? 1 : cfg.receiveBgMinutes == 15 ? 2 : 3;
+        const int next = kSteps[(cur + 1) % 5];
+        cfg.receiveInBackground = next != 0;
+        cfg.receiveBgMinutes = next < 0 ? 0 : next;
+        cfg.receiveBgUntil = next > 0 ? static_cast<std::int64_t>(std::time(nullptr)) + next * 60 : 0;
+        saveConfig("cards receive bg");
+        auto& t = nxui::I18n::instance();
+        if (cfg.receiveInBackground) {
+            startBackgroundReceive();
+            m_audio.playSfx(Sfx::ThemeToggle);
+            showToast(next > 0 ? t.tr("cards.receive_bg_for", "Listening in the background for") + " " +
+                                     std::to_string(next) + " min"
+                               : t.tr("cards.receive_bg_started", "Receiving in the background while the HOME is open"));
+        } else {
+            if (m_receiver && !m_receiveOpen) m_receiver->stop();
+            m_audio.playSfx(Sfx::ToggleOff);
+            showToast(t.tr("cards.receive_bg_stopped", "No longer listening in the background"));
+        }
+    });
+    add(i18n.tr("cards.receive_auto", "Accept automatically") + ": " +
+            (c.receiveAutoAccept ? i18n.tr("cards.on", "On") : i18n.tr("cards.off", "Off")),
+        "copy", [this]() {
+            auto& cfg = m_core.config();
+            cfg.receiveAutoAccept = !cfg.receiveAutoAccept;
+            m_audio.playSfx(cfg.receiveAutoAccept ? Sfx::ThemeToggle : Sfx::ToggleOff);
+            saveConfig("cards receive auto");
+        });
+}
+
+// Last step of the card menu: the quick view keeps only the main actions
+// (and anything marked essential), then "More options". (OmniLaunch-Mod)
+void CardsHomeActivity::finishCardOptions(bool full, const std::string& playLabel) {
+    auto& i18n = nxui::I18n::instance();
     if (!full) {
-        // Quick view (OmniLaunch-Mod): only the main actions, then "More".
         const std::string keep[] = {
             playLabel,
             i18n.tr("cards.opt_move", "Move"),
@@ -1272,11 +1330,10 @@ void CardsHomeActivity::openCardOptions(bool full) {
             i18n.tr("cards.hb_delete", "Delete"),
             i18n.tr("cards.close_software", "Close software"),
             i18n.tr("cards.hb_update_one", "Update"),
-            bgLabel,
         };
         std::vector<CardOptionItem> quick;
         for (auto& item : m_cardOptItems)
-            if (std::find(std::begin(keep), std::end(keep), item.label) != std::end(keep))
+            if (item.essential || std::find(std::begin(keep), std::end(keep), item.label) != std::end(keep))
                 quick.push_back(std::move(item));
         CardOptionItem more;
         more.label = i18n.tr("cards.opt_more", "More");
@@ -1285,7 +1342,6 @@ void CardsHomeActivity::openCardOptions(bool full) {
         quick.push_back(std::move(more));
         m_cardOptItems = std::move(quick);
     }
-
     m_cardOptSel = 0;
     m_cardOptIn = 0.f;
     m_popupBackdropValid = false;
@@ -2274,42 +2330,14 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         };
         s.rows.push_back(std::move(hbClose));
         Row panel;
-        panel.label = i18n.tr("cards.panel_button", "Panel button");
-        panel.value = [this]() {
-            auto& t = nxui::I18n::instance();
-            if (!m_core.config().cards.panelButtonEnabled)
-                return t.tr("cards.panel_button_none", "None");
-            const auto pin = m_core.config().cards.panelTitleId;
-            if (pin == 0)
-                return t.tr("cards.panel_button_news", "News");
-            for (const auto& a : m_catalog.all())
-                if (a.titleId == pin) return a.title;
-            return t.tr("cards.panel_missing", "Software unavailable");
-        };
-        panel.detail = i18n.tr("cards.panel_button_desc",
-                               "The panel's right button. Any app: + on its card > Put on panel button");
-        // Cycle None <-> News <-> pinned app (only when one is pinned). Right
-        // goes forward, Left back, so the two directions differ.
-        panel.onChange = [this, reopen](int dir) {
+        panel.label = i18n.tr("cards.panel_shortcuts", "Shortcuts next to Play");
+        panel.detail = i18n.tr("cards.panel_shortcuts_desc", "Up to 3 apps: + on a card, then Add next to Play");
+        panel.value = [this]() { return onOff(m_core.config().cards.panelButtonEnabled); };
+        panel.toggle = [this]() { return m_core.config().cards.panelButtonEnabled; };
+        panel.onChange = [this](int) {
             auto& c = m_core.config().cards;
-            if (c.panelTitleId != 0) m_panelPinMemory = c.panelTitleId;
-            std::uint64_t pin = m_panelPinMemory;
-            bool pinExists = false;
-            for (const auto& a : m_catalog.all())
-                if (pin != 0 && a.titleId == pin) pinExists = true;
-            if (!pinExists && c.panelTitleId == 0) pin = 0; // pinned app was removed
-            std::vector<int> states{0, 1}; // 0 None, 1 News, 2 pinned
-            if (pin != 0) states.push_back(2);
-            const int cur = !c.panelButtonEnabled ? 0 : (c.panelTitleId != 0 ? 2 : 1);
-            int idx = 0;
-            for (std::size_t i = 0; i < states.size(); ++i)
-                if (states[i] == cur) idx = static_cast<int>(i);
-            const int n = static_cast<int>(states.size());
-            const int next = states[static_cast<std::size_t>(((idx + (dir < 0 ? -1 : 1)) % n + n) % n)];
-            c.panelButtonEnabled = next != 0;
-            c.panelTitleId = next == 2 ? pin : 0;
+            c.panelButtonEnabled = !c.panelButtonEnabled;
             saveConfig("cards panel button");
-            reopen();
         };
         s.rows.push_back(std::move(panel));
         Row scan;
@@ -2410,6 +2438,66 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             saveConfig("cards run glow");
         };
         s.rows.push_back(std::move(runColor));
+
+        Row defBg;
+        defBg.label = i18n.tr("cards.set_default_bg", "Default background");
+        defBg.detail = i18n.tr("cards.set_default_bg_desc", "For games and apps without art of their own");
+        defBg.value = [this]() {
+            const auto& p = m_core.config().defaultBgPicture;
+            return p.empty() ? nxui::I18n::instance().tr("cards.default_bg_blue", "Deep blue (drawn)")
+                             : std::filesystem::path(p).filename().string();
+        };
+        defBg.onA = [this]() { openDefaultBgPicker(); };
+        s.rows.push_back(std::move(defBg));
+
+        Row wave;
+        wave.label = i18n.tr("cards.set_wave", "Music wave");
+        wave.detail = i18n.tr("cards.set_wave_desc", "Bars along the bottom of the HOME that move with the music");
+        wave.value = [this]() { return onOff(m_core.config().waveEnabled); };
+        wave.toggle = [this]() { return m_core.config().waveEnabled; };
+        wave.onChange = [this](int) {
+            m_core.config().waveEnabled = !m_core.config().waveEnabled;
+            saveConfig("cards wave");
+        };
+        s.rows.push_back(std::move(wave));
+
+        Row waveOp;
+        waveOp.label = i18n.tr("cards.set_wave_opacity", "Wave opacity");
+        waveOp.value = [this]() { return std::to_string(m_core.config().waveOpacity) + "%"; };
+        waveOp.slider = [this]() { return m_core.config().waveOpacity / 100.f; };
+        waveOp.onChange = [this](int d) {
+            auto& c = m_core.config();
+            c.waveOpacity = std::clamp(c.waveOpacity + d * 5, 5, 100);
+            saveConfig("cards wave opacity");
+        };
+        s.rows.push_back(std::move(waveOp));
+
+        Row waveH;
+        waveH.label = i18n.tr("cards.set_wave_height", "Wave height");
+        waveH.value = [this]() { return std::to_string(m_core.config().waveHeight) + " px"; };
+        waveH.slider = [this]() { return (m_core.config().waveHeight - 30) / 190.f; };
+        waveH.onChange = [this](int d) {
+            auto& c = m_core.config();
+            c.waveHeight = std::clamp(c.waveHeight + d * 10, 30, 220);
+            saveConfig("cards wave height");
+        };
+        s.rows.push_back(std::move(waveH));
+
+        Row waveC;
+        waveC.label = i18n.tr("cards.set_wave_color", "Wave colour");
+        waveC.value = [this]() {
+            auto& t = nxui::I18n::instance();
+            static const char* kKeys[] = {"cards.wave_c0", "cards.wave_c1", "cards.wave_c2", "cards.wave_c3", "cards.wave_c4", "cards.wave_c5"};
+            static const char* kNames[] = {"Highlight colour", "White", "Green", "Blue", "Pink", "Gold"};
+            const int i = std::clamp(m_core.config().waveColor, 0, 5);
+            return t.tr(kKeys[i], kNames[i]);
+        };
+        waveC.onChange = [this](int d) {
+            auto& c = m_core.config();
+            c.waveColor = (c.waveColor + d + 6) % 6;
+            saveConfig("cards wave colour");
+        };
+        s.rows.push_back(std::move(waveC));
 
         Row bgm;
         bgm.label = i18n.tr("cards.set_bg_motion", "Background drift");
@@ -3088,23 +3176,7 @@ void CardsHomeActivity::reorderSettingsSection(int delta) {
 }
 
 void CardsHomeActivity::activatePanelShortcut() {
-    auto id = m_core.config().cards.panelTitleId;
-    if (!id) return;
-    // The retired Nintendo-page Browser tile is the BrowseNX Media card now.
-    if (id == pages::systemId(pages::SystemTile::Browser))
-        id = pages::homebrewId(home::kBrowserNro);
-    const bool builtInMedia = id == pages::homebrewId(home::kBrowserNro) || id == pages::homebrewId(pages::kTikTokNro);
-    const int page = (builtInMedia || m_core.config().cards.isMedia(id)) ? AppConfig::CardsPrefs::kMedia
-                                                                         : AppConfig::CardsPrefs::kGames;
-    goToPage(page, 0);
-    const int index = m_catalog.indexOf(id);
-    if (index < 0) {
-        showToast(nxui::I18n::instance().tr("cards.panel_missing", "Software unavailable"));
-        return;
-    }
-    m_selected = index;
-    m_scroll = static_cast<float>(index);
-    activateSelected();
+    activatePanelPin(0);
 }
 
 void CardsHomeActivity::openArtSheet(std::uint64_t titleId) {

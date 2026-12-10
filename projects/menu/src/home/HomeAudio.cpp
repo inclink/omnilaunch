@@ -343,6 +343,15 @@ bool HomeAudio::reloadMusicTracks(const AppConfig& config, const std::vector<The
             desired.push_back(themeTrack(t));
         loaded = !desired.empty();
     }
+    // OmniLaunch-Mod: songs the owner chose (in the player) as the menu's
+    // background music come before the preset's own.
+    if (!loaded && !config.menuTracks.empty()) {
+        std::error_code ec;
+        for (const auto& path : config.menuTracks)
+            if (std::filesystem::is_regular_file(path, ec))
+                desired.push_back({path, std::filesystem::path(path).stem().string()});
+        loaded = !desired.empty();
+    }
     // Fallback to Preset Music if nothing loaded and mode allows it
     if (!loaded) {
         const std::string effectivePreset = resolveSoundPresetId(loadedSoundPreset.empty() ? config.soundPreset : loadedSoundPreset, themes);

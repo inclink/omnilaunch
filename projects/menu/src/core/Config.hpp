@@ -8,6 +8,7 @@
 #include <limits>
 #include <utility>
 #include <vector>
+#include <map>
 #include <string>
 
 bool isGamePortPlatform(const std::string& platform);
@@ -35,6 +36,20 @@ struct AppConfig {
     // nearly everyone who was asked.
     float musicVolume  = 0.15f;
     float sfxVolume    = 0.5f;
+    // OmniLaunch-Mod music player: its own volume (the menu music keeps
+    // musicVolume), favourites and play counts (by file name), and the songs
+    // chosen as the menu's background music (paths; empty = the default).
+    float playerVolume = 0.6f;
+    std::vector<std::string> musicFavorites;
+    std::map<std::string, int> musicPlays;
+    std::vector<std::string> menuTracks;
+    // Music wave along the bottom of the HOME.
+    bool waveEnabled = false;
+    int waveOpacity = 55;  // %
+    int waveColor = 0;     // 0 accent, 1 white, 2 green, 3 blue, 4 pink, 5 gold
+    int waveHeight = 90;   // px, tallest bar
+    // Default background (titles without art): 0 deep blue, 1 picture.
+    std::string defaultBgPicture;
     int   gridColumns  = 5;
     int   gridRows     = 3;
     // Classic icon size, percent of the layout's own size (grid, line, flow).
@@ -51,7 +66,10 @@ struct AppConfig {
     bool mtpEnabled = true;
     int usbMode = 0;                  // OmniLaunch-Mod: 0 ask, 1 always share, 2 only charge
     bool closeHomebrewOnHome = true;
-    bool receiveInBackground = false; // OmniLaunch-Mod: LocalSend listens while the HOME is open  // OmniLaunch-Mod: close a homebrew left open on HOME
+    bool receiveInBackground = false; // OmniLaunch-Mod: LocalSend listens while the HOME is open
+    int receiveBgMinutes = 5;         // 0 = always
+    std::int64_t receiveBgUntil = 0;  // epoch seconds when it turns itself off (0 = no limit)
+    bool receiveAutoAccept = false;  // OmniLaunch-Mod: close a homebrew left open on HOME
     std::string soundPreset = "wiiu";
     // Icon pack from the icon store (folder id under icon-packs); empty = built-in icons.
     std::string iconPack;
@@ -89,6 +107,10 @@ struct AppConfig {
         bool tutorialDone = false;
         bool panelButtonEnabled = true; // right panel button enabled (default News, or pinned app)
         std::uint64_t panelTitleId = 0; // right panel shortcut, 0 = News default, >0 = pinned title
+        // OmniLaunch-Mod: up to 3 shortcuts next to Play (panelTitleId = the first),
+        // with how to draw each one's icon: "" title icon, "file:<png>", "hb:<nro>".
+        std::vector<std::uint64_t> panelPins;
+        std::vector<std::string> panelPinIcons;
         std::vector<std::uint64_t> iconTitles; // use the installed icon, not a cover
         std::vector<std::uint64_t> coverBackgroundTitles; // cover instead of hero
         std::vector<std::uint64_t> plainBackgroundTitles; // no game background

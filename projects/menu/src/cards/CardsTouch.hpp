@@ -21,6 +21,7 @@ struct Context {
     int selected = 0;
     float scroll = 0.f;         // row position in cards (animated)
     bool panelButtonEnabled = false;
+    int panelPins = 0;          // shortcuts next to Play (OmniLaunch-Mod)
     bool interactive = true;    // false while the page slides in or the row is moving
     bool showPlayers = false;   // Nextendo pill entry is drawn
     nxui::Rect userHit;         // pill avatar, from the last drawTopBar

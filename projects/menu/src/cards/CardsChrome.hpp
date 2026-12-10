@@ -30,6 +30,7 @@ struct StatusSnapshot {
     std::string localSong;    // the owner's song playing (mini player), empty = none
     bool localPaused = false;
     float receiveProgress = -1.f; // Receive files in progress (0..1), < 0 none
+    bool usbConnected = false;    // SD shared with a computer (MTP)
 };
 
 enum class TopButton { Menu, Sort, User, Bell, Music, Power, Settings, Count };
@@ -55,6 +56,9 @@ public:
                           const nxui::Color& tint, float zoom = 1.f, float panX = 0.f, float panY = 0.f);
 
     static void drawDefaultBackground(nxui::Renderer& r, float time, bool motion, float alpha = 1.f);
+    /// The owner's default background picture (null = the drawn deep blue).
+    static void setDefaultPicture(const nxui::Texture* tex);
+    static void drawWave(nxui::Renderer& r, const float* bands, int count, float maxH, const nxui::Color& color);
     void drawBackground(nxui::Renderer& r, const nxui::Texture* current, float currentAlpha,
                         const nxui::Texture* previous, float time, int hazePercent = 45, bool bgMotion = true,
                         const nxui::Texture* currentBlur = nullptr, const nxui::Texture* previousBlur = nullptr,
@@ -102,6 +106,10 @@ private:
     std::string m_iconRoot;
     nxui::Rect m_userHit;
     nxui::Rect m_musicHit;
+    float m_islandW[3]{};
+    float m_islandTime = 0.f;
+    void drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float right, float y, float time,
+                     bool musicFocus, float pulse);
     nxui::Rect m_playersHit;
 };
 

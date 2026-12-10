@@ -203,9 +203,25 @@ void CardsChrome::glassCircle(nxui::Renderer& r, float cx, float cy, float d, bo
 // Default background (OmniLaunch-Mod), for titles without art and behind art
 // that is still loading: deep blue with two soft, slowly drifting glows, a
 // PS5-like look from a gradient and a few translucent circles (no textures).
+namespace {
+const nxui::Texture* s_defaultPicture = nullptr;
+}
+
+void CardsChrome::setDefaultPicture(const nxui::Texture* tex) { s_defaultPicture = tex; }
+
 void CardsChrome::drawDefaultBackground(nxui::Renderer& r, float time, bool motion, float alpha) {
     const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
-    r.drawGradientRect(screen, {0.05f, 0.09f, 0.21f, alpha}, {0.01f, 0.02f, 0.07f, alpha});
+    if (s_defaultPicture && s_defaultPicture->valid()) {
+        // The owner's own picture (Settings > Default background).
+        r.drawRect(screen, {0.02f, 0.03f, 0.06f, alpha});
+        drawArt(r, s_defaultPicture, alpha);
+        r.drawRect(screen, {0.f, 0.f, 0.f, 0.25f * alpha});
+        return;
+    }
+    // Deep blue with depth: a far glow, two nearer ones that drift at
+    // different speeds, light specks rising slowly (nearer = bigger, faster,
+    // brighter) and a vignette. Gradients and translucent circles only.
+    r.drawGradientRect(screen, {0.04f, 0.08f, 0.20f, alpha}, {0.01f, 0.015f, 0.05f, alpha});
     const float t = motion ? time : 0.f;
     auto glow = [&](float cx, float cy, float radius, nxui::Color c) {
         constexpr int kLayers = 12;
@@ -214,10 +230,43 @@ void CardsChrome::drawDefaultBackground(nxui::Renderer& r, float time, bool moti
             r.drawCircle({cx, cy}, radius * k, c.withAlpha(c.a * alpha), 64);
         }
     };
-    glow(960.f + 60.f * std::sin(t * 0.045f), 150.f + 30.f * std::cos(t * 0.06f), 520.f,
-         nxui::Color(0.10f, 0.42f, 0.78f, 0.032f));
-    glow(260.f + 50.f * std::cos(t * 0.05f), 640.f + 25.f * std::sin(t * 0.04f), 460.f,
-         nxui::Color(0.30f, 0.22f, 0.70f, 0.030f));
+    glow(640.f + 30.f * std::sin(t * 0.02f), 330.f, 700.f, nxui::Color(0.12f, 0.20f, 0.55f, 0.018f)); // far
+    glow(980.f + 70.f * std::sin(t * 0.045f), 140.f + 35.f * std::cos(t * 0.06f), 520.f,
+         nxui::Color(0.10f, 0.45f, 0.82f, 0.030f));
+    glow(240.f + 60.f * std::cos(t * 0.05f), 660.f + 30.f * std::sin(t * 0.04f), 470.f,
+         nxui::Color(0.34f, 0.22f, 0.74f, 0.030f));
+    // Specks: three depths.
+    for (int i = 0; i < 26; ++i) {
+        const float h1 = std::fmod(static_cast<float>(i) * 0.6180339f, 1.f);
+        const float h2 = std::fmod(static_cast<float>(i) * 0.4142135f + 0.3f, 1.f);
+        const int depth = i % 3; // 0 far .. 2 near
+        const float speed = 4.f + depth * 6.f;
+        const float size = 1.2f + depth * 1.1f;
+        const float px = h1 * 1280.f + 14.f * std::sin(t * 0.3f + i);
+        const float py = 760.f - std::fmod(h2 * 760.f + t * speed, 780.f);
+        const float tw = 0.5f + 0.5f * std::sin(t * (0.6f + depth * 0.3f) + i * 1.7f);
+        r.drawCircle({px, py}, size, nxui::Color(0.75f, 0.85f, 1.f, (0.05f + 0.07f * depth) * tw * alpha), 12);
+    }
+    // Vignette.
+    r.drawGradientRect({0.f, 0.f, 1280.f, 160.f}, {0.f, 0.f, 0.f, 0.35f * alpha}, {0.f, 0.f, 0.f, 0.f});
+    r.drawGradientRect({0.f, 520.f, 1280.f, 200.f}, {0.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 0.40f * alpha});
+}
+
+// Music wave along the bottom of the HOME (OmniLaunch-Mod): one rounded bar
+// per band, rising with the music, fading upward, with a soft base glow.
+void CardsChrome::drawWave(nxui::Renderer& r, const float* bands, int count, float maxH, const nxui::Color& color) {
+    if (count <= 0)
+        return;
+    const float step = 1280.f / static_cast<float>(count);
+    const float bw = std::max(2.f, step - 5.f);
+    r.drawGradientRect({0.f, 720.f - maxH * 0.45f, 1280.f, maxH * 0.45f}, color.withAlpha(0.f),
+                       color.withAlpha(0.16f * color.a));
+    for (int i = 0; i < count; ++i) {
+        const float lv = std::clamp(bands[i], 0.f, 1.f);
+        const float h = 3.f + maxH * lv;
+        const nxui::Rect b{i * step + (step - bw) * 0.5f, 720.f - h, bw, h};
+        r.drawGradientRect(b, color.withAlpha(color.a * (0.25f + 0.35f * lv)), color.withAlpha(color.a));
+    }
 }
 
 void CardsChrome::drawBackground(nxui::Renderer& r, const nxui::Texture* current, float currentAlpha,
@@ -248,6 +297,93 @@ void CardsChrome::drawBackground(nxui::Renderer& r, const nxui::Texture* current
     r.drawGradientRect({0.f, 280.f, 1280.f, 440.f}, {0.02f, 0.03f, 0.06f, 0.f}, {0.02f, 0.03f, 0.06f, 0.82f});
 }
 
+// Status capsules left of the clock (OmniLaunch-Mod), "Dynamic Island"
+// style: your music, a transfer in progress, the computer on USB. Each one
+// grows in and out smoothly; when they do not all fit at full size, all but
+// the first shrink to round badges. Up to three.
+void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float right, float y, float time,
+                              bool musicFocus, float pulse) {
+    const float dt = std::clamp(time - m_islandTime, 0.f, 0.1f);
+    m_islandTime = time;
+    enum { kReceive = 0, kMusic = 1, kUsb = 2 };
+    const bool want[3] = {st.receiveProgress >= 0.f, !st.localSong.empty(), st.usbConnected};
+    static const float kFull[3] = {150.f, 250.f, 116.f};
+    constexpr float kBadge = 40.f, kGap = 10.f, kLeftLimit = 660.f;
+    // Which fit at full size.
+    float fullSum = 0.f;
+    int shown = 0;
+    for (int i = 0; i < 3; ++i)
+        if (want[i]) { fullSum += kFull[i] + (shown ? kGap : 0.f); ++shown; }
+    const bool compact = right - fullSum < kLeftLimit;
+    int rank = 0;
+    float target[3];
+    for (int i = 0; i < 3; ++i) {
+        if (!want[i]) { target[i] = 0.f; continue; }
+        target[i] = (compact && rank > 0) ? kBadge : kFull[i];
+        ++rank;
+    }
+    // Ease each width toward its target (grows in, shrinks, leaves).
+    for (int i = 0; i < 3; ++i) {
+        m_islandW[i] += (target[i] - m_islandW[i]) * std::min(1.f, dt * 9.f);
+        if (std::abs(target[i] - m_islandW[i]) < 0.5f) m_islandW[i] = target[i];
+    }
+    m_musicHit = nxui::Rect();
+    float xr = right;
+    const float h = 40.f;
+    for (int i = 0; i < 3; ++i) {
+        const float w = m_islandW[i];
+        if (w < 2.f) continue;
+        const float a = std::clamp(w / std::max(kBadge, target[i] > 0.f ? target[i] : kFull[i]), 0.f, 1.f);
+        const nxui::Rect cap{xr - w, y - h * 0.5f, w, h};
+        xr -= w + kGap;
+        const bool focus = i == kMusic && musicFocus;
+        r.drawRoundedRect(cap, {0.f, 0.f, 0.f, 0.38f * a}, h * 0.5f);
+        r.drawRoundedRect(cap, {1.f, 1.f, 1.f, (focus ? 0.22f : 0.10f) * a}, h * 0.5f);
+        if (focus)
+            r.drawRoundedRectOutline(cap.expanded(3.f), accent(pulse * a), h * 0.5f + 3.f, 2.5f);
+        r.pushClipRect(cap);
+        const float cx = cap.x + 20.f;
+        if (i == kMusic) {
+            m_musicHit = cap;
+            for (int k = 0; k < 3; ++k) {
+                const float hh = st.localPaused ? 5.f
+                    : 4.f + 9.f * (0.5f + 0.5f * std::sin(time * (5.f + k * 1.7f) + k));
+                r.drawRoundedRect({cx - 8.f + k * 6.f, y + 7.f - hh, 4.f, hh}, kGreen.withAlpha(a), 2.f);
+            }
+            if (w > kBadge + 20.f) {
+                const float ts = 0.8f;
+                const std::string title = fit(m_pill, st.localSong, (w - 60.f) / ts);
+                const nxui::Vec2 tsz = m_pill.measure(title);
+                r.drawText(title, {cap.x + 44.f, y - tsz.y * ts * 0.5f}, &m_pill, kWhite.withAlpha(0.92f * a), ts);
+            }
+        } else if (i == kReceive) {
+            // Arrow into a tray; a ring of progress around it when compact.
+            r.drawRect({cx - 1.5f, y - 10.f, 3.f, 12.f}, kWhite.withAlpha(a));
+            r.drawTriangle({cx - 7.f, y + 1.f}, {cx + 7.f, y + 1.f}, {cx, y + 8.f}, kWhite.withAlpha(a));
+            r.drawRect({cx - 9.f, y + 10.f, 18.f, 2.f}, kWhite.withAlpha(0.8f * a));
+            const float p = std::clamp(st.receiveProgress, 0.f, 1.f);
+            if (w > kBadge + 20.f) {
+                const std::string pct = std::to_string(static_cast<int>(p * 100.f)) + "%";
+                textMid(r, m_pill, pct, cap.x + 44.f, y - 3.f, kWhite.withAlpha(a));
+                const nxui::Rect bar{cap.x + 44.f, y + 9.f, w - 62.f, 3.f};
+                r.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.25f * a}, 1.5f);
+                r.drawRoundedRect({bar.x, bar.y, bar.width * p, 3.f}, kGreen.withAlpha(a), 1.5f);
+            } else {
+                r.drawRoundedRect({cap.x + 6.f, cap.bottom() - 6.f, (w - 12.f) * p, 3.f}, kGreen.withAlpha(a), 1.5f);
+            }
+        } else {
+            // USB: a plug.
+            r.drawRoundedRect({cx - 6.f, y - 9.f, 12.f, 12.f}, kWhite.withAlpha(a), 2.f);
+            r.drawRect({cx - 4.f, y - 14.f, 2.5f, 5.f}, kWhite.withAlpha(a));
+            r.drawRect({cx + 1.5f, y - 14.f, 2.5f, 5.f}, kWhite.withAlpha(a));
+            r.drawRect({cx - 1.5f, y + 3.f, 3.f, 9.f}, kWhite.withAlpha(a));
+            if (w > kBadge + 20.f)
+                textMid(r, m_pill, "PC", cap.x + 40.f, y, kWhite.withAlpha(a));
+        }
+        r.popClipRect();
+    }
+}
+
 void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopButton focused, bool topZone,
                              float time) {
     // PS5-style top bar: plain white icons on the right (no glass circles);
@@ -276,48 +412,7 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
     const float bolt = st.charging ? 14.f : 0.f;
     const float width = face + 12.f + wClock + gap + bolt + bw + 4.f;
     float x = kPillRight - width;
-    // Mini player (OmniLaunch-Mod), where the "..." and Sort icons were: only
-    // while the owner's own song plays. A opens the Music player.
-    m_musicHit = nxui::Rect();
-    if (!st.localSong.empty()) {
-        const float mw = 270.f, mh = 40.f;
-        const nxui::Rect mp{x - 22.f - mw, y - mh * 0.5f, mw, mh};
-        m_musicHit = mp;
-        const bool focus = on(TopButton::Music);
-        r.drawRoundedRect(mp, {1.f, 1.f, 1.f, focus ? 0.24f : 0.12f}, mh * 0.5f);
-        if (focus)
-            r.drawRoundedRectOutline(mp.expanded(3.f), accent(pulse), mh * 0.5f + 3.f, 2.5f);
-        // Equalizer bars (still when paused).
-        for (int i = 0; i < 3; ++i) {
-            const float hgt = st.localPaused ? 5.f
-                : 4.f + 9.f * (0.5f + 0.5f * std::sin(time * (5.f + i * 1.7f) + i));
-            r.drawRoundedRect({mp.x + 16.f + i * 6.f, y + 7.f - hgt, 4.f, hgt}, kGreen, 2.f);
-        }
-        const float tx = mp.x + 44.f;
-        const float ts = 0.8f;
-        const std::string title = fit(m_pill, st.localSong, (mp.width - 60.f) / ts);
-        const nxui::Vec2 tsz = m_pill.measure(title);
-        r.pushClipRect({tx, mp.y, mp.width - 56.f, mp.height});
-        r.drawText(title, {tx, y - tsz.y * ts * 0.5f}, &m_pill, kWhite.withAlpha(0.92f), ts);
-        r.popClipRect();
-    }
-    // Receiving files (LocalSend) in the same status area, left of the player.
-    if (st.receiveProgress >= 0.f) {
-        const float rw = 150.f, rh = 40.f;
-        const float right = m_musicHit.width > 0.f ? m_musicHit.x - 12.f : x - 22.f;
-        const nxui::Rect rc{right - rw, y - rh * 0.5f, rw, rh};
-        r.drawRoundedRect(rc, {1.f, 1.f, 1.f, 0.12f}, rh * 0.5f);
-        // Arrow down into a tray.
-        const float ax = rc.x + 22.f;
-        r.drawRect({ax - 1.5f, y - 10.f, 3.f, 12.f}, kWhite);
-        r.drawTriangle({ax - 7.f, y + 1.f}, {ax + 7.f, y + 1.f}, {ax, y + 8.f}, kWhite);
-        r.drawRect({ax - 9.f, y + 10.f, 18.f, 2.f}, kWhite.withAlpha(0.8f));
-        const std::string pct = std::to_string(static_cast<int>(st.receiveProgress * 100.f)) + "%";
-        textMid(r, m_pill, pct, rc.x + 44.f, y - 3.f, kWhite);
-        const nxui::Rect bar{rc.x + 44.f, y + 9.f, rw - 62.f, 3.f};
-        r.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.25f}, 1.5f);
-        r.drawRoundedRect({bar.x, bar.y, bar.width * std::clamp(st.receiveProgress, 0.f, 1.f), 3.f}, kGreen, 1.5f);
-    }
+    drawIslands(r, st, x - 22.f, y, time, on(TopButton::Music), pulse);
     const nxui::Rect faceRect{x, y - face * 0.5f, face, face};
     m_userHit = faceRect.expanded(8.f);
     m_playersHit = nxui::Rect();

@@ -92,6 +92,21 @@ private:
     // the frame, and a battery pill; also over the lock screen.
     void drawChargeAnim(nxui::Renderer& ren);
     void handleUsbHost(int chargerType);
+    // Shortcuts next to Play (OmniLaunch-Mod).
+    int pinCount() const;
+    const nxui::Texture* pinIcon(int i);
+    void togglePin(const CardEntry& card);
+    void activatePanelPin(int i);
+    std::map<std::uint64_t, std::unique_ptr<nxui::Texture>> m_pinIcons;
+    std::uint64_t lockArtId() const;
+    bool tileHasArt(std::uint64_t id) const;
+    // Music wave along the bottom and the default background picture (OmniLaunch-Mod).
+    float m_wave[AudioManager::kBands]{};
+    std::unique_ptr<nxui::Texture> m_defaultBgTex;
+    void loadDefaultBackground();
+    void openDefaultBgPicker();
+    nxui::Color waveColor() const;
+    mutable std::map<std::uint64_t, bool> m_tileArt;
     bool m_usbPrompted = false;
     bool m_hbCloseChecked = false;
     bool m_receiveBgChecked = false;
@@ -120,6 +135,8 @@ private:
     void loadAvatar();
     void activateTop();
     void openCardOptions(bool full = true);
+    void finishCardOptions(bool full, const std::string& playLabel);
+    void openLocalImagePicker(std::uint64_t titleId);
     void closeCardOptions();
     bool handleCardOptionsInput(nxui::Input& in);
     void drawCardOptions(nxui::Renderer& ren);
@@ -400,7 +417,9 @@ private:
         std::function<void()> run;
         bool danger = false;
         bool primary = false;
+        bool essential = false; // also in the quick view (OmniLaunch-Mod)
     };
+    void addReceiveOptions(std::vector<CardOptionItem>& items);
     bool m_cardOptOpen = false;
     bool m_cardOptFull = true;   // false: the quick info view (+ tapped)
     mutable std::vector<nxui::Rect> m_cardOptQuickRects; // quick view buttons, for touch
@@ -525,6 +544,7 @@ private:
     void cancelArtJobs();
     void pollArtJobs();
     Details m_details;
+    float m_detailsAt = -100.f; // when m_details arrived (fades its part of the info line)
     std::uint64_t m_detailsWanted = 0;
     float m_detailsDelay = 0.f;
 
@@ -566,6 +586,7 @@ private:
     float m_lastPrevAlpha = 0.f; // last frame: previous art alpha (as seen)
     bool m_resumeOnUnlock = false; // opened by a wake with a title running (WakeLock)
     bool m_resumeFromLock = false; // that resume is under way
+    bool m_homeUnlocking = false;  // HOME is the press being handled
     bool m_returnSfxPending = false;
     std::function<void()> m_leaveCaptureAfter;
     std::uint64_t m_leavePreviewSuspendedTitleId = 0;

@@ -107,6 +107,15 @@ bool forgetTitle(Prefs& prefs, std::uint64_t id) {
         prefs.panelTitleId = 0;
         changed = true;
     }
+    prefs.panelPinIcons.resize(prefs.panelPins.size());
+    for (std::size_t k = 0; k < prefs.panelPins.size(); ++k)
+        if (prefs.panelPins[k] == id) {
+            prefs.panelPins.erase(prefs.panelPins.begin() + static_cast<std::ptrdiff_t>(k));
+            prefs.panelPinIcons.erase(prefs.panelPinIcons.begin() + static_cast<std::ptrdiff_t>(k));
+            prefs.panelTitleId = prefs.panelPins.empty() ? 0 : prefs.panelPins.front();
+            changed = true;
+            break;
+        }
     return changed;
 }
 

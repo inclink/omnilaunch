@@ -44,6 +44,13 @@
 namespace cards {
 
 namespace {
+// Return to HOME (OmniLaunch-Mod): where the HOME starts from.
+constexpr float kReturnStartScale = 1.035f;
+constexpr float kReturnStartDim = 0.38f;
+} // namespace
+
+
+namespace {
 
 #ifdef SWITCHU_HOMEBREW
 constexpr const char* kAssets = "romfs:";
@@ -123,10 +130,12 @@ bool CardsHomeActivity::presentInitialFrame(nxui::Renderer& ren) {
                                            image.rgba.data(), image.width, image.height)) {
         // Return animation start (OmniLaunch-Mod): the HOME comes forward from
         // slightly zoomed in and dark, like stepping back out of the game.
-        constexpr float kStartScale = 1.08f;
+        // The first frame is shown while the menu loads (it cannot move then),
+        // so it is already close to the HOME: barely zoomed, lightly dimmed.
+        constexpr float kStartScale = kReturnStartScale;
         ren.drawTexture(&m_leaveSplashTex, {640.f * (1.f - kStartScale), 360.f * (1.f - kStartScale),
                                             1280.f * kStartScale, 720.f * kStartScale});
-        ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, 0.85f));
+        ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, kReturnStartDim));
         m_returnAnimT = 0.f;
         m_returnAnimStarted = false;
         m_returnFrames = 0;
@@ -268,8 +277,9 @@ void CardsHomeActivity::updateLeaveSplashHandoff(float dt) {
         const bool plain = std::find(plainTitles.begin(), plainTitles.end(), m_bgId) != plainTitles.end();
         const bool wall = m_wallTex && m_wallTex->valid();
         const bool liveReady = !m_catalog.loading() && m_catalog.count() > 0 && m_bgId != 0 &&
-                               (wall || plain || pages::isSystemId(m_bgId) || m_art.backgroundSettled(m_bgId));
-        if (!m_returnAnimStarted && m_returnFrames >= 3 && (liveReady || m_returnWait >= 0.9f)) {
+                               (wall || plain || (pages::isSystemId(m_bgId) && !tileHasArt(m_bgId)) ||
+                                m_art.backgroundSettled(m_bgId));
+        if (!m_returnAnimStarted && m_returnFrames >= 2 && (liveReady || m_returnWait >= 0.35f)) {
             m_returnAnimStarted = true;
             m_returnSfxPending = true;
         }
@@ -281,7 +291,7 @@ void CardsHomeActivity::updateLeaveSplashHandoff(float dt) {
         m_audio.playSfx(Sfx::HomeReturn);
     }
     if (m_returnAnimT < 1.f)
-        m_returnAnimT = std::min(1.f, m_returnAnimT + std::min(dt, 1.f / 30.f) / 0.42f);
+        m_returnAnimT = std::min(1.f, m_returnAnimT + std::min(dt, 1.f / 30.f) / 0.5f);
     if (m_leaveSplashPhase == LeaveSplashPhase::Hold) {
         m_leaveSplashHoldRemaining -= std::min(dt, 1.f / 30.f);
         if (m_leaveSplashHoldRemaining <= 0.f && m_returnAnimT >= 1.f) {
@@ -565,10 +575,14 @@ bool CardsHomeActivity::onCreate() {
         const bool wall = m_wallTex && m_wallTex->valid();
         if (wall) {
             CardsChrome::drawArt(r, m_wallTex.get(), alpha);
-        } else if (const auto* bg = m_bgId ? m_art.background(m_bgId) : nullptr) {
-            const float in = m_bgId == m_splashBgId ? 1.f
-                : std::clamp(m_art.backgroundAge(m_bgId, m_time) / 0.45f, 0.f, 1.f);
-            CardsChrome::drawArt(r, bg, alpha * in, 1.f, 0.f, 0.f, m_art.backgroundBlur(m_bgId));
+        } else {
+            const std::uint64_t running = lockArtId();
+            const std::uint64_t id = running ? running : m_bgId;
+            if (const auto* bg = id ? m_art.background(id) : nullptr) {
+                const float in = id == m_splashBgId ? 1.f
+                    : std::clamp(m_art.backgroundAge(id, m_time) / 0.45f, 0.f, 1.f);
+                CardsChrome::drawArt(r, bg, alpha * in, 1.f, 0.f, 0.f, m_art.backgroundBlur(id));
+            }
         }
     });
     m_lock.setDim(m_core.config().cards.lockDim / 100.f);
@@ -645,6 +659,8 @@ bool CardsHomeActivity::onCreate() {
         // (L opened Discord on its own): wait until every button is released.
         m_waitRelease = true;
         m_audio.playSfx(Sfx::ConfirmPositive); // the unlock itself
+        if (m_homeUnlocking)
+            m_resumeOnUnlock = false;
         if (m_resumeOnUnlock) {
             // Woke with a title running: unlocking goes straight back to it.
             // No new leave frame: it would be the lock screen, shown later
@@ -1180,6 +1196,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     if (!m_receiveBgChecked) {
         m_receiveBgChecked = true;
         startBackgroundReceive();
+        loadDefaultBackground();
     }
     pollReceive();
 #ifdef SWITCHU_MENU
@@ -1199,6 +1216,25 @@ void CardsHomeActivity::onUpdate(float dt) {
     finishAudioLoad();
     m_core.audioServices().update(m_core.config(), {});
     m_status.musicPlaying = m_audio.isPlaying() && !m_audio.isPaused();
+    if (m_core.config().waveEnabled) {
+        float target[AudioManager::kBands]{};
+        const bool playing = m_audio.isPlaying() && !m_audio.isPaused();
+        if (playing)
+            m_audio.spectrum(target);
+        for (int i = 0; i < AudioManager::kBands; ++i) {
+            const float t = playing ? target[i] : 0.f;
+            float& v = m_wave[i];
+            v = t > v ? v + (t - v) * 0.55f : std::max(t, v - dt * 1.2f);
+        }
+    }
+    if (m_audioStarted) {
+        // Two volumes (OmniLaunch-Mod): the menu music keeps its own, the
+        // player has another; whichever is playing gets its volume.
+        const auto& c = m_core.config();
+        const float want = m_core.audioServices().queue == home::HomeAudio::Queue::Home ? c.musicVolume : c.playerVolume;
+        if (std::abs(m_audio.volume() - want) > 0.002f)
+            m_audio.setVolume(want);
+    }
     {
         const bool local = m_core.audioServices().queue != home::HomeAudio::Queue::Home && m_audio.isPlaying();
         m_status.localSong = local ? m_audio.currentTrackTitle() : std::string();
@@ -1681,7 +1717,12 @@ void CardsHomeActivity::ensureVisibleIcons() {
     for (int i = keepLo; i <= keepHi; ++i)
         if (!m_catalog.at(i).system)
             keep.push_back(m_catalog.at(i).app.titleId);
-    const std::uint64_t bg = pages::isSystemId(m_bgId) ? 0 : m_bgId;
+    std::uint64_t bg = pages::isSystemId(m_bgId) && !tileHasArt(m_bgId) ? 0 : m_bgId;
+    // On the lock screen the game that is open wins over the last one
+    // browsed to (OmniLaunch-Mod).
+    if (m_lock.isLocked())
+        if (const std::uint64_t running = lockArtId())
+            bg = running;
     m_art.pump(app().gpu(), app().renderer(), m_core.threadPool(), wanted, keep, bg, m_time, 1);
 }
 
@@ -1702,6 +1743,7 @@ void CardsHomeActivity::updateStatus(float dt) {
     }
     m_status.clock = buf;
 #ifdef SWITCHU_MENU
+    m_status.usbConnected = switchu::usb::mtpRunning() && switchu::usb::mtpConnected();
     // Battery figures come from the daemon's BatteryStatusChanged notification
     // (pollDaemonNotifications): psm gives nothing inside the menu applet.
     const auto& reading = m_core.status().latest();
@@ -1891,6 +1933,7 @@ void CardsHomeActivity::updateDetails(float dt) {
         if (m_detailsPending && m_detailsPending->titleId == m_detailsWanted &&
             m_detailsPending->profile == switchu::menu::playtime::currentProfile(m_core.config()))
             m_details = *m_detailsPending;
+            m_detailsAt = m_time;
         m_detailsPending.reset();
     }
     switchu::menu::frame_probe::mark("cards-details-adopt");
@@ -1985,7 +2028,8 @@ bool CardsHomeActivity::handleTouchInput() {
     c.count = m_catalog.count();
     c.selected = m_selected;
     c.scroll = m_scroll;
-    c.panelButtonEnabled = (m_core.config().cards.panelButtonEnabled && m_core.config().cards.panelTitleId != 0);
+    c.panelButtonEnabled = pinCount() > 0;
+    c.panelPins = pinCount();
     c.interactive = m_pageIn >= 1.f;
     c.userHit = m_chrome.userHit();
     c.musicHit = m_chrome.musicHit();
@@ -2016,11 +2060,8 @@ bool CardsHomeActivity::handleTouchInput() {
     case touch::Act::PanelButton:
         m_topZone = false;
         m_panelZone = true;
-        m_panelIndex = 2;
-        if (m_core.config().cards.panelTitleId != 0)
-            activatePanelShortcut();
-        else
-            openNewsSheet();
+        m_panelIndex = r.index;
+        activatePanelPin(r.index - 2);
         return true;
     case touch::Act::TopButton:
         m_topZone = true;
@@ -2098,7 +2139,8 @@ void CardsHomeActivity::handleInput() {
         return;
     }
     if (m_panelZone) {
-        const bool panelBtn = (m_core.config().cards.panelButtonEnabled && m_core.config().cards.panelTitleId != 0);
+        const int pins = pinCount();
+        const bool panelBtn = pins > 0;
         const bool empty = m_catalog.count() == 0;
         if (empty && !panelBtn) {
             m_panelZone = false;
@@ -2109,7 +2151,7 @@ void CardsHomeActivity::handleInput() {
         const bool l = in.isDown(B::DLeft) || (in.isDown(B::LStickL) || in.isDown(B::RStickL));
         const bool r = in.isDown(B::DRight) || (in.isDown(B::LStickR) || in.isDown(B::RStickR));
         if (l && !empty && m_panelIndex > 0) { --m_panelIndex; m_audio.playSfx(Sfx::Navigate); }
-        if (r && m_panelIndex < (panelBtn ? 2 : 1)) { ++m_panelIndex; m_audio.playSfx(Sfx::Navigate); }
+        if (r && m_panelIndex < 1 + pins) { ++m_panelIndex; m_audio.playSfx(Sfx::Navigate); }
         if (in.isDown(B::DUp) || (in.isDown(B::LStickU) || in.isDown(B::RStickU)) || in.isDown(B::B)) {
             m_panelZone = false;
             m_audio.playSfx(Sfx::Navigate);
@@ -2118,11 +2160,8 @@ void CardsHomeActivity::handleInput() {
                 activateSelected();
                 return;
             }
-            if (m_panelIndex == 2 && panelBtn) {
-                if (m_core.config().cards.panelTitleId != 0)
-                    activatePanelShortcut();
-                else
-                    openNewsSheet();
+            if (m_panelIndex >= 2 && panelBtn) {
+                activatePanelPin(m_panelIndex - 2);
             } else {
                 openCardOptions();
             }
@@ -2141,7 +2180,7 @@ void CardsHomeActivity::handleInput() {
         return;
     }
     if ((in.isDown(B::DDown) || (in.isDown(B::LStickD) || in.isDown(B::RStickD))) &&
-        (m_catalog.count() > 0 || (m_core.config().cards.panelButtonEnabled && m_core.config().cards.panelTitleId != 0))) {
+        (m_catalog.count() > 0 || pinCount() > 0)) {
         m_panelZone = true;
         m_panelIndex = m_catalog.count() > 0 ? 0 : 2;
         m_audio.playSfx(Sfx::Navigate);
@@ -2564,8 +2603,10 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
         // HOME is a system-authenticated unlock, as in Classic.
         if (m_lock.isLocked()) {
             // A password lock only opens its recovery window on HOME (E9).
-            m_resumeOnUnlock = false; // HOME on the lock opens the HOME menu
+            // Three HOME presses unlock into the HOME menu (not the game).
+            m_homeUnlocking = true;
             m_lock.homePressed();
+            m_homeUnlocking = false;
             m_lockLowPowerPrimed = false;
             app().setRenderEnabled(true);
             break;
@@ -2719,23 +2760,119 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
 
 // The panel's right button (C-SK-5): News by default, a pinned title's icon, or nothing.
 void CardsHomeActivity::drawPanelButton(nxui::Renderer& ren, float cy) {
-    if (!(m_core.config().cards.panelButtonEnabled && m_core.config().cards.panelTitleId != 0))
+    // Shortcuts next to Play (OmniLaunch-Mod): up to three apps, each with its
+    // own icon, wherever its card lives.
+    const int n = pinCount();
+    for (int i = 0; i < n; ++i) {
+        const bool focus = m_panelZone && m_panelIndex == 2 + i;
+        const float cx = layout::kPanelBtnCx + layout::kPinPitch * static_cast<float>(i);
+        const nxui::Texture* pic = pinIcon(i);
+        m_chrome.glassCircle(ren, cx, cy, layout::kBtnD, focus, pic ? nullptr : "play", 24.f, m_time);
+        if (pic) {
+            const float s = 36.f;
+            ren.drawTextureRounded(pic, {cx - s * 0.5f, cy - s * 0.5f, s, s}, 10.f, CardsChrome::kWhite);
+        }
+    }
+}
+
+int CardsHomeActivity::pinCount() const {
+    const auto& c = m_core.config().cards;
+    return c.panelButtonEnabled ? static_cast<int>(std::min<std::size_t>(3, c.panelPins.size())) : 0;
+}
+
+const nxui::Texture* CardsHomeActivity::pinIcon(int i) {
+    const auto& c = m_core.config().cards;
+    if (i < 0 || i >= static_cast<int>(c.panelPins.size()))
+        return nullptr;
+    const std::uint64_t id = c.panelPins[static_cast<std::size_t>(i)];
+    // On this page: its card's icon.
+    const int idx = m_catalog.indexOf(id);
+    if (idx >= 0 && m_catalog.at(idx).icon && m_catalog.at(idx).icon->valid())
+        return m_catalog.at(idx).icon.get();
+    auto it = m_pinIcons.find(id);
+    if (it != m_pinIcons.end())
+        return it->second && it->second->valid() ? it->second.get() : nullptr;
+    // Elsewhere: decode it once (small: 256 px) and keep it.
+    const std::string how = i < static_cast<int>(c.panelPinIcons.size()) ? c.panelPinIcons[static_cast<std::size_t>(i)]
+                                                                          : std::string();
+    IconStreamer::DecodedIcon icon;
+    if (how.rfind("file:", 0) == 0)
+        CardsCatalog::decodeCardIcon(icon, id, how.substr(5), {});
+    else if (how.rfind("hb:", 0) == 0)
+        CardsCatalog::decodeCardIcon(icon, id, {}, how.substr(3));
+    else if (!pages::isSystemId(id) && !pages::isHomebrewId(id))
+        CardsCatalog::decodeCardIcon(icon, id, {}, {});
+    auto tex = std::make_unique<nxui::Texture>();
+    if (icon.w <= 0 || !tex->loadFromPixels(app().gpu(), app().renderer(), icon.rgba.data(), icon.w, icon.h))
+        tex.reset();
+    auto& slot = m_pinIcons[id];
+    slot = std::move(tex);
+    return slot ? slot.get() : nullptr;
+}
+
+void CardsHomeActivity::togglePin(const CardEntry& card) {
+    auto& c = m_core.config().cards;
+    const std::uint64_t id = card.app.titleId;
+    auto& t = nxui::I18n::instance();
+    const auto it = std::find(c.panelPins.begin(), c.panelPins.end(), id);
+    c.panelPinIcons.resize(c.panelPins.size());
+    if (it != c.panelPins.end()) {
+        const auto k = static_cast<std::size_t>(it - c.panelPins.begin());
+        c.panelPins.erase(it);
+        c.panelPinIcons.erase(c.panelPinIcons.begin() + static_cast<std::ptrdiff_t>(k));
+        showToast(t.tr("cards.panel_unpinned", "Removed from the shortcuts"));
+    } else {
+        if (c.panelPins.size() >= 3) {
+            showToast(t.tr("cards.panel_full", "Up to 3 shortcuts: remove one first"));
+            return;
+        }
+        c.panelPins.push_back(id);
+        c.panelPinIcons.push_back(!card.iconFile.empty() ? "file:" + card.iconFile
+                                  : !card.homebrewPath.empty() ? "hb:" + card.homebrewPath : std::string());
+        c.panelButtonEnabled = true;
+        showToast(t.tr("cards.panel_pinned_toast", "Placed next to Play"));
+    }
+    c.panelTitleId = c.panelPins.empty() ? 0 : c.panelPins.front();
+    m_pinIcons.erase(id);
+    if (m_panelIndex >= 2 + pinCount())
+        m_panelIndex = 1;
+    saveConfig("cards panel pins");
+}
+
+void CardsHomeActivity::activatePanelPin(int i) {
+    const auto& c = m_core.config().cards;
+    if (i < 0 || i >= pinCount())
         return;
-    const bool focus = m_panelZone && m_panelIndex == 2;
-    const float cx = layout::kPanelBtnCx;
-    const auto pin = m_core.config().cards.panelTitleId;
-    if (pin == 0) {
-        m_chrome.glassCircle(ren, cx, cy, layout::kBtnD, focus, "news", 26.f, m_time);
+    std::uint64_t id = c.panelPins[static_cast<std::size_t>(i)];
+    if (id == pages::systemId(pages::SystemTile::Browser))
+        id = pages::homebrewId(home::kBrowserNro);
+    // System tiles (Music, Receive files, Album...) open right here.
+    if (pages::isSystemId(id)) {
+        openSystemTile(id);
         return;
     }
-    const int idx = m_catalog.indexOf(pin);
-    const nxui::Texture* pic =
-        idx >= 0 && m_catalog.at(idx).icon && m_catalog.at(idx).icon->valid() ? m_catalog.at(idx).icon.get() : nullptr;
-    m_chrome.glassCircle(ren, cx, cy, layout::kBtnD, focus, pic ? nullptr : "play", 24.f, m_time);
-    if (pic) {
-        const float s = 34.f;
-        ren.drawTextureRounded(pic, {cx - s * 0.5f, cy - s * 0.5f, s, s}, 10.f, CardsChrome::kWhite);
+    const std::string how = i < static_cast<int>(c.panelPinIcons.size()) ? c.panelPinIcons[static_cast<std::size_t>(i)]
+                                                                          : std::string();
+    const bool builtInMedia = id == pages::homebrewId(home::kBrowserNro);
+    const int page = (builtInMedia || c.isMedia(id)) ? AppConfig::CardsPrefs::kMedia
+                   : (pages::isHomebrewId(id) || how.rfind("hb:", 0) == 0) ? AppConfig::CardsPrefs::kHomebrew
+                                                                             : AppConfig::CardsPrefs::kGames;
+    if (m_page != page)
+        goToPage(page, 0);
+    int index = m_catalog.indexOf(id);
+    if (index < 0 && page == AppConfig::CardsPrefs::kGames) {
+        // Not among the recent games: look in the whole library.
+        openLibrary();
+        index = m_catalog.indexOf(id);
+        m_waitRelease = false;
     }
+    if (index < 0) {
+        showToast(nxui::I18n::instance().tr("cards.panel_missing", "Software unavailable"));
+        return;
+    }
+    m_selected = index;
+    m_scroll = static_cast<float>(index);
+    activateSelected();
 }
 
 void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
@@ -2832,17 +2969,31 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
     } else {
         line = i18n.tr("cards.not_played", "Not played yet");
     }
+    // The part read later from the system (last played, version) joins with
+    // the same slide and fade as the rest, timed from when it arrived, so it
+    // never pops in on its own. (OmniLaunch-Mod)
+    std::string extra;
     if (!entry.isHomebrew && m_details.titleId == id && m_details.lastPlayed && *m_details.lastPlayed > 0) {
         const std::string ago = lastPlayedText(*m_details.lastPlayed);
         if (!ago.empty())
-            line += "    " + ago;
+            extra += "    " + ago;
     }
     const std::string versionTag = entry.isHomebrew ? entry.version
         : (m_details.titleId == id ? m_details.version : std::string());
     if (!versionTag.empty())
-        line += "    v" + versionTag;
-    m_chrome.textMid(ren, m_chrome.labelFont(), m_chrome.fit(m_chrome.labelFont(), line, layout::kLogoMaxW + 120.f),
-                     x0 + dx, layout::kInfoLineY, dim);
+        extra += "    v" + versionTag;
+    auto& lf0 = m_chrome.labelFont();
+    const std::string base = m_chrome.fit(lf0, line, layout::kLogoMaxW + 120.f);
+    m_chrome.textMid(ren, lf0, base, x0 + dx, layout::kInfoLineY, dim);
+    if (!extra.empty()) {
+        const bool late = !entry.isHomebrew && m_detailsAt > m_detailChangedAt;
+        const float e = late ? std::min(1.f, (m_time - m_detailsAt) / 0.25f) : d;
+        const float ex = 18.f * (1.f - e);
+        const float bw = lf0.measure(base).x;
+        const std::string tail = m_chrome.fit(lf0, extra, std::max(0.f, layout::kLogoMaxW + 120.f - bw));
+        m_chrome.textMid(ren, lf0, tail, x0 + dx + bw + ex, layout::kInfoLineY,
+                         nxui::Color(0.84f, 0.86f, 0.92f, std::min(d, e)));
+    }
 
     // Play / Resume: a white pill with dark text.
     const nxui::Rect button = layout::kPlay;
@@ -2872,8 +3023,9 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
     drawPanelButton(ren, cy);
     if (suspended) {
         const std::string hint = i18n.tr("cards.hint_close", "X  Close software");
-        const float hx = ((m_core.config().cards.panelButtonEnabled && m_core.config().cards.panelTitleId != 0) ? layout::kPanelBtnCx : layout::kDotsCx)
-                         + layout::kBtnD * 0.5f + 22.f;
+        const int pins = pinCount();
+        const float hx = (pins > 0 ? layout::kPanelBtnCx + layout::kPinPitch * static_cast<float>(pins - 1)
+                                   : layout::kDotsCx) + layout::kBtnD * 0.5f + 22.f;
         m_chrome.textMid(ren, m_chrome.smallFont(), hint, hx, cy, dim);
     }
 }
@@ -2884,13 +3036,8 @@ void CardsHomeActivity::drawLaunch(nxui::Renderer& ren) {
     if (m_launching && !m_leaving) {
         // Between the animation and the hand-off (OmniLaunch-Mod): keep the
         // game's art on screen, as it ended, until the system takes over.
-        ren.drawRect(screen, nxui::Color(0.02f, 0.03f, 0.06f, 1.f));
-        if (m_leaveIsResume || style != 1) {
-            if (const auto* bg = m_art.background(m_leaveTitleId))
-                CardsChrome::drawArt(ren, bg, 1.f, 1.06f, 0.f, 0.f, m_art.backgroundBlur(m_leaveTitleId));
-        } else {
-            ren.drawRect(screen, nxui::Color(0.f, 0.f, 0.f, 1.f));
-        }
+        // The art has faded to black by now: the game comes in from black.
+        ren.drawRect(screen, nxui::Color(0.f, 0.f, 0.f, 1.f));
         return;
     }
     if (!m_leaving)
@@ -2907,6 +3054,11 @@ void CardsHomeActivity::drawLaunch(nxui::Renderer& ren) {
         ren.drawRect(screen, nxui::Color(0.02f, 0.03f, 0.06f, artIn));
         if (const auto* bg = m_art.background(m_leaveTitleId))
             CardsChrome::drawArt(ren, bg, artIn, 1.f + 0.06f * push, 0.f, 0.f, m_art.backgroundBlur(m_leaveTitleId));
+        // At the end the art melts into black, so the game (or its logo)
+        // comes in softly instead of replacing the art at once.
+        const float melt = nxui::Easing::inOutCubic(std::clamp((t - 0.72f) / 0.28f, 0.f, 1.f));
+        if (melt > 0.f)
+            ren.drawRect(screen, nxui::Color(0.f, 0.f, 0.f, melt));
         return;
     }
 
@@ -2982,14 +3134,15 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     const nxui::Texture* prev = !wall && !plain && m_bgPrevId ? m_art.background(m_bgPrevId) : nullptr;
     // A title with no background art (OmniLaunch-Mod): the previous art fades
     // out to the default background.
-    const bool noArt = !wall && m_bgId && !pages::isSystemId(m_bgId) && !bg &&
+    const bool sysPlain = pages::isSystemId(m_bgId) && !tileHasArt(m_bgId);
+    const bool noArt = !wall && m_bgId && !sysPlain && !bg &&
                        (plain || m_art.backgroundSettled(m_bgId));
     float prevAlpha = prev ? m_bgPrevStart : 0.f;
     // Fade the old art out once it is known nothing replaces it, or after a
     // second of waiting for a slow decode (a fast one cross-fades directly).
     if (!bg && prev) {
         const float since = m_time - m_bgChangedAt;
-        const bool nothingComing = noArt || !m_bgId || pages::isSystemId(m_bgId);
+        const bool nothingComing = noArt || !m_bgId || sysPlain;
         const float t0 = nothingComing ? 0.f : 1.0f;
         prevAlpha *= 1.f - std::clamp((since - t0) / 0.5f, 0.f, 1.f);
     }
@@ -3000,6 +3153,13 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
                             (!wall && bg) ? m_art.backgroundBlur(m_bgId) : nullptr,
                             prev ? m_art.backgroundBlur(m_bgPrevId) : nullptr, prevAlpha);
 
+    if (m_core.config().waveEnabled) {
+        float peak = 0.f;
+        for (float v : m_wave) peak = std::max(peak, v);
+        if (peak > 0.01f)
+            CardsChrome::drawWave(ren, m_wave, AudioManager::kBands, static_cast<float>(m_core.config().waveHeight),
+                                  waveColor());
+    }
     if (!m_libraryOpen)
         m_chrome.drawTopBar(ren, m_status, static_cast<TopButton>(m_topIndex), m_topZone, m_time);
     auto& tr = nxui::I18n::instance();
@@ -3102,12 +3262,12 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
             ? 1.f
             : m_leaveSplashFade;
         const float e = nxui::Easing::outCubic(m_returnAnimT);
-        const float scale = 1.08f - 0.08f * e;
+        const float scale = kReturnStartScale - (kReturnStartScale - 1.f) * e;
         ren.drawTexture(&m_leaveSplashTex, {640.f * (1.f - scale), 360.f * (1.f - scale), 1280.f * scale,
                                             720.f * scale},
                         nxui::Color::white().withAlpha(alpha));
         if (e < 1.f)
-            ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, 0.85f * (1.f - e) * alpha));
+            ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, kReturnStartDim * (1.f - e) * alpha));
     }
     m_lock.render(ren);
     drawChargeAnim(ren);
@@ -3160,6 +3320,56 @@ void CardsHomeActivity::handleUsbHost(int chargerType) {
     focusManager().setFocus(m_userSelect.get());
 #else
     (void)chargerType;
+#endif
+}
+
+// A system tile (Music, Receive files...) with a background picture of the
+// owner's (OmniLaunch-Mod). Cached: one file check per tile.
+bool CardsHomeActivity::tileHasArt(std::uint64_t id) const {
+    auto it = m_tileArt.find(id);
+    if (it != m_tileArt.end())
+        return it->second;
+    const bool has = !CardsArt::heroPath(id).empty();
+    m_tileArt[id] = has;
+    return has;
+}
+
+nxui::Color CardsHomeActivity::waveColor() const {
+    const auto& c = m_core.config();
+    const float a = c.waveOpacity / 100.f;
+    switch (c.waveColor) {
+    case 1: return {1.f, 1.f, 1.f, a};
+    case 2: return {0.35f, 0.92f, 0.55f, a};
+    case 3: return {0.30f, 0.62f, 1.f, a};
+    case 4: return {1.f, 0.42f, 0.70f, a};
+    case 5: return {1.f, 0.80f, 0.30f, a};
+    default: return CardsChrome::accent(a);
+    }
+}
+
+void CardsHomeActivity::loadDefaultBackground() {
+    m_defaultBgTex.reset();
+    CardsChrome::setDefaultPicture(nullptr);
+    const std::string& path = m_core.config().defaultBgPicture;
+    if (path.empty())
+        return;
+    nxui::DecodedImage img = nxui::Texture::decodeFile(path, 1920);
+    auto tex = std::make_unique<nxui::Texture>();
+    if (img.valid() && tex->loadFromDecoded(app().gpu(), app().renderer(), img)) {
+        m_defaultBgTex = std::move(tex);
+        CardsChrome::setDefaultPicture(m_defaultBgTex.get());
+    }
+}
+
+// The game that is open (suspended), for the lock screen art; 0 if none.
+std::uint64_t CardsHomeActivity::lockArtId() const {
+#ifdef SWITCHU_MENU
+    if (!m_core.launcher().runningHomebrew().empty())
+        return 0; // a homebrew's host title has no art of its own
+    const std::uint64_t id = m_core.launcher().suspendedTitleId();
+    return id && !pages::isSystemId(id) ? id : 0;
+#else
+    return 0;
 #endif
 }
 

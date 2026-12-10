@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 
 namespace cards {
 
@@ -70,8 +71,15 @@ void CardsHomeActivity::closeReceive() {
 }
 
 void CardsHomeActivity::startBackgroundReceive() {
-    if (!m_core.config().receiveInBackground)
+    auto& c = m_core.config();
+    if (!c.receiveInBackground)
         return;
+    if (c.receiveBgUntil > 0 && static_cast<std::int64_t>(std::time(nullptr)) >= c.receiveBgUntil) {
+        c.receiveInBackground = false; // its time ran out while the HOME was closed
+        c.receiveBgUntil = 0;
+        saveConfig("cards receive bg expired");
+        return;
+    }
     if (!m_receiver)
         m_receiver = std::make_unique<localsend::Server>();
     if (!m_receiver->running())
@@ -81,11 +89,31 @@ void CardsHomeActivity::startBackgroundReceive() {
 void CardsHomeActivity::pollReceive() {
     if (!m_receiver || (!m_receiveOpen && !m_receiver->running()))
         return;
+    // Background listening with a time limit switches itself off.
+    {
+        auto& c = m_core.config();
+        if (c.receiveInBackground && c.receiveBgUntil > 0 &&
+            static_cast<std::int64_t>(std::time(nullptr)) >= c.receiveBgUntil &&
+            m_receiver->snapshot().phase == localsend::Status::Phase::Waiting) {
+            c.receiveInBackground = false;
+            c.receiveBgUntil = 0;
+            saveConfig("cards receive bg expired");
+            if (!m_receiveOpen)
+                m_receiver->stop();
+            showToast(nxui::I18n::instance().tr("cards.receive_bg_stopped", "No longer listening in the background"));
+            return;
+        }
+    }
     const auto st = m_receiver->snapshot();
     using P = localsend::Status::Phase;
     const int phase = static_cast<int>(st.phase);
     if (phase != m_receivePhase) {
-        if (st.phase == P::Asking) {
+        if (st.phase == P::Asking && m_core.config().receiveAutoAccept) {
+            // Accept automatically (setting): no question, just a note.
+            m_receiver->accept();
+            m_audio.playSfx(Sfx::Activate);
+            showToast(nxui::I18n::instance().tr("cards.receive_receiving", "Receiving from") + " " + st.sender);
+        } else if (st.phase == P::Asking) {
             m_audio.playSfx(Sfx::ModalShow);
             if (!m_receiveOpen && m_userSelect) {
                 // In the background: ask with a dialog over whatever is open.

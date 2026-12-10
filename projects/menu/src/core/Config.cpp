@@ -82,6 +82,26 @@ bool AppConfig::load() {
         audioPolicyVersion = 2;
     }
     readJsonOpt(j, "musicVolume", musicVolume);
+    readJsonOpt(j, "playerVolume", playerVolume);
+    readJsonOpt(j, "waveEnabled", waveEnabled);
+    readJsonOpt(j, "waveOpacity", waveOpacity);
+    readJsonOpt(j, "waveColor", waveColor);
+    readJsonOpt(j, "waveHeight", waveHeight);
+    readJsonOpt(j, "defaultBgPicture", defaultBgPicture);
+    waveOpacity = std::clamp(waveOpacity, 5, 100);
+    waveColor = std::clamp(waveColor, 0, 5);
+    waveHeight = std::clamp(waveHeight, 30, 220);
+    playerVolume = std::clamp(playerVolume, 0.f, 1.f);
+    musicFavorites.clear();
+    if (j.contains("musicFavorites") && j["musicFavorites"].is_array())
+        for (const auto& v : j["musicFavorites"]) if (v.is_string()) musicFavorites.push_back(v.get<std::string>());
+    menuTracks.clear();
+    if (j.contains("menuTracks") && j["menuTracks"].is_array())
+        for (const auto& v : j["menuTracks"]) if (v.is_string()) menuTracks.push_back(v.get<std::string>());
+    musicPlays.clear();
+    if (j.contains("musicPlays") && j["musicPlays"].is_object())
+        for (auto it = j["musicPlays"].begin(); it != j["musicPlays"].end(); ++it)
+            if (it.value().is_number_integer()) musicPlays[it.key()] = it.value().get<int>();
     readJsonOpt(j, "sfxVolume", sfxVolume);
     readJsonOpt(j, "gridColumns", gridColumns);
     readJsonOpt(j, "gridRows", gridRows);
@@ -150,6 +170,9 @@ bool AppConfig::load() {
     readJsonOpt(j, "usbMode", usbMode);
     readJsonOpt(j, "closeHomebrewOnHome", closeHomebrewOnHome);
     readJsonOpt(j, "receiveInBackground", receiveInBackground);
+    readJsonOpt(j, "receiveBgMinutes", receiveBgMinutes);
+    readJsonOpt(j, "receiveBgUntil", receiveBgUntil);
+    readJsonOpt(j, "receiveAutoAccept", receiveAutoAccept);
     usbMode = std::clamp(usbMode, 0, 2);
     readJsonOpt(j, "soundPreset", soundPreset);
     readJsonOpt(j, "iconPack", iconPack);
@@ -208,7 +231,14 @@ bool AppConfig::load() {
         readIds("logoTitles", cards.logoTitles);
         std::vector<std::uint64_t> panel;
         readIds("panelTitle", panel);
+        if (panel.size() > 3) panel.resize(3);
+        cards.panelPins = panel;
         cards.panelTitleId = panel.empty() ? 0 : panel.front();
+        cards.panelPinIcons.clear();
+        if (c.contains("panelPinIcons") && c["panelPinIcons"].is_array())
+            for (const auto& v : c["panelPinIcons"])
+                cards.panelPinIcons.push_back(v.is_string() ? v.get<std::string>() : std::string());
+        cards.panelPinIcons.resize(cards.panelPins.size());
         readJsonOpt(c, "panelButtonEnabled", cards.panelButtonEnabled);
         readJsonOpt(c, "showNextendo", cards.showNextendo);
         readJsonOpt(c, "showFree", cards.showFree);
@@ -407,6 +437,15 @@ bool AppConfig::save() const {
     if (!legacyAudioSourcePreference.empty())
         j["legacyAudioSourcePreference"] = legacyAudioSourcePreference;
     j["musicVolume"] = musicVolume;
+    j["playerVolume"] = playerVolume;
+    j["musicFavorites"] = musicFavorites;
+    j["menuTracks"] = menuTracks;
+    j["musicPlays"] = musicPlays;
+    j["waveEnabled"] = waveEnabled;
+    j["waveOpacity"] = waveOpacity;
+    j["waveColor"] = waveColor;
+    j["waveHeight"] = waveHeight;
+    j["defaultBgPicture"] = defaultBgPicture;
     j["sfxVolume"] = sfxVolume;
     j["gridColumns"] = std::clamp(gridColumns, 3, 8);
     j["gridRows"] = std::clamp(gridRows, 2, 5);
@@ -441,6 +480,9 @@ bool AppConfig::save() const {
     j["usbMode"] = usbMode;
     j["closeHomebrewOnHome"] = closeHomebrewOnHome;
     j["receiveInBackground"] = receiveInBackground;
+    j["receiveBgMinutes"] = receiveBgMinutes;
+    j["receiveBgUntil"] = receiveBgUntil;
+    j["receiveAutoAccept"] = receiveAutoAccept;
     j["soundPreset"] = (m_safe && !m_touchedSound) ? m_savedSound : soundPreset;
     j["defaultProfileEnabled"] = defaultProfileEnabled;
     j["defaultProfileUid"] = defaultProfileEnabled ? defaultProfileUid : std::string();
@@ -469,8 +511,12 @@ bool AppConfig::save() const {
         c["coverBackgroundTitles"] = ids(cards.coverBackgroundTitles);
         c["plainBackgroundTitles"] = ids(cards.plainBackgroundTitles);
         c["logoTitles"] = ids(cards.logoTitles);
-        c["panelTitle"] = ids(cards.panelTitleId ? std::vector<std::uint64_t>{cards.panelTitleId}
-                                               : std::vector<std::uint64_t>{});
+        {
+            std::vector<std::uint64_t> pins = cards.panelPins;
+            if (pins.empty() && cards.panelTitleId) pins.push_back(cards.panelTitleId);
+            c["panelTitle"] = ids(pins);
+            c["panelPinIcons"] = cards.panelPinIcons;
+        }
         c["panelButtonEnabled"] = cards.panelButtonEnabled;
         c["showNextendo"] = cards.showNextendo;
         c["showFree"] = cards.showFree;

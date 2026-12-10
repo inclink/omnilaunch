@@ -166,8 +166,28 @@ bool LockScreen::homePressed() {
         return true;
     }
     if (m_pwLength == 0) {
-        beginRelease();
-        return true;
+        // OmniLaunch-Mod: HOME is one of the three presses, like any other
+        // button (it used to unlock at once). On a dark lock it only wakes it.
+        if (hidesScene() || m_inputGrace > 0.f) {
+            m_wakeDisplaySeconds = kWakeDisplayDuration;
+            return false;
+        }
+        m_wakeDisplaySeconds = kWakeDisplayDuration;
+        constexpr std::uint64_t kHomeButton = 1ull << 62;
+        if (m_sequenceButton != kHomeButton) {
+            m_sequenceButton = kHomeButton;
+            m_presses = 1;
+        } else {
+            ++m_presses;
+        }
+        m_sequenceAge = 0.f;
+        m_beadPop = kBeadPopDur;
+        if (m_presses >= kUnlockPresses) {
+            beginRelease();
+            return true;
+        }
+        if (m_progressCb) m_progressCb();
+        return false;
     }
     // A password lock is not opened by HOME; HOME starts the recovery window.
     m_wakeDisplaySeconds = kWakeDisplayDuration;

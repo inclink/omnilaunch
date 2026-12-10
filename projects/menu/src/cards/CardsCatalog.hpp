@@ -103,6 +103,8 @@ public:
 
     /// Stops pending decodes and drops every texture (onDestroy).
     void releaseAll();
+    static void decodeCardIcon(IconStreamer::DecodedIcon& out, std::uint64_t titleId, const std::string& iconFile,
+                               const std::string& hbPath);
 
 private:
     struct PendingIcon {
@@ -115,8 +117,6 @@ private:
         std::future<void> future;
     };
     void releaseIcons();
-    static void decodeCardIcon(IconStreamer::DecodedIcon& out, std::uint64_t titleId, const std::string& iconFile,
-                               const std::string& hbPath);
 
     bool m_libraryMode = false;
     int m_libraryTotal = 0;

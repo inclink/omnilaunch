@@ -48,6 +48,7 @@ inline const nxui::Rect kPlay{kInfoX, 494.f, 230.f, 60.f};
 inline constexpr float kBtnCy = 494.f + 30.f;
 inline constexpr float kDotsCx = kInfoX + 230.f + 44.f;
 inline constexpr float kPanelBtnCx = kDotsCx + 66.f;
+inline constexpr float kPinPitch = 66.f; // OmniLaunch-Mod: up to 3 shortcuts in a row
 inline constexpr float kBtnD = 60.f;       // round buttons next to Play
 // Touch / focus region of the info area.
 inline const nxui::Rect kPanel{40.f, 300.f, 720.f, 290.f};

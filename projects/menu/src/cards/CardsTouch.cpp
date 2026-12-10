@@ -44,8 +44,9 @@ Result hitTest(float x, float y, const Context& ctx) {
     if (L::kPanel.contains(x, y)) {
         const float cy = L::kBtnCy;
         const float r = L::kBtnD * 0.5f + 4.f;
-        if (ctx.panelButtonEnabled && inCircle(x, y, L::kPanelBtnCx, cy, r))
-            return {Act::PanelButton, 2};
+        for (int i = 0; i < ctx.panelPins; ++i)
+            if (inCircle(x, y, L::kPanelBtnCx + L::kPinPitch * static_cast<float>(i), cy, r))
+                return {Act::PanelButton, 2 + i};
         if (ctx.count > 0) {
             if (L::kPlay.contains(x, y)) return {Act::PanelPlay, 0};
             if (inCircle(x, y, L::kDotsCx, cy, r)) return {Act::PanelDots, 1};

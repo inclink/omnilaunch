@@ -16,6 +16,7 @@
 #include <nxui/core/Input.hpp>
 #include <nxui/core/Renderer.hpp>
 #include <nxui/core/Types.hpp>
+#include <nxui/core/Texture.hpp>
 #include <functional>
 #include <future>
 #include <memory>
@@ -45,12 +46,17 @@ public:
     void onDeleted(std::function<void()> cb) { m_onDeleted = std::move(cb); }
     // Sound for moves and presses, when the owner wants one.
     void onSfx(std::function<void(Sfx)> cb) { m_onSfx = std::move(cb); }
+    // Favourites, play counts or the menu music changed: the owner saves.
+    void onSave(std::function<void()> cb) { m_onSave = std::move(cb); }
+    // The menu's background songs changed: the owner rebuilds that queue.
+    void onMenuTracks(std::function<void()> cb) { m_onMenuTracks = std::move(cb); }
     // Classic draws the card as its own clear glass panels (theme panel tint,
     // settings glass tuning) instead of the darker Cards sheet. Null = Cards.
     void setClassicTheme(const nxui::Theme* theme) { m_classicTheme = theme; }
 
 private:
-    enum class List { Home, Themes };
+    // OmniLaunch-Mod: the owner's songs, three ways: all, favourites, most played.
+    enum class List { All, Favorites, Top };
     void controlAction(int col, home::HomeAudio& service, AppConfig& config);
     bool handleTouch(const nxui::Input& in, home::HomeAudio& service, AppConfig& config);
     void setList(List list);
@@ -83,7 +89,24 @@ private:
     bool m_confirmDelete = false; // X pressed once on a downloaded song
     float m_toastTime = 0.f;
     std::string m_toast;
-    List m_list = List::Home;
+    List m_list = List::All;
+    AppConfig* m_cfg = nullptr;
+    bool m_dirty = false;
+    std::string m_lastPlayed;      // to count plays
+    void toggleFavorite(int row, const home::HomeAudio& service);
+    void toggleMenuTrack(int row, const home::HomeAudio& service);
+    bool isFavorite(const std::string& path) const;
+    bool isMenuTrack(const std::string& path) const;
+    int playsOf(const std::string& path) const;
+    // Cover art of the song (ID3 picture or a picture next to the file).
+    void requestCover(const std::string& path);
+    mutable std::unique_ptr<nxui::Texture> m_cover;
+    std::string m_coverFor;
+    std::shared_ptr<nxui::DecodedImage> m_coverPending;
+    std::future<void> m_coverJob;
+    mutable bool m_coverUploaded = false;
+    std::function<void()> m_onSave;
+    std::function<void()> m_onMenuTracks;
     std::vector<TrackInfo> m_themeTracks;
     std::shared_ptr<std::vector<TrackInfo>> m_themeScanResult;
     std::future<void> m_themeScan;

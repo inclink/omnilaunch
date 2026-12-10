@@ -1277,11 +1277,22 @@ void CardsHomeActivity::onUpdate(float dt) {
                              m_core.audioServices().queue != home::HomeAudio::Queue::Home;
         if (playing)
             m_audio.spectrum(target);
+        float peak = 0.f;
         for (int i = 0; i < AudioManager::kBands; ++i) {
             const float t = playing ? target[i] : 0.f;
             float& v = m_wave[i];
             v = t > v ? v + (t - v) * 0.55f : std::max(t, v - dt * 1.2f);
+            // Caps jump up with the bar and fall slowly.
+            float& pk = m_wavePeak[i];
+            pk = v > pk ? v : std::max(0.f, pk - dt * 0.45f);
+            peak = std::max(peak, v);
         }
+        // The wave as a whole fades in with music and out in silence, slowly
+        // enough that a quiet moment does not make it blink.
+        const float want = playing && peak > 0.04f ? 1.f : 0.f;
+        const float rate = want > m_waveVis ? 4.f : 1.2f;
+        m_waveVis += (want - m_waveVis) * std::min(1.f, dt * rate);
+        if (m_waveVis < 0.002f) m_waveVis = 0.f;
     }
     if (m_audioStarted && !m_leaving && !m_launching) {
         // Two volumes (OmniLaunch-Mod): the menu music keeps its own, the
@@ -1311,6 +1322,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     pollNetState();
     switchu::menu::frame_probe::mark("cards-services");
     updateLock(dt);
+    pollUsbPrompt();
     switchu::menu::frame_probe::mark("cards-lock");
     m_sheet.update(dt);
     m_musicSheet.update(dt, m_core.audioServices());
@@ -2291,6 +2303,44 @@ void CardsHomeActivity::activateSelected() {
     launchTitle(m_catalog.at(m_selected));
 }
 
+// Live TV (OmniLaunch-Mod): the menu has no video player of its own, so the
+// tile opens an IPTV homebrew that is on the SD card (TsVitch, which comes
+// with a list of free channels, or IPTV Player). Without one it says how to
+// get it.
+void CardsHomeActivity::openLiveTv() {
+    static const char* kPlayers[] = {
+        "sdmc:/switch/tsvitch.nro",
+        "sdmc:/switch/tsvitch/tsvitch.nro",
+        "sdmc:/switch/IptvPlayerSwitch.nro",
+        "sdmc:/switch/IptvPlayerSwitch/IptvPlayerSwitch.nro",
+    };
+    std::string found;
+    for (const char* p : kPlayers) {
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(p, ec)) { found = p; break; }
+    }
+    auto& t = nxui::I18n::instance();
+    if (found.empty()) {
+        if (!m_userSelect)
+            return;
+        m_audio.playSfx(Sfx::ModalShow);
+        m_userSelect->show(t.tr("cards.tv_missing_title", "Live TV needs an IPTV player"),
+                           t.tr("cards.tv_missing_body",
+                                "Put tsvitch.nro (TsVitch, it comes with free channels) in the switch folder of the SD card, "
+                                "or send it with Receive files. Then open Live TV again."),
+                           {{t.tr("button.ok", "OK"), []() {}, true}}, 0, {});
+        focusManager().setFocus(m_userSelect.get());
+        return;
+    }
+#ifdef SWITCHU_MENU
+    if (m_core.launcher().suspendedTitleId() != 0) {
+        showSuspendedCloseDialog();
+        return;
+    }
+    startLaunchHomebrew(found);
+#endif
+}
+
 void CardsHomeActivity::startLaunchHomebrew(const std::string& path) {
     if (m_launching || m_leaving)
         return;
@@ -2944,6 +2994,7 @@ const char* CardsHomeActivity::systemTileIcon(std::uint64_t id) {
     case T::Receive: return "cards/download.png";
     case T::Music: return "music_player.png";
     case T::Updates: return "cards/arrows.png";
+    case T::LiveTv: return "media_center.png";
     default: return nullptr;
     }
 }
@@ -2972,6 +3023,7 @@ std::string CardsHomeActivity::pinTitle(int i) const {
         case T::Users: return t.tr("cards.tile_users", "Users");
         case T::MiiEditor: return t.tr("cards.tile_mii", "Mii Maker");
         case T::Updates: return t.tr("cards.menu_updates", "Updates");
+        case T::LiveTv: return t.tr("cards.tile_tv", "Live TV");
         default: break;
         }
     }
@@ -3307,6 +3359,8 @@ void CardsHomeActivity::drawHintChips(nxui::Renderer& ren, const std::string& /*
     }
     x -= 12.f;
     ren.drawText(zr, {x, y - gh * 0.5f}, &m_fontIcons, CardsChrome::kWhite.withAlpha(0.8f), gs);
+    // The status islands (top right) stop short of the tabs.
+    m_chrome.setIslandsLeftLimit(x + m_fontIcons.measure(zr).x * gs + 28.f);
 }
 
 void CardsHomeActivity::onRender(nxui::Renderer& ren) {
@@ -3345,11 +3399,10 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
                             prev ? m_art.backgroundBlur(m_bgPrevId) : nullptr, prevAlpha);
 
     if (m_core.config().waveEnabled) {
-        float peak = 0.f;
-        for (float v : m_wave) peak = std::max(peak, v);
-        if (peak > 0.01f)
-            CardsChrome::drawWave(ren, m_wave, AudioManager::kBands, static_cast<float>(m_core.config().waveHeight),
-                                  waveColor());
+        if (m_waveVis > 0.f)
+            CardsChrome::drawWave(ren, m_wave, m_wavePeak, AudioManager::kBands,
+                                  static_cast<float>(m_core.config().waveHeight), waveColor(),
+                                  m_core.config().waveStyle, m_waveVis);
     }
     if (!m_libraryOpen) {
         m_chrome.hideBatteryFill = m_status.batteryPercent >= 0 && m_time - m_chargeAnimAt >= 0.f &&
@@ -3510,6 +3563,34 @@ void CardsHomeActivity::handleUsbHost(int chargerType) {
     if (exists(kDeclined) || !m_userSelect)
         return;
     m_usbPrompted = true;
+    // Asked once the HOME is settled (art in, no return splash, nothing else
+    // open): asked at once, right after a return, the dialog's glass caught
+    // the bare default background behind it.
+    m_usbPromptPending = true;
+#else
+    (void)chargerType;
+#endif
+}
+
+void CardsHomeActivity::pollUsbPrompt() {
+#ifdef SWITCHU_MENU
+    static constexpr const char* kAllowed = "sdmc:/config/OmniLaunch/.usb_allowed";
+    static constexpr const char* kDeclined = "sdmc:/config/OmniLaunch/.usb_declined";
+    if (!m_usbPromptPending || !m_userSelect)
+        return;
+    if (m_lastChargerType == 0) { // unplugged meanwhile
+        m_usbPromptPending = false;
+        return;
+    }
+    if (m_usbWaitSince < 0.f)
+        m_usbWaitSince = m_time;
+    const bool artSettled = m_lastBgAlpha >= 0.99f || m_bgId == 0 || m_time - m_usbWaitSince > 2.5f;
+    if (m_time < 1.0f || leaveSplashActive() || m_lock.isLocked() || overlayActive() || m_launching ||
+        m_leaving || !artSettled || m_time - m_usbWaitSince < 0.35f)
+        return;
+    m_usbPromptPending = false;
+    m_usbWaitSince = -1.f;
+    auto mark = [](const char* p) { if (FILE* f = std::fopen(p, "wb")) std::fclose(f); };
     auto& t = nxui::I18n::instance();
     m_audio.playSfx(Sfx::ModalShow);
     m_userSelect->show(
@@ -3524,8 +3605,6 @@ void CardsHomeActivity::handleUsbHost(int chargerType) {
           }, true}},
         0, {});
     focusManager().setFocus(m_userSelect.get());
-#else
-    (void)chargerType;
 #endif
 }
 
@@ -3592,6 +3671,22 @@ void CardsHomeActivity::drawChargeAnim(nxui::Renderer& ren) {
     const nxui::Vec2 c{body.x + body.width * 0.5f, body.y + body.height * 0.5f};
     const float out = std::min(1.f, (kTotal - t) / 0.45f);
 
+    // 0) The charging port (bottom edge, centre): a soft light pulses where
+    //    the cable went in, then fades.
+    {
+        const float pa = std::min(1.f, t / 0.15f) * std::max(0.f, 1.f - t / 1.4f);
+        if (pa > 0.f) {
+            const float e = nxui::Easing::outCubic(std::min(1.f, t / 0.9f));
+            for (int i = 0; i < 5; ++i) {
+                const float r = (18.f + 70.f * e) * (1.f - i * 0.16f);
+                ren.drawCircle({640.f, 722.f}, r, green.withAlpha(0.07f * pa), 40);
+            }
+            // The port itself: a small rounded slot lit green.
+            ren.drawRoundedRect({640.f - 22.f, 712.f, 44.f, 10.f}, green.withAlpha(0.85f * pa), 5.f);
+            ren.drawRoundedRect({640.f - 14.f, 715.f, 28.f, 4.f}, nxui::Color(1.f, 1.f, 1.f, 0.8f * pa), 2.f);
+        }
+    }
+
     // 1) Ripples: three rounded rings grow out of the battery and fade.
     for (int k = 0; k < 3; ++k) {
         const float rt = (t - 0.12f * static_cast<float>(k) - 0.05f) / 1.1f;
@@ -3610,24 +3705,45 @@ void CardsHomeActivity::drawChargeAnim(nxui::Renderer& ren) {
                             green.withAlpha(0.05f * glow), 14.f + i * 3.f);
 
     // 2) Liquid fill: rises to the level, its edge waves; settles at the end.
+    // The body keeps its rounded corners: the full part is a rounded shape,
+    // and only the moving edge is drawn row by row, inside the corners.
     const float lvl = std::clamp(m_status.batteryPercent / 100.f, 0.f, 1.f);
     const float rise = nxui::Easing::outCubic(std::clamp((t - 0.1f) / 1.3f, 0.f, 1.f));
     const float calm = 1.f - std::clamp((t - 1.6f) / 0.8f, 0.f, 1.f); // wave dies down
     const float fillW = body.width * lvl * rise;
-    ren.pushClipRect(body);
-    for (float yy = body.y; yy < body.bottom(); yy += 1.5f) {
-        const float wave = (2.6f * std::sin(m_time * 9.f + yy * 0.42f) + 1.4f * std::sin(m_time * 5.3f - yy * 0.21f)) * calm;
-        const float w = std::clamp(fillW + wave * (fillW > 4.f ? 1.f : 0.f), 0.f, body.width);
-        if (w > 0.f)
-            ren.drawRect({body.x, yy, w, 1.6f}, green);
+    constexpr float kR = 7.f; // the battery's corner radius (CardsChrome::drawTopBar)
+    auto inset = [&](float yy) { // how far the rounded corners cut in at this row
+        const float d = std::min(yy - body.y, body.bottom() - yy);
+        if (d >= kR) return 0.f;
+        const float k = kR - std::max(0.f, d);
+        return kR - std::sqrt(std::max(0.f, kR * kR - k * k));
+    };
+    constexpr float kEdge = 5.f; // width of the moving edge band
+    const float solid = std::max(0.f, fillW - kEdge);
+    if (solid > 0.f) {
+        ren.pushClipRect({body.x, body.y, solid, body.height});
+        ren.drawRoundedRect(body, green, kR);
+        ren.popClipRect();
     }
-    // A light sheen sweeps across once.
+    if (fillW > 0.5f) {
+        for (float yy = body.y; yy < body.bottom(); yy += 1.5f) {
+            const float wave = (2.6f * std::sin(m_time * 9.f + yy * 0.42f) +
+                                1.4f * std::sin(m_time * 5.3f - yy * 0.21f)) * calm;
+            const float cut = inset(yy + 0.75f);
+            const float x0 = std::max(body.x + solid, body.x + cut);
+            const float x1 = std::min(body.x + fillW + (fillW > 4.f ? wave : 0.f), body.right() - cut);
+            if (x1 > x0)
+                ren.drawRect({x0, yy, x1 - x0, 1.6f}, green);
+        }
+    }
+    // A light sheen sweeps once across the filled part, inside the corners.
     const float sweep = std::clamp((t - 0.5f) / 0.9f, 0.f, 1.f);
-    if (sweep > 0.f && sweep < 1.f) {
+    if (sweep > 0.f && sweep < 1.f && fillW > kR) {
+        ren.pushClipRect({body.x + 3.f, body.y + 3.f, std::min(fillW, body.width - 3.f) - 3.f, body.height - 6.f});
         const float sx = body.x - 16.f + (body.width + 32.f) * sweep;
         ren.drawRect({sx - 6.f, body.y, 12.f, body.height}, nxui::Color(1.f, 1.f, 1.f, 0.35f * std::sin(sweep * 3.14159f)));
+        ren.popClipRect();
     }
-    ren.popClipRect();
     {
         auto& pf = m_chrome.pillFont();
         const std::string pct = std::to_string(m_status.batteryPercent);

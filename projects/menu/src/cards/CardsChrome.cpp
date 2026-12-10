@@ -255,18 +255,100 @@ void CardsChrome::drawDefaultBackground(nxui::Renderer& r, float time, bool moti
 
 // Music wave along the bottom of the HOME (OmniLaunch-Mod): one rounded bar
 // per band, rising with the music, fading upward, with a soft base glow.
-void CardsChrome::drawWave(nxui::Renderer& r, const float* bands, int count, float maxH, const nxui::Color& color) {
-    if (count <= 0)
+void CardsChrome::drawWave(nxui::Renderer& r, const float* bands, const float* peaks, int count, float maxH,
+                           const nxui::Color& color, int style, float vis) {
+    if (count <= 0 || vis <= 0.003f)
         return;
     const float step = 1280.f / static_cast<float>(count);
-    const float bw = std::max(2.f, step - 5.f);
-    r.drawGradientRect({0.f, 720.f - maxH * 0.45f, 1280.f, maxH * 0.45f}, color.withAlpha(0.f),
-                       color.withAlpha(0.16f * color.a));
-    for (int i = 0; i < count; ++i) {
+    const float opacity = color.a * vis;
+    // Below this a band counts as silent: no 1-pixel line flickering along
+    // the bottom while the music is quiet.
+    auto level = [&](int i) {
         const float lv = std::clamp(bands[i], 0.f, 1.f);
-        const float h = 3.f + maxH * lv;
+        return lv < 0.03f ? 0.f : (lv - 0.03f) / 0.97f;
+    };
+    // A soft floor glow under every style.
+    r.drawGradientRect({0.f, 720.f - maxH * 0.45f, 1280.f, maxH * 0.45f}, color.withAlpha(0.f),
+                       color.withAlpha(0.14f * opacity));
+    auto hsv = [](float h, float sat, float val) {
+        h = h - std::floor(h);
+        const float k = h * 6.f;
+        const int i = static_cast<int>(k) % 6;
+        const float f = k - std::floor(k);
+        const float p = val * (1.f - sat), q = val * (1.f - f * sat), t = val * (1.f - (1.f - f) * sat);
+        switch (i) {
+            case 0: return nxui::Color(val, t, p, 1.f);
+            case 1: return nxui::Color(q, val, p, 1.f);
+            case 2: return nxui::Color(p, val, t, 1.f);
+            case 3: return nxui::Color(p, q, val, 1.f);
+            case 4: return nxui::Color(t, p, val, 1.f);
+            default: return nxui::Color(val, p, q, 1.f);
+        }
+    };
+    if (style == 1 || style == 2) {
+        // Blocks, as on the old hi-fi and media-player equalisers.
+        const float bw = std::max(3.f, step - 5.f);
+        constexpr float kBlock = 8.f, kGapY = 3.f;
+        const int rows = std::max(1, static_cast<int>(maxH / (kBlock + kGapY)));
+        for (int i = 0; i < count; ++i) {
+            const float x = i * step + (step - bw) * 0.5f;
+            const int lit = static_cast<int>(std::round(level(i) * rows));
+            for (int k = 0; k < lit; ++k) {
+                const float f = static_cast<float>(k) / static_cast<float>(std::max(1, rows - 1));
+                nxui::Color c = style == 1
+                    ? (f < 0.55f ? nxui::Color(0.25f, 0.92f, 0.35f, 1.f)
+                       : f < 0.82f ? nxui::Color(0.98f, 0.85f, 0.20f, 1.f) : nxui::Color(1.f, 0.30f, 0.25f, 1.f))
+                    : hsv(static_cast<float>(i) / static_cast<float>(count) + f * 0.08f, 0.75f, 1.f);
+                const float yb = 720.f - (k + 1) * (kBlock + kGapY);
+                r.drawRect({x, yb, bw, kBlock}, c.withAlpha(opacity * (0.55f + 0.45f * f)));
+            }
+            if (peaks) { // the cap that falls slowly after a beat
+                const float pk = std::clamp(peaks[i], 0.f, 1.f);
+                const int prow = static_cast<int>(std::round(pk * rows));
+                if (prow > 0 && prow >= lit) {
+                    const float yb = 720.f - prow * (kBlock + kGapY) - 1.f;
+                    const nxui::Color c = style == 1 ? nxui::Color(1.f, 1.f, 1.f, 1.f)
+                                                     : hsv(static_cast<float>(i) / static_cast<float>(count), 0.5f, 1.f);
+                    r.drawRect({x, yb, bw, 3.f}, c.withAlpha(opacity));
+                }
+            }
+        }
+        return;
+    }
+    if (style == 3) {
+        // Rounded pills, growing up and down from a line above the bottom.
+        const float bw = std::max(4.f, step - 7.f);
+        const float mid = 720.f - maxH * 0.5f - 8.f;
+        for (int i = 0; i < count; ++i) {
+            const float lv = level(i);
+            if (lv <= 0.f) continue;
+            const float h = std::max(bw, maxH * lv);
+            const nxui::Rect b{i * step + (step - bw) * 0.5f, mid - h * 0.5f, bw, h};
+            r.drawRoundedRect(b, color.withAlpha(opacity * (0.45f + 0.55f * lv)), bw * 0.5f);
+        }
+        return;
+    }
+    if (style == 4) {
+        // Dots riding the level, with a faint stem.
+        const float d = std::max(3.f, std::min(10.f, step * 0.55f));
+        for (int i = 0; i < count; ++i) {
+            const float lv = level(i);
+            if (lv <= 0.f) continue;
+            const float cx = i * step + step * 0.5f;
+            const float cy = 720.f - 8.f - maxH * lv;
+            r.drawRect({cx - 1.f, cy, 2.f, 720.f - cy}, color.withAlpha(opacity * 0.18f));
+            r.drawCircle({cx, cy}, d * 0.5f, color.withAlpha(opacity * (0.6f + 0.4f * lv)), 12);
+        }
+        return;
+    }
+    // 0: gradient bars (the original).
+    const float bw = std::max(2.f, step - 5.f);
+    for (int i = 0; i < count; ++i) {
+        const float lv = level(i);
+        if (lv <= 0.f) continue;
+        const float h = maxH * lv;
         const nxui::Rect b{i * step + (step - bw) * 0.5f, 720.f - h, bw, h};
-        r.drawGradientRect(b, color.withAlpha(color.a * (0.25f + 0.35f * lv)), color.withAlpha(color.a));
+        r.drawGradientRect(b, color.withAlpha(opacity * (0.25f + 0.35f * lv)), color.withAlpha(opacity));
     }
 }
 
@@ -306,46 +388,74 @@ void CardsChrome::drawBackground(nxui::Renderer& r, const nxui::Texture* current
 // the first shrink to round badges. Up to three.
 void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float right, float y, float time,
                               bool musicFocus, float pulse) {
-    const float dt = std::clamp(time - m_islandTime, 0.f, 0.1f);
+    const float dt = std::clamp(time - m_islandTime, 0.f, 0.05f);
     m_islandTime = time;
     enum { kReceive = 0, kMusic = 1, kUsb = 2 };
     const bool want[3] = {st.receiveProgress >= 0.f, !st.localSong.empty(), st.usbConnected};
-    static const float kFull[3] = {150.f, 250.f, 116.f};
-    constexpr float kBadge = 40.f, kGap = 10.f, kLeftLimit = 660.f;
-    // Which fit at full size.
-    float fullSum = 0.f;
-    int shown = 0;
-    for (int i = 0; i < 3; ++i)
-        if (want[i]) { fullSum += kFull[i] + (shown ? kGap : 0.f); ++shown; }
-    const bool compact = right - fullSum < kLeftLimit;
-    int rank = 0;
-    float target[3];
-    for (int i = 0; i < 3; ++i) {
-        if (!want[i]) { target[i] = 0.f; continue; }
-        target[i] = (compact && rank > 0) ? kBadge : kFull[i];
-        ++rank;
+    constexpr float kBadge = 40.f, kGap = 10.f;
+    // Right to left from the clock: USB (small, fixed), the transfer, then
+    // the song, which gives up width first (its title is cut) so nothing is
+    // ever pushed over the page tabs.
+    static const int kOrder[3] = {kUsb, kReceive, kMusic};
+    static const float kFull[3] = {150.f, 250.f, 108.f};
+    const float room = std::max(0.f, right - m_islandsLeft);
+    float target[3] = {0.f, 0.f, 0.f};
+    {
+        int shown = 0;
+        float fixed = 0.f;
+        for (int i : {kUsb, kReceive})
+            if (want[i]) { target[i] = kFull[i]; fixed += kFull[i]; ++shown; }
+        if (want[kMusic]) ++shown;
+        const float gaps = shown > 1 ? kGap * static_cast<float>(shown - 1) : 0.f;
+        if (want[kMusic])
+            target[kMusic] = std::clamp(room - fixed - gaps, kBadge, kFull[kMusic]);
+        // Still too wide: the transfer and USB become round badges.
+        float total = gaps;
+        for (int i = 0; i < 3; ++i) total += target[i];
+        for (int i : {kReceive, kUsb}) {
+            if (total <= room || !want[i]) continue;
+            total -= target[i] - kBadge;
+            target[i] = kBadge;
+        }
+        if (want[kMusic] && total > room)
+            target[kMusic] = kBadge;
     }
-    // Ease each width toward its target (grows in, shrinks, leaves).
+    // Each width follows a soft spring with a little overshoot: a new island
+    // pops out of a dot and settles, a leaving one shrinks back into it.
     for (int i = 0; i < 3; ++i) {
-        m_islandW[i] += (target[i] - m_islandW[i]) * std::min(1.f, dt * 9.f);
-        if (std::abs(target[i] - m_islandW[i]) < 0.5f) m_islandW[i] = target[i];
+        constexpr float kK = 220.f, kD = 22.f;
+        const float acc = (target[i] - m_islandW[i]) * kK - m_islandV[i] * kD;
+        m_islandV[i] += acc * dt;
+        m_islandW[i] += m_islandV[i] * dt;
+        if (target[i] == 0.f && m_islandW[i] < 1.f) { m_islandW[i] = 0.f; m_islandV[i] = 0.f; }
+        if (std::abs(target[i] - m_islandW[i]) < 0.3f && std::abs(m_islandV[i]) < 2.f) {
+            m_islandW[i] = target[i];
+            m_islandV[i] = 0.f;
+        }
     }
     m_musicHit = nxui::Rect();
     float xr = right;
-    const float h = 40.f;
-    for (int i = 0; i < 3; ++i) {
-        const float w = m_islandW[i];
+    for (int i : kOrder) {
+        const float w = std::max(0.f, m_islandW[i]);
         if (w < 2.f) continue;
-        const float a = std::clamp(w / std::max(kBadge, target[i] > 0.f ? target[i] : kFull[i]), 0.f, 1.f);
+        // Height grows with the width at first (a dot becomes a capsule).
+        const float h = std::min(40.f, 12.f + w * 0.9f);
+        const float a = std::clamp(w / kBadge, 0.f, 1.f);
+        // Content fades in once the capsule is nearly open.
+        const float content = std::clamp((w - kBadge * 0.7f) / (kBadge * 0.5f), 0.f, 1.f) * a;
         const nxui::Rect cap{xr - w, y - h * 0.5f, w, h};
-        xr -= w + kGap;
+        xr -= w + kGap * std::min(1.f, w / kBadge);
         const bool focus = i == kMusic && musicFocus;
-        r.drawRoundedRect(cap, {0.f, 0.f, 0.f, 0.38f * a}, h * 0.5f);
+        r.drawRoundedRect(cap, {0.f, 0.f, 0.f, 0.42f * a}, h * 0.5f);
         r.drawRoundedRect(cap, {1.f, 1.f, 1.f, (focus ? 0.22f : 0.10f) * a}, h * 0.5f);
         if (focus)
             r.drawRoundedRectOutline(cap.expanded(3.f), accent(pulse * a), h * 0.5f + 3.f, 2.5f);
+        if (content <= 0.01f)
+            continue;
         r.pushClipRect(cap);
         const float cx = cap.x + 20.f;
+        {
+        const float a = content; // the drawings inside fade with the opening
         if (i == kMusic) {
             m_musicHit = cap;
             for (int k = 0; k < 3; ++k) {
@@ -392,6 +502,7 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
             r.drawRect({cx + 4.8f, y - 4.f, 4.4f, 4.4f}, c);
             if (w > kBadge + 20.f)
                 textMid(r, m_pill, "PC", cap.x + 40.f, y, kWhite.withAlpha(a));
+        }
         }
         r.popClipRect();
     }

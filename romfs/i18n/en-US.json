@@ -2149,7 +2149,17 @@
     "page_pos": "Place {n} of {total}  ·  ‹ › move it  ·  A show / hide",
     "about_based": "Based on OmniLaunch (GPL-3.0). Automatic updates of the base project are off.",
     "receive_incoming": "Incoming files",
-    "receive_cancel": "Cancel"
+    "receive_cancel": "Cancel",
+    "tile_tv": "Live TV",
+    "tv_missing_title": "Live TV needs an IPTV player",
+    "tv_missing_body": "Put tsvitch.nro (TsVitch, it comes with free channels) in the switch folder of the SD card, or send it with Receive files. Then open Live TV again.",
+    "set_wave_style": "Wave style",
+    "set_wave_style_desc": "Classic and Rainbow use their own colours",
+    "wave_s0": "Bars",
+    "wave_s1": "Classic blocks",
+    "wave_s2": "Rainbow",
+    "wave_s3": "Rounded",
+    "wave_s4": "Dots"
   },
   "news": {
     "empty_title": "No news",

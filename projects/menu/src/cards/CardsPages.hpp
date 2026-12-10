@@ -73,7 +73,8 @@ enum class SystemTile : int {
     Updates,       // OmniLaunch-Mod: homebrew updates, on the Homebrew page
     QuickSettings, // OmniLaunch-Mod: on the System (Nintendo) page
     Achievements,  // retired (OmniLaunch-Mod round 6); id kept for saved orders
-    Receive        // OmniLaunch-Mod: "Receive files" (LocalSend), on the System page
+    Receive,       // OmniLaunch-Mod: "Receive files" (LocalSend), on the System page
+    LiveTv         // OmniLaunch-Mod: "Live TV" on the Media page (opens an IPTV homebrew)
 };
 /// Media page app fetched on first use (as CardsNX).
 inline constexpr const char* kTikTokNro = "sdmc:/switch/TikTok/TikTok.nro";

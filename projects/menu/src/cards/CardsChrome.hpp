@@ -58,7 +58,11 @@ public:
     static void drawDefaultBackground(nxui::Renderer& r, float time, bool motion, float alpha = 1.f);
     /// The owner's default background picture (null = the drawn deep blue).
     static void setDefaultPicture(const nxui::Texture* tex);
-    static void drawWave(nxui::Renderer& r, const float* bands, int count, float maxH, const nxui::Color& color);
+    /// Music wave. style: 0 bars, 1 classic equaliser blocks (green / yellow /
+    /// red, falling peak caps), 2 rainbow blocks, 3 rounded pills, 4 dots.
+    /// `peaks` (may be null) are the caps; `vis` (0..1) fades the whole wave.
+    static void drawWave(nxui::Renderer& r, const float* bands, const float* peaks, int count, float maxH,
+                         const nxui::Color& color, int style, float vis);
     void drawBackground(nxui::Renderer& r, const nxui::Texture* current, float currentAlpha,
                         const nxui::Texture* previous, float time, int hazePercent = 45, bool bgMotion = true,
                         const nxui::Texture* currentBlur = nullptr, const nxui::Texture* previousBlur = nullptr,
@@ -67,6 +71,8 @@ public:
     /// Pill hit areas from the last drawTopBar (empty when not drawn), for touch.
     const nxui::Rect& userHit() const { return m_userHit; }
     const nxui::Rect& batteryRect() const { return m_batteryRect; }
+    /// Where the page tabs end: the status islands stay right of it.
+    void setIslandsLeftLimit(float x) { m_islandsLeft = x; }
     // While the charger animation plays it draws the battery's fill itself.
     bool hideBatteryFill = false;
     const nxui::Rect& musicHit() const { return m_musicHit; }
@@ -111,7 +117,9 @@ private:
     nxui::Rect m_batteryRect{1080.f, 26.f, 56.f, 27.f};
     nxui::Rect m_musicHit;
     float m_islandW[3]{};
+    float m_islandV[3]{};       // spring velocity of each width (Dynamic Island feel)
     float m_islandTime = 0.f;
+    float m_islandsLeft = 640.f; // islands never reach left of this (the page tabs end there)
     void drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float right, float y, float time,
                      bool musicFocus, float pulse);
     nxui::Rect m_playersHit;

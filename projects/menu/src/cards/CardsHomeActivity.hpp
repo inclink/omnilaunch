@@ -115,6 +115,8 @@ private:
     bool tileHasArt(std::uint64_t id) const;
     // Music wave along the bottom and the default background picture (OmniLaunch-Mod).
     float m_wave[AudioManager::kBands]{};
+    float m_wavePeak[AudioManager::kBands]{}; // falling caps (block styles)
+    float m_waveVis = 0.f;                     // whole wave fades in / out (no flicker in silence)
     std::unique_ptr<nxui::Texture> m_defaultBgTex;
     void loadDefaultBackground();
     void openDefaultBgPicker();
@@ -357,7 +359,11 @@ private:
     bool m_moving = false;
     bool m_libraryOpen = false;
     bool m_receiveAsking = false;
-    int m_lastChargerType = -1;      // last cable type seen (USB prompt)
+    int m_lastChargerType = -1;
+    bool m_usbPromptPending = false;  // the "connected to a computer?" question waits for a settled HOME
+    float m_usbWaitSince = -1.f;
+    void pollUsbPrompt();
+    void openLiveTv();      // last cable type seen (USB prompt)
     bool m_sysclkAvailable = false;  // sys-clk answered when the quick settings opened   // the background "accept?" question is on screen
     bool m_returnToLibrary = false; // set by loadReturnState, used at the first catalog load
     bool m_batteryKnown = false;

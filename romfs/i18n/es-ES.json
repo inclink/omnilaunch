@@ -2124,7 +2124,17 @@
     "page_pos": "Lugar {n} de {total}  ·  ‹ › moverla  ·  A mostrar u ocultar",
     "about_based": "Basado en OmniLaunch (GPL-3.0). Las actualizaciones automáticas del proyecto base están desactivadas.",
     "receive_incoming": "Archivos entrantes",
-    "receive_cancel": "Cancelar"
+    "receive_cancel": "Cancelar",
+    "tile_tv": "TV en vivo",
+    "tv_missing_title": "TV en vivo necesita un reproductor IPTV",
+    "tv_missing_body": "Pon tsvitch.nro (TsVitch, trae canales gratis) en la carpeta switch de la SD, o envíalo con Recibir archivos. Luego abre TV en vivo otra vez.",
+    "set_wave_style": "Estilo de la ola",
+    "set_wave_style_desc": "Clásico y Arcoíris usan sus propios colores",
+    "wave_s0": "Barras",
+    "wave_s1": "Bloques clásicos",
+    "wave_s2": "Arcoíris",
+    "wave_s3": "Redondas",
+    "wave_s4": "Puntos"
   },
   "news": {
     "empty_title": "Sin noticias",

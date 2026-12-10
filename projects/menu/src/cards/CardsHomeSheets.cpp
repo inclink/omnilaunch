@@ -661,6 +661,7 @@ void CardsHomeActivity::openSystemTile(std::uint64_t id) {
     if (tile == T::Updates) { openHomebrewUpdates(); return; }
     if (tile == T::QuickSettings) { openQuickSettings(); return; }
     if (tile == T::Receive) { openReceive(); return; }
+    if (tile == T::LiveTv) { openLiveTv(); return; }
     if (tile == T::Users) {
         openUsersSheet();
         return;
@@ -2502,6 +2503,23 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             saveConfig("cards wave");
         };
         s.rows.push_back(std::move(wave));
+
+        Row waveS;
+        waveS.label = i18n.tr("cards.set_wave_style", "Wave style");
+        waveS.detail = i18n.tr("cards.set_wave_style_desc", "Classic and Rainbow use their own colours");
+        waveS.value = [this]() {
+            auto& t = nxui::I18n::instance();
+            static const char* kKeys[] = {"cards.wave_s0", "cards.wave_s1", "cards.wave_s2", "cards.wave_s3", "cards.wave_s4"};
+            static const char* kNames[] = {"Bars", "Classic blocks", "Rainbow", "Rounded", "Dots"};
+            const int i = std::clamp(m_core.config().waveStyle, 0, 4);
+            return t.tr(kKeys[i], kNames[i]);
+        };
+        waveS.onChange = [this](int d) {
+            auto& c = m_core.config();
+            c.waveStyle = (c.waveStyle + d + 5) % 5;
+            saveConfig("cards wave style");
+        };
+        s.rows.push_back(std::move(waveS));
 
         Row waveOp;
         waveOp.label = i18n.tr("cards.set_wave_opacity", "Wave opacity");

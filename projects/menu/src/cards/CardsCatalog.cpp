@@ -252,6 +252,16 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             music.iconFile = iconpack::resolve("music_player.png", m_assetsRoot + "/icons/music_player.png");
             adopt(music);
             m_entries.insert(m_entries.begin(), std::move(music));
+            // Live TV (OmniLaunch-Mod): opens an IPTV player homebrew.
+            CardEntry tv;
+            tv.system = true;
+            tv.app.titleId = pg::systemId(pg::SystemTile::LiveTv);
+            tv.app.title = config.customTitle(tv.app.titleId, i18n.tr("cards.tile_tv", "Live TV"));
+            tv.app.kind = GridEntryKind::Application;
+            tv.app.userRequired = false;
+            tv.iconFile = iconpack::resolve("media_center.png", m_assetsRoot + "/icons/media_center.png");
+            adopt(tv);
+            m_entries.insert(m_entries.begin() + 1, std::move(tv));
         }
         if (page == pg::Prefs::kGames) {
             m_libraryTotal = static_cast<int>(m_entries.size());

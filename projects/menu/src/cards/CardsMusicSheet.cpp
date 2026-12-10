@@ -689,28 +689,7 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
                                kCard.y + 51.f + dy, a);
     }
 
-    // The record: it turns while music plays; its glow beats with the bass.
-    const nxui::Vec2 c{kCard.x + 190.f, 262.f + dy};
-    const float R = 122.f;
-    ren.drawCircle(c, R + 10.f + 26.f * m_bass, CardsChrome::accent(0.10f * a + 0.22f * m_bass * a), 64);
-    ren.drawCircle(c, R + 4.f, {1.f, 1.f, 1.f, 0.10f * a}, 64);
-    ren.drawCircle(c, R, {0.03f, 0.03f, 0.05f, 0.96f * a}, 64);
-    for (float g = R - 8.f; g > 56.f; g -= 9.f)
-        ren.drawRoundedRectOutline({c.x - g, c.y - g, g * 2.f, g * 2.f}, {1.f, 1.f, 1.f, 0.05f * a}, g, 1.f);
-    for (int k = 0; k < 2; ++k) { // light on it, turning
-        const float th = m_spin + 3.14159265f * static_cast<float>(k);
-        const nxui::Vec2 p1{c.x + std::cos(th - 0.28f) * (R - 6.f), c.y + std::sin(th - 0.28f) * (R - 6.f)};
-        const nxui::Vec2 p2{c.x + std::cos(th + 0.28f) * (R - 6.f), c.y + std::sin(th + 0.28f) * (R - 6.f)};
-        ren.drawTriangle(c, p1, p2, {1.f, 1.f, 1.f, 0.07f * a});
-    }
-    ren.drawCircle(c, 50.f, CardsChrome::accent(a), 48); // its label
-    ren.drawCircle(c, 50.f, {1.f, 1.f, 1.f, 0.12f * a}, 48);
-    ren.drawCircle(c, 42.f, CardsChrome::accent(a), 48);
-    const nxui::Vec2 dot{c.x + std::cos(m_spin) * 30.f, c.y + std::sin(m_spin) * 30.f};
-    ren.drawCircle(dot, 4.f, {1.f, 1.f, 1.f, 0.6f * a}, 16);
-    chrome.icon(ren, "music", c.x, c.y, 34.f, nxui::Color{0.f, 0.f, 0.f, 0.55f * a});
-    ren.drawCircle(c, 4.f, {0.03f, 0.03f, 0.05f, a}, 16);
-    // The song's cover (OmniLaunch-Mod), in front of the record when it has one.
+    // The song's cover (OmniLaunch-Mod) is uploaded here once decoded.
     if (m_coverPending && !m_coverUploaded && m_coverJob.valid() &&
         m_coverJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         m_coverUploaded = true;
@@ -722,22 +701,54 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
             }
         }
     }
+    const nxui::Vec2 c{kCard.x + 190.f, 262.f + dy};
+    const float outK = m_coverOld ? 1.f - std::clamp((m_time - m_coverOldAt) / 0.3f, 0.f, 1.f) : 0.f;
+    const float inK = m_cover && m_cover->valid()
+        ? easeOut(std::clamp((m_time - m_coverShownAt) / 0.35f, 0.f, 1.f)) : 0.f;
+    // How much a cover hides the record: with a cover only the cover shows
+    // (no ring, no disc behind it); the disc is for songs without one.
+    // While the next cover is still decoding after one was shown, the disc
+    // stays away (no disc flash between two covers).
+    const bool coverComing = m_coverOld && m_coverPending && !m_coverUploaded;
+    const float coverK = coverComing ? 1.f : std::max(inK, outK);
+    const float discA = a * (1.f - coverK);
+
+    // The record: it turns while music plays; its glow beats with the bass.
+    if (discA > 0.003f) {
+        const float R = 122.f;
+        ren.drawCircle(c, R + 10.f + 26.f * m_bass, CardsChrome::accent(0.10f * discA + 0.22f * m_bass * discA), 64);
+        ren.drawCircle(c, R + 4.f, {1.f, 1.f, 1.f, 0.10f * discA}, 64);
+        ren.drawCircle(c, R, {0.03f, 0.03f, 0.05f, 0.96f * discA}, 64);
+        for (float g = R - 8.f; g > 56.f; g -= 9.f)
+            ren.drawRoundedRectOutline({c.x - g, c.y - g, g * 2.f, g * 2.f}, {1.f, 1.f, 1.f, 0.05f * discA}, g, 1.f);
+        for (int k = 0; k < 2; ++k) { // light on it, turning
+            const float th = m_spin + 3.14159265f * static_cast<float>(k);
+            const nxui::Vec2 p1{c.x + std::cos(th - 0.28f) * (R - 6.f), c.y + std::sin(th - 0.28f) * (R - 6.f)};
+            const nxui::Vec2 p2{c.x + std::cos(th + 0.28f) * (R - 6.f), c.y + std::sin(th + 0.28f) * (R - 6.f)};
+            ren.drawTriangle(c, p1, p2, {1.f, 1.f, 1.f, 0.07f * discA});
+        }
+        ren.drawCircle(c, 50.f, CardsChrome::accent(discA), 48); // its label
+        ren.drawCircle(c, 50.f, {1.f, 1.f, 1.f, 0.12f * discA}, 48);
+        ren.drawCircle(c, 42.f, CardsChrome::accent(discA), 48);
+        const nxui::Vec2 dot{c.x + std::cos(m_spin) * 30.f, c.y + std::sin(m_spin) * 30.f};
+        ren.drawCircle(dot, 4.f, {1.f, 1.f, 1.f, 0.6f * discA}, 16);
+        chrome.icon(ren, "music", c.x, c.y, 34.f, nxui::Color{0.f, 0.f, 0.f, 0.55f * discA});
+        ren.drawCircle(c, 4.f, {0.03f, 0.03f, 0.05f, discA}, 16);
+    }
     {
         // Covers cross-fade: the old one fades out, the new one fades and
-        // grows in.
-        const float side = 236.f + 10.f * m_bass;
+        // grows in. Just the picture, with rounded corners: no frame.
+        const float side = 244.f + 8.f * m_bass;
         auto drawCv = [&](const nxui::Texture* tex, float k) {
             if (!tex || !tex->valid() || k <= 0.f) return;
             const float sd = side * (0.94f + 0.06f * k);
             const nxui::Rect cv{c.x - sd * 0.5f, c.y - sd * 0.5f, sd, sd};
-            ren.drawRoundedRect(cv.expanded(6.f), {0.f, 0.f, 0.f, 0.45f * a * k}, 24.f);
-            CardsChrome::drawCover(ren, tex, cv, 20.f, white.withAlpha(a * k));
+            CardsChrome::drawCover(ren, tex, cv, 18.f, white.withAlpha(a * k));
         };
-        const float outK = 1.f - std::clamp((m_time - m_coverOldAt) / 0.3f, 0.f, 1.f);
         if (m_coverOld && outK > 0.f)
             drawCv(m_coverOld.get(), outK);
         if (m_cover)
-            drawCv(m_cover.get(), easeOut(std::clamp((m_time - m_coverShownAt) / 0.35f, 0.f, 1.f)));
+            drawCv(m_cover.get(), inK);
     }
 
     // The song: the title of what plays, whichever list it came from.

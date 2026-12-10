@@ -50,6 +50,7 @@ struct AppConfig {
     int waveOpacity = 55;  // %
     int waveColor = 0;     // 0 accent, 1 white, 2 green, 3 blue, 4 pink, 5 gold
     int waveHeight = 90;   // px, tallest bar
+    int waveStyle = 0;     // 0 bars, 1 classic blocks, 2 rainbow blocks, 3 rounded, 4 dots
     // Default background (titles without art): 0 deep blue, 1 picture.
     std::string defaultBgPicture;
     int   gridColumns  = 5;

@@ -90,6 +90,8 @@ bool AppConfig::load() {
     readJsonOpt(j, "waveOpacity", waveOpacity);
     readJsonOpt(j, "waveColor", waveColor);
     readJsonOpt(j, "waveHeight", waveHeight);
+    readJsonOpt(j, "waveStyle", waveStyle);
+    waveStyle = std::clamp(waveStyle, 0, 4);
     readJsonOpt(j, "defaultBgPicture", defaultBgPicture);
     waveOpacity = std::clamp(waveOpacity, 5, 100);
     waveColor = std::clamp(waveColor, 0, 5);
@@ -450,6 +452,7 @@ bool AppConfig::save() const {
     j["waveOpacity"] = waveOpacity;
     j["waveColor"] = waveColor;
     j["waveHeight"] = waveHeight;
+    j["waveStyle"] = waveStyle;
     j["defaultBgPicture"] = defaultBgPicture;
     j["sfxVolume"] = sfxVolume;
     j["gridColumns"] = std::clamp(gridColumns, 3, 8);

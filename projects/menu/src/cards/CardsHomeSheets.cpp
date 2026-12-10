@@ -43,6 +43,7 @@
 #include <ctime>
 #include <sys/statvfs.h>
 #include <cstring>
+#include "core/SysClk.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -2152,9 +2153,49 @@ void CardsHomeActivity::openQuickSettings() {
         m_quick->setTheme(&m_overlayTheme);
         m_quick->setInput(&app().input());
         QuickSettingsOverlay::Callbacks cbs;
+        // "Music": the volume of whatever plays now (menu music or the player).
         cbs.onBgmVolumeChanged = [this](float v) {
             m_audio.setVolume(v);
-            m_core.config().musicVolume = v;
+            if (m_core.audioServices().queue == home::HomeAudio::Queue::Home)
+                m_core.config().musicVolume = v;
+            else
+                m_core.config().playerVolume = v;
+        };
+        // Performance (OmniLaunch-Mod): sys-clk presets, never past the
+        // console's official clocks.
+        cbs.perfLabel = [this]() {
+            auto& t = nxui::I18n::instance();
+            static const char* kKeys[] = {"quicksettings.perf_auto", "quicksettings.perf_saver",
+                                          "quicksettings.perf_balanced", "quicksettings.perf_max"};
+            static const char* kFallback[] = {"Automatic", "Battery saver", "Balanced", "Maximum"};
+            const int p = std::clamp(m_core.config().clockPreset, 0, 3);
+            return t.tr(kKeys[p], kFallback[p]);
+        };
+        cbs.perfDetail = [this]() {
+            auto& t = nxui::I18n::instance();
+            if (!m_sysclkAvailable)
+                return t.tr("quicksettings.perf_missing", "Needs sys-clk");
+            int cpu = 0, gpu = 0;
+            sysclk::presetMhz(m_core.config().clockPreset, cpu, gpu);
+            if (cpu == 0)
+                return t.tr("quicksettings.perf_auto_desc", "The game decides");
+            return "CPU " + std::to_string(cpu) + " · GPU " + std::to_string(gpu) + " MHz";
+        };
+        cbs.onPerfStep = [this](int d) {
+            m_sysclkAvailable = sysclk::available();
+            if (!m_sysclkAvailable) {
+                showToast(nxui::I18n::instance().tr("quicksettings.perf_missing_toast",
+                                                    "Install sys-clk to change the performance"));
+                return;
+            }
+            auto& c = m_core.config();
+            const int next = (c.clockPreset + d + sysclk::kPresetCount) % sysclk::kPresetCount;
+            if (!sysclk::applyPreset(next)) {
+                showToast(nxui::I18n::instance().tr("quicksettings.perf_failed", "sys-clk did not accept the change"));
+                return;
+            }
+            c.clockPreset = next;
+            saveConfig("clock preset");
         };
         cbs.onSfxVolumeChanged = [this](float v) {
             m_core.config().sfxVolume = v;
@@ -2214,7 +2255,8 @@ void CardsHomeActivity::openQuickSettings() {
     }
     if (m_quick->isActive())
         return;
-    m_quick->setInitialValues(0.5f, m_audio.volume(), m_core.config().sfxVolume, false, true);
+    m_sysclkAvailable = sysclk::available();
+    m_quick->setInitialValues(0.5f, wantedMusicVolume(), m_core.config().sfxVolume, false, true);
     m_quick->setBatteryStatus(m_status.batteryPercent, m_status.charging);
     m_quick->show();
     m_overlayLatch = true;
@@ -2246,13 +2288,25 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         {
             Row note;
             note.label = i18n.tr("cards.set_pages", "Pages (ZL / ZR)");
-            note.detail = i18n.tr("cards.set_pages_desc", "A shows or hides a page; Left / Right change its place");
+            note.detail = i18n.tr("cards.set_pages_desc", "The pages of HOME, in order. Left / Right move the selected one; A shows or hides it.");
             note.enabled = false;
             s.rows.push_back(std::move(note));
         }
+        const int pageCount = static_cast<int>(m_core.config().cards.pageOrder.size());
+        int pagePos = 0;
         for (int page : m_core.config().cards.pageOrder) {
             Row r;
-            r.label = i18n.tr(pageKey(page), pageFallback(page));
+            ++pagePos;
+            // OmniLaunch-Mod: the place in the order is shown, and the focus
+            // follows the page when it moves (it used to stay put, so the
+            // names seemed to swap under it).
+            r.label = std::to_string(pagePos) + ".  " + i18n.tr(pageKey(page), pageFallback(page));
+            r.detail = i18n.tr("cards.page_pos", "Place {n} of {total}  ·  ‹ › move it  ·  A show / hide");
+            for (auto [key, val] : {std::pair<const char*, int>{"{n}", pagePos}, {"{total}", pageCount}}) {
+                const auto at = r.detail.find(key);
+                if (at != std::string::npos)
+                    r.detail.replace(at, std::strlen(key), std::to_string(val));
+            }
             r.value = [this, page]() { return onOff(!m_core.config().cards.pageHidden(page)); };
             r.toggle = [this, page]() { return !m_core.config().cards.pageHidden(page); };
             r.onA = [this, page, reopen]() {
@@ -2265,10 +2319,12 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
                     goToPage(pages::first(m_core.config().cards), 0);
                 reopen();
             };
-            r.onChange = [this, page, reopen](int d) {
+            r.onChange = [this, page](int d) {
                 if (pages::movePage(m_core.config().cards, page, d)) {
                     saveConfig("cards page order");
-                    reopen();
+                    const int sec = m_sheet.section(), row = m_sheet.row() + (d > 0 ? 1 : -1);
+                    m_sheet.open(m_sheet.title(), settingsSections(), sec, row);
+                    m_sheet.onReorderSection([this](int dd) { reorderSettingsSection(dd); });
                 }
             };
             s.rows.push_back(std::move(r));
@@ -2836,8 +2892,11 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
     { // About, with the section order (C-UI-14).
         CardsSheet::Section s{i18n.tr("cards.set_about", "About"), {}, "dots", nxui::Color(0.58f, 0.64f, 0.72f)};
         Row ver;
-        ver.label = "OmniLaunch";
+        // OmniLaunch-Mod: the mod has its own name; the project it comes from
+        // (and its licence) stay credited under it.
+        ver.label = "Prisma HOME";
         ver.value = []() { return std::string(SWITCHU_VERSION); };
+        ver.detail = i18n.tr("cards.about_based", "Based on OmniLaunch (GPL-3.0). Automatic updates of the base project are off.");
         ver.enabled = false;
         s.rows.push_back(std::move(ver));
         Row games;

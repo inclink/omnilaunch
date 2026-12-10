@@ -63,6 +63,9 @@ public:
     /// A transfer that has not moved for `seconds` is given up (the sender
     /// vanished): its files are marked failed and the session ends.
     void abandonIfStalled(float seconds);
+    /// Stops the transfer in progress (B on the Receive screen): files not
+    /// finished are dropped and the sender's uploads are refused.
+    void cancelTransfer();
 
     /// Where a file named `name` is stored (extension routing, made unique).
     static std::string destinationFor(const std::string& name);
@@ -75,6 +78,7 @@ private:
     void sendAnnounce(int fd, bool announce);
 
     std::atomic<bool> m_running{false};
+    std::atomic<unsigned> m_abortGen{0}; // bumped when a transfer is given up: uploads in flight stop
     std::thread m_udp, m_tcp;
     // Connection threads. libnx cannot detach threads, so each one is kept
     // with a "finished" flag and joined (reaped) by the accept loop / stop().

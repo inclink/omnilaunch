@@ -76,7 +76,12 @@ private:
     void activateSelected();
     // Game library (OmniLaunch-Mod): full-screen grid of every game, opened
     // from the tile at the end of the recent games row.
-    void openLibrary();
+    void openLibrary(bool quiet = false);
+    // OmniLaunch-Mod: where HOME was (library or row) when a game opened, so
+    // the menu that comes back after the game reopens the same view.
+    void saveReturnState();
+    void loadReturnState();
+    float wantedMusicVolume();
     void closeLibrary();
     void handleLibraryInput();
     void drawLibrary(nxui::Renderer& ren);
@@ -347,8 +352,12 @@ private:
     // Move mode (E2).
     bool m_moving = false;
     bool m_libraryOpen = false;
+    bool m_receiveAsking = false;
+    bool m_sysclkAvailable = false;  // sys-clk answered when the quick settings opened   // the background "accept?" question is on screen
+    bool m_returnToLibrary = false; // set by loadReturnState, used at the first catalog load
     bool m_batteryKnown = false;
     float m_chargeAnimAt = -100.f;
+    float m_unlockEnterAt = -100.f; // the HOME row rises in after an unlock
     bool m_receiveOpen = false;
     float m_receiveIn = 0.f;
     unsigned m_receiveSerial = 0;

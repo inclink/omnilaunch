@@ -49,6 +49,11 @@ public:
                          const std::vector<ThemePreset>& themes);
     // Removes a downloaded song (and its cover) from the SD music folder;
     // refuses anything outside it. The caller reloads the playlist.
+    // OmniLaunch-Mod: the player's song survives a game. The menu process is
+    // rebuilt when HOME comes back, so the song, its position and pause state
+    // are written before the hand-off and picked up by the next menu.
+    void saveUserSession() const;
+    bool restoreUserSession(const AppConfig& config);
     static bool deleteCustomTrack(const std::string& path);
     static bool isCustomTrack(const std::string& path);
     // Display title of a theme song: the theme's name, numbered when it has

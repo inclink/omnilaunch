@@ -412,8 +412,8 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
 
     if (twoCols) {
         // Two-column layout (HomeNX Settings)
-        chrome.icon(ren, "gear", p.x + kSideX + 20.f, p.y + 52.f, 30.f, white);
-        chrome.textMid(ren, tf, chrome.fit(tf, m_title, 400.f), p.x + kSideX + 48.f, p.y + 52.f, white);
+        chrome.icon(ren, "gear", p.x + kSideX + 22.f, p.y + 52.f, 38.f, white);
+        chrome.textMid(ren, tf, chrome.fit(tf, m_title, 400.f), p.x + kSideX + 56.f, p.y + 52.f, white);
 
         // Left sidebar tabs
         const float secW = kSideW;
@@ -435,10 +435,12 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
             }
 
             if (!sec.icon.empty()) {
-                ren.drawCircle({secR.x + 26.f, secR.y + secH * 0.5f}, 17.f, sec.iconColor.withAlpha(0.9f * a), 28);
-                chrome.icon(ren, sec.icon.c_str(), secR.x + 26.f, secR.y + secH * 0.5f, 20.f, white);
+                // OmniLaunch-Mod: bigger section icons (they read small).
+                const float ir = std::min(22.f, secH * 0.5f - 4.f);
+                ren.drawCircle({secR.x + 30.f, secR.y + secH * 0.5f}, ir, sec.iconColor.withAlpha(0.9f * a), 32);
+                chrome.icon(ren, sec.icon.c_str(), secR.x + 30.f, secR.y + secH * 0.5f, ir * 1.3f, white);
             }
-            const float tx = sec.icon.empty() ? secR.x + 18.f : secR.x + 54.f;
+            const float tx = sec.icon.empty() ? secR.x + 18.f : secR.x + 64.f;
             chrome.textMid(ren, lf, chrome.fit(lf, sec.title, secW - (tx - secR.x) - 10.f), tx, secR.y + secH * 0.5f, white);
         }
 

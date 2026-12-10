@@ -33,7 +33,7 @@ constexpr std::uint64_t kTouchButton = 1ull << 63;
 constexpr float kStickActivity = 0.35f;
 
 constexpr float kFadeInDur  = 0.45f;
-constexpr float kFadeOutDur = 0.26f;
+constexpr float kFadeOutDur = 0.42f; // OmniLaunch-Mod: a softer lift into HOME
 // How long a half-finished sequence is remembered. Long enough to be unhurried,
 // short enough that a bag pressing one button twice never adds up to three.
 constexpr float kSequenceLife = 2.5f;
@@ -47,7 +47,7 @@ constexpr float kInputGrace = 0.4f;
 constexpr float kSleepRetryCooldown = 30.f;
 // One full sweep of the slow drift, in seconds, and how far it travels.
 constexpr float kDriftPeriod = 47.f;
-constexpr float kDriftRange  = 7.f;
+constexpr float kDriftRange  = 0.f; // OmniLaunch-Mod: the lock screen stays still (the slow drift read as a glitch)
 
 } // namespace
 

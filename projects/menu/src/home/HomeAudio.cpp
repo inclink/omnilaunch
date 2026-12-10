@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -547,6 +548,63 @@ bool HomeAudio::deleteCustomTrack(const std::string& path) {
     return removed;
 }
 
+namespace {
+constexpr const char* kPlayerSessionFile = "sdmc:/config/OmniLaunch/player_session.json";
+}
+
+void HomeAudio::saveUserSession() const {
+    std::error_code ec;
+    std::filesystem::remove(kPlayerSessionFile, ec);
+    if (queue != Queue::User || !audio.isPlaying())
+        return;
+    const std::string path = audio.currentTrackPath();
+    if (path.empty())
+        return;
+    nlohmann::json j;
+    j["track"] = path;
+    j["pos"] = audio.trackPositionSeconds();
+    j["paused"] = audio.isPaused();
+    j["at"] = static_cast<long long>(std::time(nullptr));
+    std::ofstream out(kPlayerSessionFile, std::ios::trunc);
+    if (out)
+        out << j.dump();
+    DebugLog::log("[audio] player session saved: %s @%.1f", path.c_str(), audio.trackPositionSeconds());
+}
+
+bool HomeAudio::restoreUserSession(const AppConfig& config) {
+    std::ifstream in(kPlayerSessionFile);
+    if (!in)
+        return false;
+    nlohmann::json j;
+    try { in >> j; } catch (...) { j = nullptr; }
+    in.close();
+    std::error_code ec;
+    std::filesystem::remove(kPlayerSessionFile, ec);
+    if (!j.is_object())
+        return false;
+    const std::string path = j.value("track", std::string());
+    const double pos = j.value("pos", 0.0);
+    const bool paused = j.value("paused", false);
+    const long long at = j.value("at", 0LL);
+    const long long now = static_cast<long long>(std::time(nullptr));
+    // A song left behind by a power-off long ago is not "where it was".
+    if (path.empty() || at <= 0 || now - at > 12LL * 3600LL || now < at)
+        return false;
+    int index = -1;
+    for (std::size_t i = 0; i < homeTracks.size(); ++i)
+        if (homeTracks[i].path == path) { index = static_cast<int>(i); break; }
+    if (index < 0)
+        return false;
+    if (!playHomeTrack(index, config))
+        return false;
+    audio.setVolume(config.playerVolume);
+    audio.seekTo(pos);
+    if (paused)
+        audio.pause();
+    DebugLog::log("[audio] player session restored: %s @%.1f%s", path.c_str(), pos, paused ? " (paused)" : "");
+    return true;
+}
+
 bool HomeAudio::playHomeTrack(int index, const AppConfig& config) {
     waitForLoad();
     if (index < 0 || index >= static_cast<int>(homeTracks.size()))
@@ -561,6 +619,7 @@ bool HomeAudio::playHomeTrack(int index, const AppConfig& config) {
         audio.loadTrack(t.path, t.title);
     audio.setShuffle(config.customBgmShuffle);
     audio.setRepeat(config.bgmRepeat);
+    audio.setRepeatAll(config.playerRepeatAll);
     audio.playTrack(index);
     const bool started = audio.isPlaying() && audio.currentTrackPath() == homeTracks[index].path;
     return started;

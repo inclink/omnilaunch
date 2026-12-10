@@ -17,16 +17,16 @@ namespace cards::layout {
 
 // ── Top bar ────────────────────────────────────────────────────────────────
 inline constexpr float kTopY = 40.f;      // vertical centre of the top bar
-inline constexpr float kCircle = 46.f;    // focus/hover circle of a top icon
-inline constexpr float kTopIcon = 26.f;   // icon glyph size
+inline constexpr float kCircle = 56.f;    // focus/hover circle of a top icon
+inline constexpr float kTopIcon = 33.f;   // icon glyph size
 inline constexpr float kTabsX = 60.f;     // first page tab
 // Top bar icon centres. Order left to right must follow TopButton:
 // Menu, Sort, [User pill], Bell, Music, Power, Settings.
 // Top bar (OmniLaunch-Mod): status pill, Power, Settings. Menu/Sort/Bell are gone;
 // kMenuX still anchors nothing visible.
-inline constexpr float kMenuX = 770.f, kSortX = 818.f, kPillRight = 1156.f;
+inline constexpr float kMenuX = 770.f, kSortX = 818.f, kPillRight = 1128.f;
 // Music has no top icon any more (OmniLaunch-Mod): the player lives in the "..." menu.
-inline constexpr float kBellX = 1140.f, kMusicX = -1000.f, kPowerX = 1186.f, kGearX = 1232.f;
+inline constexpr float kBellX = 1140.f, kMusicX = -1000.f, kPowerX = 1168.f, kGearX = 1228.f;
 
 // ── Tile row ───────────────────────────────────────────────────────────────
 inline constexpr float kRowX = 60.f;      // left edge of the focused tile

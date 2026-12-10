@@ -417,13 +417,16 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
 
     // Compact status: avatar, clock, battery. Temperature and free space are
     // left out to keep the bar clean.
-    const float face = 30.f, gap = 12.f;
+    // OmniLaunch-Mod: everything a size up (it read small on the handheld).
+    const float face = 40.f, gap = 16.f;
     // Battery (OmniLaunch-Mod): an icon with the percentage inside, as on the
     // lock screen; green while charging (bolt beside it), red when low.
-    const float bw = 44.f, bh = 21.f;
-    const float wClock = m_pill.measure(st.clock).x;
-    const float bolt = st.charging ? 14.f : 0.f;
-    const float width = face + 12.f + wClock + gap + bolt + bw + 4.f;
+    const float bw = 56.f, bh = 27.f;
+    constexpr float kClockScale = 1.22f;
+    const nxui::Vec2 clockSz = m_pill.measure(st.clock);
+    const float wClock = clockSz.x * kClockScale;
+    const float bolt = st.charging ? 17.f : 0.f;
+    const float width = face + 14.f + wClock + gap + bolt + bw + 5.f;
     float x = kPillRight - width;
     drawIslands(r, st, x - 22.f, y, time, on(TopButton::Music), pulse);
     const nxui::Rect faceRect{x, y - face * 0.5f, face, face};
@@ -436,32 +439,33 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
     if (on(TopButton::User))
         r.drawRoundedRectOutline({faceRect.x - 5.f, faceRect.y - 5.f, face + 10.f, face + 10.f}, accent(pulse),
                                  face * 0.5f + 5.f, 2.5f);
-    x += face + 12.f;
-    textMid(r, m_pill, st.clock, x, y, kWhite);
+    x += face + 14.f;
+    r.drawText(st.clock, {x, y - clockSz.y * kClockScale * 0.5f}, &m_pill, kWhite, kClockScale);
     x += wClock + gap;
     if (st.charging) {
-        r.drawTriangle({x + 6.f, y - 9.f}, {x - 1.f, y + 2.f}, {x + 5.f, y + 1.f}, kGreen);
-        r.drawTriangle({x + 4.f, y - 1.f}, {x + 10.f, y - 2.f}, {x + 3.f, y + 9.f}, kGreen);
+        r.drawTriangle({x + 7.5f, y - 11.f}, {x - 1.f, y + 2.5f}, {x + 6.f, y + 1.f}, kGreen);
+        r.drawTriangle({x + 5.f, y - 1.f}, {x + 12.5f, y - 2.5f}, {x + 3.5f, y + 11.f}, kGreen);
         x += bolt;
     }
     const nxui::Rect body{x, y - bh * 0.5f, bw, bh};
-    r.drawRoundedRect(body, {1.f, 1.f, 1.f, 0.28f}, 6.f);
-    if (st.batteryPercent >= 0) {
+    m_batteryRect = body;
+    r.drawRoundedRect(body, {1.f, 1.f, 1.f, 0.28f}, 7.f);
+    if (st.batteryPercent >= 0 && !hideBatteryFill) {
         const float lvl = std::clamp(st.batteryPercent / 100.f, 0.f, 1.f);
         const nxui::Color fill = st.batteryPercent <= 15 ? nxui::Color(1.f, 0.36f, 0.32f, 1.f)
                                : st.charging ? kGreen : nxui::Color(1.f, 1.f, 1.f, 0.95f);
         if (lvl > 0.f) {
             r.pushClipRect({body.x, body.y, body.width * lvl, body.height});
-            r.drawRoundedRect(body, fill, 6.f);
+            r.drawRoundedRect(body, fill, 7.f);
             r.popClipRect();
         }
         const std::string pct = std::to_string(st.batteryPercent);
-        const float ts = 0.72f;
+        const float ts = 0.86f;
         const nxui::Vec2 sz = m_pill.measure(pct);
         r.drawText(pct, {body.x + (bw - sz.x * ts) * 0.5f, y - sz.y * ts * 0.5f}, &m_pill,
                    {0.06f, 0.07f, 0.10f, 0.92f}, ts);
     }
-    r.drawRoundedRect({body.right() + 1.5f, y - 4.f, 3.f, 8.f}, {1.f, 1.f, 1.f, 0.45f}, 1.5f);
+    r.drawRoundedRect({body.right() + 2.f, y - 5.f, 3.5f, 10.f}, {1.f, 1.f, 1.f, 0.45f}, 1.75f);
 
     topIcon(kPowerX, "power", on(TopButton::Power), kTopIcon);
     topIcon(kGearX, "gear", on(TopButton::Settings), kTopIcon + 2.f);

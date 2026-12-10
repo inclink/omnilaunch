@@ -67,8 +67,13 @@ public:
     bool isShuffle() const;
     void setRepeat(bool repeat);
     bool isRepeat() const;
+    // Player list: start over after the last song instead of ending the session.
+    void setRepeatAll(bool all) { m_repeatAll = all; }
+    bool isRepeatAll() const { return m_repeatAll; }
 
     double trackPositionSeconds() const;
+    /// Jump inside the current track (seconds). False when the codec cannot seek.
+    bool seekTo(double seconds);
     double trackDurationSeconds() const;
 
     int currentTrackIndex() const;
@@ -118,6 +123,7 @@ private:
     int   m_shufflePos = 0;
     bool  m_shuffle = false;
     bool  m_repeat = false;
+    std::atomic<bool> m_repeatAll{false};
     bool m_stopAtQueueEnd = false;
     bool m_queueEnded = false;
     bool m_suspendedByLifecycle = false;

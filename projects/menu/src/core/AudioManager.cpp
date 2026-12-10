@@ -525,6 +525,25 @@ double AudioManager::trackPositionSeconds() const {
     return s > 0.0 ? s : 0.0;
 }
 
+bool AudioManager::seekTo(double seconds) {
+    std::lock_guard<std::mutex> lk(m_trackMutex);
+    if (!m_activeMusic || !m_playing.load() || seconds <= 0.0)
+        return false;
+    if (m_trackDuration > 0.0 && seconds >= m_trackDuration - 1.0)
+        return false;
+    if (Mix_SetMusicPosition(seconds) != 0) {
+        DebugLog::log("[audio] seek to %.1f failed: %s", seconds, Mix_GetError());
+        return false;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    m_trackStart = now - std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                             std::chrono::duration<double>(seconds));
+    m_pausedTotal = 0.0;
+    if (m_paused.load())
+        m_pausedAt = now;
+    return true;
+}
+
 double AudioManager::trackDurationSeconds() const {
     std::lock_guard<std::mutex> lk(m_trackMutex);
     return m_activeMusic ? m_trackDuration : 0.0;
@@ -646,7 +665,7 @@ void AudioManager::update() {
                     const bool last = m_shuffle
                         ? m_shufflePos + 1 >= static_cast<int>(m_shuffleOrder.size())
                         : m_current + 1 >= static_cast<int>(m_tracks.size());
-                    if (m_stopAtQueueEnd && last) {
+                    if (m_stopAtQueueEnd && last && !m_repeatAll.load()) {
                         Mix_HookMusicFinished(nullptr);
                         m_playing.store(false);
                         m_paused.store(false);

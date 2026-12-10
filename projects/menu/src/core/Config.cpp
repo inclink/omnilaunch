@@ -83,6 +83,9 @@ bool AppConfig::load() {
     }
     readJsonOpt(j, "musicVolume", musicVolume);
     readJsonOpt(j, "playerVolume", playerVolume);
+    readJsonOpt(j, "playerRepeatAll", playerRepeatAll);
+    readJsonOpt(j, "clockPreset", clockPreset);
+    clockPreset = std::clamp(clockPreset, 0, 3);
     readJsonOpt(j, "waveEnabled", waveEnabled);
     readJsonOpt(j, "waveOpacity", waveOpacity);
     readJsonOpt(j, "waveColor", waveColor);
@@ -438,6 +441,8 @@ bool AppConfig::save() const {
         j["legacyAudioSourcePreference"] = legacyAudioSourcePreference;
     j["musicVolume"] = musicVolume;
     j["playerVolume"] = playerVolume;
+    j["playerRepeatAll"] = playerRepeatAll;
+    j["clockPreset"] = clockPreset;
     j["musicFavorites"] = musicFavorites;
     j["menuTracks"] = menuTracks;
     j["musicPlays"] = musicPlays;

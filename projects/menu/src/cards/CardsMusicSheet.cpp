@@ -307,6 +307,9 @@ void CardsMusicSheet::controlAction(int col, home::HomeAudio& service, AppConfig
     case 0:
         audio.setShuffle(!audio.isShuffle());
         config.customBgmShuffle = audio.isShuffle(); // shared with Classic, saved with the config
+        m_toast = nxui::I18n::instance().tr(audio.isShuffle() ? "cards.shuffle_on" : "cards.shuffle_off",
+                                            audio.isShuffle() ? "Shuffle on" : "In order");
+        m_toastTime = 1.6f;
         break;
     case 1:
         if (service.queue != home::HomeAudio::Queue::Home)
@@ -336,8 +339,23 @@ void CardsMusicSheet::controlAction(int col, home::HomeAudio& service, AppConfig
             audio.nextTrack();
         break;
     case 4:
-        audio.setRepeat(!audio.isRepeat());
-        config.bgmRepeat = audio.isRepeat(); // saved with the config, like shuffle
+        // Off (the list plays once, then the menu music) -> whole list ->
+        // this song -> off. Saved with the config, like shuffle.
+        if (audio.isRepeat()) {
+            audio.setRepeat(false);
+            audio.setRepeatAll(false);
+        } else if (audio.isRepeatAll()) {
+            audio.setRepeatAll(false);
+            audio.setRepeat(true);
+        } else {
+            audio.setRepeatAll(true);
+        }
+        config.bgmRepeat = audio.isRepeat();
+        config.playerRepeatAll = audio.isRepeatAll();
+        m_toast = nxui::I18n::instance().tr(audio.isRepeat() ? "cards.repeat_one"
+                                            : audio.isRepeatAll() ? "cards.repeat_all" : "cards.repeat_off",
+                                            audio.isRepeat() ? "Repeat this song" : audio.isRepeatAll() ? "Repeat the list" : "Repeat off");
+        m_toastTime = 1.6f;
         break;
     default:
         break;
@@ -750,7 +768,7 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
     const char* glyphs[5] = {"shuffle", "prev", playing ? "pause" : "play", "next", "repeat"};
     for (int i = 0; i < 5; ++i) {
         const nxui::Vec2 b = buttonPos(i, dy);
-        const bool on = (i == 0 && audio.isShuffle()) || (i == 4 && audio.isRepeat());
+        const bool on = (i == 0 && audio.isShuffle()) || (i == 4 && (audio.isRepeat() || audio.isRepeatAll()));
         const float d = i == 2 ? 66.f : 48.f;
         ren.drawCircle(b, d * 0.5f, i == 2 ? white.withAlpha(0.94f * a)
                                    : on ? CardsChrome::accent(0.4f * a) : nxui::Color{1.f, 1.f, 1.f, 0.08f * a}, 40);
@@ -763,6 +781,11 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
             chrome.icon(ren, glyphs[i], b.x, b.y, i == 2 ? 30.f : 22.f,
                         i == 2 ? nxui::Color{0.f, 0.f, 0.f, a}
                                : ((i == 1 || i == 3) && !local ? white.withAlpha(0.35f * a) : white.withAlpha(a)));
+        if (i == 4 && audio.isRepeat()) { // "this song": a small 1 badge
+            const nxui::Vec2 c{b.x + 15.f, b.y - 15.f};
+            ren.drawCircle(c, 9.f, CardsChrome::accent(a), 20);
+            chrome.textMid(ren, chrome.smallFont(), "1", c.x - chrome.smallFont().measure("1").x * 0.5f, c.y, white.withAlpha(a));
+        }
     }
 
     // Volume.

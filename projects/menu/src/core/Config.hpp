@@ -40,6 +40,8 @@ struct AppConfig {
     // musicVolume), favourites and play counts (by file name), and the songs
     // chosen as the menu's background music (paths; empty = the default).
     float playerVolume = 0.6f;
+    int   clockPreset = 0;         // sys-clk preset from the quick settings (0 automatic)
+    bool  playerRepeatAll = false; // player: the list starts over after the last song
     std::vector<std::string> musicFavorites;
     std::map<std::string, int> musicPlays;
     std::vector<std::string> menuTracks;

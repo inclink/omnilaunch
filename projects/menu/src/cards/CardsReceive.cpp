@@ -108,6 +108,13 @@ void CardsHomeActivity::pollReceive() {
     const auto st = m_receiver->snapshot();
     using P = localsend::Status::Phase;
     const int phase = static_cast<int>(st.phase);
+    // The sender gave up (or it was answered elsewhere) while the question
+    // was on screen: take the question away.
+    if (m_receiveAsking && st.phase != P::Asking) {
+        m_receiveAsking = false;
+        if (m_userSelect && m_userSelect->isActive())
+            m_userSelect->hide();
+    }
     if (phase != m_receivePhase) {
         if (st.phase == P::Asking && m_core.config().receiveAutoAccept) {
             // Accept automatically (setting): no question, just a note.
@@ -126,13 +133,22 @@ void CardsHomeActivity::pollReceive() {
                     if (i < 4) list += "\n" + st.files[i].name;
                 }
                 if (st.files.size() > 4) list += "\n+" + std::to_string(st.files.size() - 4);
-                const std::string head = st.sender + " " + t.tr("cards.receive_wants", "wants to send you") + " " +
+                const std::string head = t.tr("cards.receive_incoming", "Incoming files");
+                const std::string what = st.sender + " " + t.tr("cards.receive_wants", "wants to send you") + " " +
                     std::to_string(st.files.size()) + " " +
-                    (st.files.size() == 1 ? t.tr("cards.receive_file", "file") : t.tr("cards.receive_files", "files"));
-                m_userSelect->show(head, sizeText(total) + list,
-                    {{t.tr("cards.receive_reject", "Decline"), [this]() { if (m_receiver) m_receiver->reject(); }, true},
-                     {t.tr("cards.receive_accept", "Accept"), [this]() { if (m_receiver) m_receiver->accept(); }, true}},
-                    1, [this]() { if (m_receiver) m_receiver->reject(); });
+                    (st.files.size() == 1 ? t.tr("cards.receive_file", "file") : t.tr("cards.receive_files", "files")) +
+                    "  (" + sizeText(total) + ")";
+                m_receiveAsking = true;
+                m_userSelect->show(head, what + "\n" + list,
+                    {{t.tr("cards.receive_reject", "Decline"),
+                      [this]() { m_receiveAsking = false; if (m_receiver) m_receiver->reject(); }, true},
+                     {t.tr("cards.receive_accept", "Accept"),
+                      [this]() {
+                          m_receiveAsking = false;
+                          if (m_receiver) m_receiver->accept();
+                          m_audio.playSfx(Sfx::Activate);
+                      }, true}},
+                    1, [this]() { m_receiveAsking = false; if (m_receiver) m_receiver->reject(); });
                 focusManager().setFocus(m_userSelect.get());
             }
         }
@@ -186,6 +202,14 @@ void CardsHomeActivity::handleReceiveInput() {
             m_audio.playSfx(Sfx::Activate);
         } else if (in.isDown(B::B)) {
             m_receiver->reject();
+            m_audio.playSfx(Sfx::ModalHide);
+        }
+        return;
+    }
+    if (phase == P::Receiving) {
+        // B stops the transfer (it used to have no way out).
+        if (in.isDown(B::B)) {
+            m_receiver->cancelTransfer();
             m_audio.playSfx(Sfx::ModalHide);
         }
         return;
@@ -305,6 +329,8 @@ void CardsHomeActivity::drawReceive(nxui::Renderer& ren) {
         headline = tr.tr("cards.receive_receiving", "Receiving from") + " " + st.sender;
     } else if (st.phase == P::Error && st.error == "space") {
         headline = tr.tr("cards.receive_no_space", "Not enough free space on the SD card");
+    } else if (st.error == "stalled") {
+        headline = tr.tr("cards.receive_interrupted", "The transfer was interrupted");
     } else if (!st.error.empty()) {
         headline = tr.tr("cards.receive_cancelled", "The transfer was cancelled");
     } else {
@@ -328,29 +354,40 @@ void CardsHomeActivity::drawReceive(nxui::Renderer& ren) {
     if (static_cast<int>(st.files.size()) > shown)
         m_chrome.textMid(ren, sf, "+" + std::to_string(st.files.size() - shown), card.x + 36.f, cy, dim);
 
+    // A button inside the card: glyph + label in a pill (filled = main one).
+    auto cardButton = [&](nxui::Button b, const std::string& label, float x, float y, bool filled) {
+        const std::string g = ui::glyph::button(b);
+        const float gs = 0.9f;
+        const nxui::Vec2 m = m_fontIcons.measure(g);
+        const float w = m.x * gs + 10.f + lf.measure(label).x + 40.f;
+        const nxui::Rect pill{x, y - 24.f, w, 48.f};
+        const nxui::Color ink = filled ? nxui::Color(0.1f, 0.11f, 0.15f, in) : white;
+        if (filled)
+            ren.drawRoundedRect(pill, nxui::Color(1.f, 1.f, 1.f, 0.94f * in), 24.f);
+        else
+            ren.drawRoundedRectOutline(pill, nxui::Color(1.f, 1.f, 1.f, 0.55f * in), 24.f, 2.f);
+        ren.drawText(g, {x + 20.f, y - m.y * gs * 0.5f}, &m_fontIcons, ink, gs);
+        m_chrome.textMid(ren, lf, label, x + 20.f + m.x * gs + 10.f, y, ink);
+        return w;
+    };
+    const float by = card.bottom() - 52.f;
     if (st.phase == P::Receiving) {
         const float p = total > 0 ? std::clamp(static_cast<float>(static_cast<double>(got) / total), 0.f, 1.f) : 0.f;
-        const nxui::Rect bar{card.x + 36.f, card.bottom() - 70.f, card.width - 72.f, 8.f};
+        const nxui::Rect bar{card.x + 36.f, card.bottom() - 104.f, card.width - 72.f, 8.f};
         ren.drawRoundedRect(bar, nxui::Color(1.f, 1.f, 1.f, 0.16f * in), 4.f);
         ren.drawRoundedRect({bar.x, bar.y, bar.width * p, bar.height}, CardsChrome::accent(in), 4.f);
-        const std::string pct = std::to_string(static_cast<int>(p * 100.f)) + "%  ·  " + sizeText(got);
-        m_chrome.textMid(ren, sf, pct, bar.x, bar.y + 30.f, dim);
+        const std::string pct = std::to_string(static_cast<int>(p * 100.f)) + "%  ·  " + sizeText(got) + " / " +
+                                sizeText(total);
+        m_chrome.textMid(ren, sf, pct, bar.x, bar.y + 28.f, dim);
+        const std::string stop = tr.tr("cards.receive_cancel", "Cancel");
+        const float w = lf.measure(stop).x + m_fontIcons.measure(ui::glyph::button(nxui::Button::B)).x * 0.9f + 50.f;
+        cardButton(nxui::Button::B, stop, card.right() - 36.f - w, by, false);
     } else if (st.phase == P::Asking) {
-        const float right = card.right() - 36.f;
-        const float w = hint(nxui::Button::B, tr.tr("cards.receive_reject", "Decline"), right);
-        (void)w;
-        // A / B pair drawn inside the card.
-        const std::string ga = ui::glyph::button(nxui::Button::A);
-        const std::string accept = tr.tr("cards.receive_accept", "Accept");
-        const float gs = 0.9f;
-        const nxui::Vec2 m = m_fontIcons.measure(ga);
-        const float bx = card.x + 36.f, by = card.bottom() - 52.f;
-        ren.drawRoundedRect({bx - 10.f, by - 24.f, m.x * gs + 30.f + lf.measure(accept).x, 48.f},
-                            nxui::Color(1.f, 1.f, 1.f, 0.92f * in), 24.f);
-        ren.drawText(ga, {bx, by - m.y * gs * 0.5f}, &m_fontIcons, nxui::Color(0.1f, 0.11f, 0.15f, in), gs);
-        m_chrome.textMid(ren, lf, accept, bx + m.x * gs + 10.f, by, nxui::Color(0.1f, 0.11f, 0.15f, in));
+        // Accept and Decline side by side, both inside the card.
+        const float aw = cardButton(nxui::Button::A, tr.tr("cards.receive_accept", "Accept"), card.x + 36.f, by, true);
+        cardButton(nxui::Button::B, tr.tr("cards.receive_reject", "Decline"), card.x + 36.f + aw + 16.f, by, false);
     } else {
-        hint(nxui::Button::A, tr.tr("button.ok", "OK"), card.right() - 36.f);
+        cardButton(nxui::Button::A, tr.tr("button.ok", "OK"), card.x + 36.f, by, true);
     }
 }
 

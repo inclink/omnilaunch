@@ -219,6 +219,10 @@ void QuickSettingsOverlay::setupNavigationActions() {
                 if (m_callbacks.onMusicSkip) m_callbacks.onMusicSkip(-1);
                 if (m_callbacks.onNavigateSfx) m_callbacks.onNavigateSfx();
                 break;
+            case ItemIndex::Performance:
+                if (m_callbacks.onPerfStep) m_callbacks.onPerfStep(-1);
+                if (m_callbacks.onNavigateSfx) m_callbacks.onNavigateSfx();
+                break;
             case ItemIndex::PowerActions: {
                 int p = static_cast<int>(m_selectedPower) - 1;
                 if (p < 0) p = powerCount() - 1;
@@ -257,6 +261,10 @@ void QuickSettingsOverlay::setupNavigationActions() {
                 if (m_callbacks.onMusicSkip) m_callbacks.onMusicSkip(+1);
                 if (m_callbacks.onNavigateSfx) m_callbacks.onNavigateSfx();
                 break;
+            case ItemIndex::Performance:
+                if (m_callbacks.onPerfStep) m_callbacks.onPerfStep(+1);
+                if (m_callbacks.onNavigateSfx) m_callbacks.onNavigateSfx();
+                break;
             case ItemIndex::PowerActions: {
                 int p = static_cast<int>(m_selectedPower) + 1;
                 if (p >= powerCount()) p = 0;
@@ -291,6 +299,10 @@ void QuickSettingsOverlay::setupNavigationActions() {
                 if (m_callbacks.onMusicToggle) m_callbacks.onMusicToggle();
                 if (m_callbacks.onActivateSfx) m_callbacks.onActivateSfx();
                 break;
+            case ItemIndex::Performance:
+                if (m_callbacks.onPerfStep) m_callbacks.onPerfStep(+1);
+                if (m_callbacks.onActivateSfx) m_callbacks.onActivateSfx();
+                break;
             case ItemIndex::PowerActions:
                 triggerPowerAction(m_selectedPower);
                 break;
@@ -323,6 +335,7 @@ bool QuickSettingsOverlay::itemShown(ItemIndex item) const {
     switch (item) {
         case ItemIndex::ActivityLog: return !m_extended;
         case ItemIndex::MiniPlayer: return m_extended;
+        case ItemIndex::Performance: return m_extended;
         case ItemIndex::Count: return false;
         default: return true;
     }
@@ -335,10 +348,10 @@ void QuickSettingsOverlay::stepItem(int dir) {
                                          ItemIndex::AirplaneMode, ItemIndex::Wifi, ItemIndex::Bluetooth,
                                          ItemIndex::ActivityLog, ItemIndex::PowerActions};
     static const ItemIndex kExtended[] = {ItemIndex::MiniPlayer, ItemIndex::Brightness, ItemIndex::BgmVolume,
-                                          ItemIndex::SfxVolume, ItemIndex::AirplaneMode, ItemIndex::Wifi,
-                                          ItemIndex::Bluetooth, ItemIndex::PowerActions};
+                                          ItemIndex::SfxVolume, ItemIndex::Wifi, ItemIndex::AirplaneMode,
+                                          ItemIndex::Bluetooth, ItemIndex::Performance, ItemIndex::PowerActions};
     const ItemIndex* order = m_extended ? kExtended : kClassic;
-    const int n = 8;
+    const int n = m_extended ? 9 : 8;
     int at = 0;
     for (int i = 0; i < n; ++i)
         if (order[i] == m_selectedItem) at = i;
@@ -555,16 +568,45 @@ void QuickSettingsOverlay::triggerPowerAction(PowerAction action) {
     }
 }
 
+// OmniLaunch-Mod (Cards): a taller, wider panel with one even rhythm.
+namespace {
+constexpr float kExtW = 470.f, kExtH = 688.f, kExtTop = 16.f, kExtMargin = 16.f;
+constexpr float kExtStatusY = 60.f, kExtStatusH = 86.f;
+constexpr float kExtMiniY = 158.f, kExtRowH = 54.f;
+constexpr float kExtSlider0 = 220.f, kExtSliderH = 58.f, kExtSliderGap = 64.f;
+constexpr float kExtToggle0 = 414.f, kExtToggleH = 44.f, kExtToggleGap = 50.f;
+constexpr float kExtPerfY = 566.f, kExtPerfH = 50.f;
+constexpr float kExtPowerY = 626.f, kExtPowerH = 50.f;
+} // namespace
+
 nxui::Rect QuickSettingsOverlay::computePanelRect() const {
-    float openX = 1280.f - kPanelWidth - kPanelMarginRight;
+    const float pw = m_extended ? kExtW : kPanelWidth;
+    float openX = 1280.f - pw - (m_extended ? kExtMargin : kPanelMarginRight);
     float closedX = 1280.f;
     float eased = nxui::Easing::outCubic(m_animProgress);
     float curX = closedX + (openX - closedX) * eased;
+    if (m_extended)
+        return {curX, kExtTop, kExtW, kExtH};
     return {curX, kPanelTop, kPanelWidth, kPanelHeight};
 }
 
 nxui::Rect QuickSettingsOverlay::computeItemRect(ItemIndex item) const {
     nxui::Rect panel = computePanelRect();
+    if (m_extended) {
+        const float x = panel.x + 18.f, w = panel.width - 36.f;
+        switch (item) {
+            case ItemIndex::MiniPlayer: return {x, panel.y + kExtMiniY, w, kExtRowH};
+            case ItemIndex::Brightness: return {x, panel.y + kExtSlider0, w, kExtSliderH};
+            case ItemIndex::BgmVolume: return {x, panel.y + kExtSlider0 + kExtSliderGap, w, kExtSliderH};
+            case ItemIndex::SfxVolume: return {x, panel.y + kExtSlider0 + kExtSliderGap * 2.f, w, kExtSliderH};
+            case ItemIndex::Wifi: return {x, panel.y + kExtToggle0, w, kExtToggleH};
+            case ItemIndex::AirplaneMode: return {x, panel.y + kExtToggle0 + kExtToggleGap, w, kExtToggleH};
+            case ItemIndex::Bluetooth: return {x, panel.y + kExtToggle0 + kExtToggleGap * 2.f, w, kExtToggleH};
+            case ItemIndex::Performance: return {x, panel.y + kExtPerfY, w, kExtPerfH};
+            case ItemIndex::PowerActions: return computePowerButtonRect(m_selectedPower);
+            default: return {x, panel.y, w, 40.f};
+        }
+    }
     float cx = panel.x + 22.f;
     float cw = panel.width - 44.f;
     // Extended mode puts the mini player first and shifts the rest down.
@@ -596,6 +638,12 @@ nxui::Rect QuickSettingsOverlay::computeItemRect(ItemIndex item) const {
 
 nxui::Rect QuickSettingsOverlay::computePowerButtonRect(PowerAction action) const {
     nxui::Rect panel = computePanelRect();
+    if (m_extended) {
+        const int n = powerCount();
+        const float x = panel.x + 18.f, w = panel.width - 36.f, gap = 10.f;
+        const float bw = (w - gap * static_cast<float>(n - 1)) / static_cast<float>(n);
+        return {x + static_cast<float>(action) * (bw + gap), panel.y + kExtPowerY, bw, kExtPowerH};
+    }
     float cx = panel.x + 22.f;
     const int n = powerCount();
     float btnW = (panel.width - 44.f - 10.f * static_cast<float>(n - 1)) / static_cast<float>(n);
@@ -608,6 +656,12 @@ nxui::Rect QuickSettingsOverlay::computePowerButtonRect(PowerAction action) cons
 
 nxui::Rect QuickSettingsOverlay::computeSliderTrackRect(ItemIndex item) const {
     nxui::Rect panel = computePanelRect();
+    if (m_extended) {
+        if (item != ItemIndex::Brightness && item != ItemIndex::BgmVolume && item != ItemIndex::SfxVolume)
+            return {};
+        const nxui::Rect card = computeItemRect(item);
+        return {card.x + 16.f, card.y + 38.f, card.width - 32.f, 10.f};
+    }
     float cx = panel.x + 26.f;
     float cw = panel.width - 52.f;
 
@@ -748,6 +802,15 @@ void QuickSettingsOverlay::handleTouch(nxui::Input& input) {
             }
         }
 
+        if (m_extended && computeItemRect(ItemIndex::Performance).contains(tx, ty)) {
+            m_selectedItem = ItemIndex::Performance;
+            updateCursorTarget();
+            const nxui::Rect pr = computeItemRect(ItemIndex::Performance);
+            if (m_callbacks.onPerfStep) m_callbacks.onPerfStep(tx < pr.x + pr.width * 0.5f ? -1 : +1);
+            if (m_callbacks.onActivateSfx) m_callbacks.onActivateSfx();
+            return;
+        }
+
         // Check Activity Log button
         nxui::Rect actRect = computeItemRect(ItemIndex::ActivityLog);
         if (!m_extended && actRect.contains(tx, ty)) {
@@ -844,6 +907,11 @@ void QuickSettingsOverlay::render(nxui::Renderer& ren) {
         ? m_theme->panelHighlight.withAlpha(0.08f * alpha)
         : nxui::Color(1.f, 1.f, 1.f, 0.08f * alpha);
     ren.drawRoundedRectOutline(panel.shrunk(1.f), highlightColor, 23.f, 1.0f);
+
+    if (m_extended) {
+        renderExtended(ren, panel, alpha);
+        return;
+    }
 
     float cx = panel.x + 22.f;
     float cw = panel.width - 44.f;
@@ -1161,4 +1229,205 @@ void QuickSettingsOverlay::render(nxui::Renderer& ren) {
 
     if (m_extended)
         drawPowerBtn(PowerAction::Hekate, "Hekate", nxui::Color(0.55f, 0.40f, 0.95f, 1.f));
+}
+
+// OmniLaunch-Mod (Cards): the quick settings panel drawn with one type scale,
+// one row style and nothing that can spill out of its card.
+void QuickSettingsOverlay::renderExtended(nxui::Renderer& ren, const nxui::Rect& panel, float alpha) {
+    auto& i18n = nxui::I18n::instance();
+    nxui::Font* sf = m_smallFont ? m_smallFont : m_font;
+    if (!sf)
+        return;
+    const nxui::Color white{1.f, 1.f, 1.f, alpha};
+    const nxui::Color soft{0.80f, 0.84f, 0.90f, alpha};
+    const nxui::Color cardBg{1.f, 1.f, 1.f, 0.07f * alpha};
+    constexpr float kLabel = 0.84f, kSmall = 0.70f;
+    auto textMid = [&](const std::string& t, float x, float cy, const nxui::Color& c, float sc) {
+        const nxui::Vec2 m = sf->measure(t);
+        ren.drawText(t, {x, cy - m.y * sc * 0.5f}, sf, c, sc);
+    };
+    // Shrinks a text's scale until it fits maxW.
+    auto fitScale = [&](const std::string& t, float sc, float maxW) {
+        const float w = sf->measure(t).x * sc;
+        return w > maxW && w > 0.f ? sc * maxW / w : sc;
+    };
+    auto ellipsize = [&](std::string t, float sc, float maxW) {
+        if (sf->measure(t).x * sc <= maxW) return t;
+        while (t.size() > 1 && sf->measure(t + "...").x * sc > maxW) {
+            std::size_t cut = t.size() - 1;
+            while (cut > 0 && (static_cast<unsigned char>(t[cut]) & 0xC0) == 0x80) --cut;
+            t.erase(cut);
+        }
+        return t + "...";
+    };
+    const float x = panel.x + 18.f, w = panel.width - 36.f;
+
+    // Title.
+    if (m_font)
+        ren.drawText(i18n.tr("quicksettings.title", "Quick Settings"), {x + 4.f, panel.y + 16.f}, m_font, white, 0.92f);
+
+    // Status: battery (left) and temperature (right), each in its half.
+    const nxui::Rect st{x, panel.y + kExtStatusY, w, kExtStatusH};
+    ren.drawRoundedRect(st, cardBg, 16.f);
+    const float half = w * 0.5f;
+    {
+        textMid(i18n.tr("quicksettings.battery", "Battery"), st.x + 18.f, st.y + 20.f, soft, kSmall);
+        const nxui::Rect body{st.x + 18.f, st.y + 38.f, 58.f, 27.f};
+        ren.drawRoundedRect(body, nxui::Color(1.f, 1.f, 1.f, 0.25f * alpha), 7.f);
+        if (m_batteryPercent >= 0) {
+            const float lvl = std::clamp(m_batteryPercent / 100.f, 0.f, 1.f);
+            const nxui::Color fill = m_batteryPercent <= 15 ? nxui::Color(1.f, 0.36f, 0.32f, alpha)
+                                   : m_batteryCharging ? nxui::Color(0.40f, 0.92f, 0.55f, alpha) : white;
+            ren.pushClipRect({body.x, body.y, body.width * lvl, body.height});
+            ren.drawRoundedRect(body, fill, 7.f);
+            ren.popClipRect();
+        }
+        ren.drawRoundedRect({body.right() + 2.f, body.y + 8.5f, 3.5f, 10.f}, nxui::Color(1.f, 1.f, 1.f, 0.45f * alpha), 1.75f);
+        const std::string pct = m_batteryPercent >= 0 ? std::to_string(m_batteryPercent) + "%" : "--";
+        if (m_font)
+            ren.drawText(pct, {body.right() + 14.f, body.y + body.height * 0.5f - m_font->measure(pct).y * 0.45f},
+                         m_font, white, 0.9f);
+        const std::string chg = m_batteryCharging ? i18n.tr("cards.charging", "Charging")
+                                                  : i18n.tr("quicksettings.on_battery", "On battery");
+        textMid(ellipsize(chg, kSmall, half - 30.f), st.x + 18.f, st.bottom() - 10.f,
+                m_batteryCharging ? nxui::Color(0.40f, 0.92f, 0.55f, alpha) : soft, kSmall * 0.95f);
+    }
+    ren.drawRect({st.x + half, st.y + 14.f, 1.f, st.height - 28.f}, nxui::Color(1.f, 1.f, 1.f, 0.12f * alpha));
+    {
+        const float rx = st.x + half + 18.f, rw = half - 32.f;
+        textMid(i18n.tr("quicksettings.temperature", "Temperature"), rx, st.y + 20.f, soft, kSmall);
+        const float maxT = std::max(m_hasSocTemp ? m_socTemp : -1.f, m_hasPcbTemp ? m_pcbTemp : -1.f);
+        char big[24];
+        if (maxT > 0.f) std::snprintf(big, sizeof(big), "%.0f °C", maxT);
+        else std::snprintf(big, sizeof(big), "-- °C");
+        if (m_font) {
+            const float sc = std::min(0.9f, fitScale(big, 0.9f, rw) * 1.f);
+            ren.drawText(big, {rx, st.y + 51.f - m_font->measure(big).y * sc * 0.5f}, m_font, white, sc);
+        }
+        const nxui::Color badge = maxT > 70.f ? nxui::Color(0.95f, 0.35f, 0.25f, alpha)
+                                : maxT > 55.f ? nxui::Color(0.95f, 0.75f, 0.20f, alpha)
+                                              : nxui::Color(0.30f, 0.88f, 0.55f, alpha);
+        std::string detail = maxT > 70.f ? i18n.tr("quicksettings.temp_hot", "Hot")
+                           : maxT > 55.f ? i18n.tr("quicksettings.temp_warm", "Warm")
+                                         : i18n.tr("quicksettings.temp_optimal", "Normal");
+        if (m_hasSocTemp && m_hasPcbTemp) {
+            char b[48];
+            std::snprintf(b, sizeof(b), "  ·  SoC %.0f° / PCB %.0f°", m_socTemp, m_pcbTemp);
+            detail += b;
+        }
+        ren.drawCircle({rx + 5.f, st.bottom() - 10.f}, 4.5f, badge, 12);
+        textMid(ellipsize(detail, kSmall * 0.95f, rw - 14.f), rx + 14.f, st.bottom() - 10.f, badge, kSmall * 0.95f);
+    }
+
+    // Selection ring under the rows.
+    m_cursor.render(ren);
+
+    // Mini player.
+    {
+        const nxui::Rect mp = computeItemRect(ItemIndex::MiniPlayer);
+        ren.drawRoundedRect(mp, cardBg, 14.f);
+        std::string title = m_callbacks.musicTitle ? m_callbacks.musicTitle() : std::string();
+        const bool none = title.empty();
+        if (none)
+            title = i18n.tr("quicksettings.no_music", "No music playing");
+        textMid(ellipsize(title, kLabel, mp.width - 160.f), mp.x + 16.f, mp.y + mp.height * 0.5f,
+                none ? soft : white, kLabel);
+        const bool playing = m_callbacks.musicPlaying && m_callbacks.musicPlaying();
+        const float cyM = mp.y + mp.height * 0.5f;
+        const nxui::Color ic = white;
+        const float bx = miniButtonRect(0).x + miniButtonRect(0).width * 0.5f - 7.f;
+        ren.drawRect({bx, cyM - 7.f, 3.f, 14.f}, ic);
+        ren.drawTriangle({bx + 3.f, cyM}, {bx + 15.f, cyM - 7.f}, {bx + 15.f, cyM + 7.f}, ic);
+        const float pcx = miniButtonRect(1).x + miniButtonRect(1).width * 0.5f;
+        ren.drawCircle({pcx, cyM}, 17.f, nxui::Color(1.f, 1.f, 1.f, 0.16f * alpha), 28);
+        if (playing) {
+            ren.drawRect({pcx - 6.f, cyM - 7.f, 4.f, 14.f}, ic);
+            ren.drawRect({pcx + 2.f, cyM - 7.f, 4.f, 14.f}, ic);
+        } else {
+            ren.drawTriangle({pcx - 4.f, cyM - 8.f}, {pcx - 4.f, cyM + 8.f}, {pcx + 9.f, cyM}, ic);
+        }
+        const float nx = miniButtonRect(2).x + miniButtonRect(2).width * 0.5f - 7.f;
+        ren.drawTriangle({nx, cyM - 7.f}, {nx, cyM + 7.f}, {nx + 12.f, cyM}, ic);
+        ren.drawRect({nx + 12.f, cyM - 7.f, 3.f, 14.f}, ic);
+    }
+
+    // Sliders: label left, value right, track under them.
+    auto slider = [&](ItemIndex idx, const std::string& label, float value, const nxui::Color& tint) {
+        const nxui::Rect card = computeItemRect(idx);
+        ren.drawRoundedRect(card, cardBg, 14.f);
+        char pBuf[16];
+        std::snprintf(pBuf, sizeof(pBuf), "%d%%", static_cast<int>(std::round(value * 100.f)));
+        const float pw = sf->measure(pBuf).x * kLabel;
+        textMid(ellipsize(label, kLabel, card.width - pw - 48.f), card.x + 16.f, card.y + 19.f, white, kLabel);
+        textMid(pBuf, card.right() - 16.f - pw, card.y + 19.f, soft, kLabel);
+        const nxui::Rect track = computeSliderTrackRect(idx);
+        ren.drawRoundedRect(track, nxui::Color(1.f, 1.f, 1.f, 0.14f * alpha), 5.f);
+        const float fw = std::clamp(track.width * value, 10.f, track.width);
+        ren.drawRoundedRect({track.x, track.y, fw, track.height}, tint.withAlpha(alpha), 5.f);
+        ren.drawCircle({track.x + fw, track.y + track.height * 0.5f}, 9.f, white, 20);
+    };
+    slider(ItemIndex::Brightness, i18n.tr("quicksettings.brightness_plain", "Brightness"), m_brightness,
+           nxui::Color(0.30f, 0.72f, 1.f, 1.f));
+    slider(ItemIndex::BgmVolume, i18n.tr("quicksettings.music_plain", "Music"), m_bgmVolume,
+           nxui::Color(0.70f, 0.50f, 0.98f, 1.f));
+    slider(ItemIndex::SfxVolume, i18n.tr("quicksettings.sfx_plain", "Sound effects"), m_sfxVolume,
+           nxui::Color(0.30f, 0.85f, 0.60f, 1.f));
+
+    // Switch rows.
+    auto toggle = [&](ItemIndex idx, const std::string& label, bool on) {
+        const nxui::Rect card = computeItemRect(idx);
+        ren.drawRoundedRect(card, cardBg, 14.f);
+        textMid(ellipsize(label, kLabel, card.width - 100.f), card.x + 16.f, card.y + card.height * 0.5f, white, kLabel);
+        const float pw = 50.f, ph = 26.f;
+        const nxui::Rect pill{card.right() - pw - 14.f, card.y + (card.height - ph) * 0.5f, pw, ph};
+        ren.drawRoundedRect(pill, on ? nxui::Color(0.25f, 0.82f, 0.48f, 0.95f * alpha)
+                                     : nxui::Color(1.f, 1.f, 1.f, 0.22f * alpha), ph * 0.5f);
+        ren.drawCircle({on ? pill.right() - ph * 0.5f : pill.x + ph * 0.5f, pill.y + ph * 0.5f}, ph * 0.38f, white, 20);
+    };
+    toggle(ItemIndex::Wifi, i18n.tr("quicksettings.wifi", "Wi-Fi"), m_wifiEnabled);
+    toggle(ItemIndex::AirplaneMode, i18n.tr("quicksettings.airplane_plain", "Airplane mode"), m_airplaneMode);
+    toggle(ItemIndex::Bluetooth, "Bluetooth", m_bluetoothEnabled);
+
+    // Performance (sys-clk): ‹ preset ›, clocks under it.
+    {
+        const nxui::Rect card = computeItemRect(ItemIndex::Performance);
+        ren.drawRoundedRect(card, cardBg, 14.f);
+        const std::string label = i18n.tr("quicksettings.performance", "Performance");
+        const std::string value = m_callbacks.perfLabel ? m_callbacks.perfLabel() : std::string("-");
+        const std::string detail = m_callbacks.perfDetail ? m_callbacks.perfDetail() : std::string();
+        textMid(label, card.x + 16.f, card.y + (detail.empty() ? card.height * 0.5f : 17.f), white, kLabel);
+        if (!detail.empty())
+            textMid(ellipsize(detail, kSmall, card.width * 0.5f), card.x + 16.f, card.y + 37.f, soft, kSmall);
+        const std::string v = "‹  " + value + "  ›";
+        const float vw = sf->measure(v).x * kLabel;
+        textMid(v, card.right() - 16.f - vw, card.y + card.height * 0.5f, white, kLabel);
+    }
+
+    // Power: four even tiles, icon over a short label.
+    auto powerTile = [&](PowerAction pa, const std::string& label, const nxui::Color& tint) {
+        const nxui::Rect b = computePowerButtonRect(pa);
+        const bool focused = m_selectedItem == ItemIndex::PowerActions && m_selectedPower == pa;
+        ren.drawRoundedRect(b, tint.withAlpha((focused ? 0.40f : 0.16f) * alpha), 14.f);
+        if (focused)
+            ren.drawRoundedRectOutline(b, tint.withAlpha(alpha), 14.f, 1.6f);
+        const float icy = b.y + 17.f;
+        const float icx = b.x + b.width * 0.5f;
+        if (pa == PowerAction::Sleep) {
+            drawMoonIcon(ren, {icx, icy}, white, 0.85f);
+        } else if (pa == PowerAction::Hekate) {
+            textMid("H", icx - sf->measure("H").x * 0.45f, icy, white, 0.9f);
+        } else if (m_iconFont) {
+            const std::string g = utf8Codepoint(pa == PowerAction::Reboot ? 0xE08F : 0xE0B8);
+            const nxui::Vec2 m = m_iconFont->measure(g);
+            ren.drawText(g, {icx - m.x * 0.32f, icy - m.y * 0.32f}, m_iconFont, white, 0.64f);
+        }
+        const float ls = fitScale(label, 0.62f, b.width - 10.f);
+        const float lw = sf->measure(label).x * ls;
+        textMid(label, icx - lw * 0.5f, b.bottom() - 13.f, focused ? white : soft, ls);
+    };
+    powerTile(PowerAction::Sleep, i18n.tr("quicksettings.sleep", "Sleep"), nxui::Color(0.25f, 0.55f, 0.95f, 1.f));
+    powerTile(PowerAction::Reboot, i18n.tr("quicksettings.reboot", "Restart"), nxui::Color(0.95f, 0.65f, 0.20f, 1.f));
+    powerTile(PowerAction::Shutdown, i18n.tr("quicksettings.power_off", "Turn off"), nxui::Color(0.95f, 0.30f, 0.35f, 1.f));
+    if (powerCount() > 3)
+        powerTile(PowerAction::Hekate, "Hekate", nxui::Color(0.55f, 0.40f, 0.95f, 1.f));
 }

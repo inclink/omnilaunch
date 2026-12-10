@@ -336,7 +336,22 @@ void Server::abandonIfStalled(float seconds) {
     m_status.error = "stalled";
     ++m_status.finishedSerial;
     m_sessionId.clear();
+    ++m_abortGen;
     DebugLog::log("[localsend] transfer abandoned after %.0f s without data", static_cast<double>(idle));
+}
+
+void Server::cancelTransfer() {
+    std::lock_guard<std::mutex> lk(m_mutex);
+    if (m_status.phase != Status::Phase::Receiving)
+        return;
+    for (auto& f : m_status.files)
+        if (!f.done) f.failed = true;
+    m_status.phase = Status::Phase::Finished;
+    m_status.error = "cancelled";
+    ++m_status.finishedSerial;
+    m_sessionId.clear();
+    ++m_abortGen;
+    DebugLog::log("[localsend] transfer cancelled on the console");
 }
 
 void Server::acknowledge() {
@@ -681,8 +696,9 @@ void Server::handleClient(int fd, std::uint32_t /*peerIp*/) {
         }
         std::vector<char> vbuf(256 * 1024);
         std::setvbuf(out, vbuf.data(), _IOFBF, vbuf.size());
+        const unsigned gen = m_abortGen.load();
         const bool ok = readBody(fd, pending, contentLength, chunked, [&](const char* d, std::size_t n) {
-            if (!m_running.load() || std::fwrite(d, 1, n, out) != n) return false;
+            if (!m_running.load() || m_abortGen.load() != gen || std::fwrite(d, 1, n, out) != n) return false;
             std::lock_guard<std::mutex> lk(m_mutex);
             if (index < m_status.files.size()) m_status.files[index].received += n;
             m_lastIo = std::chrono::steady_clock::now();
@@ -698,15 +714,25 @@ void Server::handleClient(int fd, std::uint32_t /*peerIp*/) {
         }
         if (!stored)
             std::filesystem::remove(part, ec);
+        bool aborted = false;
         {
             std::lock_guard<std::mutex> lk(m_mutex);
-            if (index < m_status.files.size()) {
+            // A transfer given up meanwhile (cancel, stall) is already
+            // finished: this late upload does not reopen it.
+            if (m_abortGen.load() != gen) {
+                // A file that finished in that same instant is complete: keep it.
+                if (stored && index < m_status.files.size()) {
+                    m_status.files[index].done = true;
+                    m_status.files[index].failed = false;
+                }
+                aborted = true;
+            } else if (index < m_status.files.size()) {
                 m_status.files[index].done = stored;
                 m_status.files[index].failed = !stored;
             }
             const bool allDone = std::all_of(m_status.files.begin(), m_status.files.end(),
                                              [](const IncomingFile& f) { return f.done || f.failed; });
-            if (allDone && m_status.phase == Status::Phase::Receiving) {
+            if (!aborted && allDone && m_status.phase == Status::Phase::Receiving) {
                 m_status.phase = Status::Phase::Finished;
                 ++m_status.finishedSerial;
                 m_sessionId.clear();

@@ -17,10 +17,46 @@
 #include <nxui/core/Renderer.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <ctime>
+#include <filesystem>
+#include <string>
 
 namespace cards {
 
-void CardsHomeActivity::openLibrary() {
+namespace {
+constexpr const char* kReturnStateFile = "sdmc:/config/OmniLaunch/return_view.txt";
+}
+
+void CardsHomeActivity::saveReturnState() {
+    std::error_code ec;
+    std::filesystem::remove(kReturnStateFile, ec);
+    if (!m_libraryOpen)
+        return;
+    if (FILE* f = std::fopen(kReturnStateFile, "w")) {
+        std::fprintf(f, "library %lld\n", static_cast<long long>(std::time(nullptr)));
+        std::fclose(f);
+    }
+}
+
+void CardsHomeActivity::loadReturnState() {
+    m_returnToLibrary = false;
+    FILE* f = std::fopen(kReturnStateFile, "r");
+    if (!f)
+        return;
+    char word[16] = {};
+    long long at = 0;
+    const int got = std::fscanf(f, "%15s %lld", word, &at);
+    std::fclose(f);
+    std::error_code ec;
+    std::filesystem::remove(kReturnStateFile, ec);
+    const long long now = static_cast<long long>(std::time(nullptr));
+    m_returnToLibrary = got == 2 && std::string(word) == "library" && at > 0 && now >= at && now - at < 12LL * 3600LL;
+    if (m_returnToLibrary)
+        DebugLog::log("[cards] returning to the game library");
+}
+
+void CardsHomeActivity::openLibrary(bool quiet) {
     if (m_libraryOpen)
         return;
     m_libraryOpen = true;
@@ -32,8 +68,11 @@ void CardsHomeActivity::openLibrary() {
     m_catalog.setPage(AppConfig::CardsPrefs::kGames, m_core.config());
     m_selected = 0;
     m_scroll = 0.f;
-    m_audio.playSfx(Sfx::ModalShow);
-    m_waitRelease = true; // the A that opened it must not launch the first game
+    if (!quiet)
+        m_audio.playSfx(Sfx::ModalShow);
+    else
+        m_libraryIn = m_time - 1.f; // already there: no fade-in
+    m_waitRelease = !quiet; // the A that opened it must not launch the first game
     DebugLog::log("[cards] library open (%d games)", m_catalog.count());
 }
 
@@ -66,6 +105,24 @@ void CardsHomeActivity::handleLibraryInput() {
     auto& in = app().input();
     using B = nxui::Button;
     const int n = m_catalog.count();
+    // + : the game's info and main actions; hold + : every option (as on the row).
+    if (m_plusPending) {
+        if (in.isHeld(B::Plus)) {
+            if (m_time - m_plusAt >= 0.45f) {
+                m_plusPending = false;
+                openCardOptions(true);
+            }
+            return;
+        }
+        m_plusPending = false;
+        openCardOptions(false);
+        return;
+    }
+    if (in.isDown(B::Plus) && n > 0) {
+        m_plusPending = true;
+        m_plusAt = m_time;
+        return;
+    }
     if (in.isDown(B::B)) {
         closeLibrary();
         return;
@@ -171,9 +228,11 @@ void CardsHomeActivity::drawLibrary(nxui::Renderer& ren) {
     const float gs = 1.0f;
     const std::string gy = ui::glyph::button(nxui::Button::Y);
     const std::string gb = ui::glyph::button(nxui::Button::B);
+    const std::string gp = ui::glyph::button(nxui::Button::Plus);
     const std::string back = tr.tr("hint.back", "Back");
-    const float total = (m_fontIcons.measure(gy).x + m_fontIcons.measure(gb).x) * gs + 8.f * 2.f +
-                        sf.measure(sortName).x + sf.measure(back).x + 34.f;
+    const std::string opts = tr.tr("hint.options", "Options");
+    const float total = (m_fontIcons.measure(gy).x + m_fontIcons.measure(gb).x + m_fontIcons.measure(gp).x) * gs +
+                        8.f * 3.f + sf.measure(sortName).x + sf.measure(back).x + sf.measure(opts).x + 34.f * 2.f;
     float hx = 1220.f - total;
     const float hy = 64.f;
     auto glyph = [&](const std::string& g) {
@@ -181,6 +240,9 @@ void CardsHomeActivity::drawLibrary(nxui::Renderer& ren) {
         ren.drawText(g, {hx, hy - m.y * gs * 0.5f}, &m_fontIcons, white, gs);
         hx += m.x * gs + 8.f;
     };
+    glyph(gp);
+    m_chrome.textMid(ren, sf, opts, hx, hy, dim);
+    hx += sf.measure(opts).x + 34.f;
     glyph(gy);
     m_chrome.textMid(ren, sf, sortName, hx, hy, dim);
     hx += sf.measure(sortName).x + 34.f;

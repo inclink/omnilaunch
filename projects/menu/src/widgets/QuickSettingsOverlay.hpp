@@ -27,6 +27,7 @@ public:
         ActivityLog,
         Bluetooth,   // extended mode only (Cards, C-UI-8)
         MiniPlayer,  // extended mode only
+        Performance, // extended mode only (sys-clk presets)
         PowerActions,
         Count
     };
@@ -61,6 +62,9 @@ public:
         std::function<void()>        onMusicToggle;
         std::function<void(int)>     onMusicSkip;  ///< -1 previous, +1 next
         std::function<void()>        onHekateRequested;
+        std::function<std::string()> perfLabel;    ///< current performance preset
+        std::function<std::string()> perfDetail;   ///< second line (clocks / "sys-clk not installed")
+        std::function<void(int)>     onPerfStep;   ///< -1 / +1
     };
 
     QuickSettingsOverlay();
@@ -105,6 +109,7 @@ private:
     /// Mini player buttons: 0 previous, 1 play/pause, 2 next (draw and touch).
     nxui::Rect miniButtonRect(int index) const;
 
+    void renderExtended(nxui::Renderer& ren, const nxui::Rect& panel, float alpha);
     nxui::Rect computePanelRect() const;
     nxui::Rect computeItemRect(ItemIndex item) const;
     nxui::Rect computePowerButtonRect(PowerAction action) const;

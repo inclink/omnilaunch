@@ -2,6 +2,7 @@
 #include "localsend/LocalSendServer.hpp"
 #include "usb/Mtp.hpp"
 #include "core/IconPack.hpp"
+#include "core/SysClk.hpp"
 #include "bluetooth/BluetoothManager.hpp"
 #include "cards/CardsLayout.hpp"
 #include "cards/CardsAchievements.hpp"
@@ -473,6 +474,11 @@ void CardsHomeActivity::samplePerfFrame() {
 
 bool CardsHomeActivity::onCreate() {
     DebugLog::log("[cards] activity create");
+    loadReturnState();
+    // A performance preset chosen before a restart is applied again (sys-clk
+    // forgets overrides when the console restarts).
+    if (m_core.config().clockPreset > 0)
+        sysclk::applyPreset(m_core.config().clockPreset);
     const bool isSwitch = m_core.frontendSwitchActivation();
     if (isSwitch) {
         // Reached by a live switch (D2): fade in, and wait for the buttons
@@ -675,6 +681,8 @@ bool CardsHomeActivity::onCreate() {
         // The extra presses of an unlock mash must not reach the Cards view
         // (L opened Discord on its own): wait until every button is released.
         m_waitRelease = true;
+        if (!m_resumeOnUnlock || m_homeUnlocking)
+            m_unlockEnterAt = m_time;
         m_audio.playSfx(Sfx::ConfirmPositive); // the unlock itself
         if (m_homeUnlocking)
             m_resumeOnUnlock = false;
@@ -1001,6 +1009,11 @@ void CardsHomeActivity::resolveThemeMusic() {
     }
 }
 
+float CardsHomeActivity::wantedMusicVolume() {
+    const auto& c = m_core.config();
+    return m_core.audioServices().queue == home::HomeAudio::Queue::Home ? c.musicVolume : c.playerVolume;
+}
+
 void CardsHomeActivity::finishAudioLoad() {
     // HomeAudio::startClassic queues the mixer/preset load on the pool; the
     // frontend applies volumes and starts music when it lands (as Classic).
@@ -1016,7 +1029,10 @@ void CardsHomeActivity::finishAudioLoad() {
     m_audio.setSfxVolume(config.cards.sounds ? config.sfxVolume : 0.f);
     m_audio.setShuffle(config.customBgmShuffle); // one setting for both frontends
     m_audio.setRepeat(config.bgmRepeat);
-    if (config.musicEnabled && !m_lock.isLocked() && !m_audio.isPaused())
+    // The player's song that was playing when a game opened carries on from
+    // where it was; the menu music only starts when there is none.
+    const bool restored = !m_lock.isLocked() && audio.restoreUserSession(config);
+    if (!restored && config.musicEnabled && !m_lock.isLocked() && !m_audio.isPaused())
         m_audio.play();
     m_audioStarted = true;
     // Shared with Classic: a later startClassic keeps the mixer and track
@@ -1182,6 +1198,23 @@ void CardsHomeActivity::onUpdate(float dt) {
             index = 0;
         m_selected = std::clamp(index, 0, std::max(0, m_catalog.count() - 1));
         m_scroll = static_cast<float>(m_selected);
+        // Back from a game that was opened from the library: the library
+        // again, on that game (not the HOME row).
+        if (previousId == 0 && m_returnToLibrary) {
+            m_returnToLibrary = false;
+            if (m_page != AppConfig::CardsPrefs::kGames) {
+                m_page = AppConfig::CardsPrefs::kGames;
+                m_catalog.setPage(m_page, m_core.config());
+            }
+            if (m_catalog.indexOf(pages::libraryId()) >= 0) {
+                openLibrary(true);
+                const int li = want != 0 ? m_catalog.indexOf(want) : -1;
+                m_selected = std::max(0, li);
+                m_scroll = static_cast<float>(m_selected);
+                const int row = m_selected / layout::kLibCols;
+                m_libraryScroll = static_cast<float>(std::max(0, row - (layout::kLibRowsVisible - 2)));
+            }
+        }
         m_leaveSession.valid = false;
         maybeShowTutorial();
     }
@@ -1246,11 +1279,11 @@ void CardsHomeActivity::onUpdate(float dt) {
             v = t > v ? v + (t - v) * 0.55f : std::max(t, v - dt * 1.2f);
         }
     }
-    if (m_audioStarted) {
+    if (m_audioStarted && !m_leaving && !m_launching) {
         // Two volumes (OmniLaunch-Mod): the menu music keeps its own, the
-        // player has another; whichever is playing gets its volume.
-        const auto& c = m_core.config();
-        const float want = m_core.audioServices().queue == home::HomeAudio::Queue::Home ? c.musicVolume : c.playerVolume;
+        // player has another; whichever is playing gets its volume. Not while
+        // the launch fade owns it (that fought the fade: the song got louder).
+        const float want = wantedMusicVolume();
         if (std::abs(m_audio.volume() - want) > 0.002f)
             m_audio.setVolume(want);
     }
@@ -1406,13 +1439,15 @@ void CardsHomeActivity::onUpdate(float dt) {
         m_fadeIn = std::max(0.f, m_fadeIn - dt / kSwitchFadeIn);
     if (m_leaving) {
         m_leaveT += dt / m_leaveDur;
-        const float vol = m_core.config().musicVolume * std::max(0.f, 1.f - m_leaveT);
+        const float vol = wantedMusicVolume() * std::max(0.f, 1.f - m_leaveT);
         m_audio.setVolume(vol);
         if (m_leaveT >= 1.f) {
             m_leaveT = 1.f;
             m_leaving = false;
             m_launching = true;
             m_launchElapsed = 0.f;
+            m_core.audioServices().saveUserSession();
+            saveReturnState();
 #ifdef SWITCHU_MENU
             if (!m_leaveHomebrewPath.empty()) {
                 const std::string hbPath = m_leaveHomebrewPath;
@@ -1422,7 +1457,7 @@ void CardsHomeActivity::onUpdate(float dt) {
                         return;
                     // Failed before the hand-off: the menu stays, say why.
                     m_launching = false;
-                    m_audio.setVolume(m_core.config().musicVolume);
+                    m_audio.setVolume(wantedMusicVolume());
                     showToast(nxui::I18n::instance().tr("launcher.launch_failed_title",
                                                         "Could not open the software"));
                 }, m_leaveTitleId);
@@ -1466,7 +1501,7 @@ void CardsHomeActivity::onUpdate(float dt) {
         if (m_launchElapsed > 5.f) {
             DebugLog::log("[cards] launch did not close the menu; input restored");
             m_launching = false;
-            m_audio.setVolume(m_core.config().musicVolume);
+            m_audio.setVolume(wantedMusicVolume());
         }
     }
     switchu::menu::frame_probe::mark("cards-launch");
@@ -2121,12 +2156,9 @@ void CardsHomeActivity::handleInput() {
         return;
     }
     // OmniLaunch-Mod: the HOME row is always "recent"; sorting lives in the
-    // Game library. Y opens the library from the Games page.
+    // Game library (Y there). On the row Y does nothing: the library opens
+    // from its own tile at the end of the row.
     if (in.isDown(B::LStick)) { openQuickSettings(); return; }
-    if (in.isDown(B::Y) && m_page == AppConfig::CardsPrefs::kGames && m_catalog.indexOf(pages::libraryId()) >= 0) {
-        openLibrary();
-        return;
-    }
     if (in.isDown(B::Plus)) {
         // Tap: the game's info and main actions. Hold: every option.
         m_plusPending = true;
@@ -3288,8 +3320,11 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
             CardsChrome::drawWave(ren, m_wave, AudioManager::kBands, static_cast<float>(m_core.config().waveHeight),
                                   waveColor());
     }
-    if (!m_libraryOpen)
+    if (!m_libraryOpen) {
+        m_chrome.hideBatteryFill = m_status.batteryPercent >= 0 && m_time - m_chargeAnimAt >= 0.f &&
+                                   m_time - m_chargeAnimAt <= 2.6f;
         m_chrome.drawTopBar(ren, m_status, static_cast<TopButton>(m_topIndex), m_topZone, m_time);
+    }
     auto& tr = nxui::I18n::instance();
     const std::string pageLabel = m_page == AppConfig::CardsPrefs::kGames ? tr.tr("cards.page_games", "Games")
         : m_page == AppConfig::CardsPrefs::kHomebrew ? tr.tr("cards.page_homebrew", "Homebrew")
@@ -3300,6 +3335,10 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     const bool zoomLeaving = m_leaving && m_core.config().cardsLaunchStyle == 1;
     // Page change (E1): the new row slides in from the side it came from.
     const float slide = (1.f - m_pageIn) * (1.f - m_pageIn) * 160.f * static_cast<float>(m_pageDir);
+    // After an unlock the row rises into place while the lock screen lifts
+    // away (OmniLaunch-Mod), instead of simply being there underneath.
+    const float unlockT = std::clamp((m_time - m_unlockEnterAt) / 0.7f, 0.f, 1.f);
+    const float unlockRise = (1.f - nxui::Easing::outCubic(unlockT)) * 70.f;
     for (int i = 0; i < m_catalog.count() && !m_libraryOpen; ++i) {
         if (i == m_selected)
             continue;
@@ -3309,6 +3348,8 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
         float chosen = 0.f;
         if (layout::cardRect(i, m_scroll, r, chosen)) {
             r.x += slide;
+            // Neighbours trail the focused card a little.
+            r.y += unlockRise * (1.f + 0.12f * std::min(4.f, std::abs(static_cast<float>(i - m_selected))));
             drawCard(ren, i, r, chosen);
         }
     }
@@ -3320,6 +3361,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
             float chosen = 0.f;
             if (layout::cardRect(m_selected, m_scroll, r, chosen)) {
                 r.x += slide;
+                r.y += unlockRise;
                 if (m_moving)
                     r.y += 10.f; // the carried card drops below the row (C-IN-5)
                 drawCard(ren, m_selected, r, chosen);
@@ -3502,94 +3544,85 @@ std::uint64_t CardsHomeActivity::lockArtId() const {
 }
 
 void CardsHomeActivity::drawChargeAnim(nxui::Renderer& ren) {
+    // OmniLaunch-Mod: the charger animation stays on the battery itself, like
+    // a phone: soft rings ripple out of it, the fill rises as liquid with a
+    // moving surface, the bolt pops and a small "Charging" tag drops under it.
     const float t = m_time - m_chargeAnimAt;
-    constexpr float kTotal = 2.9f;
-    if (t < 0.f || t > kTotal)
+    constexpr float kTotal = 2.6f;
+    if (t < 0.f || t > kTotal || m_status.batteryPercent < 0)
         return;
     const nxui::Color green{0.40f, 0.96f, 0.60f, 1.f};
-    const float W = 1280.f, H = 720.f;
+    const nxui::Rect body = m_chrome.batteryRect();
+    const nxui::Vec2 c{body.x + body.width * 0.5f, body.y + body.height * 0.5f};
+    const float out = std::min(1.f, (kTotal - t) / 0.45f);
 
-    // 1) Glow rising from the USB-C port (bottom centre).
-    const float grow = nxui::Easing::outCubic(std::min(1.f, t / 0.6f));
-    const float portA = t < 0.15f ? t / 0.15f : std::max(0.f, 1.f - (t - 0.15f) / 1.0f);
-    if (portA > 0.f)
-        for (int i = 0; i < 12; ++i) {
-            const float k = 1.f - static_cast<float>(i) / 12.f;
-            ren.drawCircle({W * 0.5f, H + 6.f}, (40.f + 260.f * grow) * k, green.withAlpha(0.045f * portA), 64);
-        }
+    // 1) Ripples: three rounded rings grow out of the battery and fade.
+    for (int k = 0; k < 3; ++k) {
+        const float rt = (t - 0.12f * static_cast<float>(k) - 0.05f) / 1.1f;
+        if (rt <= 0.f || rt >= 1.f)
+            continue;
+        const float e = nxui::Easing::outCubic(rt);
+        const float grow = 6.f + 30.f * e;
+        const nxui::Rect ring{body.x - grow, body.y - grow * 0.62f, body.width + grow * 2.f, body.height + grow * 1.24f};
+        ren.drawRoundedRectOutline(ring, green.withAlpha(0.55f * (1.f - rt)), ring.height * 0.5f, 2.f - rt);
+    }
+    // Soft glow behind the battery while it fills.
+    const float glow = std::min(1.f, t / 0.25f) * out;
+    for (int i = 0; i < 4; ++i)
+        ren.drawRoundedRect({body.x - 6.f - i * 4.f, body.y - 4.f - i * 3.f, body.width + 12.f + i * 8.f,
+                             body.height + 8.f + i * 6.f},
+                            green.withAlpha(0.05f * glow), 14.f + i * 3.f);
 
-    // 2) Two lights leave the port and run round the frame, meeting at the top.
-    const float half = W * 0.5f + H + W * 0.5f; // bottom half + side + top half
-    const float run = nxui::Easing::inOutCubic(std::clamp((t - 0.1f) / 1.2f, 0.f, 1.f));
-    const float head = run * half;
-    const float trailFade = t < 1.3f ? 1.f : std::max(0.f, 1.f - (t - 1.3f) / 0.5f);
-    auto at = [&](float d) -> nxui::Vec2 { // left-hand path from the port
-        if (d < W * 0.5f) return {W * 0.5f - d, H - 3.f};
-        d -= W * 0.5f;
-        if (d < H) return {3.f, H - d};
-        d -= H;
-        return {d, 3.f};
-    };
-    constexpr float kTrail = 560.f;
-    if (trailFade > 0.f && head > 0.f) {
-        for (float d = std::max(0.f, head - kTrail); d <= head; d += 6.f) {
-            const float k = 1.f - (head - d) / kTrail;
-            const float a = k * k * trailFade;
-            for (int side = 0; side < 2; ++side) {
-                nxui::Vec2 p = at(d);
-                if (side) p.x = W - p.x;
-                ren.drawRect({p.x - 9.f, p.y - 9.f, 18.f, 18.f}, green.withAlpha(0.10f * a));
-                ren.drawRect({p.x - 3.5f, p.y - 3.5f, 7.f, 7.f}, green.withAlpha(0.85f * a));
-            }
-        }
-        for (int side = 0; side < 2; ++side) { // bright heads
-            nxui::Vec2 p = at(head);
-            if (side) p.x = W - p.x;
-            ren.drawCircle(p, 9.f, nxui::Color(1.f, 1.f, 1.f, 0.9f * trailFade), 24);
-            ren.drawCircle(p, 20.f, green.withAlpha(0.25f * trailFade), 24);
-        }
+    // 2) Liquid fill: rises to the level, its edge waves; settles at the end.
+    const float lvl = std::clamp(m_status.batteryPercent / 100.f, 0.f, 1.f);
+    const float rise = nxui::Easing::outCubic(std::clamp((t - 0.1f) / 1.3f, 0.f, 1.f));
+    const float calm = 1.f - std::clamp((t - 1.6f) / 0.8f, 0.f, 1.f); // wave dies down
+    const float fillW = body.width * lvl * rise;
+    ren.pushClipRect(body);
+    for (float yy = body.y; yy < body.bottom(); yy += 1.5f) {
+        const float wave = (2.6f * std::sin(m_time * 9.f + yy * 0.42f) + 1.4f * std::sin(m_time * 5.3f - yy * 0.21f)) * calm;
+        const float w = std::clamp(fillW + wave * (fillW > 4.f ? 1.f : 0.f), 0.f, body.width);
+        if (w > 0.f)
+            ren.drawRect({body.x, yy, w, 1.6f}, green);
+    }
+    // A light sheen sweeps across once.
+    const float sweep = std::clamp((t - 0.5f) / 0.9f, 0.f, 1.f);
+    if (sweep > 0.f && sweep < 1.f) {
+        const float sx = body.x - 16.f + (body.width + 32.f) * sweep;
+        ren.drawRect({sx - 6.f, body.y, 12.f, body.height}, nxui::Color(1.f, 1.f, 1.f, 0.35f * std::sin(sweep * 3.14159f)));
+    }
+    ren.popClipRect();
+    {
+        auto& pf = m_chrome.pillFont();
+        const std::string pct = std::to_string(m_status.batteryPercent);
+        const float ts = 0.86f;
+        const nxui::Vec2 sz = pf.measure(pct);
+        ren.drawText(pct, {body.x + (body.width - sz.x * ts) * 0.5f, c.y - sz.y * ts * 0.5f}, &pf,
+                     nxui::Color(0.06f, 0.07f, 0.10f, 0.92f), ts);
     }
 
-    // 3) Once they meet, the whole frame glows softly and fades.
-    if (t > 1.2f) {
-        const float a = std::max(0.f, 1.f - (t - 1.2f) / 1.3f) * std::min(1.f, (t - 1.2f) / 0.15f);
-        for (int i = 0; i < 6; ++i) {
-            const float th = 4.f + i * 7.f;
-            const float ai = 0.16f * a * (1.f - i / 6.f);
-            ren.drawRect({0.f, 0.f, W, th}, green.withAlpha(ai));
-            ren.drawRect({0.f, H - th, W, th}, green.withAlpha(ai));
-            ren.drawRect({0.f, th, th, H - th * 2.f}, green.withAlpha(ai));
-            ren.drawRect({W - th, th, th, H - th * 2.f}, green.withAlpha(ai));
-        }
+    // 3) Bolt pop (left of the battery, where the static bolt sits).
+    const float pop = std::clamp(t / 0.35f, 0.f, 1.f);
+    const float ps = 1.f + 0.6f * std::sin(pop * 3.14159f);
+    if (pop < 1.f) {
+        const float bx = body.x - 9.f, by = c.y;
+        ren.drawCircle({bx, by}, 11.f * ps, green.withAlpha(0.25f * (1.f - pop)), 24);
     }
 
-    // 4) Battery pill above the port.
-    const float pillA = std::min(1.f, std::max(0.f, (t - 0.25f) / 0.3f)) * std::min(1.f, (kTotal - t) / 0.5f);
-    if (pillA > 0.f && m_status.batteryPercent >= 0) {
-        auto& f = m_chrome.labelFont();
-        const std::string pct = std::to_string(m_status.batteryPercent) + "%";
-        const float tw = f.measure(pct).x;
-        const float pw = 46.f + 12.f + 40.f + 14.f + tw + 22.f;
-        const float rise = (1.f - nxui::Easing::outCubic(std::min(1.f, std::max(0.f, (t - 0.25f) / 0.4f)))) * 16.f;
-        const nxui::Rect pill{W * 0.5f - pw * 0.5f, H - 108.f + rise, pw, 52.f};
-        ren.drawRoundedRect(pill, nxui::Color(0.05f, 0.07f, 0.10f, 0.78f * pillA), 26.f);
-        ren.drawRoundedRectOutline(pill, green.withAlpha(0.45f * pillA), 26.f, 1.5f);
-        // Bolt.
-        const float bx = pill.x + 30.f, by = pill.y + 26.f;
-        ren.drawTriangle({bx + 4.f, by - 13.f}, {bx - 7.f, by + 3.f}, {bx + 1.f, by + 2.f}, green.withAlpha(pillA));
-        ren.drawTriangle({bx - 1.f, by - 2.f}, {bx + 7.f, by - 3.f}, {bx - 4.f, by + 13.f}, green.withAlpha(pillA));
-        // Battery filling up to the level.
-        const nxui::Rect body{pill.x + 58.f, by - 10.f, 40.f, 20.f};
-        const float lvl = std::clamp(m_status.batteryPercent / 100.f, 0.f, 1.f) *
-                          nxui::Easing::outCubic(std::min(1.f, std::max(0.f, (t - 0.35f) / 0.9f)));
-        ren.drawRoundedRect(body, nxui::Color(1.f, 1.f, 1.f, 0.25f * pillA), 5.f);
-        if (lvl > 0.f) {
-            ren.pushClipRect({body.x, body.y, body.width * lvl, body.height});
-            ren.drawRoundedRect(body, green.withAlpha(pillA), 5.f);
-            ren.popClipRect();
-        }
-        ren.drawRoundedRect({body.right() + 1.5f, by - 4.f, 3.f, 8.f}, nxui::Color(1.f, 1.f, 1.f, 0.4f * pillA), 1.5f);
-        m_chrome.textMid(ren, f, pct, body.right() + 14.f, by, CardsChrome::kWhite.withAlpha(pillA));
+    // 4) "Charging 82%" tag under the battery.
+    const float tagIn = nxui::Easing::outCubic(std::clamp((t - 0.25f) / 0.4f, 0.f, 1.f)) * out;
+    if (tagIn > 0.f) {
+        auto& sf = m_chrome.smallFont();
+        const std::string label = nxui::I18n::instance().tr("cards.charging", "Charging") + "  " +
+                                  std::to_string(m_status.batteryPercent) + "%";
+        const float tw = sf.measure(label).x;
+        const float pw = tw + 30.f;
+        float px = c.x - pw * 0.5f;
+        px = std::min(px, 1268.f - pw);
+        const nxui::Rect pill{px, body.bottom() + 10.f - 8.f * (1.f - tagIn), pw, 30.f};
+        ren.drawRoundedRect(pill, nxui::Color(0.05f, 0.07f, 0.10f, 0.82f * tagIn), 15.f);
+        ren.drawRoundedRectOutline(pill, green.withAlpha(0.5f * tagIn), 15.f, 1.5f);
+        m_chrome.textMid(ren, sf, label, pill.x + 15.f, pill.y + 15.f, green.withAlpha(tagIn));
     }
 }
 

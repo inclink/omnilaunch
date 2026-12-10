@@ -26,6 +26,7 @@ constexpr const char* kOmniLaunchReleaseUrl =
     "https://api.github.com/repos/ncarvalho99/omnilaunch/releases/latest";
 constexpr const char* kOmniLauncherReleaseUrl =
     "https://api.github.com/repos/ncarvalho99/omnilauncher/releases/latest";
+constexpr bool kReleaseChecksEnabled = false; // OmniLaunch-Mod: unlinked from upstream releases
 constexpr const char* kWorkRoot = "sdmc:/config/OmniLaunch/update";
 constexpr const char* kArchivePath = "sdmc:/config/OmniLaunch/update/OmniLaunch-update.zip";
 constexpr const char* kArchivePartPath = "sdmc:/config/OmniLaunch/update/OmniLaunch-update.zip.part";
@@ -501,6 +502,17 @@ void installFiles(const std::vector<std::string>& files,
 } // namespace
 
 ReleaseInfo ReleaseUpdater::checkLatest() {
+    // OmniLaunch-Mod: this modified build is not tied to the original
+    // project's releases (an update from there would replace the mod). The
+    // check reports "up to date" without going online until the mod's own
+    // repository is wired in here.
+    if (!kReleaseChecksEnabled) {
+        ReleaseInfo none;
+        none.version = kCurrentVersion;
+        none.name = kCurrentVersion;
+        switchu::FileLog::log("[updater] release checks are off in this build");
+        return none;
+    }
     std::lock_guard<std::mutex> lock(g_networkMutex);
     std::string response;
     bool foundRelease = false;

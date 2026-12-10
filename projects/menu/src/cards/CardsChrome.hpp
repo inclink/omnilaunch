@@ -66,6 +66,9 @@ public:
     void drawTopBar(nxui::Renderer& r, const StatusSnapshot& status, TopButton focused, bool topZone, float time);
     /// Pill hit areas from the last drawTopBar (empty when not drawn), for touch.
     const nxui::Rect& userHit() const { return m_userHit; }
+    const nxui::Rect& batteryRect() const { return m_batteryRect; }
+    // While the charger animation plays it draws the battery's fill itself.
+    bool hideBatteryFill = false;
     const nxui::Rect& musicHit() const { return m_musicHit; }
     const nxui::Rect& playersHit() const { return m_playersHit; }
     void glassCircle(nxui::Renderer& r, float cx, float cy, float d, bool focused, const char* icon,
@@ -105,6 +108,7 @@ private:
     nxui::Renderer* m_ren = nullptr;
     std::string m_iconRoot;
     nxui::Rect m_userHit;
+    nxui::Rect m_batteryRect{1080.f, 26.f, 56.f, 27.f};
     nxui::Rect m_musicHit;
     float m_islandW[3]{};
     float m_islandTime = 0.f;

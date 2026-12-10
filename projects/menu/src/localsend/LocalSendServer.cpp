@@ -281,14 +281,16 @@ bool Server::start(const std::string& alias) {
 void Server::stop() {
     const bool wasRunning = m_running.exchange(false);
     m_decided.notify_all();
-    if (m_listenFd >= 0) { ::shutdown(m_listenFd, SHUT_RDWR); ::close(m_listenFd); m_listenFd = -1; }
-    if (m_udpFd >= 0) { ::shutdown(m_udpFd, SHUT_RDWR); ::close(m_udpFd); m_udpFd = -1; }
-    if (m_tcp.joinable()) m_tcp.join();
-    if (m_udp.joinable()) m_udp.join();
+    // Unblock connection threads first (they are joined by the accept loop).
     {
         std::lock_guard<std::mutex> lk(g_fdMutex);
         for (int fd : g_clientFds) ::shutdown(fd, SHUT_RDWR);
     }
+    if (m_tcp.joinable()) m_tcp.join();
+    if (m_udp.joinable()) m_udp.join();
+    reapClients(true);
+    if (m_listenFd >= 0) { ::close(m_listenFd); m_listenFd = -1; }
+    if (m_udpFd >= 0) { ::close(m_udpFd); m_udpFd = -1; }
     // Client threads hold `this`: wait for every one of them to end.
     for (int i = 0; i < 400 && m_activeClients.load() > 0; ++i) {
         m_decided.notify_all();
@@ -363,20 +365,33 @@ void Server::udpLoop() {
         const ssize_t n = ::recvfrom(m_udpFd, buf, sizeof(buf) - 1, 0, reinterpret_cast<sockaddr*>(&from), &fl);
         if (n <= 0)
             continue;
-        const auto j = nlohmann::json::parse(std::string(buf, static_cast<std::size_t>(n)), nullptr, false);
-        if (!j.is_object() || j.value("fingerprint", std::string()) == m_fingerprint)
-            continue;
-        // Someone looking for devices: answer so we show up in their list.
-        if (j.value("announce", j.value("announcement", false)))
-            sendAnnounce(m_udpFd, false);
+        try {
+            const auto j = nlohmann::json::parse(std::string(buf, static_cast<std::size_t>(n)), nullptr, false);
+            if (!j.is_object())
+                continue;
+            const auto fp = j.find("fingerprint");
+            if (fp != j.end() && fp->is_string() && fp->get<std::string>() == m_fingerprint)
+                continue;
+            // Someone looking for devices: answer so we show up in their list.
+            bool asks = false;
+            for (const char* key : {"announce", "announcement"}) {
+                const auto it = j.find(key);
+                if (it != j.end() && it->is_boolean() && it->get<bool>()) asks = true;
+            }
+            if (asks)
+                sendAnnounce(m_udpFd, false);
+        } catch (...) {
+        }
     }
 }
 
 void Server::tcpLoop() {
     while (m_running.load()) {
         pollfd p{m_listenFd, POLLIN, 0};
-        if (::poll(&p, 1, 400) <= 0 || !(p.revents & POLLIN))
+        if (::poll(&p, 1, 400) <= 0 || !(p.revents & POLLIN)) {
+            reapClients(false);
             continue;
+        }
         sockaddr_in peer{};
         socklen_t pl = sizeof(peer);
         const int fd = ::accept(m_listenFd, reinterpret_cast<sockaddr*>(&peer), &pl);
@@ -393,16 +408,21 @@ void Server::tcpLoop() {
             g_clientFds.insert(fd);
         }
         const std::uint32_t peerIp = peer.sin_addr.s_addr;
+        auto finished = std::make_shared<std::atomic<bool>>(false);
         try {
-            std::thread([this, fd, peerIp] {
-                handleClient(fd, peerIp);
+            std::thread th([this, fd, peerIp, finished] {
+                // An exception escaping a thread would end the whole menu.
+                try { handleClient(fd, peerIp); } catch (...) { DebugLog::log("[localsend] request failed"); }
                 {
                     std::lock_guard<std::mutex> lk(g_fdMutex);
                     g_clientFds.erase(fd);
                 }
                 ::close(fd);
                 --m_activeClients;
-            }).detach();
+                finished->store(true);
+            });
+            std::lock_guard<std::mutex> lk(m_clientsMutex);
+            m_clients.push_back({std::move(th), finished});
         } catch (...) {
             {
                 std::lock_guard<std::mutex> lk(g_fdMutex);
@@ -411,7 +431,27 @@ void Server::tcpLoop() {
             ::close(fd);
             --m_activeClients;
         }
+        reapClients(false);
     }
+    reapClients(true);
+}
+
+void Server::reapClients(bool all) {
+    std::vector<Client> done;
+    {
+        std::lock_guard<std::mutex> lk(m_clientsMutex);
+        for (auto it = m_clients.begin(); it != m_clients.end();) {
+            if (all || it->finished->load()) {
+                done.push_back(std::move(*it));
+                it = m_clients.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    for (auto& c : done)
+        if (c.thread.joinable())
+            c.thread.join();
 }
 
 void Server::handleClient(int fd, std::uint32_t /*peerIp*/) {

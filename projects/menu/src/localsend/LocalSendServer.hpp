@@ -13,6 +13,7 @@
 // and is stopped (and joined) by stop() or the destructor.
 
 #include <atomic>
+#include <memory>
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
@@ -71,7 +72,14 @@ private:
 
     std::atomic<bool> m_running{false};
     std::thread m_udp, m_tcp;
-    std::vector<std::thread> m_clients;
+    // Connection threads. libnx cannot detach threads, so each one is kept
+    // with a "finished" flag and joined (reaped) by the accept loop / stop().
+    struct Client {
+        std::thread thread;
+        std::shared_ptr<std::atomic<bool>> finished;
+    };
+    std::vector<Client> m_clients;
+    void reapClients(bool all);
     std::mutex m_clientsMutex;
     std::atomic<int> m_activeClients{0};
     int m_listenFd = -1;

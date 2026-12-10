@@ -27,6 +27,8 @@ struct StatusSnapshot {
     std::string freeSpace;    // "13.3 GB", empty = hidden
     const nxui::Texture* avatar = nullptr;
     bool musicPlaying = false;
+    std::string localSong;    // the owner's song playing (mini player), empty = none
+    bool localPaused = false;
 };
 
 enum class TopButton { Menu, Sort, User, Bell, Music, Power, Settings, Count };
@@ -59,6 +61,7 @@ public:
     void drawTopBar(nxui::Renderer& r, const StatusSnapshot& status, TopButton focused, bool topZone, float time);
     /// Pill hit areas from the last drawTopBar (empty when not drawn), for touch.
     const nxui::Rect& userHit() const { return m_userHit; }
+    const nxui::Rect& musicHit() const { return m_musicHit; }
     const nxui::Rect& playersHit() const { return m_playersHit; }
     void glassCircle(nxui::Renderer& r, float cx, float cy, float d, bool focused, const char* icon,
                      float iconSize, float time);
@@ -97,6 +100,7 @@ private:
     nxui::Renderer* m_ren = nullptr;
     std::string m_iconRoot;
     nxui::Rect m_userHit;
+    nxui::Rect m_musicHit;
     nxui::Rect m_playersHit;
 };
 

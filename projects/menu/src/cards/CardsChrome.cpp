@@ -274,6 +274,31 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
     const float bolt = st.charging ? 14.f : 0.f;
     const float width = face + 12.f + wClock + gap + bolt + bw + 4.f;
     float x = kPillRight - width;
+    // Mini player (OmniLaunch-Mod), where the "..." and Sort icons were: only
+    // while the owner's own song plays. A opens the Music player.
+    m_musicHit = nxui::Rect();
+    if (!st.localSong.empty()) {
+        const float mw = 270.f, mh = 40.f;
+        const nxui::Rect mp{x - 22.f - mw, y - mh * 0.5f, mw, mh};
+        m_musicHit = mp;
+        const bool focus = on(TopButton::Music);
+        r.drawRoundedRect(mp, {1.f, 1.f, 1.f, focus ? 0.24f : 0.12f}, mh * 0.5f);
+        if (focus)
+            r.drawRoundedRectOutline(mp.expanded(3.f), accent(pulse), mh * 0.5f + 3.f, 2.5f);
+        // Equalizer bars (still when paused).
+        for (int i = 0; i < 3; ++i) {
+            const float hgt = st.localPaused ? 5.f
+                : 4.f + 9.f * (0.5f + 0.5f * std::sin(time * (5.f + i * 1.7f) + i));
+            r.drawRoundedRect({mp.x + 16.f + i * 6.f, y + 7.f - hgt, 4.f, hgt}, kGreen, 2.f);
+        }
+        const float tx = mp.x + 44.f;
+        const float ts = 0.8f;
+        const std::string title = fit(m_pill, st.localSong, (mp.width - 60.f) / ts);
+        const nxui::Vec2 tsz = m_pill.measure(title);
+        r.pushClipRect({tx, mp.y, mp.width - 56.f, mp.height});
+        r.drawText(title, {tx, y - tsz.y * ts * 0.5f}, &m_pill, kWhite.withAlpha(0.92f), ts);
+        r.popClipRect();
+    }
     const nxui::Rect faceRect{x, y - face * 0.5f, face, face};
     m_userHit = faceRect.expanded(8.f);
     m_playersHit = nxui::Rect();

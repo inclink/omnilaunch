@@ -618,7 +618,10 @@ bool CardsHomeActivity::onCreate() {
         m_topZone = false;
         m_panelZone = false;
         // Settings > Lock screen > Music on the lock screen (HomeNX lockMusic).
-        if (!m_core.config().cards.lockMusic)
+        // OmniLaunch-Mod: the owner's own songs keep playing on the lock
+        // screen (its music widget shows them); only the menu music pauses.
+        if (!m_core.config().cards.lockMusic &&
+            m_core.audioServices().queue == home::HomeAudio::Queue::Home)
             m_audio.suspendForLifecycle();
     });
     m_lock.onReleased([this]() {
@@ -1166,6 +1169,11 @@ void CardsHomeActivity::onUpdate(float dt) {
     finishAudioLoad();
     m_core.audioServices().update(m_core.config(), {});
     m_status.musicPlaying = m_audio.isPlaying() && !m_audio.isPaused();
+    {
+        const bool local = m_core.audioServices().queue != home::HomeAudio::Queue::Home && m_audio.isPlaying();
+        m_status.localSong = local ? m_audio.currentTrackTitle() : std::string();
+        m_status.localPaused = local && m_audio.isPaused();
+    }
     switchu::menu::frame_probe::mark("cards-audio");
     pollPlaytime();
     switchu::menu::frame_probe::mark("cards-profile-playtime");
@@ -1672,6 +1680,11 @@ void CardsHomeActivity::updateStatus(float dt) {
     }
     m_status.avatar = m_avatar.get();
     m_status.musicPlaying = m_audio.isPlaying() && !m_audio.isPaused();
+    {
+        const bool local = m_core.audioServices().queue != home::HomeAudio::Queue::Home && m_audio.isPlaying();
+        m_status.localSong = local ? m_audio.currentTrackTitle() : std::string();
+        m_status.localPaused = local && m_audio.isPaused();
+    }
 }
 
 void CardsHomeActivity::loadAvatar() {
@@ -1938,6 +1951,7 @@ bool CardsHomeActivity::handleTouchInput() {
     c.panelButtonEnabled = (m_core.config().cards.panelButtonEnabled && m_core.config().cards.panelTitleId != 0);
     c.interactive = m_pageIn >= 1.f;
     c.userHit = m_chrome.userHit();
+    c.musicHit = m_chrome.musicHit();
     c.playersHit = m_chrome.playersHit();
     const touch::Result r = m_touch.update(p, c);
     switch (r.act) {
@@ -2008,9 +2022,11 @@ void CardsHomeActivity::handleInput() {
         const bool l = in.isDown(B::DLeft) || (in.isDown(B::LStickL) || in.isDown(B::RStickL));
         const bool r = in.isDown(B::DRight) || (in.isDown(B::LStickR) || in.isDown(B::RStickR));
         // Only User, Power and Settings are shown (OmniLaunch-Mod).
-        auto hidden = [](int i) {
+        const bool miniPlayer = !m_status.localSong.empty();
+        auto hidden = [miniPlayer](int i) {
             const auto b = static_cast<TopButton>(i);
-            return b == TopButton::Menu || b == TopButton::Sort || b == TopButton::Bell || b == TopButton::Music;
+            return b == TopButton::Menu || b == TopButton::Sort || b == TopButton::Bell ||
+                   (b == TopButton::Music && !miniPlayer);
         };
         if (hidden(m_topIndex))
             m_topIndex = static_cast<int>(TopButton::User);

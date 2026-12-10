@@ -294,9 +294,23 @@ void LockScreen::updateClock(float dt) {
         std::snprintf(buf, sizeof(buf), "%02d:%02d", tm->tm_hour, tm->tm_min);
     }
     m_timeStr = buf;
-    std::snprintf(buf, sizeof(buf), "%02d/%02d/%04d",
-                  tm->tm_mday, tm->tm_mon + 1, tm->tm_year + 1900);
-    m_dateStr = buf;
+    // Written out, iOS style (OmniLaunch-Mod): "miércoles, 9 de diciembre".
+    static const char* kDays[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+    static const char* kMonths[] = {"January", "February", "March", "April", "May", "June", "July",
+                                    "August", "September", "October", "November", "December"};
+    auto& i18n = nxui::I18n::instance();
+    const int wd = std::clamp(tm->tm_wday, 0, 6), mo = std::clamp(tm->tm_mon, 0, 11);
+    const std::string day = i18n.tr("lock_screen.day" + std::to_string(wd), kDays[wd]);
+    const std::string month = i18n.tr("lock_screen.month" + std::to_string(mo), kMonths[mo]);
+    std::string fmt = i18n.tr("lock_screen.date_format", "{weekday}, {month} {day}");
+    auto put = [&fmt](const std::string& key, const std::string& value) {
+        const auto at = fmt.find(key);
+        if (at != std::string::npos) fmt.replace(at, key.size(), value);
+    };
+    put("{weekday}", day);
+    put("{month}", month);
+    put("{day}", std::to_string(tm->tm_mday));
+    m_dateStr = fmt;
 }
 
 void LockScreen::update(float dt, nxui::Input& input, bool sleepSuppressed) {
@@ -428,60 +442,15 @@ void LockScreen::render(nxui::Renderer& ren) {
     // Everything rises into place; on the way out it simply fades.
     const float rise = (1.f - ease) * 14.f;
 
-    if (m_backdrop) {
-        // PS5-style lock (OmniLaunch-Mod): the game's art, dimmed, with the
-        // clock large on the left and a "now playing" card under it.
-        ren.drawRect({0.f, 0.f, w, h}, nxui::Color(0.02f, 0.03f, 0.06f, ease));
-        m_backdrop(ren, ease);
-        ren.drawRect({0.f, 0.f, w, h}, nxui::Color(0.f, 0.f, 0.f, 0.42f * ease));
-        ren.drawGradientRect({0.f, h * 0.35f, w, h * 0.65f}, nxui::Color(0.02f, 0.03f, 0.06f, 0.f),
-                             nxui::Color(0.02f, 0.03f, 0.06f, 0.85f * ease));
-        const Info info = m_info ? m_info() : Info{};
-        const nxui::Color white{1.f, 1.f, 1.f, ease};
-        const nxui::Color soft{1.f, 1.f, 1.f, 0.72f * ease};
-        if (m_captionFont && info.batteryPercent >= 0) {
-            const std::string bat = (info.charging ? "+ " : "") + std::to_string(info.batteryPercent) + "%";
-            const nxui::Vec2 sz = m_captionFont->measure(bat);
-            const float bx = w - 60.f - 34.f + drift, by = 44.f;
-            // Battery outline with its fill level.
-            const nxui::Rect body{bx, by, 30.f, 15.f};
-            ren.drawRoundedRectOutline(body, soft, 3.f, 1.5f);
-            ren.drawRect({body.right() + 1.f, by + 4.f, 3.f, 7.f}, soft);
-            const float lvl = std::clamp(info.batteryPercent / 100.f, 0.f, 1.f);
-            const nxui::Color fill = info.batteryPercent <= 15 ? nxui::Color(1.f, 0.35f, 0.3f, ease)
-                                   : info.charging ? nxui::Color(0.35f, 0.9f, 0.5f, ease) : white;
-            ren.drawRoundedRect({bx + 3.f, by + 3.f, 24.f * lvl, 9.f}, fill, 1.5f);
-            ren.drawText(bat, {bx - sz.x - 12.f, by + 7.5f - sz.y * 0.5f}, m_captionFont, white, 1.f);
-        }
-        float y = h * 0.30f + rise + drift * 0.4f;
-        const float x = 80.f + drift;
-        if (m_clockFont && !m_timeStr.empty()) {
-            const nxui::Vec2 timeSz = m_clockFont->measure(m_timeStr);
-            ren.drawText(m_timeStr, {x, y}, m_clockFont, white, 1.f);
-            y += timeSz.y + 6.f;
-        }
-        if (m_captionFont && !m_dateStr.empty()) {
-            ren.drawText(m_dateStr, {x + 6.f, y}, m_captionFont, soft, 1.25f);
-            y += m_captionFont->measure(m_dateStr).y * 1.25f + 34.f;
-        }
-        if (m_captionFont && !info.playingTitle.empty()) {
-            const std::string head = i18n.tr("cards.now_playing", "Now playing");
-            const nxui::Vec2 hs = m_captionFont->measure(head);
-            const nxui::Vec2 ts = m_captionFont->measure(info.playingTitle);
-            const float cardW = std::min(620.f, std::max(hs.x, ts.x * 1.2f) + 56.f);
-            const nxui::Rect card{x, y, cardW, 78.f};
-            ren.drawRoundedRect(card, nxui::Color(1.f, 1.f, 1.f, 0.12f * ease), 16.f);
-            ren.drawRoundedRect({card.x, card.y, 5.f, card.height}, nxui::Color(0.35f, 0.9f, 0.5f, ease), 2.5f);
-            ren.drawText(head, {card.x + 26.f, card.y + 14.f}, m_captionFont,
-                         nxui::Color(0.45f, 0.95f, 0.6f, ease), 0.9f);
-            ren.drawText(info.playingTitle, {card.x + 26.f, card.y + 38.f}, m_captionFont, white, 1.2f);
-        }
-    } else
+    if (m_backdrop && m_pwLength == 0 && m_setupStage == 0) {
+        renderPs5(ren, w, h, ease, drift);
+        return;
+    }
     // The scrim is the theme's own background rather than flat black, so a
     // light theme locks to a pale screen instead of a hole.
     ren.drawRect({0.f, 0.f, w, h}, m_theme->background.withAlpha(0.93f * ease));
 
-    if (!m_backdrop && m_clockFont && !m_timeStr.empty()) {
+    if (m_clockFont && !m_timeStr.empty()) {
         // Left-anchored rather than centred. The clock is the one thing worth
         // reading here, and against the left margin it sits where the menu's own
         // headings sit instead of turning the screen into a poster.
@@ -522,9 +491,7 @@ void LockScreen::render(nxui::Renderer& ren) {
         const float grow = newest ? nxui::Easing::outCubic(pop) * 3.f : 0.f;
         const nxui::Rect r{beadX0 + i * (beadW + beadGap) - grow, beadY - grow * 0.5f,
                            beadW + grow * 2.f, beadH + grow};
-        if (m_backdrop) {
-            ren.drawRoundedRect(r, nxui::Color(1.f, 1.f, 1.f, (filled ? 0.95f : 0.25f) * ease), r.height * 0.5f);
-        } else if (filled) {
+        if (filled) {
             ren.drawRoundedRect(r, m_theme->textPrimary.withAlpha(ease), r.height * 0.5f);
         } else {
             ren.drawRoundedRect(r, m_theme->panelBase.withAlpha(0.5f * ease), r.height * 0.5f);
@@ -551,8 +518,7 @@ void LockScreen::render(nxui::Renderer& ren) {
                            "Enter your password with the D-pad. Forgot it? Press HOME");
         const nxui::Vec2 sz = m_captionFont->measure(hint);
         ren.drawText(hint, {(w - sz.x) * 0.5f + drift, beadY - sz.y - 22.f},
-                     m_captionFont, m_backdrop ? nxui::Color(1.f, 1.f, 1.f, 0.8f * ease)
-                                               : m_theme->textSecondary.withAlpha(0.8f * ease), 1.f);
+                     m_captionFont, m_theme->textSecondary.withAlpha(0.8f * ease), 1.f);
 
         // Visual progress bar while holding the recovery combo
         if (m_recoveryHeld > 0.f) {
@@ -562,5 +528,107 @@ void LockScreen::render(nxui::Renderer& ren) {
             ren.drawRoundedRect(bgR, {0.2f, 0.2f, 0.25f, 0.6f * ease}, 3.f);
             ren.drawRoundedRect({bgR.x, bgR.y, barW * progress, barH}, {0.36f, 0.68f, 1.f, 0.95f * ease}, 3.f);
         }
+    }
+}
+
+// PS5-style lock (OmniLaunch-Mod): the focused game's art behind a light scrim,
+// a large rounded clock and the date in the top left over a soft dark halo,
+// battery top right, a "now playing" card, and the unlock hint at the bottom.
+// Each press makes the hint pulse and sends a ring out of it; the third press
+// lifts everything away.
+void LockScreen::renderPs5(nxui::Renderer& ren, float w, float h, float ease, float drift) {
+    auto& i18n = nxui::I18n::instance();
+    const bool releasing = m_state == State::Releasing;
+    // Leaving: everything rises and fades; arriving: it settles from below.
+    const float lift = releasing ? -(1.f - ease) * 70.f : (1.f - ease) * 16.f;
+    nxui::Font* clockF = m_ps5Clock ? m_ps5Clock : m_clockFont;
+    nxui::Font* textF = m_ps5Text ? m_ps5Text : m_captionFont;
+
+    ren.drawRect({0.f, 0.f, w, h}, nxui::Color(0.02f, 0.03f, 0.06f, ease));
+    m_backdrop(ren, ease);
+    ren.drawRect({0.f, 0.f, w, h}, nxui::Color(0.f, 0.f, 0.f, 0.22f * ease));
+    // Bottom fade for the hint, top-left halo for the clock.
+    ren.drawGradientRect({0.f, h * 0.55f, w, h * 0.45f}, nxui::Color(0.f, 0.f, 0.f, 0.f),
+                         nxui::Color(0.f, 0.f, 0.f, 0.55f * ease));
+    for (int i = 0; i < 10; ++i) {
+        const float k = static_cast<float>(i) / 9.f;
+        const nxui::Rect halo{-120.f + 40.f * k, -120.f + 30.f * k, 820.f - 90.f * k, 520.f - 70.f * k};
+        ren.drawRoundedRect(halo, nxui::Color(0.f, 0.f, 0.f, 0.045f * ease), halo.height * 0.5f);
+    }
+
+    const Info info = m_info ? m_info() : Info{};
+    const nxui::Color white{1.f, 1.f, 1.f, ease};
+    const nxui::Color soft{1.f, 1.f, 1.f, 0.82f * ease};
+    auto shadowText = [&](const std::string& s, nxui::Vec2 at, nxui::Font* f, const nxui::Color& c, float scale) {
+        // A soft shadow under the text keeps it readable on bright art.
+        for (int i = 0; i < 3; ++i) {
+            const float o = 1.5f + i * 1.5f;
+            ren.drawText(s, {at.x, at.y + o}, f, nxui::Color(0.f, 0.f, 0.f, 0.16f * c.a), scale);
+        }
+        ren.drawText(s, at, f, c, scale);
+    };
+
+    if (textF && info.batteryPercent >= 0) {
+        const std::string bat = std::to_string(info.batteryPercent) + "%";
+        const nxui::Vec2 sz = textF->measure(bat);
+        const float sc = 0.8f;
+        const float bx = w - 60.f - 34.f + drift, by = 46.f + lift * 0.5f;
+        const nxui::Rect body{bx, by, 30.f, 15.f};
+        ren.drawRoundedRectOutline(body, soft, 4.f, 1.6f);
+        ren.drawRoundedRect({body.right() + 1.5f, by + 4.5f, 3.f, 6.f}, soft, 1.5f);
+        const float lvl = std::clamp(info.batteryPercent / 100.f, 0.f, 1.f);
+        const nxui::Color fill = info.batteryPercent <= 15 ? nxui::Color(1.f, 0.35f, 0.3f, ease)
+                               : info.charging ? nxui::Color(0.35f, 0.9f, 0.5f, ease) : white;
+        ren.drawRoundedRect({bx + 3.f, by + 3.f, 24.f * lvl, 9.f}, fill, 2.f);
+        shadowText(bat, {bx - sz.x * sc - 12.f, by + 7.5f - sz.y * sc * 0.5f}, textF, white, sc);
+    }
+
+    const float x = 72.f + drift;
+    float y = 44.f + lift + drift * 0.3f;
+    if (clockF && !m_timeStr.empty()) {
+        shadowText(m_timeStr, {x, y}, clockF, white, 1.f);
+        y += clockF->measure(m_timeStr).y - 2.f;
+    }
+    if (textF && !m_dateStr.empty()) {
+        shadowText(m_dateStr, {x + 6.f, y}, textF, soft, 1.f);
+        y += textF->measure(m_dateStr).y + 30.f;
+    }
+    if (textF && !info.playingTitle.empty()) {
+        const std::string head = i18n.tr("cards.now_playing", "Now playing");
+        const float hs = 0.62f, ts = 0.82f;
+        const float tw = std::min(560.f, textF->measure(info.playingTitle).x * ts);
+        const float cardW = std::max(textF->measure(head).x * hs, tw) + 52.f;
+        const nxui::Rect card{x, y, cardW, 76.f};
+        ren.drawRoundedRect(card, nxui::Color(0.f, 0.f, 0.f, 0.32f * ease), 18.f);
+        ren.drawRoundedRect(card, nxui::Color(1.f, 1.f, 1.f, 0.08f * ease), 18.f);
+        ren.drawCircle({card.x + 22.f, card.y + 24.f}, 5.f, nxui::Color(0.35f, 0.9f, 0.5f, ease), 16);
+        ren.drawText(head, {card.x + 36.f, card.y + 12.f}, textF, nxui::Color(0.55f, 0.95f, 0.65f, ease), hs);
+        ren.pushClipRect({card.x, card.y, card.width - 18.f, card.height});
+        ren.drawText(info.playingTitle, {card.x + 22.f, card.y + 36.f}, textF, white, ts);
+        ren.popClipRect();
+    }
+
+    // Unlock hint: larger, in the same rounded face; pulses on every press.
+    if (textF) {
+        const std::string hint = i18n.tr("lock_screen.hint", "Press the same button three times to unlock");
+        const float pop = m_beadPop > 0.f ? nxui::Easing::outCubic(m_beadPop / kBeadPopDur) : 0.f;
+        const float scale = 0.9f + 0.06f * pop;
+        const nxui::Vec2 sz = textF->measure(hint);
+        const float cx = w * 0.5f + drift, cy = h - 78.f + lift * 0.5f;
+        // Ring sent out by the latest press (and a brighter one per press made).
+        if (m_presses > 0 && m_sequenceAge < 0.9f) {
+            const float t = std::clamp(m_sequenceAge / 0.9f, 0.f, 1.f);
+            const float rw = sz.x * scale * 0.5f + 28.f + 90.f * nxui::Easing::outCubic(t);
+            const float rh = 34.f + 30.f * nxui::Easing::outCubic(t);
+            ren.drawRoundedRectOutline({cx - rw, cy - rh, rw * 2.f, rh * 2.f},
+                                       nxui::Color(1.f, 1.f, 1.f, (0.18f + 0.12f * m_presses) * (1.f - t) * ease), rh,
+                                       2.f + m_presses);
+        }
+        const float glow = std::min(1.f, 0.8f + 0.1f * m_presses + 0.2f * pop);
+        ren.drawRoundedRect({cx - sz.x * scale * 0.5f - 24.f, cy - sz.y * scale * 0.5f - 12.f,
+                             sz.x * scale + 48.f, sz.y * scale + 24.f},
+                            nxui::Color(0.f, 0.f, 0.f, 0.28f * ease), sz.y * scale * 0.5f + 12.f);
+        shadowText(hint, {cx - sz.x * scale * 0.5f, cy - sz.y * scale * 0.5f}, textF,
+                   nxui::Color(1.f, 1.f, 1.f, glow * ease), scale);
     }
 }

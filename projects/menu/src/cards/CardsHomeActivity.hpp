@@ -240,7 +240,7 @@ private:
     std::vector<std::uint64_t> m_lastRenderedTouchPageIds;
     bool m_touchWasVirtual = false;
     bool m_topZone = false;
-    int m_topIndex = 0;
+    int m_topIndex = static_cast<int>(TopButton::User);
     bool m_panelZone = false;
     int m_panelIndex = 0;
     bool m_closeConfirmQueued = false;  // card options -> Close software
@@ -420,6 +420,7 @@ private:
     LockScreen m_lock;
     nxui::Theme m_lockTheme = nxui::Theme::dark();
     nxui::Font m_fontClock;
+    nxui::Font m_fontLockText; // lock screen date / hint (rounded face)
     bool m_lockLowPowerPrimed = false;
     float m_sleepPlanTimer = 0.f;
 
@@ -533,6 +534,7 @@ private:
     int m_returnFrames = 0;
     float m_returnWait = 0.f;
     std::uint64_t m_splashBgId = 0;
+    bool m_resumeOnUnlock = false; // opened by a wake with a title running (WakeLock)
     bool m_returnSfxPending = false;
     std::function<void()> m_leaveCaptureAfter;
     std::uint64_t m_leavePreviewSuspendedTitleId = 0;

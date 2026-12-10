@@ -202,7 +202,8 @@ void CardsChrome::glassCircle(nxui::Renderer& r, float cx, float cy, float d, bo
 
 void CardsChrome::drawBackground(nxui::Renderer& r, const nxui::Texture* current, float currentAlpha,
                                  const nxui::Texture* previous, float time, int hazePercent, bool bgMotion,
-                                 const nxui::Texture* currentBlur, const nxui::Texture* previousBlur) {
+                                 const nxui::Texture* currentBlur, const nxui::Texture* previousBlur,
+                                 float previousAlpha) {
     const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
     r.drawGradientRect(screen, {0.36f, 0.41f, 0.55f, 1.f}, {0.22f, 0.25f, 0.34f, 1.f});
     // A very slight zoom only when motion is on: any zoom enlarges the art and
@@ -211,7 +212,7 @@ void CardsChrome::drawBackground(nxui::Renderer& r, const nxui::Texture* current
     const float panX = bgMotion ? 0.25f * std::sin(time * 0.07f) : 0.f;
     const float panY = bgMotion ? 0.2f * std::cos(time * 0.05f) : 0.f;
     if (previous && currentAlpha < 1.f)
-        drawArt(r, previous, 1.f, zoom, panX * 0.1f, panY * 0.1f, previousBlur);
+        drawArt(r, previous, previousAlpha, zoom, panX * 0.1f, panY * 0.1f, previousBlur);
     if (current)
         drawArt(r, current, currentAlpha, zoom, panX * 0.1f, panY * 0.1f, currentBlur);
     // Haze (0..80 %): softened to 40 % of the setting so the art reads
@@ -241,8 +242,7 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
         }
         icon(r, name, cx, y, size, focus ? kWhite : kWhite.withAlpha(0.88f));
     };
-    topIcon(kMenuX, "dots", on(TopButton::Menu), kTopIcon);
-    topIcon(kSortX, "sort", on(TopButton::Sort), kTopIcon);
+    // OmniLaunch-Mod: no "..." menu, Sort or notifications icons any more.
 
     // Compact status: avatar, clock, battery. Temperature and free space are
     // left out to keep the bar clean.
@@ -273,7 +273,6 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
     }
     textMid(r, m_pill, battery, x, y, kWhite.withAlpha(0.88f));
 
-    topIcon(kBellX, "bell", on(TopButton::Bell), kTopIcon);
     topIcon(kPowerX, "power", on(TopButton::Power), kTopIcon);
     topIcon(kGearX, "gear", on(TopButton::Settings), kTopIcon + 2.f);
 }

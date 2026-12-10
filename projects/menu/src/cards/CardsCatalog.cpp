@@ -139,13 +139,13 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
         auto& i18n = nxui::I18n::instance();
         struct Tile { pg::SystemTile id; const char* key; const char* fallback; const char* icon; };
         static const Tile kTiles[] = {
-            {pg::SystemTile::News, "cards.tile_news", "News", "cards/news.png"},
             {pg::SystemTile::Album, "cards.tile_album", "Album", "album.png"},
             {pg::SystemTile::Controllers, "cards.tile_controllers", "Controllers", "controller.png"},
             {pg::SystemTile::MiiEditor, "cards.tile_mii", "Mii Maker", "mii_editor.png"},
             {pg::SystemTile::Internet, "cards.tile_internet", "Internet", "network.png"},
             {pg::SystemTile::Users, "cards.tile_users", "Users", "switch_logo_white.png"},
-            {pg::SystemTile::HomeSettings, "cards.tile_settings", "HOME settings", "settings.png"},
+            {pg::SystemTile::QuickSettings, "cards.tile_quick", "Quick settings", "toggle.png"},
+            {pg::SystemTile::Achievements, "cards.tile_achievements", "Achievements", "cards/tag.png"},
         };
         for (const auto& t : kTiles) {
             CardEntry c;
@@ -185,6 +185,19 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             CardEntry c;
             c.app = a;
             c.app.title = config.customTitle(a.titleId, a.title);
+            adopt(c);
+            m_entries.push_back(std::move(c));
+        }
+        // Updates for the homebrew above (was in the "..." menu).
+        {
+            auto& i18n = nxui::I18n::instance();
+            CardEntry c;
+            c.system = true;
+            c.app.titleId = pg::systemId(pg::SystemTile::Updates);
+            c.app.title = i18n.tr("cards.menu_updates", "Updates");
+            c.app.kind = GridEntryKind::Application;
+            c.app.userRequired = false;
+            c.iconFile = iconpack::resolve("cards/arrows.png", m_assetsRoot + "/icons/cards/arrows.png");
             adopt(c);
             m_entries.push_back(std::move(c));
         }
@@ -229,6 +242,16 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             };
             fetchCard(m_files.browser, home::kBrowserNro, home::kBrowserUrl,
                       i18n.tr("cards.tile_browser", "Browser"));
+            // Local music player (was the top bar / "..." menu Music).
+            CardEntry music;
+            music.system = true;
+            music.app.titleId = pg::systemId(pg::SystemTile::Music);
+            music.app.title = i18n.tr("cards.menu_music", "Music");
+            music.app.kind = GridEntryKind::Application;
+            music.app.userRequired = false;
+            music.iconFile = iconpack::resolve("music_player.png", m_assetsRoot + "/icons/music_player.png");
+            adopt(music);
+            m_entries.insert(m_entries.begin(), std::move(music));
         }
         if (page == pg::Prefs::kGames) {
             m_libraryTotal = static_cast<int>(m_entries.size());
@@ -306,6 +329,10 @@ void CardsCatalog::sort(const AppConfig& config) {
             return lowered(a.app.title) < lowered(b.app.title);
         });
         byHand();
+        // The Updates tile stays at the end.
+        const auto upd = pg::systemId(pg::SystemTile::Updates);
+        std::stable_partition(m_entries.begin(), m_entries.end(),
+                              [upd](const CardEntry& e) { return e.app.titleId != upd; });
         return;
     }
     if (m_page == pg::Prefs::kGames && !m_libraryMode) {
@@ -335,6 +362,11 @@ void CardsCatalog::sort(const AppConfig& config) {
         std::stable_sort(m_entries.begin(), m_entries.end(), [own](const CardEntry& a, const CardEntry& b) {
             return pg::rank(*own, a.app.titleId) < pg::rank(*own, b.app.titleId);
         });
+        // Media: the Music card opens the page unless moved by hand.
+        const auto music = pg::systemId(pg::SystemTile::Music);
+        if (m_page == pg::Prefs::kMedia && pg::rank(*own, music) == own->size())
+            std::stable_partition(m_entries.begin(), m_entries.end(),
+                                  [music](const CardEntry& e) { return e.app.titleId == music; });
     } else if (config.cardsSort == 1) {
         std::stable_sort(m_entries.begin(), m_entries.end(), [](const CardEntry& a, const CardEntry& b) {
             return lowered(a.app.title) < lowered(b.app.title);

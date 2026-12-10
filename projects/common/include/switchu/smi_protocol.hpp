@@ -198,6 +198,7 @@ enum class MenuTransitionReason : uint32_t {
     WakeRecovery        = 5,
     IdleRecovery        = 6,
     LaunchFailure       = 7,
+    WakeLock            = 8, // OmniLaunch-Mod: woke with a title running; show the lock, then resume it
 };
 
 struct SystemStatus {

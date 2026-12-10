@@ -253,18 +253,31 @@ void CardsMusicSheet::controlAction(int col, home::HomeAudio& service, AppConfig
         config.customBgmShuffle = audio.isShuffle(); // shared with Classic, saved with the config
         break;
     case 1:
-        audio.previousTrack();
+        if (service.queue != home::HomeAudio::Queue::Home)
+            audio.previousTrack();
         break;
     case 2:
-        if (!config.musicEnabled) {
-            config.musicEnabled = true;
-            audio.play();
+        // OmniLaunch-Mod: this is the player for the owner's own songs. Play
+        // starts the selected song (the menu music stops); Stop ends it and
+        // the menu music comes back.
+        if (service.queue == home::HomeAudio::Queue::Home) {
+            if (listTracks(service).empty()) {
+                m_toast = nxui::I18n::instance().tr("cards.music_empty_hint",
+                                                    "Copy MP3 files to config/OmniLaunch/music on the SD card.");
+                m_toastTime = 3.f;
+            } else {
+                playRow(std::max(0, m_row), service, config);
+            }
+        } else if (audio.isPaused()) {
+            audio.resume();
         } else {
-            audio.togglePlayPause();
+            service.queue = home::HomeAudio::Queue::User; // finishUserSession restores the menu music
+            service.finishUserSession(config, {});
         }
         break;
     case 3:
-        audio.nextTrack();
+        if (service.queue != home::HomeAudio::Queue::Home)
+            audio.nextTrack();
         break;
     case 4:
         audio.setRepeat(!audio.isRepeat());
@@ -421,7 +434,10 @@ void CardsMusicSheet::update(float dt, home::HomeAudio& service) {
     }
 
     const AudioManager& audio = service.audio;
-    const bool playing = audio.isPlaying() && !audio.isPaused();
+    // Only the owner's own music counts here (OmniLaunch-Mod): the automatic
+    // HOME background music is not shown as "playing" in this player.
+    const bool local = service.queue != home::HomeAudio::Queue::Home;
+    const bool playing = local && audio.isPlaying() && !audio.isPaused();
     float target[AudioManager::kBands]{};
     audio.spectrum(target);
     // Up quickly, down slowly, as the CardsNX bars.
@@ -461,7 +477,8 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
     const AudioManager& audio = service.audio;
     const float a = easeOut(m_in);
     const float ring = 0.8f + 0.2f * std::sin(m_time * 5.f);
-    const bool playing = audio.isPlaying() && !audio.isPaused();
+    const bool local = service.queue != home::HomeAudio::Queue::Home;
+    const bool playing = local && audio.isPlaying() && !audio.isPaused();
     const nxui::Color white = CardsChrome::kWhite;
     const nxui::Color muted{1.f, 1.f, 1.f, 0.62f};
 
@@ -575,7 +592,7 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
     // The song: the title of what plays, whichever list it came from.
     const auto queueTracks = audio.tracks();
     const int now = audio.currentTrackIndex();
-    const std::string song = audio.currentTrackTitle().empty()
+    const std::string song = (!local || audio.currentTrackTitle().empty())
         ? i18n.tr("cards.music_stopped", "No music playing") : audio.currentTrackTitle();
     if (song != m_titleShown) { // a new song scrolls from its beginning
         m_titleShown = song;
@@ -583,10 +600,11 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
     }
     drawMarquee(ren, tf, song, kInfoX, 150.f + dy, kInfoW, white.withAlpha(a), m_time - m_titleSince);
 
-    std::string sub = service.queue == home::HomeAudio::Queue::Themes
+    std::string sub = !local ? i18n.tr("cards.music_local_hint", "Pick a song: the menu music pauses while yours plays.")
+        : service.queue == home::HomeAudio::Queue::Themes
         ? i18n.tr("cards.music_theme_source", "Theme music")
-        : i18n.tr("cards.music_source", "HOME music");
-    if (now >= 0 && !queueTracks.empty()) {
+        : i18n.tr("cards.music_local_source", "Your music");
+    if (local && now >= 0 && !queueTracks.empty()) {
         std::string of = i18n.tr("cards.music_song_of", "Song {n} of {total}");
         of = replaceAll(replaceAll(of, "{n}", std::to_string(now + 1)), "{total}", std::to_string(queueTracks.size()));
         sub += "    " + of;
@@ -594,8 +612,8 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
     chrome.textMid(ren, sf, chrome.fit(sf, sub, kInfoW), kInfoX, 194.f + dy, white.withAlpha(0.85f * a));
 
     // Progress.
-    const double at = audio.trackPositionSeconds();
-    const double length = audio.trackDurationSeconds();
+    const double at = local ? audio.trackPositionSeconds() : 0.0;
+    const double length = local ? audio.trackDurationSeconds() : 0.0;
     const float done = length > 0.0 ? std::clamp(static_cast<float>(at / length), 0.f, 1.f) : 0.f;
     const nxui::Rect bar{kInfoX, 252.f + dy, kInfoW, 6.f};
     ren.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.16f * a}, 3.f);
@@ -621,8 +639,12 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
         if (m_zone == 0 && m_col == i)
             ren.drawRoundedRectOutline({b.x - d * 0.5f - 5.f, b.y - d * 0.5f - 5.f, d + 10.f, d + 10.f},
                                        CardsChrome::accent(ring * a), d * 0.5f + 5.f, 2.5f);
-        chrome.icon(ren, glyphs[i], b.x, b.y, i == 2 ? 30.f : 22.f,
-                    i == 2 ? nxui::Color{0.f, 0.f, 0.f, a} : white.withAlpha(a));
+        if (i == 2 && playing) // stop: a rounded square (the menu music comes back)
+            ren.drawRoundedRect({b.x - 11.f, b.y - 11.f, 22.f, 22.f}, nxui::Color{0.f, 0.f, 0.f, a}, 4.f);
+        else
+            chrome.icon(ren, glyphs[i], b.x, b.y, i == 2 ? 30.f : 22.f,
+                        i == 2 ? nxui::Color{0.f, 0.f, 0.f, a}
+                               : ((i == 1 || i == 3) && !local ? white.withAlpha(0.35f * a) : white.withAlpha(a)));
     }
 
     // Volume.

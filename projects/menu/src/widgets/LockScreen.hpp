@@ -61,6 +61,8 @@ public:
     };
     void setBackdrop(std::function<void(nxui::Renderer&, float)> fn) { m_backdrop = std::move(fn); }
     void setInfo(std::function<Info()> fn) { m_info = std::move(fn); }
+    /// Rounded faces for the PS5 skin (clock, and date / hint text).
+    void setPs5Fonts(nxui::Font* clock, nxui::Font* text) { m_ps5Clock = clock; m_ps5Text = text; }
 
     void onLocked(std::function<void()> cb)   { m_lockedCb = std::move(cb); }
     void onUnlocked(std::function<void()> cb) { m_unlockedCb = std::move(cb); }
@@ -75,6 +77,8 @@ public:
     }
 
     void lockNow();
+    /// Skips the fade-in (OmniLaunch-Mod: the menu opened just to show the lock).
+    void showInstant() { if (m_state == State::Locked) m_fade = 1.f; }
     /// Unlock immediately for a system-owned gesture such as HOME. Unlike the
     /// ordinary button sequence, the gesture has already been authenticated by
     /// the console's system layer.
@@ -160,6 +164,9 @@ private:
     std::function<void()> m_sleepCb;
     std::function<void(nxui::Renderer&, float)> m_backdrop;
     std::function<Info()> m_info;
+    nxui::Font* m_ps5Clock = nullptr;
+    nxui::Font* m_ps5Text = nullptr;
+    void renderPs5(nxui::Renderer& ren, float w, float h, float ease, float drift);
 
     // Password mode.
     std::size_t m_pwLength = 0;

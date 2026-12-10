@@ -22,7 +22,9 @@ inline constexpr float kTopIcon = 26.f;   // icon glyph size
 inline constexpr float kTabsX = 60.f;     // first page tab
 // Top bar icon centres. Order left to right must follow TopButton:
 // Menu, Sort, [User pill], Bell, Music, Power, Settings.
-inline constexpr float kMenuX = 770.f, kSortX = 818.f, kPillRight = 1110.f;
+// Top bar (OmniLaunch-Mod): status pill, Power, Settings. Menu/Sort/Bell are gone;
+// kMenuX still anchors nothing visible.
+inline constexpr float kMenuX = 770.f, kSortX = 818.f, kPillRight = 1156.f;
 // Music has no top icon any more (OmniLaunch-Mod): the player lives in the "..." menu.
 inline constexpr float kBellX = 1140.f, kMusicX = -1000.f, kPowerX = 1186.f, kGearX = 1232.f;
 

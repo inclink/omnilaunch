@@ -1202,6 +1202,30 @@ static void startPowerSequence(const char* source, smi::SystemMessage action) {
         svcSleepThread(100'000'000ULL);
 }
 
+// Wake with a title running (OmniLaunch-Mod): open the menu in front of the
+// suspended title with the WakeLock reason, so it shows the lock screen and
+// resumes the title once unlocked. Same steps as HOME from a running title.
+static bool openMenuForWakeLock() {
+    const uint64_t tick = armGetSystemTick();
+    if (daemon::app::hasForeground()) {
+        if (!takeForegroundFromRunningApp("wake-lock"))
+            return false;
+    } else {
+        Result fgRc = appletRequestToGetForeground();
+        switchu::FileLog::log("[wake-lock] RequestToGetForeground rc=0x%X", fgRc);
+    }
+    const auto status = buildSystemStatus(smi::MenuTransitionReason::WakeLock, tick);
+    Result menuRc = daemon::menu_la::launch(smi::MenuStartMode::MainMenu, status);
+    switchu::FileLog::log("[wake-lock] MainMenu launch rc=0x%X suspended=0x%016lX", menuRc,
+                          status.suspended_app_id);
+    if (R_FAILED(menuRc))
+        return false;
+    g_appCatalogRefreshDelay = 200;
+    g_menuReadyWatchSerial = daemon::menu_la::startSerial();
+    g_menuReadyWatchTick = armGetSystemTick();
+    return true;
+}
+
 static void openMenuFromHome(const char* source) {
     const uint64_t homeTick = armGetSystemTick();
     const auto elapsedMs = [homeTick](uint64_t previous) -> long long {
@@ -1425,10 +1449,15 @@ static void handleAppletMessages() {
         switchu::FileLog::log("[ae] -> Wakeup");
         g_batteryRefreshPending.store(true);
         if (daemon::app::isRunning() && !daemon::menu_la::isActive()) {
-            Result rc = daemon::app::resume();
-            if (R_FAILED(rc)) {
-                switchu::FileLog::log("[ae] wake resume FAIL: 0x%X", rc);
-                appletRequestToGetForeground();
+            // OmniLaunch-Mod: show the HOME lock screen first (as the stock
+            // HOME menu does); unlocking it resumes the title. Plain resume
+            // is the fallback when the menu cannot be opened.
+            if (!openMenuForWakeLock()) {
+                Result rc = daemon::app::resume();
+                if (R_FAILED(rc)) {
+                    switchu::FileLog::log("[ae] wake resume FAIL: 0x%X", rc);
+                    appletRequestToGetForeground();
+                }
             }
         } else {
             appletRequestToGetForeground();

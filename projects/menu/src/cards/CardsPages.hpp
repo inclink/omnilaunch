@@ -68,7 +68,11 @@ enum class SystemTile : int {
     Friends,
     News,
     Browser, // retired tile id (BrowseNX is a Media card now); kept for saved orders
-    Library  // OmniLaunch-Mod: "Game library" tile at the end of the recent games row
+    Library, // OmniLaunch-Mod: "Game library" tile at the end of the recent games row
+    Music,         // OmniLaunch-Mod: local MP3 player, on the Media page
+    Updates,       // OmniLaunch-Mod: homebrew updates, on the Homebrew page
+    QuickSettings, // OmniLaunch-Mod: on the System (Nintendo) page
+    Achievements   // OmniLaunch-Mod: on the System (Nintendo) page
 };
 /// Media page app fetched on first use (as CardsNX).
 inline constexpr const char* kTikTokNro = "sdmc:/switch/TikTok/TikTok.nro";

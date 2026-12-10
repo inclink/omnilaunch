@@ -106,6 +106,14 @@ bool CardsHomeActivity::presentInitialFrame(nxui::Renderer& ren) {
 #ifdef SWITCHU_MENU
     if (!m_fastReturn)
         return false;
+    if (m_core.transitionReason() == switchu::smi::MenuTransitionReason::WakeLock) {
+        // Opened to show the lock screen after a wake: black until it is up.
+        ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, 1.f));
+        m_leaveSplashDrawn = true;
+        m_leaveSplashPhase = LeaveSplashPhase::None;
+        m_leaveSplashFade = 0.f;
+        return true;
+    }
 
     LeaveFrameImage image;
     if (LeaveFrameCache::load(m_leaveSession, image) && image.valid()
@@ -543,6 +551,7 @@ bool CardsHomeActivity::onCreate() {
 
     // Lock screen (Classic's widget). The clock font loads on first lock.
     m_lock.setFonts(&m_fontClock, &m_fontSmall);
+    m_lock.setPs5Fonts(&m_fontClock, &m_fontLockText);
     m_lock.setTheme(&m_lockTheme);
     m_lock.setUse12HourClock(m_core.config().clockUse12Hour);
     // OmniLaunch-Mod: PS5-style lock screen on wake (no password): the focused
@@ -606,10 +615,29 @@ bool CardsHomeActivity::onCreate() {
         // The extra presses of an unlock mash must not reach the Cards view
         // (L opened Discord on its own): wait until every button is released.
         m_waitRelease = true;
+        if (m_resumeOnUnlock) {
+            // Woke with a title running: unlocking goes straight back to it.
+            m_resumeOnUnlock = false;
+            resumeSuspended();
+            return;
+        }
         if (m_audioStarted)
             m_core.audioServices().resumeAfterLock(m_core.config());
         m_audio.playSfx(Sfx::ModalHide);
     });
+
+#ifdef SWITCHU_MENU
+    if (m_core.transitionReason() == switchu::smi::MenuTransitionReason::WakeLock &&
+        m_core.launcher().suspendedTitleId() != 0) {
+        ensureClockFont();
+        m_lock.lockNow();
+        m_lock.showAfterSystemWake();
+        m_lock.showInstant();
+        m_resumeOnUnlock = true;
+        DebugLog::log("[cards] wake lock over suspended %016llX",
+                      static_cast<unsigned long long>(m_core.launcher().suspendedTitleId()));
+    }
+#endif
 
     // Sheets (E3+): sfx hooks; QS / keyboard reuse Classic's widgets (E6, E9).
     m_sheet.onNavigate([this] { m_audio.playSfx(Sfx::Navigate); });
@@ -1359,6 +1387,8 @@ void CardsHomeActivity::onUpdate(float dt) {
         m_bgPrevId = m_bgId;
         m_bgId = focusedId;
         m_bgChangedAt = m_time;
+        if (m_bgId != m_splashBgId)
+            m_splashBgId = 0; // only the background under the return splash skips its fade
     }
     ensureVisibleIcons();
     switchu::menu::frame_probe::mark("cards-images");
@@ -1679,9 +1709,15 @@ void CardsHomeActivity::updateFrontendSwitch(float dt) {
 void CardsHomeActivity::ensureClockFont() {
     if (m_fontClock.valid())
         return;
-    const std::string fontPath = std::string(kAssets) + "/fonts/DejaVuSans.ttf";
-    if (!m_fontClock.load(app().gpu(), app().renderer(), fontPath, 120))
+    // Lock screen faces (OmniLaunch-Mod): rounded, iOS-like; DejaVu if missing.
+    const std::string fallback = std::string(kAssets) + "/fonts/DejaVuSans.ttf";
+    const std::string bold = std::string(kAssets) + "/fonts/RoundedMplus1c-Bold.ttf";
+    const std::string medium = std::string(kAssets) + "/fonts/RoundedMplus1c-Medium.ttf";
+    if (!m_fontClock.load(app().gpu(), app().renderer(), bold, 132) &&
+        !m_fontClock.load(app().gpu(), app().renderer(), fallback, 120))
         DebugLog::log("[cards] clock font load failed");
+    if (!m_fontLockText.load(app().gpu(), app().renderer(), medium, 34))
+        m_fontLockText.load(app().gpu(), app().renderer(), fallback, 30);
 }
 
 #ifdef SWITCHU_MENU
@@ -1871,7 +1907,7 @@ bool CardsHomeActivity::handleTouchInput() {
     c.count = m_catalog.count();
     c.selected = m_selected;
     c.scroll = m_scroll;
-    c.panelButtonEnabled = m_core.config().cards.panelButtonEnabled;
+    c.panelButtonEnabled = (m_core.config().cards.panelButtonEnabled && m_core.config().cards.panelTitleId != 0);
     c.interactive = m_pageIn >= 1.f;
     c.userHit = m_chrome.userHit();
     c.playersHit = m_chrome.playersHit();
@@ -1926,10 +1962,13 @@ void CardsHomeActivity::handleInput() {
         goToPage(pages::step(m_core.config().cards, m_page, d), d);
         return;
     }
-    // Minus sorts (the Classic frontend and its hold-Minus switch are gone).
-    if (in.isDown(B::Minus)) { openSortSheet(); return; }
+    // OmniLaunch-Mod: the HOME row is always "recent"; sorting lives in the
+    // Game library. Y opens the library from the Games page.
     if (in.isDown(B::LStick)) { openQuickSettings(); return; }
-    if (in.isDown(B::Y)) { openSortSheet(); return; }
+    if (in.isDown(B::Y) && m_page == AppConfig::CardsPrefs::kGames && m_catalog.indexOf(pages::libraryId()) >= 0) {
+        openLibrary();
+        return;
+    }
     if (in.isDown(B::Plus)) {
         DebugLog::log("[cards] plus -> options (sel=%d count=%d top=%d panel=%d)", m_selected, m_catalog.count(),
                       m_topZone ? 1 : 0, m_panelZone ? 1 : 0);
@@ -1940,16 +1979,22 @@ void CardsHomeActivity::handleInput() {
         constexpr int kTopCount = static_cast<int>(TopButton::Count);
         const bool l = in.isDown(B::DLeft) || (in.isDown(B::LStickL) || in.isDown(B::RStickL));
         const bool r = in.isDown(B::DRight) || (in.isDown(B::LStickR) || in.isDown(B::RStickR));
-        constexpr int kMusicSlot = static_cast<int>(TopButton::Music); // no top icon (OmniLaunch-Mod)
-        if (l && m_topIndex > 0) {
-            --m_topIndex;
-            if (m_topIndex == kMusicSlot) --m_topIndex;
-            m_audio.playSfx(Sfx::Navigate);
+        // Only User, Power and Settings are shown (OmniLaunch-Mod).
+        auto hidden = [](int i) {
+            const auto b = static_cast<TopButton>(i);
+            return b == TopButton::Menu || b == TopButton::Sort || b == TopButton::Bell || b == TopButton::Music;
+        };
+        if (hidden(m_topIndex))
+            m_topIndex = static_cast<int>(TopButton::User);
+        if (l) {
+            int i = m_topIndex - 1;
+            while (i >= 0 && hidden(i)) --i;
+            if (i >= 0) { m_topIndex = i; m_audio.playSfx(Sfx::Navigate); }
         }
-        if (r && m_topIndex < kTopCount - 1) {
-            ++m_topIndex;
-            if (m_topIndex == kMusicSlot) ++m_topIndex;
-            m_audio.playSfx(Sfx::Navigate);
+        if (r) {
+            int i = m_topIndex + 1;
+            while (i < kTopCount && hidden(i)) ++i;
+            if (i < kTopCount) { m_topIndex = i; m_audio.playSfx(Sfx::Navigate); }
         }
         if (in.isDown(B::DDown) || (in.isDown(B::LStickD) || in.isDown(B::RStickD)) || in.isDown(B::B)) {
             m_topZone = false;
@@ -1960,7 +2005,7 @@ void CardsHomeActivity::handleInput() {
         return;
     }
     if (m_panelZone) {
-        const bool panelBtn = m_core.config().cards.panelButtonEnabled;
+        const bool panelBtn = (m_core.config().cards.panelButtonEnabled && m_core.config().cards.panelTitleId != 0);
         const bool empty = m_catalog.count() == 0;
         if (empty && !panelBtn) {
             m_panelZone = false;
@@ -1998,11 +2043,12 @@ void CardsHomeActivity::handleInput() {
     }
     if (in.isDown(B::DUp) || (in.isDown(B::LStickU) || in.isDown(B::RStickU))) {
         m_topZone = true;
+        m_topIndex = static_cast<int>(TopButton::User);
         m_audio.playSfx(Sfx::Navigate);
         return;
     }
     if ((in.isDown(B::DDown) || (in.isDown(B::LStickD) || in.isDown(B::RStickD))) &&
-        (m_catalog.count() > 0 || m_core.config().cards.panelButtonEnabled)) {
+        (m_catalog.count() > 0 || (m_core.config().cards.panelButtonEnabled && m_core.config().cards.panelTitleId != 0))) {
         m_panelZone = true;
         m_panelIndex = m_catalog.count() > 0 ? 0 : 2;
         m_audio.playSfx(Sfx::Navigate);
@@ -2404,6 +2450,7 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
         // HOME is a system-authenticated unlock, as in Classic.
         if (m_lock.isLocked()) {
             // A password lock only opens its recovery window on HOME (E9).
+            m_resumeOnUnlock = false; // HOME on the lock opens the HOME menu
             m_lock.homePressed();
             m_lockLowPowerPrimed = false;
             app().setRenderEnabled(true);
@@ -2557,7 +2604,7 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
 
 // The panel's right button (C-SK-5): News by default, a pinned title's icon, or nothing.
 void CardsHomeActivity::drawPanelButton(nxui::Renderer& ren, float cy) {
-    if (!m_core.config().cards.panelButtonEnabled)
+    if (!(m_core.config().cards.panelButtonEnabled && m_core.config().cards.panelTitleId != 0))
         return;
     const bool focus = m_panelZone && m_panelIndex == 2;
     const float cx = layout::kPanelBtnCx;
@@ -2705,7 +2752,7 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
     drawPanelButton(ren, cy);
     if (suspended) {
         const std::string hint = i18n.tr("cards.hint_close", "X  Close software");
-        const float hx = (m_core.config().cards.panelButtonEnabled ? layout::kPanelBtnCx : layout::kDotsCx)
+        const float hx = ((m_core.config().cards.panelButtonEnabled && m_core.config().cards.panelTitleId != 0) ? layout::kPanelBtnCx : layout::kDotsCx)
                          + layout::kBtnD * 0.5f + 22.f;
         m_chrome.textMid(ren, m_chrome.smallFont(), hint, hx, cy, dim);
     }
@@ -2811,12 +2858,33 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     // after it (no second fade-in = no "refresh" flash). (OmniLaunch-Mod)
     if (bg && leaveSplashActive())
         m_splashBgId = m_bgId;
-    const float bgIn = wall ? 1.f : bg ? (m_bgId == m_splashBgId ? 1.f : std::min(1.f, m_art.backgroundAge(m_bgId, m_time) / 0.6f)) : 0.f;
+    const float bgIn = wall ? 1.f : bg ? (m_bgId == m_splashBgId ? 1.f : std::min(1.f, std::min(m_art.backgroundAge(m_bgId, m_time), m_time - m_bgChangedAt) / 0.6f)) : 0.f;
     const nxui::Texture* prev = !wall && !plain && m_bgPrevId ? m_art.background(m_bgPrevId) : nullptr;
-    m_chrome.drawBackground(ren, bg, bgIn, prev, m_time, m_core.config().cards.haze,
+    // A title with no background art (OmniLaunch-Mod): the previous art fades
+    // out and the title's own icon, blown up and dimmed, tints the screen.
+    const bool noArt = !wall && m_bgId && !pages::isSystemId(m_bgId) && !bg &&
+                       (plain || m_art.backgroundSettled(m_bgId));
+    float prevAlpha = 1.f;
+    // Fade the old art only once it is known nothing replaces it (a slow
+    // decode keeps it up, for a direct cross-fade).
+    if (!bg && prev && (noArt || !m_bgId || pages::isSystemId(m_bgId)))
+        prevAlpha = 1.f - std::clamp((m_time - m_bgChangedAt) / 0.5f, 0.f, 1.f);
+    m_chrome.drawBackground(ren, bg, bgIn, prevAlpha > 0.f ? prev : nullptr, m_time, m_core.config().cards.haze,
                             m_core.config().cards.bgMotion,
                             (!wall && bg) ? m_art.backgroundBlur(m_bgId) : nullptr,
-                            prev ? m_art.backgroundBlur(m_bgPrevId) : nullptr);
+                            prev ? m_art.backgroundBlur(m_bgPrevId) : nullptr, prevAlpha);
+    if (noArt) {
+        const int idx = m_catalog.indexOf(m_bgId);
+        const nxui::Texture* icon = idx >= 0 && m_catalog.at(idx).icon && m_catalog.at(idx).icon->valid()
+                                        ? m_catalog.at(idx).icon.get() : nullptr;
+        if (icon) {
+            const float in = std::clamp((m_time - m_bgChangedAt) / 0.5f, 0.f, 1.f);
+            CardsChrome::drawCover(ren, icon, {0.f, 0.f, 1280.f, 720.f}, 0.f,
+                                   nxui::Color(0.42f, 0.42f, 0.46f, 0.9f * in), 1.3f, 0.f, 0.f);
+            ren.drawGradientRect({0.f, 280.f, 1280.f, 440.f}, {0.02f, 0.03f, 0.06f, 0.f},
+                                 {0.02f, 0.03f, 0.06f, 0.75f * in});
+        }
+    }
 
     if (!m_libraryOpen)
         m_chrome.drawTopBar(ren, m_status, static_cast<TopButton>(m_topIndex), m_topZone, m_time);

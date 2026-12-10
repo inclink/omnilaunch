@@ -247,7 +247,7 @@ bool CardsHomeActivity::saveLeaveFrame(nxui::Renderer& ren) {
 void CardsHomeActivity::updateLeaveSplashHandoff(float dt) {
     if (m_returnSfxPending) {
         m_returnSfxPending = false;
-        m_audio.playSfx(Sfx::ModalHide);
+        m_audio.playSfx(Sfx::HomeReturn);
     }
     if (m_returnAnimT < 1.f)
         m_returnAnimT = std::min(1.f, m_returnAnimT + dt / 0.45f);
@@ -588,7 +588,7 @@ bool CardsHomeActivity::onCreate() {
     m_text->setSmallFont(&m_fontSmall);
     m_text->setTheme(&m_overlayTheme);
     m_text->onKeySfx([this]() { m_audio.playSfx(Sfx::Activate); });
-    m_text->onNavigateSfx([this]() { m_audio.playSfx(Sfx::Navigate); });
+    m_text->onNavigateSfx([this]() { m_audio.playSfx(Sfx::KeyboardMove); });
     m_text->onCloseSfx([this]() { m_audio.playSfx(Sfx::ModalHide); });
 
     m_picker = std::make_shared<SteamGridDbPickerScreen>(gpu, ren, m_core.threadPool());

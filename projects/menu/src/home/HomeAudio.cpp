@@ -233,6 +233,14 @@ void HomeAudio::loadSoundPreset(const std::string& preset, const AppConfig& conf
     audio.loadSfx(Sfx::SliderDown,      sfxPath("sfx/slider_down.wav"));
     audio.loadSfx(Sfx::ConfirmPositive, sfxPath("sfx/confirm.wav"));
     audio.loadSfx(Sfx::Volume,          sfxPath("sfx/volume.wav"));
+    // Optional extra slots: use the dedicated file when present, else reuse a core one.
+    auto optionalSfx = [&](const char* relativePath, const char* fallbackPath) {
+        const std::string path = sfxPath(relativePath);
+        return pathExists(path) ? path : sfxPath(fallbackPath);
+    };
+    audio.loadSfx(Sfx::HomeReturn,   optionalSfx("sfx/home_return.wav", "sfx/hide_modal.wav"));
+    audio.loadSfx(Sfx::KeyboardMove, optionalSfx("sfx/keyboard_move.wav", "sfx/navigation.wav"));
+    audio.loadSfx(Sfx::SpaceChange,  optionalSfx("sfx/page_change.wav", "sfx/tab_transition.wav"));
 
     loadedSoundPreset = effectivePreset;
     reloadMusicTracks(config, themes);

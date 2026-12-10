@@ -21,6 +21,9 @@ enum class Sfx {
     SliderDown,
     ConfirmPositive,
     Volume,
+    HomeReturn,   // back to HOME from a game (falls back to hide_modal)
+    KeyboardMove, // focus move on the on-screen keyboard (falls back to navigation)
+    SpaceChange,  // ZL/ZR page change on HOME (falls back to tab_transition)
 };
 
 struct TrackInfo {

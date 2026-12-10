@@ -649,7 +649,7 @@ void CardsHomeActivity::goToPage(int page, int dir) {
     m_bgPrevId = m_bgId;
     m_bgId = 0;
     m_detailChangedAt = m_time;
-    m_audio.playSfx(Sfx::PageChange);
+    m_audio.playSfx(Sfx::SpaceChange);
     DebugLog::log("[cards] page %d (%d cards)", page, m_catalog.count());
 }
 

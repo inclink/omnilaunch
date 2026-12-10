@@ -28,6 +28,16 @@ namespace localsend {
 
 namespace {
 
+// Multicast membership request. The system headers only declare it in BSD
+// mode, which a strict C++ standard switches off; the layout is fixed.
+#ifndef IP_ADD_MEMBERSHIP
+#define IP_ADD_MEMBERSHIP 12
+#endif
+struct MulticastRequest {
+    in_addr imr_multiaddr;
+    in_addr imr_interface;
+};
+
 constexpr std::uint16_t kPort = 53317;
 constexpr const char* kMulticast = "224.0.0.167";
 constexpr std::size_t kMaxHeader = 16 * 1024;
@@ -246,7 +256,7 @@ bool Server::start(const std::string& alias) {
     if (m_udpFd >= 0) {
         ::setsockopt(m_udpFd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
         if (::bind(m_udpFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0) {
-            ip_mreq mreq{};
+            MulticastRequest mreq{};
             mreq.imr_multiaddr.s_addr = inet_addr(kMulticast);
             mreq.imr_interface.s_addr = ip;
             if (::setsockopt(m_udpFd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mreq, sizeof(mreq)) < 0)

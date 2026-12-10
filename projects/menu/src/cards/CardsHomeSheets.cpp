@@ -1296,6 +1296,14 @@ void CardsHomeActivity::addReceiveOptions(std::vector<CardOptionItem>& items) {
             showToast(nxui::I18n::instance().tr("cards.receive_stopped", "Receive files stopped"));
         });
     }
+    add(i18n.tr("cards.receive_led", "HOME button light") + ": " +
+            (c.receiveLed ? i18n.tr("cards.on", "On") : i18n.tr("cards.off", "Off")),
+        "sun", [this]() {
+            auto& cfg = m_core.config();
+            cfg.receiveLed = !cfg.receiveLed;
+            m_audio.playSfx(cfg.receiveLed ? Sfx::ThemeToggle : Sfx::ToggleOff);
+            saveConfig("cards receive led");
+        });
     add(i18n.tr("cards.receive_auto", "Accept automatically") + ": " +
             (c.receiveAutoAccept ? i18n.tr("cards.on", "On") : i18n.tr("cards.off", "Off")),
         "copy", [this]() {

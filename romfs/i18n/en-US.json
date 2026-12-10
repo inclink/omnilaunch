@@ -2162,7 +2162,8 @@
     "wave_s4": "Dots",
     "receive_ready": "Ready to receive",
     "receive_how": "Open LocalSend on your phone or computer and choose",
-    "receive_where": "Music: /music     Homebrew: /switch     Pictures: /imagenes     Other: /descargas"
+    "receive_where": "Music: /music     Homebrew: /switch     Pictures: /imagenes     Other: /descargas",
+    "receive_led": "HOME button light"
   },
   "news": {
     "empty_title": "No news",

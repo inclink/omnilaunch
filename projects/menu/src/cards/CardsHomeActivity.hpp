@@ -36,6 +36,7 @@
 #include <atomic>
 #include <cstdint>
 #include <future>
+#include "core/HomeLed.hpp"
 #include <map>
 #include <memory>
 #include <mutex>
@@ -372,7 +373,10 @@ private:
     std::vector<std::uint64_t> m_insertedCards; // game cards in the slot at the last look
     std::uint64_t m_gameCardFocus = 0;           // a card just inserted, to focus
     bool m_gameCardsSeen = false;      // last cable type seen (USB prompt)
-    bool m_sysclkAvailable = false;  // sys-clk answered when the quick settings opened   // the background "accept?" question is on screen
+    bool m_sysclkAvailable = false;
+    homeled::Controller m_homeLed;    // HOME button light while Receive files listens
+    float m_receiveDoneAt = -100.f;   // files just arrived (the light flashes)
+    void updateHomeLed();  // sys-clk answered when the quick settings opened   // the background "accept?" question is on screen
     bool m_returnToLibrary = false; // set by loadReturnState, used at the first catalog load
     bool m_batteryKnown = false;
     float m_chargeAnimAt = -100.f;

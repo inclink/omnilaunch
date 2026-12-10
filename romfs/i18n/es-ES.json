@@ -2137,7 +2137,8 @@
     "wave_s4": "Puntos",
     "receive_ready": "Listo para recibir",
     "receive_how": "Abre LocalSend en tu teléfono o computadora y elige",
-    "receive_where": "Música: /music     Homebrew: /switch     Imágenes: /imagenes     Otros: /descargas"
+    "receive_where": "Música: /music     Homebrew: /switch     Imágenes: /imagenes     Otros: /descargas",
+    "receive_led": "Luz del botón HOME"
   },
   "news": {
     "empty_title": "Sin noticias",

@@ -178,6 +178,7 @@ bool AppConfig::load() {
     readJsonOpt(j, "receiveBgMinutes", receiveBgMinutes);
     readJsonOpt(j, "receiveBgUntil", receiveBgUntil);
     readJsonOpt(j, "receiveAutoAccept", receiveAutoAccept);
+    readJsonOpt(j, "receiveLed", receiveLed);
     usbMode = std::clamp(usbMode, 0, 2);
     readJsonOpt(j, "soundPreset", soundPreset);
     readJsonOpt(j, "iconPack", iconPack);
@@ -491,6 +492,7 @@ bool AppConfig::save() const {
     j["receiveBgMinutes"] = receiveBgMinutes;
     j["receiveBgUntil"] = receiveBgUntil;
     j["receiveAutoAccept"] = receiveAutoAccept;
+    j["receiveLed"] = receiveLed;
     j["soundPreset"] = (m_safe && !m_touchedSound) ? m_savedSound : soundPreset;
     j["defaultProfileEnabled"] = defaultProfileEnabled;
     j["defaultProfileUid"] = defaultProfileEnabled ? defaultProfileUid : std::string();

@@ -2691,6 +2691,7 @@ void CardsHomeActivity::pollDaemonNotifications() {
             m_refreshDelayFrames = 3;
             break;
         case switchu::smi::MenuMessage::SleepSequence:
+            m_homeLed.off(); // no light left breathing on a sleeping console
             m_touch.cancel();
             m_touchPageIds.clear();
             // Lock on the way under (OmniLaunch-Mod: always, PS5 style); WakeUp

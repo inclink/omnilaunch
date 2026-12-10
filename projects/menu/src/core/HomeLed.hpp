@@ -1,0 +1,39 @@
+#pragma once
+// OmniLaunch-Mod: the light ring of the HOME button (right Joy-Con, Pro
+// Controller and other controllers that have one). The patterns run in the
+// controller itself, so the menu only says which one to play; nothing is
+// drawn or timed per frame here. The console and a Switch Lite have no such
+// light: then this does nothing.
+
+#include <cstdint>
+#include <vector>
+
+namespace homeled {
+
+enum class Mode {
+    Off,       // light off
+    Breathing, // slow, soft breathing: Receive files is listening
+    Busy,      // quick bright pulses: a transfer is asked for or coming in
+    Done,      // three bright flashes: files arrived (then back to Breathing)
+};
+
+class Controller {
+public:
+    ~Controller();
+    /// Main thread, every frame: cheap unless the mode or the controllers change.
+    void update(Mode want, float now);
+    /// Light off at once (leaving the menu, service stopped).
+    void off();
+
+private:
+    void apply(Mode mode);
+    bool refreshPads(float now);
+    bool m_ready = false;
+    bool m_failed = false;
+    Mode m_applied = Mode::Off;
+    float m_doneUntil = -1.f;
+    float m_nextPadCheck = 0.f;
+    std::vector<std::uint64_t> m_pads;
+};
+
+} // namespace homeled

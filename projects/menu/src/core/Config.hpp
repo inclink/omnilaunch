@@ -72,7 +72,8 @@ struct AppConfig {
     bool receiveInBackground = false; // OmniLaunch-Mod: LocalSend listens while the HOME is open
     int receiveBgMinutes = 5;         // 0 = always
     std::int64_t receiveBgUntil = 0;  // epoch seconds when it turns itself off (0 = no limit)
-    bool receiveAutoAccept = false;  // OmniLaunch-Mod: close a homebrew left open on HOME
+    bool receiveAutoAccept = false;
+    bool receiveLed = true;          // OmniLaunch-Mod: the HOME button light shows Receive files  // OmniLaunch-Mod: close a homebrew left open on HOME
     std::string soundPreset = "wiiu";
     // Icon pack from the icon store (folder id under icon-packs); empty = built-in icons.
     std::string iconPack;

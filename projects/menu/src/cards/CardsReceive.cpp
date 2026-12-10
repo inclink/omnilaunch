@@ -86,7 +86,27 @@ void CardsHomeActivity::startBackgroundReceive() {
         m_receiver->start(nxui::I18n::instance().tr("cards.receive_alias", "Nintendo Switch"));
 }
 
+// The HOME button light (OmniLaunch-Mod): breathing softly while Receive
+// files listens (on its screen or in the background), quick pulses while a
+// transfer is asked for or comes in, three flashes when it arrives; off as
+// soon as the service stops.
+void CardsHomeActivity::updateHomeLed() {
+    using M = homeled::Mode;
+    M want = M::Off;
+    if (m_core.config().receiveLed && m_receiver && m_receiver->running() && !m_leaving && !m_launching) {
+        using P = localsend::Status::Phase;
+        const auto phase = m_receiver->snapshot().phase;
+        want = (phase == P::Asking || phase == P::Receiving) ? M::Busy
+             : m_time - m_receiveDoneAt < 1.6f ? M::Done : M::Breathing;
+    }
+    if (want == M::Off)
+        m_homeLed.off();
+    else
+        m_homeLed.update(want, m_time);
+}
+
 void CardsHomeActivity::pollReceive() {
+    updateHomeLed();
     if (!m_receiver || (!m_receiveOpen && !m_receiver->running()))
         return;
     // Background listening with a time limit switches itself off.
@@ -163,6 +183,8 @@ void CardsHomeActivity::pollReceive() {
     }
     if (st.finishedSerial != m_receiveSerial) {
         m_receiveSerial = st.finishedSerial;
+        if (std::any_of(st.files.begin(), st.files.end(), [](const localsend::IncomingFile& f) { return f.done; }))
+            m_receiveDoneAt = m_time;
         bool music = false, homebrew = false;
         for (const auto& f : st.files) {
             if (!f.done) continue;

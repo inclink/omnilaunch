@@ -149,6 +149,7 @@ bool AppConfig::load() {
     readJsonOpt(j, "mtpEnabled", mtpEnabled);
     readJsonOpt(j, "usbMode", usbMode);
     readJsonOpt(j, "closeHomebrewOnHome", closeHomebrewOnHome);
+    readJsonOpt(j, "receiveInBackground", receiveInBackground);
     usbMode = std::clamp(usbMode, 0, 2);
     readJsonOpt(j, "soundPreset", soundPreset);
     readJsonOpt(j, "iconPack", iconPack);
@@ -176,6 +177,8 @@ bool AppConfig::load() {
         readJsonOpt(c, "accent", cards.accent);
         readJsonOpt(c, "glass", cards.glass);
         readJsonOpt(c, "haze", cards.haze);
+        readJsonOpt(c, "lockDim", cards.lockDim);
+        readJsonOpt(c, "runGlowWhite", cards.runGlowWhite);
         readJsonOpt(c, "bgMotion", cards.bgMotion);
         readJsonOpt(c, "motion", cards.motion);
         readJsonOpt(c, "boxArt", cards.boxArt);
@@ -437,6 +440,7 @@ bool AppConfig::save() const {
     j["mtpEnabled"] = mtpEnabled;
     j["usbMode"] = usbMode;
     j["closeHomebrewOnHome"] = closeHomebrewOnHome;
+    j["receiveInBackground"] = receiveInBackground;
     j["soundPreset"] = (m_safe && !m_touchedSound) ? m_savedSound : soundPreset;
     j["defaultProfileEnabled"] = defaultProfileEnabled;
     j["defaultProfileUid"] = defaultProfileEnabled ? defaultProfileUid : std::string();
@@ -483,6 +487,8 @@ bool AppConfig::save() const {
         c["accent"] = cards.accent;
         c["glass"] = cards.glass;
         c["haze"] = cards.haze;
+        c["lockDim"] = cards.lockDim;
+        c["runGlowWhite"] = cards.runGlowWhite;
         c["bgMotion"] = cards.bgMotion;
         c["motion"] = cards.motion;
         c["boxArt"] = cards.boxArt;
@@ -656,4 +662,5 @@ void AppConfig::CardsPrefs::normalize() {
     if (accent < 0 || accent >= 7) accent = 1;
     if (glass < 0 || glass >= 3) glass = 1;
     haze = std::clamp(haze, 0, 90);
+    lockDim = std::clamp(lockDim, 0, 90);
 }

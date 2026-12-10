@@ -571,14 +571,24 @@ bool CardsHomeActivity::onCreate() {
             CardsChrome::drawArt(r, bg, alpha * in, 1.f, 0.f, 0.f, m_art.backgroundBlur(m_bgId));
         }
     });
+    m_lock.setDim(m_core.config().cards.lockDim / 100.f);
+    m_lock.setMediaControl([this](int action) {
+        if (m_core.audioServices().queue == home::HomeAudio::Queue::Home)
+            return;
+        if (action < 0) m_audio.previousTrack();
+        else if (action > 0) m_audio.nextTrack();
+        else m_audio.togglePlayPause();
+        m_audio.playSfx(Sfx::Navigate);
+    });
     m_lock.setInfo([this]() {
         LockScreen::Info info;
         info.batteryPercent = m_status.batteryPercent;
         info.charging = m_status.charging;
         // The owner's own song (not the automatic menu music).
         const auto& audioSvc = m_core.audioServices();
-        if (audioSvc.queue != home::HomeAudio::Queue::Home && m_audio.isPlaying() && !m_audio.isPaused()) {
+        if (audioSvc.queue != home::HomeAudio::Queue::Home && m_audio.isPlaying()) {
             info.musicTitle = m_audio.currentTrackTitle();
+            info.musicPaused = m_audio.isPaused();
             const double len = m_audio.trackDurationSeconds();
             info.musicProgress = len > 0.0 ? static_cast<float>(m_audio.trackPositionSeconds() / len) : -1.f;
         }
@@ -1167,6 +1177,10 @@ void CardsHomeActivity::onUpdate(float dt) {
     pollConfigSave();
     switchu::menu::frame_probe::mark("cards-config-save");
     updateLeaveSplashHandoff(dt);
+    if (!m_receiveBgChecked) {
+        m_receiveBgChecked = true;
+        startBackgroundReceive();
+    }
     pollReceive();
 #ifdef SWITCHU_MENU
     // A homebrew left open behind HOME keeps running and slows the menu down:
@@ -2675,15 +2689,16 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
 #ifdef SWITCHU_MENU
     if (isRunningCard(id) ||
         (m_leavePreviewSuspendedTitleId != 0 && m_leavePreviewSuspendedTitleId == id)) {
-        // Running: a green dot at the top left and, as on PS5, a short bar
-        // under the tile that gently pulses.
-        const nxui::Vec2 c{card.x + 16.f, card.y + 16.f};
-        ren.drawCircle(c, 10.f, {0.f, 0.f, 0.f, 0.45f}, 24);
-        ren.drawCircle(c, 6.f, CardsChrome::kGreen, 24);
-        const float pulse = 0.65f + 0.35f * std::sin(m_time * 3.f);
-        const float bw = card.width * 0.42f;
-        ren.drawRoundedRect({card.x + (card.width - bw) * 0.5f, card.bottom() + 9.f, bw, 4.f},
-                            CardsChrome::kGreen.withAlpha(pulse), 2.f);
+        // Running (OmniLaunch-Mod): a soft glow around the tile that breathes
+        // slowly, green or white (Settings). No dot, no bar.
+        const nxui::Color glow = m_core.config().cards.runGlowWhite ? nxui::Color(1.f, 1.f, 1.f, 1.f)
+                                                                    : CardsChrome::kGreen;
+        const float breathe = 0.6f + 0.4f * std::sin(m_time * 2.2f);
+        for (int i = 0; i < 6; ++i) {
+            const float grow = 4.f + i * 3.5f;
+            const float alpha = (0.30f - i * 0.045f) * breathe;
+            ren.drawRoundedRectOutline(card.expanded(grow), glow.withAlpha(alpha), layout::kCardRadius + grow, 3.5f);
+        }
     }
 #endif
     if (entry.isHomebrew && homebrewHasUpdate(entry.homebrewPath, entry.version)) {
@@ -2776,11 +2791,14 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
         auto& sf = m_chrome.smallFont();
         const std::string tag = i18n.tr("cards.now_playing", "Now playing");
         const float tw = sf.measure(tag).x;
-        const nxui::Rect pill{x0 + dx, layout::kLogoTop - 34.f, tw + 40.f, 28.f};
-        ren.drawRoundedRect(pill, nxui::Color(0.f, 0.f, 0.f, 0.45f * d), 14.f);
+        // A light glass capsule: noticeable, but quieter than the art.
+        const nxui::Rect pill{x0 + dx, layout::kLogoTop - 40.f, tw + 46.f, 32.f};
+        ren.drawRoundedRect(pill, nxui::Color(1.f, 1.f, 1.f, 0.14f * d), 16.f);
+        ren.drawRoundedRectOutline(pill, nxui::Color(1.f, 1.f, 1.f, 0.22f * d), 16.f, 1.f);
         const float pulse = 0.7f + 0.3f * std::sin(m_time * 3.f);
-        ren.drawCircle({pill.x + 16.f, pill.y + 14.f}, 5.f, CardsChrome::kGreen.withAlpha(pulse * d), 20);
-        m_chrome.textMid(ren, sf, tag, pill.x + 28.f, pill.y + 14.f, white);
+        const nxui::Color dot = m_core.config().cards.runGlowWhite ? nxui::Color(1.f, 1.f, 1.f, 1.f) : CardsChrome::kGreen;
+        ren.drawCircle({pill.x + 17.f, pill.y + 16.f}, 5.f, dot.withAlpha(pulse * d), 20);
+        m_chrome.textMid(ren, sf, tag, pill.x + 30.f, pill.y + 16.f, white);
     }
 
     // Play time and recency, as "1h 35m    Played 54 minutes ago".
@@ -2831,10 +2849,12 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
     const float cy = layout::kBtnCy;
     const bool playFocus = m_panelZone && m_panelIndex == 0;
     const bool dotsFocus = m_panelZone && m_panelIndex == 1;
-    ren.drawRoundedRect(button, {1.f, 1.f, 1.f, (playFocus ? 1.f : 0.88f) * d}, button.height * 0.5f);
+    // The button stays put while browsing (no fade on every focus change);
+    // only its words change when the action does. (OmniLaunch-Mod)
+    ren.drawRoundedRect(button, {1.f, 1.f, 1.f, playFocus ? 1.f : 0.88f}, button.height * 0.5f);
     if (playFocus) {
         const float pulse = 0.8f + 0.2f * std::sin(m_time * 5.f);
-        ren.drawRoundedRectOutline(button.expanded(5.f), CardsChrome::accent(pulse * d), button.height * 0.5f + 5.f, 3.f);
+        ren.drawRoundedRectOutline(button.expanded(5.f), CardsChrome::accent(pulse), button.height * 0.5f + 5.f, 3.f);
     }
     const std::string label = suspended ? i18n.tr("cards.resume", "Resume")
         : entry.needsDownload ? i18n.tr("cards.download", "Download")
@@ -2843,7 +2863,7 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
     auto& lf = m_chrome.labelFont();
     const float lw = lf.measure(label).x;
     const float cx = button.x + button.width * 0.5f;
-    const nxui::Color ink{0.10f, 0.11f, 0.15f, d};
+    const nxui::Color ink{0.10f, 0.11f, 0.15f, 1.f};
     const float triX = cx - (lw + 24.f) * 0.5f;
     ren.drawTriangle({triX, cy - 8.f}, {triX, cy + 8.f}, {triX + 13.f, cy}, ink);
     m_chrome.textMid(ren, lf, label, triX + 24.f, cy, ink);

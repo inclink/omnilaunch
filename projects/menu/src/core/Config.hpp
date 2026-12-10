@@ -50,7 +50,8 @@ struct AppConfig {
     // USB file transfer (MTP) while HOME is open; off releases the USB port.
     bool mtpEnabled = true;
     int usbMode = 0;                  // OmniLaunch-Mod: 0 ask, 1 always share, 2 only charge
-    bool closeHomebrewOnHome = true;  // OmniLaunch-Mod: close a homebrew left open on HOME
+    bool closeHomebrewOnHome = true;
+    bool receiveInBackground = false; // OmniLaunch-Mod: LocalSend listens while the HOME is open  // OmniLaunch-Mod: close a homebrew left open on HOME
     std::string soundPreset = "wiiu";
     // Icon pack from the icon store (folder id under icon-packs); empty = built-in icons.
     std::string iconPack;
@@ -95,6 +96,8 @@ struct AppConfig {
         // Appearance (HomeNX E8, C-SK-6/8).
         int accent = 1;       // 0 White, 1 Blue, 2 Green, 3 Pink, 4 Orange, 5 Purple, 6 Gold
         int glass = 1;        // 0 Clear, 1 Frosted, 2 Dark
+        int lockDim = 45;       // OmniLaunch-Mod: lock screen darkening 0..90 %
+        bool runGlowWhite = false; // OmniLaunch-Mod: glow of the open game: green / white
         int haze = 45;        // 0..90 %, darkening over the background art (OmniLaunch-Mod)
         bool bgMotion = true; // background zoom/pan drift
         bool motion = true;   // UI animations enabled

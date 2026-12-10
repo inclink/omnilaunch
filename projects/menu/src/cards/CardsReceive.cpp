@@ -9,6 +9,7 @@
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
 #include "localsend/LocalSendServer.hpp"
+#include "widgets/OverlayDialog.hpp"
 #include <nxui/Application.hpp>
 #include <nxui/core/Animation.hpp>
 #include <nxui/core/I18n.hpp>
@@ -51,7 +52,8 @@ void CardsHomeActivity::openReceive() {
     m_panelZone = false;
     m_receiveSerial = 0;
     m_receivePhase = -1;
-    m_receiver->start(nxui::I18n::instance().tr("cards.receive_alias", "Nintendo Switch"));
+    if (!m_receiver->running())
+        m_receiver->start(nxui::I18n::instance().tr("cards.receive_alias", "Nintendo Switch"));
     m_audio.playSfx(Sfx::ModalShow);
     m_waitRelease = true;
 }
@@ -60,22 +62,59 @@ void CardsHomeActivity::closeReceive() {
     if (!m_receiveOpen)
         return;
     m_receiveOpen = false;
-    if (m_receiver)
+    // In the background (setting) it keeps listening while you browse.
+    if (m_receiver && !m_core.config().receiveInBackground)
         m_receiver->stop();
     m_audio.playSfx(Sfx::ModalHide);
     m_waitRelease = true;
 }
 
+void CardsHomeActivity::startBackgroundReceive() {
+    if (!m_core.config().receiveInBackground)
+        return;
+    if (!m_receiver)
+        m_receiver = std::make_unique<localsend::Server>();
+    if (!m_receiver->running())
+        m_receiver->start(nxui::I18n::instance().tr("cards.receive_alias", "Nintendo Switch"));
+}
+
 void CardsHomeActivity::pollReceive() {
-    if (!m_receiveOpen || !m_receiver)
+    if (!m_receiver || (!m_receiveOpen && !m_receiver->running()))
         return;
     const auto st = m_receiver->snapshot();
     using P = localsend::Status::Phase;
     const int phase = static_cast<int>(st.phase);
     if (phase != m_receivePhase) {
-        if (st.phase == P::Asking)
+        if (st.phase == P::Asking) {
             m_audio.playSfx(Sfx::ModalShow);
+            if (!m_receiveOpen && m_userSelect) {
+                // In the background: ask with a dialog over whatever is open.
+                auto& t = nxui::I18n::instance();
+                std::uint64_t total = 0;
+                std::string list;
+                for (std::size_t i = 0; i < st.files.size(); ++i) {
+                    total += st.files[i].size;
+                    if (i < 4) list += "\n" + st.files[i].name;
+                }
+                if (st.files.size() > 4) list += "\n+" + std::to_string(st.files.size() - 4);
+                const std::string head = st.sender + " " + t.tr("cards.receive_wants", "wants to send you") + " " +
+                    std::to_string(st.files.size()) + " " +
+                    (st.files.size() == 1 ? t.tr("cards.receive_file", "file") : t.tr("cards.receive_files", "files"));
+                m_userSelect->show(head, sizeText(total) + list,
+                    {{t.tr("cards.receive_reject", "Decline"), [this]() { if (m_receiver) m_receiver->reject(); }, true},
+                     {t.tr("cards.receive_accept", "Accept"), [this]() { if (m_receiver) m_receiver->accept(); }, true}},
+                    1, [this]() { if (m_receiver) m_receiver->reject(); });
+                focusManager().setFocus(m_userSelect.get());
+            }
+        }
         m_receivePhase = phase;
+    }
+    // Status for the top bar capsule.
+    m_status.receiveProgress = -1.f;
+    if (st.phase == P::Receiving) {
+        std::uint64_t total = 0, got = 0;
+        for (const auto& f : st.files) { total += f.size; got += std::min(f.received, f.size); }
+        m_status.receiveProgress = total > 0 ? static_cast<float>(static_cast<double>(got) / total) : 0.f;
     }
     if (st.finishedSerial != m_receiveSerial) {
         m_receiveSerial = st.finishedSerial;
@@ -92,6 +131,14 @@ void CardsHomeActivity::pollReceive() {
         if (homebrew)
             m_catalog.refreshPageFiles(m_core.threadPool());
         m_audio.playSfx(Sfx::ConfirmPositive);
+        if (!m_receiveOpen) {
+            int done = 0;
+            for (const auto& f : st.files) done += f.done ? 1 : 0;
+            auto& t = nxui::I18n::instance();
+            showToast(t.tr("cards.receive_done", "Received") + ": " + std::to_string(done) + " " +
+                      (done == 1 ? t.tr("cards.receive_file", "file") : t.tr("cards.receive_files", "files")));
+            m_receiver->acknowledge();
+        }
     }
 }
 
@@ -134,7 +181,8 @@ void CardsHomeActivity::drawReceive(nxui::Renderer& ren) {
     auto& lf = m_chrome.labelFont();
     auto& sf = m_chrome.smallFont();
 
-    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.02f, 0.03f, 0.06f, 0.78f * in));
+    // Nearly opaque so every line reads clearly over any art.
+    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.03f, 0.04f, 0.08f, 0.95f * in));
     ren.drawText(tr.tr("cards.tile_receive", "Receive files"), {60.f, 44.f - 10.f * (1.f - in)}, &tf, white);
     ren.drawRect({60.f, 112.f, 1160.f, 1.f}, nxui::Color(1.f, 1.f, 1.f, 0.14f * in));
 

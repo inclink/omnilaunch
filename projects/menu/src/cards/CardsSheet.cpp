@@ -21,14 +21,14 @@ constexpr float kMultiW  = 1280.f;
 constexpr float kMultiH  = 720.f;
 constexpr float kSideX = 36.f, kSideTop = 104.f, kSideW = 300.f;
 constexpr float kContentX = 368.f, kContentTop = 96.f, kContentBottomPad = 76.f;
-constexpr float kRowH = 54.f;
+constexpr float kRowH = 62.f; // OmniLaunch-Mod: air between a label and its description
 constexpr int kVisibleRows = 7;
 // The Settings content card is 506 px tall: nine rows fit, and the rows past
 // them were only reachable by walking down blind (no sign they existed).
-constexpr int kVisibleRowsTwoCols = 10;
+constexpr int kVisibleRowsTwoCols = 8;
 // A detail longer than its row wraps instead of ending in "...": each extra
 // line makes that row this much taller, up to kMaxDetailLines lines.
-constexpr float kDetailLineH = 20.f;
+constexpr float kDetailLineH = 21.f;
 constexpr int kMaxDetailLines = 3;
 constexpr float kRepeatDelay = 0.35f;
 constexpr float kRepeatRate = 0.075f;
@@ -334,6 +334,18 @@ void CardsSheet::update(float dt) {
 }
 
 namespace {
+constexpr float kSliderW = 220.f;
+// Slider (OmniLaunch-Mod) for values like volumes and dimming.
+void drawSlider(nxui::Renderer& ren, float x, float cy, float v, bool focus, float a) {
+    v = std::clamp(v, 0.f, 1.f);
+    const nxui::Rect track{x, cy - 3.f, kSliderW, 6.f};
+    ren.drawRoundedRect(track, nxui::Color(1.f, 1.f, 1.f, 0.20f * a), 3.f);
+    if (v > 0.f)
+        ren.drawRoundedRect({track.x, track.y, track.width * v, track.height},
+                            (focus ? CardsChrome::accent(1.f) : nxui::Color(1.f, 1.f, 1.f, 0.85f)).withAlpha(a), 3.f);
+    ren.drawCircle({track.x + track.width * v, cy}, focus ? 11.f : 9.f, nxui::Color(1.f, 1.f, 1.f, a), 28);
+}
+
 // HomeNX on/off switch: a pill with a knob, green when on.
 void drawToggle(nxui::Renderer& ren, float x, float cy, bool on, float a) {
     const nxui::Rect pill{x, cy - 16.f, 56.f, 32.f};
@@ -370,15 +382,19 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
             ren.copyOffscreen(nxui::GpuDevice::OFF_SHARP_A, nxui::GpuDevice::OFF_DIALOG);
             m_backdropCacheValid = true;
         }
-        if (!twoCols)
+        if (!twoCols) {
             ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.45f * a});
-        ren.drawLiquidGlass(nxui::GpuDevice::OFF_DIALOG, twoCols ? nxui::Rect{0.f, 0.f, 1280.f, 720.f} : p, radius,
-                            CardsChrome::glassTint(1.f), a, twoCols ? 0.f : 0.35f);
-        drawnGlass = true;
+            ren.drawLiquidGlass(nxui::GpuDevice::OFF_DIALOG, p, radius, CardsChrome::glassTint(1.f), a, 0.35f);
+            drawnGlass = true;
+        }
     }
 #endif
     const nxui::Rect back = twoCols ? nxui::Rect{0.f, 0.f, 1280.f, 720.f} : p;
-    if (!drawnGlass) {
+    if (twoCols) {
+        // Full screen: one flat shade edge to edge (no rounded glass panel).
+        const float full = glass == 0 ? 0.62f : glass == 2 ? 0.94f : 0.80f;
+        ren.drawRect(back, {0.02f, 0.03f, 0.06f, full * a});
+    } else if (!drawnGlass) {
         if (!twoCols)
             ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.45f * a});
         ren.drawRoundedRect(back, {0.06f, 0.07f, 0.10f, std::max(0.86f, shade) * a}, radius);
@@ -444,10 +460,10 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
             for (int i = m_scroll; i < last; ++i) {
                 const auto& row = rows[static_cast<std::size_t>(i)];
                 std::string value = (row.value && !row.toggle) ? row.value() : std::string();
-                if (row.onChange && !value.empty())
+                if (row.onChange && !value.empty() && !row.slider)
                     value = "\u2039  " + value + "  \u203A";
                 const float vw = row.toggle ? 60.f : (value.empty() ? 0.f : sf.measure(value).x);
-                const float textW = contentR.width - 28.f - vw - 36.f;
+                const float textW = contentR.width - 28.f - vw - 36.f - (row.slider ? kSliderW + 16.f : 0.f);
                 const std::vector<std::string> detail = row.progress || row.detail.empty()
                     ? std::vector<std::string>{} : chrome.wrap(sf, row.detail, textW, kMaxDetailLines);
                 m_detailLines[static_cast<std::size_t>(i)] = std::max(1, static_cast<int>(detail.size()));
@@ -459,14 +475,16 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                 }
                 const nxui::Color ink = row.enabled ? white : dim.withAlpha(0.5f * a);
                 const bool twoLines = !row.detail.empty() || static_cast<bool>(row.progress);
-                const float labelY = twoLines ? r.y + 15.f : r.y + r.height * 0.5f;
+                const float labelY = twoLines ? r.y + 18.f : r.y + r.height * 0.5f;
                 if (row.toggle) drawToggle(ren, r.right() - 70.f, r.y + r.height * 0.5f, row.toggle(), a);
+                if (row.slider) drawSlider(ren, r.right() - 14.f - vw - 16.f - kSliderW, r.y + r.height * 0.5f,
+                                           row.slider(), focus, a);
                 chrome.textMid(ren, lf, chrome.fit(lf, row.label, textW), r.x + 14.f, labelY, ink);
                 if (!value.empty())
                     chrome.textMid(ren, sf, value, r.right() - 14.f - vw, r.y + r.height * 0.5f, ink);
                 if (row.progress) {
                     const float f = std::clamp(row.progress(), 0.f, 1.f);
-                    const nxui::Rect bar{r.x + 14.f, r.y + 32.f, std::min(300.f, r.width * 0.5f), 6.f};
+                    const nxui::Rect bar{r.x + 14.f, r.y + 40.f, std::min(300.f, r.width * 0.5f), 6.f};
                     ren.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.18f * a}, 3.f);
                     if (f > 0.f)
                         ren.drawRoundedRect({bar.x, bar.y, bar.width * f, bar.height},
@@ -474,7 +492,7 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                 } else {
                     for (std::size_t l = 0; l < detail.size(); ++l)
                         chrome.textMid(ren, sf, detail[l], r.x + 14.f,
-                                       r.y + 35.f + kDetailLineH * static_cast<float>(l), dim);
+                                       r.y + 43.f + kDetailLineH * static_cast<float>(l), dim);
                 }
                 ry += rowHeight(i);
             }
@@ -526,10 +544,10 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
             for (int i = m_scroll; i < last; ++i) {
                 const auto& row = rows[static_cast<std::size_t>(i)];
                 std::string value = (row.value && !row.toggle) ? row.value() : std::string();
-                if (row.onChange && !value.empty())
+                if (row.onChange && !value.empty() && !row.slider)
                     value = "\u2039  " + value + "  \u203A";
                 const float vw = row.toggle ? 60.f : (value.empty() ? 0.f : sf.measure(value).x);
-                const float textW = kW - 48.f - vw - 48.f;
+                const float textW = kW - 48.f - vw - 48.f - (row.slider ? kSliderW + 16.f : 0.f);
                 const std::vector<std::string> detail = row.progress || row.detail.empty()
                     ? std::vector<std::string>{} : chrome.wrap(sf, row.detail, textW, kMaxDetailLines);
                 m_detailLines[static_cast<std::size_t>(i)] = std::max(1, static_cast<int>(detail.size()));
@@ -541,14 +559,16 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                 }
                 const nxui::Color ink = row.enabled ? white : dim.withAlpha(0.5f * a);
                 const bool twoLines = !row.detail.empty() || static_cast<bool>(row.progress);
-                const float labelY = twoLines ? r.y + 15.f : r.y + r.height * 0.5f;
+                const float labelY = twoLines ? r.y + 18.f : r.y + r.height * 0.5f;
                 if (row.toggle) drawToggle(ren, r.right() - 70.f, r.y + r.height * 0.5f, row.toggle(), a);
+                if (row.slider) drawSlider(ren, r.right() - 16.f - vw - 16.f - kSliderW, r.y + r.height * 0.5f,
+                                           row.slider(), focus, a);
                 chrome.textMid(ren, lf, chrome.fit(lf, row.label, textW), r.x + 16.f, labelY, ink);
                 if (!value.empty())
                     chrome.textMid(ren, sf, value, r.right() - 16.f - vw, r.y + r.height * 0.5f, ink);
                 if (row.progress) {
                     const float f = std::clamp(row.progress(), 0.f, 1.f);
-                    const nxui::Rect bar{r.x + 16.f, r.y + 32.f, std::min(300.f, r.width * 0.5f), 6.f};
+                    const nxui::Rect bar{r.x + 16.f, r.y + 40.f, std::min(300.f, r.width * 0.5f), 6.f};
                     ren.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.18f * a}, 3.f);
                     if (f > 0.f)
                         ren.drawRoundedRect({bar.x, bar.y, bar.width * f, bar.height},
@@ -556,7 +576,7 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                 } else {
                     for (std::size_t l = 0; l < detail.size(); ++l)
                         chrome.textMid(ren, sf, detail[l], r.x + 16.f,
-                                       r.y + 35.f + kDetailLineH * static_cast<float>(l), dim);
+                                       r.y + 43.f + kDetailLineH * static_cast<float>(l), dim);
                 }
                 y += rowHeight(i);
             }

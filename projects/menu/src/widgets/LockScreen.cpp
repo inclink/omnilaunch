@@ -269,11 +269,36 @@ bool LockScreen::consumeActivity(nxui::Input& input) {
 }
 
 std::uint64_t LockScreen::pressedUnlockButton(nxui::Input& input) const {
+    const bool media = m_media && m_mediaShown;
     for (nxui::Button b : kButtons) {
+        if (media && (b == nxui::Button::L || b == nxui::Button::R))
+            continue; // music controls while the widget shows
         if (input.isDown(b))
             return static_cast<std::uint64_t>(b);
     }
+    if (input.touchDown() && media) {
+        const float x = input.touchX(), y = input.touchY();
+        for (const auto& r : m_mediaRects)
+            if (r.width > 0.f && r.expanded(10.f).contains(x, y))
+                return 0;
+    }
     return input.touchDown() ? kTouchButton : 0;
+}
+
+bool LockScreen::handleMedia(nxui::Input& input) {
+    if (!m_media || !m_mediaShown || m_inputGrace > 0.f)
+        return false;
+    if (input.isDown(nxui::Button::L)) { m_media(-1); return true; }
+    if (input.isDown(nxui::Button::R)) { m_media(1); return true; }
+    if (input.touchUp()) {
+        const float x = input.touchX(), y = input.touchY();
+        for (int i = 0; i < 3; ++i)
+            if (m_mediaRects[i].width > 0.f && m_mediaRects[i].expanded(10.f).contains(x, y)) {
+                m_media(i - 1);
+                return true;
+            }
+    }
+    return false;
 }
 
 void LockScreen::updateClock(float dt) {
@@ -359,6 +384,10 @@ void LockScreen::update(float dt, nxui::Input& input, bool sleepSuppressed) {
 
             if (m_wakeDisplaySeconds > 0.f)
                 m_wakeDisplaySeconds = std::max(0.f, m_wakeDisplaySeconds - dt);
+            if (handleMedia(input)) {
+                m_wakeDisplaySeconds = kWakeDisplayDuration;
+                break;
+            }
 
             if (m_setupStage != 0) {
                 // Setup never goes to the black low-power frame.
@@ -549,7 +578,7 @@ void LockScreen::renderPs5(nxui::Renderer& ren, float w, float h, float ease, fl
     ren.drawRect({0.f, 0.f, w, h}, nxui::Color(0.02f, 0.03f, 0.06f, ease));
     m_backdrop(ren, ease);
     // Even dim, a little deeper at the top where the clock sits.
-    ren.drawRect({0.f, 0.f, w, h}, nxui::Color(0.f, 0.f, 0.f, 0.42f * ease));
+    ren.drawRect({0.f, 0.f, w, h}, nxui::Color(0.f, 0.f, 0.f, m_dim * ease));
     ren.drawGradientRect({0.f, 0.f, w, 300.f}, nxui::Color(0.f, 0.f, 0.f, 0.18f * ease),
                          nxui::Color(0.f, 0.f, 0.f, 0.f));
 
@@ -632,8 +661,40 @@ void LockScreen::renderPs5(nxui::Renderer& ren, float w, float h, float ease, fl
     if (textF && !info.playingTitle.empty())
         y = glassCard(y, i18n.tr("cards.now_playing", "Now playing"), nxui::Color(0.55f, 0.95f, 0.65f, ease),
                       info.playingTitle, -1.f) + 12.f;
-    if (textF && !info.musicTitle.empty())
-        glassCard(y, i18n.tr("cards.lock_music", "Music"), soft, info.musicTitle, info.musicProgress);
+    m_mediaShown = false;
+    for (auto& r : m_mediaRects) r = nxui::Rect();
+    if (textF && !info.musicTitle.empty()) {
+        const float bottom = glassCard(y, i18n.tr("cards.lock_music", "Music"), soft, info.musicTitle, info.musicProgress);
+        // Previous / play-pause / next, like a phone's lock screen player.
+        const float cy = bottom + 34.f;
+        const float bx[3] = {x + 30.f, x + 100.f, x + 170.f};
+        for (int i = 0; i < 3; ++i) {
+            const float r = i == 1 ? 26.f : 22.f;
+            m_mediaRects[i] = {bx[i] - r, cy - r, r * 2.f, r * 2.f};
+            ren.drawCircle({bx[i], cy}, r, nxui::Color(1.f, 1.f, 1.f, (i == 1 ? 0.22f : 0.13f) * ease), 32);
+            const nxui::Color ic = white;
+            if (i == 1) {
+                if (info.musicPaused) {
+                    ren.drawTriangle({bx[i] - 6.f, cy - 10.f}, {bx[i] - 6.f, cy + 10.f}, {bx[i] + 11.f, cy}, ic);
+                } else {
+                    ren.drawRoundedRect({bx[i] - 8.f, cy - 10.f, 5.5f, 20.f}, ic, 2.f);
+                    ren.drawRoundedRect({bx[i] + 2.5f, cy - 10.f, 5.5f, 20.f}, ic, 2.f);
+                }
+            } else {
+                const float dir = i == 0 ? -1.f : 1.f;
+                for (int k = 0; k < 2; ++k) {
+                    const float ox = bx[i] + dir * (k == 0 ? -4.f : 5.f);
+                    ren.drawTriangle({ox - dir * 7.f, cy - 8.f}, {ox - dir * 7.f, cy + 8.f}, {ox + dir * 4.f, cy}, ic);
+                }
+            }
+        }
+        // Shoulder buttons do the same.
+        if (textF) {
+            const std::string lr = "L / R";
+            ren.drawText(lr, {x + 210.f, cy - textF->measure(lr).y * 0.3f}, textF, soft, 0.6f);
+        }
+        m_mediaShown = true;
+    }
 
     // Unlock hint: plain text in the rounded face, a step brighter per press
     // with a soft swell on each one.

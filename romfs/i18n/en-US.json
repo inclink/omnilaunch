@@ -2047,7 +2047,19 @@
     "info_played": "Time played",
     "info_last": "Last played",
     "info_cart": "Game card",
-    "info_installed": "Installed"
+    "info_installed": "Installed",
+    "set_lock_dim": "Darken the lock screen",
+    "set_lock_dim_desc": "How dark the game's art is behind the clock",
+    "set_run_color": "Game in progress glow",
+    "set_run_color_desc": "The soft light around the game that is open",
+    "color_white": "White",
+    "color_green": "Green",
+    "set_pages": "Pages (ZL / ZR)",
+    "set_pages_desc": "A shows or hides a page; Left / Right change its place",
+    "sort_library": "Game library order",
+    "receive_bg_on": "Receive in the background",
+    "receive_bg_off": "Stop receiving in the background",
+    "receive_bg_started": "Receiving in the background while the HOME is open"
   },
   "news": {
     "empty_title": "No news",

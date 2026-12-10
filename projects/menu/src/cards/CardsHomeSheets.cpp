@@ -6,6 +6,7 @@
 #include "cards/CardsAchievements.hpp"
 #include "cards/CardsArtSources.hpp"
 #include "cards/CardsHomeActivity.hpp"
+#include "localsend/LocalSendServer.hpp"
 #include "cards/CardsLayout.hpp"
 #include "cards/CardsPages.hpp"
 #include "cards/CardsDotsNavigation.hpp"
@@ -1241,6 +1242,27 @@ void CardsHomeActivity::openCardOptions(bool full) {
     }
 #endif
 
+    // Receive files tile: keep listening in the background (OmniLaunch-Mod).
+    const std::string bgLabel = m_core.config().receiveInBackground
+        ? i18n.tr("cards.receive_bg_off", "Stop receiving in the background")
+        : i18n.tr("cards.receive_bg_on", "Receive in the background");
+    if (titleId == pages::systemId(pages::SystemTile::Receive)) {
+        add(bgLabel, "download", [this]() {
+            auto& c = m_core.config();
+            c.receiveInBackground = !c.receiveInBackground;
+            saveConfig("cards receive bg");
+            auto& t = nxui::I18n::instance();
+            if (c.receiveInBackground) {
+                startBackgroundReceive();
+                m_audio.playSfx(Sfx::ThemeToggle);
+                showToast(t.tr("cards.receive_bg_started", "Receiving in the background while the HOME is open"));
+            } else {
+                if (m_receiver && !m_receiveOpen) m_receiver->stop();
+                m_audio.playSfx(Sfx::ToggleOff);
+            }
+        });
+    }
+
     if (!full) {
         // Quick view (OmniLaunch-Mod): only the main actions, then "More".
         const std::string keep[] = {
@@ -1250,6 +1272,7 @@ void CardsHomeActivity::openCardOptions(bool full) {
             i18n.tr("cards.hb_delete", "Delete"),
             i18n.tr("cards.close_software", "Close software"),
             i18n.tr("cards.hb_update_one", "Update"),
+            bgLabel,
         };
         std::vector<CardOptionItem> quick;
         for (auto& item : m_cardOptItems)
@@ -1301,8 +1324,8 @@ bool CardsHomeActivity::handleCardOptionsInput(nxui::Input& in) {
     const bool right = in.isDown(B::DRight) || in.isDown(B::LStickR);
     int s = m_cardOptSel;
     if (!m_cardOptFull) {
-        if (left && s > 0) --s;
-        else if (right && s + 1 < n) ++s;
+        if ((up || left) && s > 0) --s;
+        else if ((down || right) && s + 1 < n) ++s;
     } else if (s == 0) {
         if (down && n > 1) s = 1;
     } else {
@@ -1341,7 +1364,9 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
     const float dy = 0.f;
     const std::uint64_t id = m_cardOptTitleId;
 
-    const nxui::Rect art{card.x + 32.f, card.y + 50.f, 260.f, 368.f};
+    // Quick view: a smaller cover with the facts under it, actions on the right.
+    const nxui::Rect art = m_cardOptFull ? nxui::Rect{card.x + 32.f, card.y + 50.f, 260.f, 368.f}
+                                         : nxui::Rect{card.x + 72.f, card.y + 36.f, 200.f, 280.f};
     ren.drawRoundedRect({art.x - 3.f, art.y + 8.f, art.width + 6.f, art.height + 6.f},
                         {0.f, 0.f, 0.f, 0.32f * a}, 27.f);
     const nxui::Texture* cover = (m_cardOptSystem) ? nullptr : m_art.cover(id);
@@ -1364,7 +1389,7 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
     auto& sf = m_chrome.smallFont();
     auto& i18n = nxui::I18n::instance();
 
-    const float tx = art.x + art.width + 36.f;
+    const float tx = m_cardOptFull ? art.x + art.width + 36.f : card.x + 32.f + 280.f + 36.f;
     const float maxW = card.x + card.width - 32.f - tx;
     const std::string nameFit = m_chrome.fit(tf, m_cardOptTitle, maxW);
     m_chrome.textMid(ren, tf, nameFit, tx, card.y + 60.f, CardsChrome::kWhite.withAlpha(a));
@@ -1405,15 +1430,16 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
     }
 
     if (!m_cardOptFull) {
-        // Quick view (OmniLaunch-Mod): the game's facts, then a row of the
-        // main actions (compact Play first).
-        float y = card.y + 120.f;
+        // Quick view (OmniLaunch-Mod): facts under the cover (left column),
+        // the main actions stacked on the right under the title.
+        const float colX = card.x + 32.f, colW = 280.f;
+        float y = art.bottom() + 26.f;
         auto fact = [&](const std::string& label, const std::string& value) {
-            if (value.empty()) return;
-            m_chrome.textMid(ren, sf, label, tx, y, CardsChrome::kWhite.withAlpha(0.6f * a));
-            m_chrome.textMid(ren, lf, m_chrome.fit(lf, value, maxW - 190.f), tx + 190.f, y,
-                             CardsChrome::kWhite.withAlpha(a));
-            y += 40.f;
+            if (value.empty() || y > card.bottom() - 70.f) return;
+            m_chrome.textMid(ren, sf, label, colX, y, CardsChrome::kWhite.withAlpha(0.6f * a));
+            const std::string v = m_chrome.fit(sf, value, colW * 0.58f);
+            m_chrome.textMid(ren, sf, v, colX + colW - sf.measure(v).x, y, CardsChrome::kWhite.withAlpha(a));
+            y += 30.f;
         };
         if (m_cardOptSystem) {
             fact(i18n.tr("cards.info_kind", "Kind"), i18n.tr("cards.system_app", "System Application"));
@@ -1435,22 +1461,19 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
                                                                    : i18n.tr("cards.info_installed", "Installed"));
         }
 
-        // Action row.
+        // Actions, stacked.
         m_cardOptQuickRects.clear();
-        float bx = tx;
-        const float by = card.bottom() - 112.f, bh = 56.f;
+        const float bw = std::min(360.f, card.right() - 32.f - tx), bh = 54.f, gap = 10.f;
+        float by = card.y + 112.f;
         for (std::size_t i = 0; i < m_cardOptItems.size(); ++i) {
             const auto& item = m_cardOptItems[i];
             const bool chosen = static_cast<int>(i) == m_cardOptSel;
-            const float lw = lf.measure(item.label).x;
-            float w = lw + 74.f;
-            if (bx + w > card.right() - 24.f) w = std::max(56.f, card.right() - 24.f - bx);
-            const nxui::Rect r{bx, by, w, bh};
+            const nxui::Rect r{tx, by, bw, bh};
             m_cardOptQuickRects.push_back(r);
             if (item.primary)
                 ren.drawRoundedRect(r, CardsChrome::kWhite.withAlpha((chosen ? 1.f : 0.9f) * a), bh * 0.5f);
             else
-                ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (chosen ? 0.22f : 0.10f) * a}, bh * 0.5f);
+                ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (chosen ? 0.20f : 0.09f) * a}, bh * 0.5f);
             if (chosen)
                 ren.drawRoundedRectOutline(r.expanded(3.f), CardsChrome::accent(a), bh * 0.5f + 3.f, 2.5f);
             const float d = bh - 16.f;
@@ -1463,8 +1486,8 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
                               CardsChrome::kWhite.withAlpha(a));
             const nxui::Color ink = item.primary ? nxui::Color(0.f, 0.f, 0.f, a)
                                   : item.danger ? nxui::Color(1.f, 0.5f, 0.46f, a) : CardsChrome::kWhite.withAlpha(a);
-            m_chrome.textMid(ren, lf, m_chrome.fit(lf, item.label, w - d - 30.f), r.x + d + 20.f, r.y + bh * 0.5f, ink);
-            bx += w + 12.f;
+            m_chrome.textMid(ren, lf, m_chrome.fit(lf, item.label, bw - d - 34.f), r.x + d + 22.f, r.y + bh * 0.5f, ink);
+            by += bh + gap;
         }
         return;
     }
@@ -2178,10 +2201,16 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
 
     { // Home: pages (C-PG-5), sort, ask user, HOME style.
         CardsSheet::Section s{i18n.tr("cards.set_home", "Home"), {}, "home", nxui::Color(0.23f, 0.51f, 0.96f)};
+        {
+            Row note;
+            note.label = i18n.tr("cards.set_pages", "Pages (ZL / ZR)");
+            note.detail = i18n.tr("cards.set_pages_desc", "A shows or hides a page; Left / Right change its place");
+            note.enabled = false;
+            s.rows.push_back(std::move(note));
+        }
         for (int page : m_core.config().cards.pageOrder) {
             Row r;
             r.label = i18n.tr(pageKey(page), pageFallback(page));
-            r.detail = i18n.tr("cards.set_page_hint", "A: show or hide   Left/Right: order");
             r.value = [this, page]() { return onOff(!m_core.config().cards.pageHidden(page)); };
             r.toggle = [this, page]() { return !m_core.config().cards.pageHidden(page); };
             r.onA = [this, page, reopen]() {
@@ -2203,7 +2232,7 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             s.rows.push_back(std::move(r));
         }
         Row sort;
-        sort.label = i18n.tr("cards.sort", "Sort");
+        sort.label = i18n.tr("cards.sort_library", "Game library order");
         sort.value = [this]() {
             auto& t = nxui::I18n::instance();
             switch (m_core.config().cardsSort) {
@@ -2345,6 +2374,7 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         Row hz;
         hz.label = i18n.tr("cards.set_darken", "Darken background");
         hz.value = [this]() { return std::to_string(m_core.config().cards.haze) + "%"; };
+        hz.slider = [this]() { return m_core.config().cards.haze / 90.f; };
         hz.detail = i18n.tr("cards.set_darken_desc", "Dims the game's art so the icons stand out");
         hz.onChange = [this](int d) {
             auto& c = m_core.config();
@@ -2352,6 +2382,34 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             saveConfig("cards haze");
         };
         s.rows.push_back(std::move(hz));
+
+        Row lockDim;
+        lockDim.label = i18n.tr("cards.set_lock_dim", "Darken the lock screen");
+        lockDim.detail = i18n.tr("cards.set_lock_dim_desc", "How dark the game's art is behind the clock");
+        lockDim.value = [this]() { return std::to_string(m_core.config().cards.lockDim) + "%"; };
+        lockDim.slider = [this]() { return m_core.config().cards.lockDim / 90.f; };
+        lockDim.onChange = [this](int d) {
+            auto& c = m_core.config();
+            c.cards.lockDim = std::clamp(c.cards.lockDim + d * 5, 0, 90);
+            m_lock.setDim(c.cards.lockDim / 100.f);
+            saveConfig("cards lock dim");
+        };
+        s.rows.push_back(std::move(lockDim));
+
+        Row runColor;
+        runColor.label = i18n.tr("cards.set_run_color", "Game in progress glow");
+        runColor.detail = i18n.tr("cards.set_run_color_desc", "The soft light around the game that is open");
+        runColor.value = [this]() {
+            auto& t = nxui::I18n::instance();
+            return m_core.config().cards.runGlowWhite ? t.tr("cards.color_white", "White")
+                                                      : t.tr("cards.color_green", "Green");
+        };
+        runColor.onChange = [this](int) {
+            auto& c = m_core.config();
+            c.cards.runGlowWhite = !c.cards.runGlowWhite;
+            saveConfig("cards run glow");
+        };
+        s.rows.push_back(std::move(runColor));
 
         Row bgm;
         bgm.label = i18n.tr("cards.set_bg_motion", "Background drift");
@@ -2452,6 +2510,7 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
                 const float v = sfx ? m_core.config().sfxVolume : m_core.config().musicVolume;
                 return std::to_string(static_cast<int>(std::lround(v * 100.f))) + "%";
             };
+            r.slider = [this, sfx]() { return sfx ? m_core.config().sfxVolume : m_core.config().musicVolume; };
             r.onChange = [this, sfx](int d) {
                 auto& c = m_core.config();
                 float& v = sfx ? c.sfxVolume : c.musicVolume;

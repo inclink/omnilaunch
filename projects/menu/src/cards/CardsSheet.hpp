@@ -27,6 +27,7 @@ public:
         std::string detail;                   // second line, dim
         bool enabled = true;
         std::function<bool()> toggle;         // set: drawn as an on/off switch (HomeNX), not a value
+        std::function<float()> slider;        // set (0..1): drawn as a slider, Left/Right move it
     };
     struct Section {
         std::string title;

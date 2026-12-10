@@ -2022,7 +2022,19 @@
     "info_played": "Tiempo jugado",
     "info_last": "Última vez",
     "info_cart": "Tarjeta de juego",
-    "info_installed": "Instalado"
+    "info_installed": "Instalado",
+    "set_lock_dim": "Oscurecer la pantalla de bloqueo",
+    "set_lock_dim_desc": "Qué tan oscuro se ve el arte del juego detrás de la hora",
+    "set_run_color": "Brillo del juego en curso",
+    "set_run_color_desc": "La luz suave alrededor del juego que está abierto",
+    "color_white": "Blanco",
+    "color_green": "Verde",
+    "set_pages": "Páginas (ZL / ZR)",
+    "set_pages_desc": "A muestra u oculta una página; Izquierda / Derecha cambian su lugar",
+    "sort_library": "Orden de la Biblioteca",
+    "receive_bg_on": "Recibir en segundo plano",
+    "receive_bg_off": "Dejar de recibir en segundo plano",
+    "receive_bg_started": "Recibiendo en segundo plano mientras el HOME esté abierto"
   },
   "news": {
     "empty_title": "Sin noticias",

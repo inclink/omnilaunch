@@ -85,6 +85,7 @@ private:
     void openReceive();
     void closeReceive();
     void pollReceive();
+    void startBackgroundReceive();
     void handleReceiveInput();
     void drawReceive(nxui::Renderer& ren);
     // Charger connected (OmniLaunch-Mod): light from the USB-C port, around
@@ -93,6 +94,7 @@ private:
     void handleUsbHost(int chargerType);
     bool m_usbPrompted = false;
     bool m_hbCloseChecked = false;
+    bool m_receiveBgChecked = false;
     void launchTitle(const CardEntry& entry);
     void startLaunch(std::uint64_t titleId, AccountUid uid);
     void startLaunchHomebrew(const std::string& path);

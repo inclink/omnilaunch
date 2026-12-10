@@ -301,6 +301,23 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
         r.drawText(title, {tx, y - tsz.y * ts * 0.5f}, &m_pill, kWhite.withAlpha(0.92f), ts);
         r.popClipRect();
     }
+    // Receiving files (LocalSend) in the same status area, left of the player.
+    if (st.receiveProgress >= 0.f) {
+        const float rw = 150.f, rh = 40.f;
+        const float right = m_musicHit.width > 0.f ? m_musicHit.x - 12.f : x - 22.f;
+        const nxui::Rect rc{right - rw, y - rh * 0.5f, rw, rh};
+        r.drawRoundedRect(rc, {1.f, 1.f, 1.f, 0.12f}, rh * 0.5f);
+        // Arrow down into a tray.
+        const float ax = rc.x + 22.f;
+        r.drawRect({ax - 1.5f, y - 10.f, 3.f, 12.f}, kWhite);
+        r.drawTriangle({ax - 7.f, y + 1.f}, {ax + 7.f, y + 1.f}, {ax, y + 8.f}, kWhite);
+        r.drawRect({ax - 9.f, y + 10.f, 18.f, 2.f}, kWhite.withAlpha(0.8f));
+        const std::string pct = std::to_string(static_cast<int>(st.receiveProgress * 100.f)) + "%";
+        textMid(r, m_pill, pct, rc.x + 44.f, y - 3.f, kWhite);
+        const nxui::Rect bar{rc.x + 44.f, y + 9.f, rw - 62.f, 3.f};
+        r.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.25f}, 1.5f);
+        r.drawRoundedRect({bar.x, bar.y, bar.width * std::clamp(st.receiveProgress, 0.f, 1.f), 3.f}, kGreen, 1.5f);
+    }
     const nxui::Rect faceRect{x, y - face * 0.5f, face, face};
     m_userHit = faceRect.expanded(8.f);
     m_playersHit = nxui::Rect();

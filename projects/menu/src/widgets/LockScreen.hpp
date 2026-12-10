@@ -60,7 +60,13 @@ public:
         std::string playingTitle; // empty = no title running
         std::string musicTitle;   // the owner's song playing, empty = none
         float musicProgress = -1.f; // 0..1, < 0 unknown
+        bool musicPaused = false;
     };
+    /// Music controls on the lock screen (OmniLaunch-Mod): -1 previous,
+    /// 0 play/pause, +1 next. L / R and touch on the widget; they are then
+    /// not counted as unlock presses.
+    void setMediaControl(std::function<void(int)> fn) { m_media = std::move(fn); }
+    void setDim(float d) { m_dim = d; }
     void setBackdrop(std::function<void(nxui::Renderer&, float)> fn) { m_backdrop = std::move(fn); }
     void setInfo(std::function<Info()> fn) { m_info = std::move(fn); }
     /// Rounded faces for the PS5 skin (clock, and date / hint text).
@@ -170,6 +176,11 @@ private:
     std::function<void(nxui::Renderer&, float)> m_backdrop;
     std::function<Info()> m_info;
     nxui::Font* m_ps5Clock = nullptr;
+    std::function<void(int)> m_media;
+    float m_dim = 0.45f;
+    mutable nxui::Rect m_mediaRects[3]{};
+    mutable bool m_mediaShown = false;
+    bool handleMedia(nxui::Input& input);
     nxui::Font* m_ps5Text = nullptr;
     void renderPs5(nxui::Renderer& ren, float w, float h, float ease, float drift);
 

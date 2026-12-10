@@ -29,6 +29,7 @@ struct StatusSnapshot {
     bool musicPlaying = false;
     std::string localSong;    // the owner's song playing (mini player), empty = none
     bool localPaused = false;
+    float receiveProgress = -1.f; // Receive files in progress (0..1), < 0 none
 };
 
 enum class TopButton { Menu, Sort, User, Bell, Music, Power, Settings, Count };

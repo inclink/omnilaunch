@@ -87,6 +87,9 @@ private:
     void pollReceive();
     void handleReceiveInput();
     void drawReceive(nxui::Renderer& ren);
+    // Charger connected (OmniLaunch-Mod): light from the USB-C port, around
+    // the frame, and a battery pill; also over the lock screen.
+    void drawChargeAnim(nxui::Renderer& ren);
     void launchTitle(const CardEntry& entry);
     void startLaunch(std::uint64_t titleId, AccountUid uid);
     void startLaunchHomebrew(const std::string& path);
@@ -318,6 +321,8 @@ private:
     // Move mode (E2).
     bool m_moving = false;
     bool m_libraryOpen = false;
+    bool m_batteryKnown = false;
+    float m_chargeAnimAt = -100.f;
     bool m_receiveOpen = false;
     float m_receiveIn = 0.f;
     unsigned m_receiveSerial = 0;

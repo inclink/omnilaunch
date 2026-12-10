@@ -267,11 +267,12 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
     // Compact status: avatar, clock, battery. Temperature and free space are
     // left out to keep the bar clean.
     const float face = 30.f, gap = 12.f;
-    const std::string battery = st.batteryPercent >= 0 ? std::to_string(st.batteryPercent) + "%" : "--";
+    // Battery (OmniLaunch-Mod): an icon with the percentage inside, as on the
+    // lock screen; green while charging (bolt beside it), red when low.
+    const float bw = 44.f, bh = 21.f;
     const float wClock = m_pill.measure(st.clock).x;
-    const float wBattery = m_pill.measure(battery).x;
-    const float bolt = st.charging ? 16.f : 0.f;
-    const float width = face + 12.f + wClock + gap + bolt + wBattery;
+    const float bolt = st.charging ? 14.f : 0.f;
+    const float width = face + 12.f + wClock + gap + bolt + bw + 4.f;
     float x = kPillRight - width;
     const nxui::Rect faceRect{x, y - face * 0.5f, face, face};
     m_userHit = faceRect.expanded(8.f);
@@ -287,11 +288,28 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
     textMid(r, m_pill, st.clock, x, y, kWhite);
     x += wClock + gap;
     if (st.charging) {
-        r.drawTriangle({x + 7.f, y - 10.f}, {x - 1.f, y + 2.f}, {x + 6.f, y + 1.f}, kGreen);
-        r.drawTriangle({x + 5.f, y - 1.f}, {x + 12.f, y - 2.f}, {x + 3.f, y + 10.f}, kGreen);
+        r.drawTriangle({x + 6.f, y - 9.f}, {x - 1.f, y + 2.f}, {x + 5.f, y + 1.f}, kGreen);
+        r.drawTriangle({x + 4.f, y - 1.f}, {x + 10.f, y - 2.f}, {x + 3.f, y + 9.f}, kGreen);
         x += bolt;
     }
-    textMid(r, m_pill, battery, x, y, kWhite.withAlpha(0.88f));
+    const nxui::Rect body{x, y - bh * 0.5f, bw, bh};
+    r.drawRoundedRect(body, {1.f, 1.f, 1.f, 0.28f}, 6.f);
+    if (st.batteryPercent >= 0) {
+        const float lvl = std::clamp(st.batteryPercent / 100.f, 0.f, 1.f);
+        const nxui::Color fill = st.batteryPercent <= 15 ? nxui::Color(1.f, 0.36f, 0.32f, 1.f)
+                               : st.charging ? kGreen : nxui::Color(1.f, 1.f, 1.f, 0.95f);
+        if (lvl > 0.f) {
+            r.pushClipRect({body.x, body.y, body.width * lvl, body.height});
+            r.drawRoundedRect(body, fill, 6.f);
+            r.popClipRect();
+        }
+        const std::string pct = std::to_string(st.batteryPercent);
+        const float ts = 0.72f;
+        const nxui::Vec2 sz = m_pill.measure(pct);
+        r.drawText(pct, {body.x + (bw - sz.x * ts) * 0.5f, y - sz.y * ts * 0.5f}, &m_pill,
+                   {0.06f, 0.07f, 0.10f, 0.92f}, ts);
+    }
+    r.drawRoundedRect({body.right() + 1.5f, y - 4.f, 3.f, 8.f}, {1.f, 1.f, 1.f, 0.45f}, 1.5f);
 
     topIcon(kPowerX, "power", on(TopButton::Power), kTopIcon);
     topIcon(kGearX, "gear", on(TopButton::Settings), kTopIcon + 2.f);

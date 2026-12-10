@@ -2425,11 +2425,25 @@ void CardsHomeActivity::pollDaemonNotifications() {
             launcher.setAppHasForeground(false);
             launcher.setSuspendedTitleId(notif.app_id);
             break;
-        case switchu::smi::MenuMessage::BatteryStatusChanged:
+        case switchu::smi::MenuMessage::BatteryStatusChanged: {
+            const bool wasCharging = m_status.charging;
             m_status.batteryPercent =
                 static_cast<int>(switchu::smi::batteryPayloadPercentage(notif.payload));
             m_status.charging = switchu::smi::batteryPayloadCharging(notif.payload);
+            // Charger just plugged in (not the first report after start).
+            if (m_batteryKnown && !wasCharging && m_status.charging) {
+                m_chargeAnimAt = m_time;
+                m_audio.playSfx(Sfx::ThemeToggle); // toggle_on
+                if (m_lock.isLocked()) {
+                    // A dark lock screen lights up to show it, as on a phone.
+                    m_lock.showAfterSystemWake();
+                    m_lockLowPowerPrimed = false;
+                    app().setRenderEnabled(true);
+                }
+            }
+            m_batteryKnown = true;
             break;
+        }
         case switchu::smi::MenuMessage::AppRecordsChanged:
         case switchu::smi::MenuMessage::GameCardMountFailure:
             m_refreshQueued = true;
@@ -3018,6 +3032,99 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
             ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, 0.85f * (1.f - e) * alpha));
     }
     m_lock.render(ren);
+    drawChargeAnim(ren);
+}
+
+void CardsHomeActivity::drawChargeAnim(nxui::Renderer& ren) {
+    const float t = m_time - m_chargeAnimAt;
+    constexpr float kTotal = 2.9f;
+    if (t < 0.f || t > kTotal)
+        return;
+    const nxui::Color green{0.40f, 0.96f, 0.60f, 1.f};
+    const float W = 1280.f, H = 720.f;
+
+    // 1) Glow rising from the USB-C port (bottom centre).
+    const float grow = nxui::Easing::outCubic(std::min(1.f, t / 0.6f));
+    const float portA = t < 0.15f ? t / 0.15f : std::max(0.f, 1.f - (t - 0.15f) / 1.0f);
+    if (portA > 0.f)
+        for (int i = 0; i < 12; ++i) {
+            const float k = 1.f - static_cast<float>(i) / 12.f;
+            ren.drawCircle({W * 0.5f, H + 6.f}, (40.f + 260.f * grow) * k, green.withAlpha(0.045f * portA), 64);
+        }
+
+    // 2) Two lights leave the port and run round the frame, meeting at the top.
+    const float half = W * 0.5f + H + W * 0.5f; // bottom half + side + top half
+    const float run = nxui::Easing::inOutCubic(std::clamp((t - 0.1f) / 1.2f, 0.f, 1.f));
+    const float head = run * half;
+    const float trailFade = t < 1.3f ? 1.f : std::max(0.f, 1.f - (t - 1.3f) / 0.5f);
+    auto at = [&](float d) -> nxui::Vec2 { // left-hand path from the port
+        if (d < W * 0.5f) return {W * 0.5f - d, H - 3.f};
+        d -= W * 0.5f;
+        if (d < H) return {3.f, H - d};
+        d -= H;
+        return {d, 3.f};
+    };
+    constexpr float kTrail = 560.f;
+    if (trailFade > 0.f && head > 0.f) {
+        for (float d = std::max(0.f, head - kTrail); d <= head; d += 6.f) {
+            const float k = 1.f - (head - d) / kTrail;
+            const float a = k * k * trailFade;
+            for (int side = 0; side < 2; ++side) {
+                nxui::Vec2 p = at(d);
+                if (side) p.x = W - p.x;
+                ren.drawRect({p.x - 9.f, p.y - 9.f, 18.f, 18.f}, green.withAlpha(0.10f * a));
+                ren.drawRect({p.x - 3.5f, p.y - 3.5f, 7.f, 7.f}, green.withAlpha(0.85f * a));
+            }
+        }
+        for (int side = 0; side < 2; ++side) { // bright heads
+            nxui::Vec2 p = at(head);
+            if (side) p.x = W - p.x;
+            ren.drawCircle(p, 9.f, nxui::Color(1.f, 1.f, 1.f, 0.9f * trailFade), 24);
+            ren.drawCircle(p, 20.f, green.withAlpha(0.25f * trailFade), 24);
+        }
+    }
+
+    // 3) Once they meet, the whole frame glows softly and fades.
+    if (t > 1.2f) {
+        const float a = std::max(0.f, 1.f - (t - 1.2f) / 1.3f) * std::min(1.f, (t - 1.2f) / 0.15f);
+        for (int i = 0; i < 6; ++i) {
+            const float th = 4.f + i * 7.f;
+            const float ai = 0.16f * a * (1.f - i / 6.f);
+            ren.drawRect({0.f, 0.f, W, th}, green.withAlpha(ai));
+            ren.drawRect({0.f, H - th, W, th}, green.withAlpha(ai));
+            ren.drawRect({0.f, th, th, H - th * 2.f}, green.withAlpha(ai));
+            ren.drawRect({W - th, th, th, H - th * 2.f}, green.withAlpha(ai));
+        }
+    }
+
+    // 4) Battery pill above the port.
+    const float pillA = std::min(1.f, std::max(0.f, (t - 0.25f) / 0.3f)) * std::min(1.f, (kTotal - t) / 0.5f);
+    if (pillA > 0.f && m_status.batteryPercent >= 0) {
+        auto& f = m_chrome.labelFont();
+        const std::string pct = std::to_string(m_status.batteryPercent) + "%";
+        const float tw = f.measure(pct).x;
+        const float pw = 46.f + 12.f + 40.f + 14.f + tw + 22.f;
+        const float rise = (1.f - nxui::Easing::outCubic(std::min(1.f, std::max(0.f, (t - 0.25f) / 0.4f)))) * 16.f;
+        const nxui::Rect pill{W * 0.5f - pw * 0.5f, H - 108.f + rise, pw, 52.f};
+        ren.drawRoundedRect(pill, nxui::Color(0.05f, 0.07f, 0.10f, 0.78f * pillA), 26.f);
+        ren.drawRoundedRectOutline(pill, green.withAlpha(0.45f * pillA), 26.f, 1.5f);
+        // Bolt.
+        const float bx = pill.x + 30.f, by = pill.y + 26.f;
+        ren.drawTriangle({bx + 4.f, by - 13.f}, {bx - 7.f, by + 3.f}, {bx + 1.f, by + 2.f}, green.withAlpha(pillA));
+        ren.drawTriangle({bx - 1.f, by - 2.f}, {bx + 7.f, by - 3.f}, {bx - 4.f, by + 13.f}, green.withAlpha(pillA));
+        // Battery filling up to the level.
+        const nxui::Rect body{pill.x + 58.f, by - 10.f, 40.f, 20.f};
+        const float lvl = std::clamp(m_status.batteryPercent / 100.f, 0.f, 1.f) *
+                          nxui::Easing::outCubic(std::min(1.f, std::max(0.f, (t - 0.35f) / 0.9f)));
+        ren.drawRoundedRect(body, nxui::Color(1.f, 1.f, 1.f, 0.25f * pillA), 5.f);
+        if (lvl > 0.f) {
+            ren.pushClipRect({body.x, body.y, body.width * lvl, body.height});
+            ren.drawRoundedRect(body, green.withAlpha(pillA), 5.f);
+            ren.popClipRect();
+        }
+        ren.drawRoundedRect({body.right() + 1.5f, by - 4.f, 3.f, 8.f}, nxui::Color(1.f, 1.f, 1.f, 0.4f * pillA), 1.5f);
+        m_chrome.textMid(ren, f, pct, body.right() + 14.f, by, CardsChrome::kWhite.withAlpha(pillA));
+    }
 }
 
 } // namespace cards

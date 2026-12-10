@@ -123,7 +123,7 @@ bool CardsMusicSheet::isThemeSong(const home::HomeAudio& service, const std::str
 // Queue positions of the rows the Playlist tab shows, in order.
 std::vector<int> CardsMusicSheet::homeQueueRows(const home::HomeAudio& service) const {
     // The downloadable library is distinct from the active mixer queue.
-    const std::vector<TrackInfo> source = service.homeTracks;
+    const std::vector<TrackInfo>& source = service.homeTracks;
     std::vector<int> rows;
     rows.reserve(source.size());
     for (std::size_t i = 0; i < source.size(); ++i)
@@ -132,9 +132,15 @@ std::vector<int> CardsMusicSheet::homeQueueRows(const home::HomeAudio& service) 
     return rows;
 }
 
-std::vector<TrackInfo> CardsMusicSheet::listTracks(const home::HomeAudio& service) const {
-    const std::vector<TrackInfo> source = service.homeTracks;
+const std::vector<TrackInfo>& CardsMusicSheet::listTracks(const home::HomeAudio& service) const {
+    const std::size_t favs = m_cfg ? m_cfg->musicFavorites.size() : 0;
+    if (m_listCacheValid && m_listCacheGen == service.libraryGen && m_listCacheSize == service.homeTracks.size() &&
+        m_listCacheThemes == service.themeMusicTracks.size() && m_listCacheFavs == favs &&
+        m_listCacheList == static_cast<int>(m_list) && m_listCachePlays == m_playsVersion)
+        return m_listCache;
+    const std::vector<TrackInfo>& source = service.homeTracks;
     std::vector<TrackInfo> out;
+    out.reserve(source.size());
     for (int q : homeQueueRows(service))
         if (q >= 0 && q < static_cast<int>(source.size()))
             out.push_back(source[static_cast<std::size_t>(q)]);
@@ -148,7 +154,15 @@ std::vector<TrackInfo> CardsMusicSheet::listTracks(const home::HomeAudio& servic
             return playsOf(x.path) > playsOf(y.path);
         });
     }
-    return out;
+    m_listCache = std::move(out);
+    m_listCacheValid = true;
+    m_listCacheGen = service.libraryGen;
+    m_listCacheSize = service.homeTracks.size();
+    m_listCacheThemes = service.themeMusicTracks.size();
+    m_listCacheFavs = favs;
+    m_listCacheList = static_cast<int>(m_list);
+    m_listCachePlays = m_playsVersion;
+    return m_listCache;
 }
 
 namespace {
@@ -226,7 +240,7 @@ int CardsMusicSheet::playingRow(const home::HomeAudio& service) const {
     if (service.queue != home::HomeAudio::Queue::User)
         return -1;
     const std::string path = service.audio.currentTrackPath();
-    const auto tracks = listTracks(service);
+    const auto& tracks = listTracks(service);
     for (std::size_t i = 0; i < tracks.size(); ++i)
         if (tracks[i].path == path)
             return static_cast<int>(i);
@@ -513,6 +527,7 @@ void CardsMusicSheet::update(float dt, home::HomeAudio& service) {
             m_lastPlayed = path;
             if (m_cfg) {
                 ++m_cfg->musicPlays[fileKey(path)];
+                ++m_playsVersion;
                 m_dirty = true;
             }
         }
@@ -521,7 +536,7 @@ void CardsMusicSheet::update(float dt, home::HomeAudio& service) {
         const bool local = service.queue != home::HomeAudio::Queue::Home && service.audio.isPlaying();
         std::string want = local ? service.audio.currentTrackPath() : std::string();
         if (want.empty()) {
-            const auto t = listTracks(service);
+            const auto& t = listTracks(service);
             if (m_zone == 2 && m_row >= 0 && m_row < static_cast<int>(t.size()))
                 want = t[static_cast<std::size_t>(m_row)].path;
         }
@@ -818,7 +833,7 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
         chrome.textMid(ren, sf, label, t.x + (t.width - lw) * 0.5f, t.y + t.height * 0.5f,
                        active ? white.withAlpha(a) : muted.withAlpha(a));
     }
-    const auto tracks = listTracks(service);
+    const auto& tracks = listTracks(service);
     const int songs = static_cast<int>(tracks.size());
     const int current = playingRow(service);
     if (songs == 0) {

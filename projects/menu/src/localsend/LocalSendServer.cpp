@@ -307,8 +307,10 @@ void Server::stop() {
 }
 
 Status Server::snapshot() const {
-    std::lock_guard<std::mutex> lk(m_mutex);
-    return m_status;
+    std::unique_lock<std::mutex> lk(m_mutex, std::try_to_lock);
+    if (lk.owns_lock())
+        m_uiCopy = m_status;
+    return m_uiCopy;
 }
 
 void Server::accept() {
@@ -324,8 +326,9 @@ void Server::reject() {
 }
 
 void Server::abandonIfStalled(float seconds) {
-    std::lock_guard<std::mutex> lk(m_mutex);
-    if (m_status.phase != Status::Phase::Receiving)
+    // Called every frame: never wait for a busy network thread.
+    std::unique_lock<std::mutex> lk(m_mutex, std::try_to_lock);
+    if (!lk.owns_lock() || m_status.phase != Status::Phase::Receiving)
         return;
     const float idle = std::chrono::duration<float>(std::chrono::steady_clock::now() - m_lastIo).count();
     if (idle < seconds)
@@ -389,7 +392,7 @@ void Server::udpLoop() {
             lastAnnounce = now;
         }
         pollfd p{m_udpFd, POLLIN, 0};
-        if (::poll(&p, 1, 400) <= 0 || !(p.revents & POLLIN))
+        if (::poll(&p, 1, 120) <= 0 || !(p.revents & POLLIN))
             continue;
         sockaddr_in from{};
         socklen_t fl = sizeof(from);
@@ -419,7 +422,8 @@ void Server::udpLoop() {
 void Server::tcpLoop() {
     while (m_running.load()) {
         pollfd p{m_listenFd, POLLIN, 0};
-        if (::poll(&p, 1, 400) <= 0 || !(p.revents & POLLIN)) {
+        // Short wait: stop() joins this thread from the UI thread.
+        if (::poll(&p, 1, 120) <= 0 || !(p.revents & POLLIN)) {
             reapClients(false);
             continue;
         }
@@ -576,10 +580,13 @@ void Server::handleClient(int fd, std::uint32_t /*peerIp*/) {
         std::lock_guard<std::mutex> lk(m_mutex);
         if (!m_sessionId.empty() && query["sessionId"] == m_sessionId &&
             m_status.phase == Status::Phase::Receiving) {
+            for (auto& f : m_status.files)
+                if (!f.done) f.failed = true;
             m_status.phase = Status::Phase::Finished;
             m_status.error = "cancelled";
             ++m_status.finishedSerial;
             m_sessionId.clear();
+            ++m_abortGen; // uploads still running stop writing
         }
         respond(fd, 200);
         return;
@@ -605,15 +612,17 @@ void Server::handleClient(int fd, std::uint32_t /*peerIp*/) {
         if (j.contains("info") && j["info"].is_object())
             sender = j["info"].value("alias", sender);
 
+        // SD query before taking the lock (the UI reads the status every frame).
+        struct statvfs st{};
+        const bool noSpace = ::statvfs("sdmc:/", &st) == 0 &&
+            static_cast<std::uint64_t>(st.f_bavail) * st.f_bsize < total + 32ULL * 1024 * 1024;
         std::unique_lock<std::mutex> lk(m_mutex);
         if (m_status.phase == Status::Phase::Asking || m_status.phase == Status::Phase::Receiving) {
             lk.unlock();
             respond(fd, 409);
             return;
         }
-        struct statvfs st{};
-        if (::statvfs("sdmc:/", &st) == 0 &&
-            static_cast<std::uint64_t>(st.f_bavail) * st.f_bsize < total + 32ULL * 1024 * 1024) {
+        if (noSpace) {
             m_status.phase = Status::Phase::Error;
             m_status.sender = sender;
             m_status.error = "space";
@@ -626,8 +635,30 @@ void Server::handleClient(int fd, std::uint32_t /*peerIp*/) {
         m_status.files = files;
         m_status.error.clear();
         m_decision = 0;
-        m_decided.wait_for(lk, std::chrono::seconds(90),
-                           [this] { return m_decision != 0 || !m_running.load(); });
+        // Wait for the owner, a second at a time: a sender that cancels on
+        // the phone closes the connection, and then the question goes away
+        // at once instead of staying up for the whole 90 seconds.
+        const auto askedAt = std::chrono::steady_clock::now();
+        while (!m_decided.wait_for(lk, std::chrono::seconds(1),
+                                   [this] { return m_decision != 0 || !m_running.load(); })) {
+            if (std::chrono::steady_clock::now() - askedAt > std::chrono::seconds(90))
+                break;
+            // Readable with nothing to read = the other side closed.
+            pollfd pf{fd, POLLIN, 0};
+            bool gone = false;
+            if (::poll(&pf, 1, 0) > 0) {
+                if (pf.revents & (POLLHUP | POLLERR)) {
+                    gone = true;
+                } else if (pf.revents & POLLIN) {
+                    char probe;
+                    gone = ::recv(fd, &probe, 1, MSG_PEEK) == 0;
+                }
+            }
+            if (gone) {
+                DebugLog::log("[localsend] sender left while asking");
+                break;
+            }
+        }
         if (m_decision != 1 || !m_running.load()) {
             m_status.phase = m_running.load() ? Status::Phase::Waiting : Status::Phase::Off;
             m_status.files.clear();
@@ -636,15 +667,29 @@ void Server::handleClient(int fd, std::uint32_t /*peerIp*/) {
             return;
         }
         // Accepted: one token per file, destinations decided now (unique
-        // within the batch too).
+        // within the batch too). The SD lookups run without the lock.
+        std::vector<IncomingFile> chosen = m_status.files;
+        lk.unlock();
+        std::vector<std::string> dests;
+        dests.reserve(chosen.size());
+        for (const auto& f : chosen)
+            dests.push_back(destinationFor(f.name));
+        lk.lock();
+        if (!m_running.load() || m_status.phase != Status::Phase::Asking) {
+            lk.unlock();
+            respond(fd, 403);
+            return;
+        }
         m_sessionId = randomHex(24);
         m_tokens.clear();
         std::set<std::string> taken;
         nlohmann::json out;
         out["sessionId"] = m_sessionId;
         out["files"] = nlohmann::json::object();
+        std::size_t fi = 0;
         for (auto& f : m_status.files) {
-            std::string dest = destinationFor(f.name);
+            std::string dest = fi < dests.size() ? dests[fi] : destinationFor(f.name);
+            ++fi;
             for (int n = 2; taken.count(dest) && n < 1000; ++n) {
                 const std::size_t dot = dest.find_last_of('.');
                 const std::size_t slash = dest.find_last_of('/');

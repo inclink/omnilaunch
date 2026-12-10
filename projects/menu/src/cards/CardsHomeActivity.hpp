@@ -107,6 +107,10 @@ private:
     std::string pinTitle(int i) const;
     static const char* systemTileIcon(std::uint64_t id);
     std::map<std::uint64_t, std::unique_ptr<nxui::Texture>> m_pinIcons;
+    // Shortcut icons from other pages decode on the pool (they were decoded
+    // on the render thread, a hitch in the first frames after each return).
+    struct PinJob { std::future<void> done; std::shared_ptr<IconStreamer::DecodedIcon> icon; };
+    std::map<std::uint64_t, PinJob> m_pinJobs;
     std::uint64_t lockArtId() const;
     bool tileHasArt(std::uint64_t id) const;
     // Music wave along the bottom and the default background picture (OmniLaunch-Mod).
@@ -353,6 +357,7 @@ private:
     bool m_moving = false;
     bool m_libraryOpen = false;
     bool m_receiveAsking = false;
+    int m_lastChargerType = -1;      // last cable type seen (USB prompt)
     bool m_sysclkAvailable = false;  // sys-clk answered when the quick settings opened   // the background "accept?" question is on screen
     bool m_returnToLibrary = false; // set by loadReturnState, used at the first catalog load
     bool m_batteryKnown = false;

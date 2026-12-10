@@ -73,6 +73,7 @@ public:
     std::string themeMusicName;       // name of the theme themeMusicTracks belong to
     std::vector<TrackInfo> customBgmTracks;
     std::vector<TrackInfo> homeTracks; // downloaded library, independent of active queue
+    unsigned libraryGen = 0;           // bumps whenever homeTracks is rebuilt
     Queue queue = Queue::Home;
 
 private:

@@ -386,6 +386,7 @@ bool HomeAudio::reloadMusicTracks(const AppConfig& config, const std::vector<The
     }
 
     homeTracks = customBgmTracks;
+    ++libraryGen;
     // Rebuilding either library must not replace an explicitly selected queue.
     if (queue == Queue::User) {
         const std::string selected = audio.currentTrackPath();
@@ -453,6 +454,10 @@ void HomeAudio::update(const AppConfig& config, const std::vector<ThemePreset>& 
 }
 
 void HomeAudio::resumeAfterLock(const AppConfig& config) {
+    // Back from a game through the lock screen: the player's song (saved when
+    // the game opened) comes back here, not at the menu's start.
+    if (queue == Queue::Home && !audio.isPlaying() && restoreUserSession(config))
+        return;
     if (!config.musicEnabled)
         return;
     if (audio.resumeFromLifecycle())

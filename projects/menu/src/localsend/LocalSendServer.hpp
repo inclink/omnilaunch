@@ -97,6 +97,10 @@ private:
     mutable std::mutex m_mutex;
     std::condition_variable m_decided;
     Status m_status;
+    // Last copy handed to the UI. snapshot() never waits for a network
+    // thread that holds the lock (SD work): it returns this copy instead, so
+    // a busy transfer cannot cost the HOME a frame. UI thread only.
+    mutable Status m_uiCopy;
     std::string m_fingerprint;
     // Pending / active session.
     int m_decision = 0; // 0 none, 1 accepted, -1 rejected

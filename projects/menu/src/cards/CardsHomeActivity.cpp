@@ -1266,6 +1266,10 @@ void CardsHomeActivity::onUpdate(float dt) {
     finishAudioLoad();
     m_core.audioServices().update(m_core.config(), {});
     m_status.musicPlaying = m_audio.isPlaying() && !m_audio.isPaused();
+    {
+        const bool playerSong = m_status.musicPlaying && m_core.audioServices().queue != home::HomeAudio::Queue::Home;
+        m_audio.setSpectrumWanted((m_core.config().waveEnabled && playerSong) || m_musicSheet.isOpen());
+    }
     if (m_core.config().waveEnabled) {
         float target[AudioManager::kBands]{};
         // Only the owner's music (the player) moves the wave, not the menu's.
@@ -2850,22 +2854,47 @@ const nxui::Texture* CardsHomeActivity::pinIcon(int i) {
     auto it = m_pinIcons.find(id);
     if (it != m_pinIcons.end())
         return it->second && it->second->valid() ? it->second.get() : nullptr;
-    // Elsewhere: decode it once (small: 256 px) and keep it.
-    const std::string how = i < static_cast<int>(c.panelPinIcons.size()) ? c.panelPinIcons[static_cast<std::size_t>(i)]
-                                                                          : std::string();
-    IconStreamer::DecodedIcon icon;
-    if (how.rfind("file:", 0) == 0)
-        CardsCatalog::decodeCardIcon(icon, id, how.substr(5), {});
-    else if (how.rfind("hb:", 0) == 0)
-        CardsCatalog::decodeCardIcon(icon, id, {}, how.substr(3));
-    else if (pages::isSystemId(id)) {
-        if (const char* rel = systemTileIcon(id))
-            CardsCatalog::decodeCardIcon(icon, id,
-                                         iconpack::resolve(rel, std::string(kAssets) + "/icons/" + rel), {});
-    } else if (!pages::isHomebrewId(id))
-        CardsCatalog::decodeCardIcon(icon, id, {}, {});
+    // Elsewhere: decode it once (small: 256 px) on the pool, then keep it.
+    auto job = m_pinJobs.find(id);
+    if (job == m_pinJobs.end()) {
+        const std::string how = i < static_cast<int>(c.panelPinIcons.size())
+                                    ? c.panelPinIcons[static_cast<std::size_t>(i)] : std::string();
+        std::string file, hb;
+        bool plainTitle = false;
+        if (how.rfind("file:", 0) == 0)
+            file = how.substr(5);
+        else if (how.rfind("hb:", 0) == 0)
+            hb = how.substr(3);
+        else if (pages::isSystemId(id)) {
+            if (const char* rel = systemTileIcon(id))
+                file = iconpack::resolve(rel, std::string(kAssets) + "/icons/" + rel);
+        } else if (!pages::isHomebrewId(id)) {
+            plainTitle = true;
+        }
+        if (file.empty() && hb.empty() && !plainTitle) {
+            m_pinIcons[id] = nullptr; // nothing to show
+            return nullptr;
+        }
+        PinJob pj;
+        pj.icon = std::make_shared<IconStreamer::DecodedIcon>();
+        auto out = pj.icon;
+        try {
+            pj.done = m_core.threadPool().submit([out, id, file, hb]() {
+                CardsCatalog::decodeCardIcon(*out, id, file, hb);
+            });
+        } catch (...) {
+            m_pinIcons[id] = nullptr;
+            return nullptr;
+        }
+        m_pinJobs.emplace(id, std::move(pj));
+        return nullptr;
+    }
+    if (job->second.done.valid() && job->second.done.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return nullptr;
+    const auto icon = job->second.icon;
+    m_pinJobs.erase(job);
     auto tex = std::make_unique<nxui::Texture>();
-    if (icon.w <= 0 || !tex->loadFromPixels(app().gpu(), app().renderer(), icon.rgba.data(), icon.w, icon.h))
+    if (!icon || icon->w <= 0 || !tex->loadFromPixels(app().gpu(), app().renderer(), icon->rgba.data(), icon->w, icon->h))
         tex.reset();
     auto& slot = m_pinIcons[id];
     slot = std::move(tex);
@@ -2896,6 +2925,7 @@ void CardsHomeActivity::togglePin(const CardEntry& card) {
     }
     c.panelTitleId = c.panelPins.empty() ? 0 : c.panelPins.front();
     m_pinIcons.erase(id);
+    m_pinJobs.erase(id);
     if (m_panelIndex >= 2 + pinCount())
         m_panelIndex = 1;
     saveConfig("cards panel pins");
@@ -2985,6 +3015,7 @@ void CardsHomeActivity::openPinOptions(int i) {
         c.panelPinIcons.resize(c.panelPins.size());
         if (i < static_cast<int>(c.panelPins.size())) {
             m_pinIcons.erase(c.panelPins[static_cast<std::size_t>(i)]);
+            m_pinJobs.erase(c.panelPins[static_cast<std::size_t>(i)]);
             c.panelPins.erase(c.panelPins.begin() + i);
             c.panelPinIcons.erase(c.panelPinIcons.begin() + i);
         }
@@ -3455,6 +3486,11 @@ void CardsHomeActivity::handleUsbHost(int chargerType) {
     auto mark = [](const char* p) { if (FILE* f = std::fopen(p, "wb")) std::fclose(f); };
     auto unmark = [](const char* p) { std::error_code ec; std::filesystem::remove(p, ec); };
     const int mode = m_core.config().usbMode;
+    // Battery reports come often: with nothing new about the cable, no SD work.
+    const bool sameCable = chargerType == m_lastChargerType;
+    m_lastChargerType = chargerType;
+    if (sameCable && (chargerType == 0 || m_usbPrompted || switchu::usb::mtpRunning()))
+        return;
     if (chargerType == 0) {
         unmark(kAllowed);
         unmark(kDeclined);

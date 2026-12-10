@@ -114,6 +114,7 @@ void AudioManager::shutdown() {
     Mix_SetPostMix(nullptr, nullptr);
     Mix_HookMusicFinished(nullptr);
     s_instance.store(nullptr);
+    dropPreload();
     Mix_HaltMusic();
     Mix_HaltChannel(-1);
     Mix_CloseAudio();
@@ -143,6 +144,13 @@ void AudioManager::postMixCallback(void* udata, Uint8* stream, int len) {
     auto* self = static_cast<AudioManager*>(udata);
     if (!self || len <= 0)
         return;
+    if (!self->m_vizWanted.load(std::memory_order_relaxed)) {
+        if (self->m_vizCount != 0) {
+            std::lock_guard<std::mutex> lk(self->m_vizMutex);
+            self->m_vizCount = 0; // stale bars must not come back when it is shown again
+        }
+        return;
+    }
 
     static std::vector<std::complex<float>> buf(kFft);
     static std::vector<float> window;
@@ -275,7 +283,18 @@ void AudioManager::playCurrentTrackLocked() {
     }
 
     if (!reuse) {
-        m_activeMusic = Mix_LoadMUS(track.path.c_str());
+        // Take the copy opened in advance when it is this song.
+        // Only when it is ready: waiting for it would be the same freeze.
+        if (m_preload.valid() && m_preload.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            Preloaded pre = m_preload.get();
+            if (pre.music && pre.path == track.path) {
+                m_activeMusic = pre.music;
+            } else if (pre.music) {
+                Mix_FreeMusic(pre.music);
+            }
+        }
+        if (!m_activeMusic)
+            m_activeMusic = Mix_LoadMUS(track.path.c_str());
         if (m_activeMusic)
             m_activeMusicPath = track.path;
     }
@@ -314,6 +333,45 @@ void AudioManager::playCurrentTrackLocked() {
     if (known == m_durationCache.end())
         known = m_durationCache.emplace(track.path, mp3Seconds(track.path)).first;
     m_trackDuration = known->second;
+    preloadNextLocked();
+}
+
+void AudioManager::preloadNextLocked() {
+    if (m_preload.valid())
+        return; // one at a time (playCurrentTrackLocked collects it)
+    const int n = static_cast<int>(m_tracks.size());
+    if (n < 2 || m_current < 0 || m_repeat)
+        return;
+    int next = -1;
+    if (m_shuffle) {
+        if (m_shufflePos + 1 < static_cast<int>(m_shuffleOrder.size()))
+            next = m_shuffleOrder[static_cast<std::size_t>(m_shufflePos + 1)];
+    } else {
+        next = (m_current + 1) % n;
+    }
+    if (next < 0 || next >= n || next == m_current)
+        return;
+    const std::string path = m_tracks[static_cast<std::size_t>(next)].path;
+    if (path == m_activeMusicPath)
+        return;
+    try {
+        m_preload = std::async(std::launch::async, [path]() {
+            Preloaded p;
+            p.path = path;
+            p.music = Mix_LoadMUS(path.c_str());
+            return p;
+        });
+    } catch (...) {
+        // No thread available: the song opens when it starts, as before.
+    }
+}
+
+void AudioManager::dropPreload() {
+    if (!m_preload.valid())
+        return;
+    Preloaded pre = m_preload.get();
+    if (pre.music)
+        Mix_FreeMusic(pre.music);
 }
 
 void AudioManager::play() {

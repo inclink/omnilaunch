@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -100,6 +101,9 @@ public:
 
     static constexpr int kBands = 48; // HomeNX Music screen resolution
     void spectrum(float* out) const;
+    /// The spectrum is only computed (on the audio thread) while something
+    /// shows it: the wave or the player. Off, the mixer skips the FFTs.
+    void setSpectrumWanted(bool wanted) { m_vizWanted.store(wanted, std::memory_order_relaxed); }
     float bassLevel() const;
 
 private:
@@ -110,10 +114,18 @@ private:
     void applyMusicVolume();
     void rebuildShuffleOrderLocked();
     void playCurrentTrackLocked();
+    // OmniLaunch-Mod: the song that most likely comes next is opened on a
+    // worker while this one plays. Opening an MP3 reads the whole file, which
+    // froze the HOME for a moment at every change of song.
+    void preloadNextLocked();
+    void dropPreload();
+    struct Preloaded { std::string path; Mix_Music* music = nullptr; };
+    std::future<Preloaded> m_preload;
 
     mutable std::mutex m_vizMutex;
     std::array<std::array<float, kBands>, 4> m_viz{};
     int m_vizCount = 0;
+    std::atomic<bool> m_vizWanted{false};
     std::chrono::steady_clock::time_point m_vizTime{};
 
     mutable std::mutex m_trackMutex;

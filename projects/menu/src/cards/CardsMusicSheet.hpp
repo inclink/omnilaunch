@@ -63,7 +63,17 @@ private:
     void playRow(int row, home::HomeAudio& service, AppConfig& config);
     void deleteRow(int row, home::HomeAudio& service, AppConfig& config);
     void pollThemeScan();
-    std::vector<TrackInfo> listTracks(const home::HomeAudio& service) const;
+    // The rows of the current tab. Built once and kept until the library, the
+    // tab, the favourites or the play counts change (it was rebuilt, with two
+    // copies of the whole library, several times every frame).
+    const std::vector<TrackInfo>& listTracks(const home::HomeAudio& service) const;
+    mutable std::vector<TrackInfo> m_listCache;
+    mutable bool m_listCacheValid = false;
+    mutable unsigned m_listCacheGen = 0;
+    mutable std::size_t m_listCacheSize = 0, m_listCacheThemes = 0, m_listCacheFavs = 0;
+    mutable int m_listCacheList = -1;
+    mutable unsigned m_listCachePlays = 0;
+    unsigned m_playsVersion = 0;
     std::vector<int> homeQueueRows(const home::HomeAudio& service) const;
     static bool isThemeSong(const home::HomeAudio& service, const std::string& path);
     int playingRow(const home::HomeAudio& service) const;

@@ -263,7 +263,7 @@ void CardsMusicSheet::controlAction(int col, home::HomeAudio& service, AppConfig
         if (service.queue == home::HomeAudio::Queue::Home) {
             if (listTracks(service).empty()) {
                 m_toast = nxui::I18n::instance().tr("cards.music_empty_hint",
-                                                    "Copy MP3 files to config/OmniLaunch/music on the SD card.");
+                                                    "Copy MP3 files to the music folder of the SD card, or send them with Receive files.");
                 m_toastTime = 3.f;
             } else {
                 playRow(std::max(0, m_row), service, config);

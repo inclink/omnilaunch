@@ -51,6 +51,7 @@ public:
     static void drawCover(nxui::Renderer& r, const nxui::Texture* tex, const nxui::Rect& dst, float radius,
                           const nxui::Color& tint, float zoom = 1.f, float panX = 0.f, float panY = 0.f);
 
+    static void drawDefaultBackground(nxui::Renderer& r, float time, bool motion, float alpha = 1.f);
     void drawBackground(nxui::Renderer& r, const nxui::Texture* current, float currentAlpha,
                         const nxui::Texture* previous, float time, int hazePercent = 45, bool bgMotion = true,
                         const nxui::Texture* currentBlur = nullptr, const nxui::Texture* previousBlur = nullptr,

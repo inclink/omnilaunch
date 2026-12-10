@@ -200,12 +200,32 @@ void CardsChrome::glassCircle(nxui::Renderer& r, float cx, float cy, float d, bo
     icon(r, name, cx, cy, iconSize, kWhite);
 }
 
+// Default background (OmniLaunch-Mod), for titles without art and behind art
+// that is still loading: deep blue with two soft, slowly drifting glows, a
+// PS5-like look from a gradient and a few translucent circles (no textures).
+void CardsChrome::drawDefaultBackground(nxui::Renderer& r, float time, bool motion, float alpha) {
+    const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
+    r.drawGradientRect(screen, {0.05f, 0.09f, 0.21f, alpha}, {0.01f, 0.02f, 0.07f, alpha});
+    const float t = motion ? time : 0.f;
+    auto glow = [&](float cx, float cy, float radius, nxui::Color c) {
+        constexpr int kLayers = 12;
+        for (int i = 0; i < kLayers; ++i) {
+            const float k = 1.f - static_cast<float>(i) / kLayers;
+            r.drawCircle({cx, cy}, radius * k, c.withAlpha(c.a * alpha), 64);
+        }
+    };
+    glow(960.f + 60.f * std::sin(t * 0.045f), 150.f + 30.f * std::cos(t * 0.06f), 520.f,
+         nxui::Color(0.10f, 0.42f, 0.78f, 0.032f));
+    glow(260.f + 50.f * std::cos(t * 0.05f), 640.f + 25.f * std::sin(t * 0.04f), 460.f,
+         nxui::Color(0.30f, 0.22f, 0.70f, 0.030f));
+}
+
 void CardsChrome::drawBackground(nxui::Renderer& r, const nxui::Texture* current, float currentAlpha,
                                  const nxui::Texture* previous, float time, int hazePercent, bool bgMotion,
                                  const nxui::Texture* currentBlur, const nxui::Texture* previousBlur,
                                  float previousAlpha) {
     const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
-    r.drawGradientRect(screen, {0.36f, 0.41f, 0.55f, 1.f}, {0.22f, 0.25f, 0.34f, 1.f});
+    drawDefaultBackground(r, time, bgMotion);
     // A very slight zoom only when motion is on: any zoom enlarges the art and
     // softens it (OmniLaunch-Mod).
     const float zoom = bgMotion ? (1.02f + 0.015f * std::sin(time * 0.11f)) : 1.f;

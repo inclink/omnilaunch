@@ -1,0 +1,91 @@
+#pragma once
+// "Receive files" (OmniLaunch-Mod): a LocalSend v2 receiver for the HOME menu.
+//
+// While the Receive screen is open the console announces itself on the local
+// network (UDP multicast 224.0.0.167:53317) and serves the LocalSend HTTP API
+// on port 53317 (plain HTTP; LocalSend talks to a peer with the protocol the
+// peer announces). Nothing is accepted without the owner: an incoming
+// transfer waits for accept() / reject() from the UI thread. Received files
+// are put where they belong: music in /music, homebrew in /switch/<name>/,
+// pictures in /imagenes, anything else in /descargas.
+//
+// Local network only, no internet, no TLS. The server runs on its own threads
+// and is stopped (and joined) by stop() or the destructor.
+
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace localsend {
+
+struct IncomingFile {
+    std::string id;
+    std::string name;      // as sent
+    std::string dest;      // where it goes on the SD card (decided on accept)
+    std::uint64_t size = 0;
+    std::uint64_t received = 0;
+    bool done = false;
+    bool failed = false;
+};
+
+/// What the UI shows. Copied out under the lock by snapshot().
+struct Status {
+    enum class Phase { Off, Waiting, Asking, Receiving, Finished, Error };
+    Phase phase = Phase::Off;
+    std::string alias;       // this console's name on the network
+    std::string ip;          // this console's address, for "send to address"
+    std::string sender;      // who is sending (Asking / Receiving / Finished)
+    std::vector<IncomingFile> files;
+    std::string error;       // Error phase, or why a transfer stopped
+    unsigned finishedSerial = 0; // bumps on each completed transfer
+};
+
+class Server {
+public:
+    ~Server();
+    /// Starts announcing and serving. False (with Status::error) on failure.
+    bool start(const std::string& alias);
+    void stop();
+    bool running() const { return m_running.load(); }
+
+    Status snapshot() const;
+    /// Answer to the pending request (Asking phase).
+    void accept();
+    void reject();
+    /// Back to Waiting after a finished or failed transfer.
+    void acknowledge();
+
+    /// Where a file named `name` is stored (extension routing, made unique).
+    static std::string destinationFor(const std::string& name);
+
+private:
+    void udpLoop();
+    void tcpLoop();
+    void handleClient(int fd, std::uint32_t peerIp);
+    std::string infoJson(bool announce) const;
+    void sendAnnounce(int fd, bool announce);
+
+    std::atomic<bool> m_running{false};
+    std::thread m_udp, m_tcp;
+    std::vector<std::thread> m_clients;
+    std::mutex m_clientsMutex;
+    std::atomic<int> m_activeClients{0};
+    int m_listenFd = -1;
+    int m_udpFd = -1;
+    bool m_netAcquired = false;
+
+    mutable std::mutex m_mutex;
+    std::condition_variable m_decided;
+    Status m_status;
+    std::string m_fingerprint;
+    // Pending / active session.
+    int m_decision = 0; // 0 none, 1 accepted, -1 rejected
+    std::string m_sessionId;
+    std::vector<std::string> m_tokens; // parallel to m_status.files
+};
+
+} // namespace localsend

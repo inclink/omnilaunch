@@ -145,7 +145,7 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             {pg::SystemTile::Internet, "cards.tile_internet", "Internet", "network.png"},
             {pg::SystemTile::Users, "cards.tile_users", "Users", "switch_logo_white.png"},
             {pg::SystemTile::QuickSettings, "cards.tile_quick", "Quick settings", "toggle.png"},
-            {pg::SystemTile::Achievements, "cards.tile_achievements", "Achievements", "cards/tag.png"},
+            {pg::SystemTile::Receive, "cards.tile_receive", "Receive files", "cards/download.png"},
         };
         for (const auto& t : kTiles) {
             CardEntry c;

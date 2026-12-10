@@ -72,7 +72,8 @@ enum class SystemTile : int {
     Music,         // OmniLaunch-Mod: local MP3 player, on the Media page
     Updates,       // OmniLaunch-Mod: homebrew updates, on the Homebrew page
     QuickSettings, // OmniLaunch-Mod: on the System (Nintendo) page
-    Achievements   // OmniLaunch-Mod: on the System (Nintendo) page
+    Achievements,  // retired (OmniLaunch-Mod round 6); id kept for saved orders
+    Receive        // OmniLaunch-Mod: "Receive files" (LocalSend), on the System page
 };
 /// Media page app fetched on first use (as CardsNX).
 inline constexpr const char* kTikTokNro = "sdmc:/switch/TikTok/TikTok.nro";

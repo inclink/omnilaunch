@@ -246,7 +246,11 @@ void HomeAudio::loadSoundPreset(const std::string& preset, const AppConfig& conf
     reloadMusicTracks(config, themes);
 }
 
-constexpr const char* kCustomMusicDir = "sdmc:/config/OmniLaunch/music";
+// OmniLaunch-Mod: the owner's songs live in /music at the root of the SD card
+// (easy to find, and where "Receive files" puts them). The old folder is still
+// read so nothing already copied there disappears.
+constexpr const char* kCustomMusicDir = "sdmc:/music";
+constexpr const char* kLegacyMusicDir = "sdmc:/config/OmniLaunch/music";
 
 std::vector<TrackInfo> HomeAudio::scanCustomBgmTracks(const AppConfig& config) {
     if (config.safeMode())   // boot-guard safe mode: no third-party audio
@@ -256,11 +260,13 @@ std::vector<TrackInfo> HomeAudio::scanCustomBgmTracks(const AppConfig& config) {
     std::filesystem::create_directories(kCustomMusicDir, ec);
     ec.clear();
 
-    if (!std::filesystem::is_directory(kCustomMusicDir, ec)) {
-        return tracks;
+    for (const char* dir : {kCustomMusicDir, kLegacyMusicDir}) {
+    if (!std::filesystem::is_directory(dir, ec)) {
+        ec.clear();
+        continue;
     }
 
-    for (const auto& entry : std::filesystem::directory_iterator(kCustomMusicDir, ec)) {
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
         if (ec) {
             ec.clear();
             continue;
@@ -305,6 +311,7 @@ std::vector<TrackInfo> HomeAudio::scanCustomBgmTracks(const AppConfig& config) {
         }
     }
 
+    } // for dir
     std::sort(tracks.begin(), tracks.end(), [](const TrackInfo& a, const TrackInfo& b) {
         return a.title < b.title;
     });
@@ -504,10 +511,14 @@ std::string HomeAudio::themeTrackTitle(const std::string& themeName, const std::
 }
 
 bool HomeAudio::isCustomTrack(const std::string& path) {
-    const std::string prefix = std::string(kCustomMusicDir) + "/";
-    return path.size() > prefix.size() && path.rfind(prefix, 0) == 0
-        && path.find("..") == std::string::npos && path.find('\\') == std::string::npos
-        && path.find('/', prefix.size()) == std::string::npos;
+    for (const char* dir : {kCustomMusicDir, kLegacyMusicDir}) {
+        const std::string prefix = std::string(dir) + "/";
+        if (path.size() > prefix.size() && path.rfind(prefix, 0) == 0
+            && path.find("..") == std::string::npos && path.find('\\') == std::string::npos
+            && path.find('/', prefix.size()) == std::string::npos)
+            return true;
+    }
+    return false;
 }
 
 bool HomeAudio::deleteCustomTrack(const std::string& path) {

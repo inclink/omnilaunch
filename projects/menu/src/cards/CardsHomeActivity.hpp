@@ -47,6 +47,8 @@ namespace home { class HomeCore; }
 class OverlayDialog;
 class ProgressDialog;
 
+namespace localsend { class Server; }
+
 namespace cards {
 
 class CardsHomeActivity : public nxui::Activity {
@@ -79,6 +81,12 @@ private:
     void handleLibraryInput();
     void drawLibrary(nxui::Renderer& ren);
     bool libraryCellRect(int index, nxui::Rect& out) const;
+    // Receive files (LocalSend), CardsReceive.cpp.
+    void openReceive();
+    void closeReceive();
+    void pollReceive();
+    void handleReceiveInput();
+    void drawReceive(nxui::Renderer& ren);
     void launchTitle(const CardEntry& entry);
     void startLaunch(std::uint64_t titleId, AccountUid uid);
     void startLaunchHomebrew(const std::string& path);
@@ -310,6 +318,11 @@ private:
     // Move mode (E2).
     bool m_moving = false;
     bool m_libraryOpen = false;
+    bool m_receiveOpen = false;
+    float m_receiveIn = 0.f;
+    unsigned m_receiveSerial = 0;
+    int m_receivePhase = -1;
+    std::unique_ptr<localsend::Server> m_receiver;
     float m_libraryIn = 0.f;     // open animation 0..1
     float m_libraryScroll = 0.f; // first visible row (smoothed)
     bool m_playtimeSortDeferred = false;
@@ -535,6 +548,7 @@ private:
     float m_returnWait = 0.f;
     std::uint64_t m_splashBgId = 0;
     bool m_resumeOnUnlock = false; // opened by a wake with a title running (WakeLock)
+    bool m_resumeFromLock = false; // that resume is under way
     bool m_returnSfxPending = false;
     std::function<void()> m_leaveCaptureAfter;
     std::uint64_t m_leavePreviewSuspendedTitleId = 0;

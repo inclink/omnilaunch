@@ -676,10 +676,7 @@ void CardsHomeActivity::openSystemTile(std::uint64_t id) {
     if (tile == T::Music) { openMusicSheet(); return; }
     if (tile == T::Updates) { openHomebrewUpdates(); return; }
     if (tile == T::QuickSettings) { openQuickSettings(); return; }
-    if (tile == T::Achievements) {
-        openAchievementsSheet(0);
-        return;
-    }
+    if (tile == T::Receive) { openReceive(); return; }
     if (tile == T::Users) {
         openUsersSheet();
         return;
@@ -1182,10 +1179,6 @@ void CardsHomeActivity::openCardOptions() {
         add(i18n.tr("cards.art_choices", "Images"), "copy", [this, titleId]() {
             closeCardOptions();
             openArtSheet(titleId);
-        });
-        add(i18n.tr("cards.menu_achievements", "Achievements"), "sun", [this, titleId]() {
-            closeCardOptions();
-            openAchievementsSheet(titleId);
         });
     }
 

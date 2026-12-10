@@ -1,4 +1,5 @@
 #include "cards/CardsHomeActivity.hpp"
+#include "localsend/LocalSendServer.hpp"
 #include "bluetooth/BluetoothManager.hpp"
 #include "cards/CardsLayout.hpp"
 #include "cards/CardsAchievements.hpp"
@@ -557,20 +558,29 @@ bool CardsHomeActivity::onCreate() {
     // OmniLaunch-Mod: PS5-style lock screen on wake (no password): the focused
     // or running game's art, a large clock, battery and "now playing".
     m_lock.setBackdrop([this](nxui::Renderer& r, float alpha) {
+        // The default background first, then the art fading in over it once
+        // decoded (it never pops in after a wake). (OmniLaunch-Mod)
+        CardsChrome::drawDefaultBackground(r, m_time, m_core.config().cards.bgMotion, alpha);
         const bool wall = m_wallTex && m_wallTex->valid();
         if (wall) {
             CardsChrome::drawArt(r, m_wallTex.get(), alpha);
         } else if (const auto* bg = m_bgId ? m_art.background(m_bgId) : nullptr) {
-            CardsChrome::drawArt(r, bg, alpha, 1.f, 0.f, 0.f, m_art.backgroundBlur(m_bgId));
-        } else {
-            r.drawGradientRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.20f, 0.24f, 0.36f, alpha),
-                               nxui::Color(0.06f, 0.07f, 0.12f, alpha));
+            const float in = m_bgId == m_splashBgId ? 1.f
+                : std::clamp(m_art.backgroundAge(m_bgId, m_time) / 0.45f, 0.f, 1.f);
+            CardsChrome::drawArt(r, bg, alpha * in, 1.f, 0.f, 0.f, m_art.backgroundBlur(m_bgId));
         }
     });
     m_lock.setInfo([this]() {
         LockScreen::Info info;
         info.batteryPercent = m_status.batteryPercent;
         info.charging = m_status.charging;
+        // The owner's own song (not the automatic menu music).
+        const auto& audioSvc = m_core.audioServices();
+        if (audioSvc.queue != home::HomeAudio::Queue::Home && m_audio.isPlaying() && !m_audio.isPaused()) {
+            info.musicTitle = m_audio.currentTrackTitle();
+            const double len = m_audio.trackDurationSeconds();
+            info.musicProgress = len > 0.0 ? static_cast<float>(m_audio.trackPositionSeconds() / len) : -1.f;
+        }
 #ifdef SWITCHU_MENU
         const std::uint64_t running = runningCardId();
         if (running != 0) {
@@ -611,19 +621,27 @@ bool CardsHomeActivity::onCreate() {
         if (!m_core.config().cards.lockMusic)
             m_audio.suspendForLifecycle();
     });
+    m_lock.onReleased([this]() {
+        // Arriving in the HOME menu after the unlock (not when going back to a game).
+        if (!m_resumeFromLock && !m_leaving)
+            m_audio.playSfx(Sfx::HomeReturn);
+    });
     m_lock.onUnlocked([this]() {
         // The extra presses of an unlock mash must not reach the Cards view
         // (L opened Discord on its own): wait until every button is released.
         m_waitRelease = true;
+        m_audio.playSfx(Sfx::ConfirmPositive); // the unlock itself
         if (m_resumeOnUnlock) {
             // Woke with a title running: unlocking goes straight back to it.
+            // No new leave frame: it would be the lock screen, shown later
+            // when HOME is pressed in the game.
             m_resumeOnUnlock = false;
+            m_resumeFromLock = true;
             resumeSuspended();
             return;
         }
         if (m_audioStarted)
             m_core.audioServices().resumeAfterLock(m_core.config());
-        m_audio.playSfx(Sfx::ModalHide);
     });
 
 #ifdef SWITCHU_MENU
@@ -1142,6 +1160,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     pollConfigSave();
     switchu::menu::frame_probe::mark("cards-config-save");
     updateLeaveSplashHandoff(dt);
+    pollReceive();
 
     nxui::AnimationManager::instance().update(dt);
     finishAudioLoad();
@@ -1270,6 +1289,8 @@ void CardsHomeActivity::onUpdate(float dt) {
                 m_musicSheet.handleInput(app().input(), m_core.audioServices(), m_core.config());
             } else if (m_newsSheet.isOpen()) {
                 m_newsSheet.handleInput(app().input(), dt, m_chrome, m_audio);
+            } else if (m_receiveOpen) {
+                handleReceiveInput();
             } else if (m_libraryOpen) {
                 handleLibraryInput();
             } else if (m_moving) {
@@ -1384,7 +1405,14 @@ void CardsHomeActivity::onUpdate(float dt) {
     // The background follows the focus once it has settled for a moment, so
     // scrolling past a dozen cards does not decode a dozen backgrounds.
     if (focusedId != m_bgId && std::abs(m_scroll - static_cast<float>(m_selected)) < 0.05f) {
-        m_bgPrevId = m_bgId;
+        // The art to fade from is the one actually on screen: when the current
+        // id never got its art up (fast scrolling), the older one is still
+        // showing and must stay the "previous", or it vanishes at once.
+        const bool currentShown = m_bgId && m_art.background(m_bgId) &&
+            (m_bgId == m_splashBgId ||
+             std::min(m_art.backgroundAge(m_bgId, m_time), m_time - m_bgChangedAt) > 0.3f);
+        if (currentShown || !m_bgPrevId || !m_art.background(m_bgPrevId))
+            m_bgPrevId = m_bgId;
         m_bgId = focusedId;
         m_bgChangedAt = m_time;
         if (m_bgId != m_splashBgId)
@@ -2356,8 +2384,14 @@ void CardsHomeActivity::resumeSuspended() {
     m_leaveTitleId = suspendedId;
     m_leaveUid = {};
     m_leaveDur = 0.45f;
-    m_audio.playSfx(Sfx::LaunchGame);
-    armEarlyLeaveCapture();
+    if (m_resumeFromLock) {
+        // From the wake lock: the unlock sound already played, and the lock
+        // must not become the frame shown on the next HOME.
+        m_leaveCapturedEarly = true;
+    } else {
+        m_audio.playSfx(Sfx::LaunchGame);
+        armEarlyLeaveCapture();
+    }
 #endif
 }
 
@@ -2861,7 +2895,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     const float bgIn = wall ? 1.f : bg ? (m_bgId == m_splashBgId ? 1.f : std::min(1.f, std::min(m_art.backgroundAge(m_bgId, m_time), m_time - m_bgChangedAt) / 0.6f)) : 0.f;
     const nxui::Texture* prev = !wall && !plain && m_bgPrevId ? m_art.background(m_bgPrevId) : nullptr;
     // A title with no background art (OmniLaunch-Mod): the previous art fades
-    // out and the title's own icon, blown up and dimmed, tints the screen.
+    // out to the default background.
     const bool noArt = !wall && m_bgId && !pages::isSystemId(m_bgId) && !bg &&
                        (plain || m_art.backgroundSettled(m_bgId));
     float prevAlpha = 1.f;
@@ -2873,18 +2907,6 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
                             m_core.config().cards.bgMotion,
                             (!wall && bg) ? m_art.backgroundBlur(m_bgId) : nullptr,
                             prev ? m_art.backgroundBlur(m_bgPrevId) : nullptr, prevAlpha);
-    if (noArt) {
-        const int idx = m_catalog.indexOf(m_bgId);
-        const nxui::Texture* icon = idx >= 0 && m_catalog.at(idx).icon && m_catalog.at(idx).icon->valid()
-                                        ? m_catalog.at(idx).icon.get() : nullptr;
-        if (icon) {
-            const float in = std::clamp((m_time - m_bgChangedAt) / 0.5f, 0.f, 1.f);
-            CardsChrome::drawCover(ren, icon, {0.f, 0.f, 1280.f, 720.f}, 0.f,
-                                   nxui::Color(0.42f, 0.42f, 0.46f, 0.9f * in), 1.3f, 0.f, 0.f);
-            ren.drawGradientRect({0.f, 280.f, 1280.f, 440.f}, {0.02f, 0.03f, 0.06f, 0.f},
-                                 {0.02f, 0.03f, 0.06f, 0.75f * in});
-        }
-    }
 
     if (!m_libraryOpen)
         m_chrome.drawTopBar(ren, m_status, static_cast<TopButton>(m_topIndex), m_topZone, m_time);
@@ -2932,6 +2954,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
             drawHintChips(ren, pageLabel);
         drawPanel(ren);
     }
+    drawReceive(ren);
     drawLaunch(ren);
 
     const std::string banner = m_time < m_toastUntil ? m_toast : std::string();

@@ -58,6 +58,8 @@ public:
         int batteryPercent = -1;
         bool charging = false;
         std::string playingTitle; // empty = no title running
+        std::string musicTitle;   // the owner's song playing, empty = none
+        float musicProgress = -1.f; // 0..1, < 0 unknown
     };
     void setBackdrop(std::function<void(nxui::Renderer&, float)> fn) { m_backdrop = std::move(fn); }
     void setInfo(std::function<Info()> fn) { m_info = std::move(fn); }
@@ -66,6 +68,8 @@ public:
 
     void onLocked(std::function<void()> cb)   { m_lockedCb = std::move(cb); }
     void onUnlocked(std::function<void()> cb) { m_unlockedCb = std::move(cb); }
+    /// After the unlock animation has finished (the menu is fully visible).
+    void onReleased(std::function<void()> cb) { m_releasedCb = std::move(cb); }
     /// Every press that is not the third one, so the app can click.
     void onProgress(std::function<void()> cb) { m_progressCb = std::move(cb); }
 
@@ -160,6 +164,7 @@ private:
 
     std::function<void()> m_lockedCb;
     std::function<void()> m_unlockedCb;
+    std::function<void()> m_releasedCb;
     std::function<void()> m_progressCb;
     std::function<void()> m_sleepCb;
     std::function<void(nxui::Renderer&, float)> m_backdrop;

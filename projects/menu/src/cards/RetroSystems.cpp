@@ -45,7 +45,7 @@ const std::vector<System>& systems() {
          {"genesis", "sega genesis", "megadrive", "mega drive", "segagenesis", "md", "mastersystem", "gamegear"},
          {".md", ".gen", ".smd", ".bin", ".sms", ".gg", ".zip", ".7z"}, {"genesis_plus_gx", "picodrive"}, {}},
         {19, "cards.sys_nds", "Nintendo DS", "consoles/nintendo_ds.png", {"nds", "ds"}, {".nds", ".zip", ".7z"},
-         {"melonds", "desmume", "desmume2015"}, {}},
+         {"desmume", "melonds", "desmume2015"}, {}},
     };
     return s;
 }

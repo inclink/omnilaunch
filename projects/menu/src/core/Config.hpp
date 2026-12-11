@@ -86,6 +86,7 @@ struct AppConfig {
         // TV players, and RetroArch cores (a retro game must not be lost to
         // HOME before it is saved): kept open unless the owner says otherwise.
         return p.find("tsvitch") != std::string::npos || p.find("iptvplayer") != std::string::npos ||
+               p.find("prismatv") != std::string::npos ||
                p.find("/retroarch/cores/") != std::string::npos;
     }
     bool receiveInBackground = false; // OmniLaunch-Mod: LocalSend listens while the HOME is open

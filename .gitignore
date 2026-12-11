@@ -177,3 +177,4 @@ id_ed25519
 
 # Generated dossier preview renders and fixtures (local evidence only).
 /integration-preview-out/
+projects/tv/out/

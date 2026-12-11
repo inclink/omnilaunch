@@ -578,6 +578,7 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
     // left out to keep the bar clean.
     // OmniLaunch-Mod: everything a size up (it read small on the handheld).
     const float face = 40.f, gap = 16.f;
+    const float wifiW = 30.f; // Wi-Fi mark between the avatar and the clock
     // Battery (OmniLaunch-Mod): an icon with the percentage inside, as on the
     // lock screen; green while charging (bolt beside it), red when low.
     const float bw = 56.f, bh = 27.f;
@@ -585,7 +586,7 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
     const nxui::Vec2 clockSz = m_pill.measure(st.clock);
     const float wClock = clockSz.x * kClockScale;
     const float bolt = st.charging ? 17.f : 0.f;
-    const float width = face + 14.f + wClock + gap + bolt + bw + 5.f;
+    const float width = face + 14.f + wifiW + 8.f + wClock + gap + bolt + bw + 5.f;
     float x = kPillRight - width;
     drawIslands(r, st, x - 22.f, y, time, on(TopButton::Music), pulse);
     const nxui::Rect faceRect{x, y - face * 0.5f, face, face};
@@ -599,6 +600,30 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
         r.drawRoundedRectOutline({faceRect.x - 5.f, faceRect.y - 5.f, face + 10.f, face + 10.f}, accent(pulse),
                                  face * 0.5f + 5.f, 2.5f);
     x += face + 14.f;
+    {
+        // Wi-Fi: a dot and three arcs, lit up to the signal; wired: all lit;
+        // not connected: dim with a slash (OmniLaunch-Mod).
+        const nxui::Vec2 base{x + wifiW * 0.5f, y + 8.f};
+        const int bars = st.wifiBars >= 4 ? 3 : st.wifiBars;
+        const bool off = st.wifiBars < 0;
+        const bool known = st.wifiBars != -2;
+        auto arcLine = [&](float rad, const nxui::Color& c) {
+            constexpr float a0 = -3.14159265f * 0.78f, a1 = -3.14159265f * 0.22f;
+            const int seg = 10;
+            for (int k = 0; k < seg; ++k) {
+                const float t0 = a0 + (a1 - a0) * k / seg, t1 = a0 + (a1 - a0) * (k + 1) / seg;
+                r.drawLine({base.x + std::cos(t0) * rad, base.y + std::sin(t0) * rad},
+                           {base.x + std::cos(t1) * rad, base.y + std::sin(t1) * rad}, c, 2.6f);
+            }
+        };
+        const nxui::Color on = kWhite, dim{1.f, 1.f, 1.f, 0.28f};
+        r.drawCircle(base, 2.6f, off ? dim : on, 12);
+        for (int k = 1; k <= 3; ++k)
+            arcLine(5.5f * k, (!off && bars >= k) ? on : dim);
+        if (off && known)
+            r.drawLine({base.x - 10.f, base.y - 15.f}, {base.x + 10.f, base.y + 2.f}, kWhite.withAlpha(0.8f), 2.2f);
+        x += wifiW + 8.f;
+    }
     r.drawText(st.clock, {x, y - clockSz.y * kClockScale * 0.5f}, &m_pill, kWhite, kClockScale);
     x += wClock + gap;
     if (st.charging) {

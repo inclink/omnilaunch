@@ -361,6 +361,7 @@ private:
     bool m_moving = false;
     bool m_libraryOpen = false;
     bool m_receiveAsking = false;
+    std::shared_ptr<std::atomic<int>> m_netBarsResult; // Wi-Fi signal read with the net state
     float m_tabScroll = -1.f;        // page tab row scroll (many pages)
     int m_lastChargerType = -1;
     bool m_usbPromptPending = false;  // the "connected to a computer?" question waits for a settled HOME

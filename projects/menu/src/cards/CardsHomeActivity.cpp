@@ -1102,17 +1102,35 @@ void CardsHomeActivity::pollNetState() {
             return;
         try { m_netStateFuture.get(); } catch (...) {}
         m_netOnline = m_netStateResult && m_netStateResult->load(std::memory_order_acquire);
-        m_netStateNext = m_time + 1.f;
+        if (m_netBarsResult)
+            m_status.wifiBars = m_netBarsResult->load(std::memory_order_acquire);
+        m_netStateNext = m_time + 2.f;
     }
     if (m_time < m_netStateNext || !m_core.threadPool().acceptingTasks())
         return;
     auto result = std::make_shared<std::atomic<bool>>(false);
+    auto bars = std::make_shared<std::atomic<int>>(-1);
     net::NetService* service = &m_core.net();
     try {
-        m_netStateFuture = m_core.threadPool().submit([service, result] {
+        m_netStateFuture = m_core.threadPool().submit([service, result, bars] {
             result->store(service->online(), std::memory_order_release);
+#ifdef SWITCHU_MENU
+            // Wi-Fi signal for the top bar (OmniLaunch-Mod), off the UI thread.
+            int b = -1;
+            if (R_SUCCEEDED(nifmInitialize(NifmServiceType_User))) {
+                NifmInternetConnectionType type{};
+                u32 strength = 0;
+                NifmInternetConnectionStatus st{};
+                if (R_SUCCEEDED(nifmGetInternetConnectionStatus(&type, &strength, &st)) &&
+                    st == NifmInternetConnectionStatus_Connected)
+                    b = type == NifmInternetConnectionType_WiFi ? static_cast<int>(std::min<u32>(strength, 3)) : 4;
+                nifmExit();
+            }
+            bars->store(b, std::memory_order_release);
+#endif
         });
         m_netStateResult = std::move(result);
+        m_netBarsResult = std::move(bars);
     } catch (...) {
         m_netStateNext = m_time + 1.f;
     }
@@ -2342,6 +2360,8 @@ void CardsHomeActivity::noteUse(std::uint64_t id) {
 // get it.
 void CardsHomeActivity::openLiveTv() {
     static const char* kPlayers[] = {
+        "sdmc:/switch/PrismaTV/PrismaTV.nro", // Prisma TV first (OmniLaunch-Mod)
+        "sdmc:/switch/PrismaTV.nro",
         "sdmc:/switch/tsvitch.nro",
         "sdmc:/switch/tsvitch/tsvitch.nro",
         "sdmc:/switch/IptvPlayerSwitch.nro",

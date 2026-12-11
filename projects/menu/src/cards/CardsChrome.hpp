@@ -32,6 +32,7 @@ struct StatusSnapshot {
     float receiveProgress = -1.f; // Receive files in progress (0..1), < 0 none
     bool receiveListening = false; // Receive files is on (its island shows, idle)
     bool usbConnected = false;    // SD shared with a computer (MTP)
+    int wifiBars = -2;            // OmniLaunch-Mod: 0..3 Wi-Fi signal, 4 wired, -1 not connected, -2 not known yet
 };
 
 enum class TopButton { Menu, Sort, User, Bell, Music, Power, Settings, Count };

@@ -43,10 +43,12 @@ std::string readLine(const char* path) {
 // open and whether it could. Without it a homebrew that did not open left no
 // trace at all.
 constexpr const char* kLoaderLog = "sdmc:/config/OmniLaunch/loader.log";
-void note(const char* what, const std::string& path, Result rc) {
+void note(const char* what, const std::string& path, Result rc, const std::string& content = {}) {
     if (FILE* f = std::fopen(kLoaderLog, "w")) {
         std::fprintf(f, "%s target=%s exists=%d rc=0x%X\n", what, path.c_str(),
                      exists(path) ? 1 : 0, static_cast<unsigned>(rc));
+        if (!content.empty())
+            std::fprintf(f, "content=%s exists=%d\n", content.c_str(), exists(content) ? 1 : 0);
         std::fclose(f);
     }
 }
@@ -64,11 +66,13 @@ bool chain(const std::string& path, const std::string& content = {}) {
         note("chain-missing", path, 0);
         return false;
     }
-    std::string args = "\"" + path + "\"";
+    // The same form RetroArch uses when it reopens itself with a game:
+    // `path "content"` (argv[0] the .nro, argv[1] the game).
+    std::string args = path.find(' ') == std::string::npos ? path : "\"" + path + "\"";
     if (!content.empty())
         args += " \"" + content + "\"";
     const Result rc = envSetNextLoad(path.c_str(), args.c_str());
-    note(R_SUCCEEDED(rc) ? "chain" : "chain-failed", path, rc);
+    note(R_SUCCEEDED(rc) ? "chain" : "chain-failed", path, rc, content);
     if (R_FAILED(rc)) return false;
     if (FILE* f = std::fopen(kChained, "w")) {
         std::fputs(processId().c_str(), f);

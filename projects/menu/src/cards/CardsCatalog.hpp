@@ -79,6 +79,14 @@ public:
     int libraryTotal() const { return m_libraryTotal; }
     /// Rebuilds the current page (after a rename or a move to/from Media).
     void rebuild(const AppConfig& config) { setPage(m_page, config); }
+    /// The retro pages with games from the last run, read once (OmniLaunch-Mod):
+    /// needed before the first page is chosen, so a ROM's page can be reopened.
+    void ensureRetroPages() {
+        if (!m_retroPagesLoaded) {
+            m_retroPagesLoaded = true;
+            loadRetroPages();
+        }
+    }
     /// OmniLaunch-Mod: the owner's icon for a System / Media tile, or "".
     static std::string customTileIcon(std::uint64_t titleId);
     /// Folder those icons live in.

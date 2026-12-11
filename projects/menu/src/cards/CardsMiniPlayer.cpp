@@ -1,11 +1,11 @@
-// Mini player (OmniLaunch-Mod): L or R on the HOME drops a small player from
-// the top of the screen with a soft spring. It shows the song's cover, its
-// name and progress, and three round controls: L previous, A play / pause,
-// R next. B closes it. While it is open the controller drives only it.
+// Mini player (OmniLaunch-Mod): L + R together on the HOME drop a small player
+// from the top of the screen with a soft spring. It shows the song's cover,
+// its name and progress, and four round controls picked with left / right and
+// A: previous, play / pause, next, and the Music app. L / R also skip, B
+// closes it. While it is open the controller drives only it.
 
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsMusicSheet.hpp"
-#include "core/ButtonGlyph.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
 #include <nxui/Application.hpp>
@@ -36,6 +36,7 @@ void CardsHomeActivity::openMiniPlayer() {
     m_mini = true;
     m_miniOpenAt = m_time;
     m_miniPressed = -1;
+    m_miniFocus = 1; // play / pause
     m_audio.playSfx(Sfx::ModalShow);
 }
 
@@ -51,43 +52,56 @@ void CardsHomeActivity::handleMiniPlayerInput() {
     using B = nxui::Button;
     auto& service = m_core.audioServices();
     const bool local = service.queue != home::HomeAudio::Queue::Home && m_audio.isPlaying();
-    // The button that opened it must be let go first.
-    if (m_time - m_miniOpenAt < 0.12f)
+    // The buttons that opened it must be let go first.
+    if (m_time - m_miniOpenAt < 0.15f)
         return;
-    if (in.isDown(B::B) || in.isDown(B::DUp) || in.isDown(B::LStickU) || in.isDown(B::Plus)) {
+    if (in.isDown(B::B) || in.isDown(B::Plus)) {
         closeMiniPlayer();
         return;
     }
-    if (in.isDown(B::A)) {
-        if (!local) {
-            // Nothing of yours playing: open the music player instead.
+    auto press = [&](int which) {
+        m_miniPressed = which;
+        m_miniPressAt = m_time;
+        switch (which) {
+        case 0:
+            if (local) m_audio.previousTrack();
+            break;
+        case 1:
+            if (!local) {
+                m_mini = false;
+                openMusicSheet(); // nothing of yours playing: choose a song
+                return;
+            }
+            if (m_audio.isPaused()) m_audio.resume();
+            else m_audio.pause();
+            break;
+        case 2:
+            if (local) m_audio.nextTrack();
+            break;
+        case 3:
             m_mini = false;
             openMusicSheet();
             return;
         }
-        if (m_audio.isPaused())
-            m_audio.resume();
-        else
-            m_audio.pause();
-        m_miniPressed = 1;
-        m_miniPressAt = m_time;
         m_audio.playSfx(Sfx::Navigate);
+    };
+    const bool l = in.isDown(B::DLeft) || in.isDown(B::LStickL);
+    const bool r = in.isDown(B::DRight) || in.isDown(B::LStickR);
+    if (l || r) {
+        const int next = std::clamp(m_miniFocus + (l ? -1 : 1), 0, 3);
+        if (next != m_miniFocus) {
+            m_miniFocus = next;
+            m_audio.playSfx(Sfx::Navigate);
+        }
         return;
     }
-    if (local && (in.isDown(B::L) || in.isDown(B::DLeft))) {
-        m_audio.previousTrack();
-        m_miniPressed = 0;
-        m_miniPressAt = m_time;
-        m_audio.playSfx(Sfx::Navigate);
+    if (in.isDown(B::A)) {
+        press(m_miniFocus);
         return;
     }
-    if (local && (in.isDown(B::R) || in.isDown(B::DRight))) {
-        m_audio.nextTrack();
-        m_miniPressed = 2;
-        m_miniPressAt = m_time;
-        m_audio.playSfx(Sfx::Navigate);
-        return;
-    }
+    // Shortcuts: L / R skip without moving the focus.
+    if (in.isDown(B::L)) { press(0); return; }
+    if (in.isDown(B::R)) { press(2); return; }
     // Everything else stays with the player: nothing moves behind it.
 }
 
@@ -202,32 +216,37 @@ void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
         m_chrome.textMid(ren, sf, r, tx + tw - sf.measure(r).x, by + 16.f, dim);
     } else {
         m_chrome.textMid(ren, tf, tr.tr("cards.mini_none", "Nothing playing"), tx, y + 44.f, white);
-        m_chrome.textMid(ren, sf, tr.tr("cards.mini_open", "A opens your music"), tx, y + 74.f, dim);
+        m_chrome.textMid(ren, sf, tr.tr("cards.mini_pick", "Play opens your music to choose a song"), tx, y + 74.f, dim);
     }
 
-    // Controls: L previous, A play / pause, R next, each a round glass button
-    // with its button glyph beside it; a short flash when pressed.
+    // Controls: previous, play / pause, next, and the Music app; the focused
+    // one has a white ring, a short flash when pressed.
     const float rowY = y + H - 32.f;
-    const float mid = tx + tw * 0.5f;
+    const float mid = tx + tw * 0.5f - 28.f;
     auto flash = [&](int i) {
         return m_miniPressed == i ? std::max(0.f, 1.f - (m_time - m_miniPressAt) / 0.25f) : 0.f;
     };
     auto button = [&](float cx, float r, int i, bool enabled) {
         const float f = flash(i);
-        ren.drawCircle({cx, rowY}, r + 2.f * f, {1.f, 1.f, 1.f, (0.12f + 0.25f * f) * a * (enabled ? 1.f : 0.5f)}, 32);
+        const bool focus = m_miniFocus == i;
+        ren.drawCircle({cx, rowY}, r + 2.f * f,
+                       {1.f, 1.f, 1.f, ((focus ? 0.24f : 0.10f) + 0.25f * f) * a * (enabled ? 1.f : 0.5f)}, 32);
+        if (focus) {
+            const float pulse = 0.75f + 0.25f * std::sin(m_time * 4.f);
+            ren.drawRoundedRectOutline({cx - r - 4.f, rowY - r - 4.f, (r + 4.f) * 2.f, (r + 4.f) * 2.f},
+                                       CardsChrome::kWhite.withAlpha(pulse * a), r + 4.f, 2.f);
+        }
         return CardsChrome::kWhite.withAlpha(a * (enabled ? 1.f : 0.4f));
     };
     {
-        // Previous.
-        const float cx = mid - 70.f;
+        const float cx = mid - 64.f; // previous
         const nxui::Color ink = button(cx, 18.f, 0, local);
         ren.drawRect({cx - 8.f, rowY - 7.f, 3.f, 14.f}, ink);
         ren.drawTriangle({cx + 7.f, rowY - 7.f}, {cx + 7.f, rowY + 7.f}, {cx - 5.f, rowY}, ink);
     }
     {
-        // Play / pause (bigger).
-        const float cx = mid;
-        const nxui::Color ink = button(cx, 23.f, 1, true);
+        const float cx = mid; // play / pause
+        const nxui::Color ink = button(cx, 22.f, 1, true);
         if (local && !paused) {
             ren.drawRoundedRect({cx - 8.f, rowY - 9.f, 5.f, 18.f}, ink, 1.5f);
             ren.drawRoundedRect({cx + 3.f, rowY - 9.f, 5.f, 18.f}, ink, 1.5f);
@@ -236,30 +255,18 @@ void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
         }
     }
     {
-        // Next.
-        const float cx = mid + 70.f;
+        const float cx = mid + 64.f; // next
         const nxui::Color ink = button(cx, 18.f, 2, local);
         ren.drawRect({cx + 5.f, rowY - 7.f, 3.f, 14.f}, ink);
         ren.drawTriangle({cx - 7.f, rowY - 7.f}, {cx - 7.f, rowY + 7.f}, {cx + 5.f, rowY}, ink);
     }
-    // Button glyphs next to the controls, and B to close at the right.
-    auto glyphAt = [&](nxui::Button b, float gx, float gy, float alpha) {
-        const std::string g = ui::glyph::button(b);
-        const nxui::Vec2 m = m_fontIcons.measure(g);
-        const float s = 0.8f;
-        ren.drawText(g, {gx - m.x * s * 0.5f, gy - m.y * s * 0.5f}, &m_fontIcons, CardsChrome::kWhite.withAlpha(alpha),
-                     s);
-    };
-    if (local) {
-        glyphAt(nxui::Button::L, mid - 112.f, rowY, 0.55f * a);
-        glyphAt(nxui::Button::R, mid + 112.f, rowY, 0.55f * a);
-    }
-    glyphAt(nxui::Button::A, mid + 36.f, rowY + 16.f, 0.55f * a);
     {
-        const std::string close = tr.tr("hint.close", "Close");
-        const float cxr = x + W - 24.f - sf.measure(close).x;
-        m_chrome.textMid(ren, sf, close, cxr, y + 22.f, dim);
-        glyphAt(nxui::Button::B, cxr - 16.f, y + 22.f, 0.7f * a);
+        // The Music app: a note in its own circle, set a little apart.
+        const float cx = mid + 150.f;
+        const nxui::Color ink = button(cx, 18.f, 3, true);
+        ren.drawCircle({cx - 4.f, rowY + 5.f}, 5.f, ink, 16);
+        ren.drawRect({cx, rowY - 9.f, 2.5f, 14.f}, ink);
+        ren.drawTriangle({cx + 2.5f, rowY - 9.f}, {cx + 9.f, rowY - 5.f}, {cx + 2.5f, rowY - 3.f}, ink);
     }
 }
 

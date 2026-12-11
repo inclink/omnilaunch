@@ -412,7 +412,8 @@ private:
     bool m_mini = false;
     float m_miniK = 0.f, m_miniV = 0.f, m_miniLastT = 0.f, m_miniOpenAt = 0.f;
     float m_miniPressAt = -10.f;
-    int m_miniPressed = -1; // 0 previous, 1 play/pause, 2 next: a short press flash
+    int m_miniPressed = -1; // 0 previous, 1 play/pause, 2 next, 3 music: a short press flash
+    int m_miniFocus = 1;    // the focused control (same numbers)
     std::unique_ptr<nxui::Texture> m_miniCover;
     std::shared_ptr<nxui::DecodedImage> m_miniCoverImg;
     std::future<void> m_miniCoverJob;

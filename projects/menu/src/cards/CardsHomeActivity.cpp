@@ -778,6 +778,7 @@ bool CardsHomeActivity::onCreate() {
     });
 
     // Pages (E1): open on the first shown page of the user's order.
+    m_catalog.ensureRetroPages(); // retro tabs known before the page is chosen
     m_page = pages::first(m_core.config().cards);
     // Back from a game or applet: reopen the page it was started from
     // (console run 2026-11-09: Nintendo tiles returned to Games).
@@ -1272,7 +1273,10 @@ void CardsHomeActivity::onUpdate(float dt) {
         m_catalog.pollPageFiles(m_core.threadPool(), m_core.config())) {
         const int deferred = m_deferredPageFocus ? m_catalog.indexOf(m_deferredPageFocus) : -1;
         const int index = deferred >= 0 ? deferred : m_catalog.indexOf(pageFocus);
-        m_deferredPageFocus = 0;
+        // The card to come back to may arrive with a later batch of page
+        // files (OmniLaunch-Mod): keep waiting for it for a few seconds.
+        if (deferred >= 0 || m_time > 8.f)
+            m_deferredPageFocus = 0;
         m_selected = std::clamp(index, 0, std::max(0, m_catalog.count() - 1));
         m_scroll = static_cast<float>(m_selected);
     }
@@ -2244,13 +2248,17 @@ void CardsHomeActivity::handleInput() {
         openCardOptions(false);
         return;
     }
+    // The owner moved: a card still coming back from a launch no longer takes focus.
+    if (in.isDown(B::DLeft) || in.isDown(B::DRight) || in.isDown(B::LStickL) || in.isDown(B::LStickR) ||
+        in.isDown(B::ZL) || in.isDown(B::ZR))
+        m_deferredPageFocus = 0;
     // Mini player (OmniLaunch-Mod): L / R drop it; while open it has the controller.
     if (m_mini) {
         handleMiniPlayerInput();
         return;
     }
-    if (in.isDown(B::L) || in.isDown(B::R)) {
-        openMiniPlayer();
+    if ((in.isDown(B::L) && in.isHeld(B::R)) || (in.isDown(B::R) && in.isHeld(B::L))) {
+        openMiniPlayer(); // L + R together
         return;
     }
     // Global shortcuts are available from every focus zone.

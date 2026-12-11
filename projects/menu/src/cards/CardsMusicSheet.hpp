@@ -19,6 +19,7 @@
 #include <nxui/core/Texture.hpp>
 #include <functional>
 #include <future>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -58,8 +59,14 @@ public:
     void setClassicTheme(const nxui::Theme* theme) { m_classicTheme = theme; }
 
 private:
-    // OmniLaunch-Mod: the owner's songs, three ways: all, favourites, most played.
-    enum class List { All, Favorites, Top };
+    // OmniLaunch-Mod: the owner's songs, four ways: all, favourites, most
+    // played, and albums (one per folder; A opens one, B goes back).
+    enum class List { All, Favorites, Top, Albums };
+    std::string m_album;                  // the open album ("" = the album list)
+    mutable std::string m_listCacheAlbum;
+    static std::string albumOf(const std::string& path);
+    static bool isAlbumRow(const TrackInfo& t) { return t.path.rfind("album:", 0) == 0; }
+    mutable std::map<std::string, int> m_albumCounts;
     void controlAction(int col, home::HomeAudio& service, AppConfig& config);
     bool handleTouch(const nxui::Input& in, home::HomeAudio& service, AppConfig& config);
     void setList(List list);

@@ -203,13 +203,14 @@ void CardsHomeActivity::closePowerMenu() {
 }
 
 namespace {
-// Power menu (OmniLaunch-Mod): a centred column of four large rows over a
-// dark backdrop, PS5 style.
-constexpr float kPowerRowW = 560.f, kPowerRowH = 82.f, kPowerGap = 14.f;
+// Power menu (OmniLaunch-Mod): a compact glass card with four square tiles
+// in a row (icon over a short name); the chosen one's line shows below.
+const nxui::Rect kPowerCard{640.f - 320.f, 216.f, 640.f, 292.f};
+constexpr float kPowerTile = 132.f, kPowerTileGap = 16.f;
 nxui::Rect powerRow(int i) {
-    const float total = kPowerRowH * 4.f + kPowerGap * 3.f;
-    const float top = 360.f - total * 0.5f + 30.f;
-    return {640.f - kPowerRowW * 0.5f, top + static_cast<float>(i) * (kPowerRowH + kPowerGap), kPowerRowW, kPowerRowH};
+    const float total = kPowerTile * 4.f + kPowerTileGap * 3.f;
+    const float x0 = 640.f - total * 0.5f;
+    return {x0 + static_cast<float>(i) * (kPowerTile + kPowerTileGap), kPowerCard.y + 76.f, kPowerTile, kPowerTile};
 }
 } // namespace
 
@@ -335,13 +336,14 @@ void CardsHomeActivity::drawPower(nxui::Renderer& ren) {
     auto& sf = m_chrome.smallFont();
     auto& i18n = nxui::I18n::instance();
 
-    // Deep backdrop so nothing behind competes with the choices.
-    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.01f, 0.015f, 0.03f, 0.84f * a});
-    const std::string title = i18n.tr("cards.power_title", "Power options");
-    const float tw = tf.measure(title).x;
-    const nxui::Rect r0 = powerRow(0);
-    m_chrome.icon(ren, "power", 640.f - tw * 0.5f - 22.f, r0.y - 52.f, 26.f, CardsChrome::kWhite.withAlpha(a));
-    m_chrome.textMid(ren, tf, title, 640.f - tw * 0.5f + 4.f, r0.y - 52.f, CardsChrome::kWhite.withAlpha(a));
+    (void)tf;
+    const float rise = (1.f - a) * 20.f;
+    nxui::Rect card = kPowerCard;
+    card.y += rise;
+    drawGlassCard(ren, card, 30.f, a);
+    m_chrome.icon(ren, "power", card.x + 40.f, card.y + 40.f, 22.f, CardsChrome::kWhite.withAlpha(a));
+    m_chrome.textMid(ren, lf, i18n.tr("cards.power_title", "Power options"), card.x + 62.f, card.y + 40.f,
+                     CardsChrome::kWhite.withAlpha(a));
 
     struct Def { std::string name, about; const char* icon; nxui::Color color; };
     const Def defs[4] = {
@@ -351,27 +353,34 @@ void CardsHomeActivity::drawPower(nxui::Renderer& ren) {
          "restart", {0.25f, 0.82f, 0.68f, 1.f}},
         {i18n.tr("cards.power_off", "Turn off"), i18n.tr("cards.power_off_desc2", "Shut the console down completely"),
          "power", {1.f, 0.38f, 0.38f, 1.f}},
-        {i18n.tr("cards.power_hekate", "Restart to Hekate"), i18n.tr("cards.power_hekate_desc2", "Open the Hekate boot menu"),
+        {i18n.tr("cards.power_hekate_short", "Hekate"), i18n.tr("cards.power_hekate_desc2", "Open the Hekate boot menu"),
          "hekate", {0.70f, 0.50f, 1.f, 1.f}},
     };
     for (int i = 0; i < 4; ++i) {
         const bool sel = i == m_powerSel;
         nxui::Rect r = powerRow(i);
-        r.y += 14.f * (1.f - a) * static_cast<float>(i + 1) * 0.5f;
-        ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (sel ? 0.16f : 0.06f) * a}, r.height * 0.5f);
+        r.y += rise;
+        ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (sel ? 0.18f : 0.06f) * a}, 24.f);
         if (sel) {
             const float pulse = 0.8f + 0.2f * std::sin(m_time * 5.f);
-            ren.drawRoundedRectOutline(r.expanded(3.f), CardsChrome::accent(pulse * a), r.height * 0.5f + 3.f, 2.5f);
+            ren.drawRoundedRectOutline(r.expanded(3.f), CardsChrome::accent(pulse * a), 27.f, 2.5f);
         }
-        const nxui::Vec2 ic{r.x + 46.f, r.y + r.height * 0.5f};
+        const nxui::Vec2 ic{r.x + r.width * 0.5f, r.y + 54.f};
         if (sel)
-            ren.drawCircle(ic, 31.f, defs[i].color.withAlpha(0.28f * a), 36);
-        ren.drawCircle(ic, 25.f, defs[i].color.withAlpha(0.92f * a), 36);
-        m_chrome.icon(ren, defs[i].icon, ic.x, ic.y, 24.f, CardsChrome::kWhite.withAlpha(a));
-        const float tx = r.x + 88.f, room = r.width - 88.f - 28.f;
-        m_chrome.textMid(ren, lf, m_chrome.fit(lf, defs[i].name, room), tx, r.y + 29.f, CardsChrome::kWhite.withAlpha(a));
-        m_chrome.textMid(ren, sf, m_chrome.fit(sf, defs[i].about, room), tx, r.y + 56.f,
-                         {0.80f, 0.83f, 0.90f, (sel ? 0.9f : 0.7f) * a});
+            ren.drawCircle(ic, 33.f, defs[i].color.withAlpha(0.25f * a), 36);
+        ren.drawCircle(ic, 27.f, defs[i].color.withAlpha(0.92f * a), 36);
+        m_chrome.icon(ren, defs[i].icon, ic.x, ic.y, 26.f, CardsChrome::kWhite.withAlpha(a));
+        const std::string name = m_chrome.fit(sf, defs[i].name, r.width - 16.f);
+        const float nw = sf.measure(name).x;
+        m_chrome.textMid(ren, sf, name, r.x + (r.width - nw) * 0.5f, r.bottom() - 26.f,
+                         CardsChrome::kWhite.withAlpha((sel ? 1.f : 0.8f) * a));
+    }
+    // What the chosen one does, in one line under the tiles.
+    if (m_powerSel >= 0 && m_powerSel < 4) {
+        const std::string about = m_chrome.fit(sf, defs[m_powerSel].about, card.width - 60.f);
+        const float aw = sf.measure(about).x;
+        m_chrome.textMid(ren, sf, about, 640.f - aw * 0.5f, card.bottom() - 34.f,
+                         nxui::Color(0.80f, 0.83f, 0.90f, 0.85f * a));
     }
     const std::vector<ui::glyph::ActionHint> hints = {
         {ui::glyph::button(nxui::Button::A), i18n.tr("hint.select", "Select")},

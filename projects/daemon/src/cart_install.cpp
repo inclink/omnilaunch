@@ -184,6 +184,101 @@ const char* copyContent(NcmContentStorage& src, NcmContentStorage& dst, const Nc
     return nullptr;
 }
 
+
+// The newest version of `id` installed on the console itself (micro SD or
+// system memory), 0 if none. ns lists a game card's own update too, so ask
+// ncm about each storage instead.
+u32 installedVersion(u64 id) {
+    u32 best = 0;
+    for (NcmStorageId sid : {NcmStorageId_SdCard, NcmStorageId_BuiltInUser}) {
+        NcmContentMetaDatabase db{};
+        if (R_FAILED(ncmOpenContentMetaDatabase(&db, sid)))
+            continue;
+        NcmContentMetaKey key{};
+        if (R_SUCCEEDED(ncmContentMetaDatabaseGetLatestContentMetaKey(&db, &key, id)))
+            best = std::max(best, key.version);
+        ncmContentMetaDatabaseClose(&db);
+    }
+    return best;
+}
+
+// A game card's update and DLC are encrypted with a title key: their tickets
+// sit in the card's secure partition (<rights id>.tik / .cert). They are
+// handed to es so the copies on the console can be opened without the card.
+int importCardTickets() {
+    FsDeviceOperator op{};
+    if (Result r = fsOpenDeviceOperator(&op); R_FAILED(r)) {
+        dlog("device operator rc=0x%X", r);
+        return -1;
+    }
+    FsGameCardHandle handle{};
+    Result r = fsDeviceOperatorGetGameCardHandle(&op, &handle);
+    fsDeviceOperatorClose(&op);
+    if (R_FAILED(r)) {
+        dlog("game card handle rc=0x%X", r);
+        return -1;
+    }
+    FsFileSystem fs{};
+    if (r = fsOpenGameCardFileSystem(&fs, &handle, FsGameCardPartition_Secure); R_FAILED(r)) {
+        dlog("secure partition rc=0x%X", r);
+        return -1;
+    }
+    Service es{};
+    if (r = smGetService(&es, "es"); R_FAILED(r)) {
+        dlog("es rc=0x%X", r);
+        fsFsClose(&fs);
+        return -1;
+    }
+    int imported = 0;
+    FsDir dir{};
+    if (R_SUCCEEDED(fsFsOpenDirectory(&fs, "/", FsDirOpenMode_ReadFiles, &dir))) {
+        FsDirectoryEntry entries[32];
+        s64 n = 0;
+        while (R_SUCCEEDED(fsDirRead(&dir, &n, 32, entries)) && n > 0) {
+            for (s64 i = 0; i < n; ++i) {
+                const std::string name = entries[i].name;
+                if (name.size() < 5 || name.compare(name.size() - 4, 4, ".tik") != 0)
+                    continue;
+                const std::string stem = name.substr(0, name.size() - 4);
+                auto readAll = [&](const std::string& path, std::vector<u8>& out) {
+                    FsFile f{};
+                    char p[0x301];
+                    std::snprintf(p, sizeof(p), "/%s", path.c_str());
+                    if (R_FAILED(fsFsOpenFile(&fs, p, FsOpenMode_Read, &f)))
+                        return false;
+                    s64 size = 0;
+                    bool ok = R_SUCCEEDED(fsFileGetSize(&f, &size)) && size > 0 && size < 0x10000;
+                    if (ok) {
+                        out.resize(static_cast<std::size_t>(size));
+                        u64 got = 0;
+                        ok = R_SUCCEEDED(fsFileRead(&f, 0, out.data(), out.size(), FsReadOption_None, &got)) &&
+                             got == out.size();
+                    }
+                    fsFileClose(&f);
+                    return ok;
+                };
+                std::vector<u8> tik, cert;
+                if (!readAll(name, tik) || !readAll(stem + ".cert", cert)) {
+                    dlog("ticket %s: could not read", name.c_str());
+                    continue;
+                }
+                // es ImportTicket (cmd 1): ticket and certificate chain.
+                const Result ir = serviceDispatch(&es, 1,
+                    .buffer_attrs = {SfBufferAttr_HipcMapAlias | SfBufferAttr_In,
+                                     SfBufferAttr_HipcMapAlias | SfBufferAttr_In},
+                    .buffers = {{tik.data(), tik.size()}, {cert.data(), cert.size()}});
+                dlog("ticket %s import rc=0x%X", stem.c_str(), ir);
+                if (R_SUCCEEDED(ir))
+                    ++imported;
+            }
+        }
+        fsDirClose(&dir);
+    }
+    serviceClose(&es);
+    fsFsClose(&fs);
+    return imported;
+}
+
 void install(u64 appId, NcmStorageId storage) {
     dlog("start %016llX to storage %d", static_cast<unsigned long long>(appId), storage);
     writeProgress(appId, 0, 0, Copying, nullptr);
@@ -232,15 +327,11 @@ void install(u64 appId, NcmStorageId storage) {
 
         // What the card holds for this game: the game, its update and its
         // DLC. An update older than the one already installed is left out.
-        u32 installedPatch = 0;
-        {
-            NsApplicationContentMetaStatus st[32] = {};
-            s32 n = 0;
-            if (R_SUCCEEDED(nsListApplicationContentMetaStatus(appId, 0, st, 32, &n)))
-                for (s32 i = 0; i < n; ++i)
-                    if (st[i].meta_type == NcmContentMetaType_Patch && st[i].storageID != NcmStorageId_GameCard)
-                        installedPatch = std::max(installedPatch, st[i].version);
-        }
+        // An update already on the console (as new as the card's, or newer)
+        // stays; otherwise the card's own update is installed too, so the
+        // game opens at the same version without the card.
+        const u32 installedPatch = installedVersion(appId | 0x800);
+        dlog("update on the console: v%u", installedPatch);
         NcmContentMetaKey keys[64] = {};
         s32 listed = 0, written = 0;
         if (Result r = ncmContentMetaDatabaseList(&srcDb, &listed, &written, keys, 64, NcmContentMetaType_Unknown, 0, 0,
@@ -340,6 +431,10 @@ void install(u64 appId, NcmStorageId storage) {
             finish(Failed, reason, done, total);
             break;
         }
+        if (std::any_of(jobs.begin(), jobs.end(), [](const Job& j) { return j.key.type != NcmContentMetaType_Application; })) {
+            const int t = importCardTickets();
+            dlog("tickets imported: %d", t);
+        }
         dlog("contents copied; recording the game");
         for (const auto& job : jobs) {
             const Result rc = ncmContentMetaDatabaseSet(&dstDb, &job.key, job.meta.data(), job.meta.size());
@@ -374,8 +469,13 @@ void install(u64 appId, NcmStorageId storage) {
         if (R_FAILED(rc))
             dlog("list records rc=0x%X", rc);
         for (const auto& r : old) {
+            dlog("  record %016llX v%u type 0x%X storage %u", static_cast<unsigned long long>(r.key.id), r.key.version,
+                 r.key.type, r.storageId);
             const bool replaced = std::any_of(jobs.begin(), jobs.end(), [&](const Job& j) { return sameKey(j.key, r.key); });
-            if (!replaced)
+            // What stays on the game card only is left out: with the card
+            // out, ns would look for it there and the game would not open.
+            // Putting the card back in adds it again by itself.
+            if (!replaced && r.storageId != NcmStorageId_GameCard)
                 records.push_back(r);
         }
         for (const auto& job : jobs) {

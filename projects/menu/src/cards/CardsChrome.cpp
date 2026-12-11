@@ -543,32 +543,50 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
                 r.drawRoundedRect({cap.x + 6.f, cap.bottom() - 6.f, (w - 12.f) * p, 3.f}, chargeColor().withAlpha(a), 1.5f);
             }
         } else if (i == kInstall) {
-            // A game card sliding into the console (OmniLaunch-Mod): the card
-            // drops in over and over while the copy runs, the progress beside.
+            // A game card going into the console (OmniLaunch-Mod): a small
+            // console seen from the front, its screen filling with the
+            // progress; above it a game card drops in, eases into the slot
+            // with a little settle, fades, and comes again.
             const float p = std::clamp(st.installProgress, 0.f, 1.f);
             const nxui::Color c = kWhite.withAlpha(a);
-            const float slide = std::fmod(time * 0.9f, 1.f);
-            const float k = slide < 0.7f ? slide / 0.7f : 1.f;
-            const float ky = y - 13.f + 9.f * (k * (2.f - k));
-            const float fade = slide < 0.85f ? 1.f : 1.f - (slide - 0.85f) / 0.15f;
-            // The card: a small rounded rectangle with its notch.
-            r.pushClipRect({cap.x, cap.y, 44.f, y + 2.f - cap.y});
-            r.drawRoundedRect({cx - 6.f, ky, 12.f, 14.f}, c.withAlpha(c.a * fade), 2.5f);
-            r.drawRect({cx - 3.f, ky + 3.f, 6.f, 2.f}, nxui::Color(0.f, 0.f, 0.f, 0.55f * a * fade));
+            // The console: body with blue / red Joy-Con ends and a screen.
+            const nxui::Rect body{cx - 12.f, y - 2.f, 24.f, 13.f};
+            r.drawRoundedRect({body.x - 4.f, body.y, 5.f, body.height}, {0.f, 0.74f, 0.89f, a}, 2.5f);
+            r.drawRoundedRect({body.right() - 1.f, body.y, 5.f, body.height}, {1.f, 0.30f, 0.31f, a}, 2.5f);
+            r.drawRoundedRect(body, {0.12f, 0.13f, 0.16f, a}, 2.f);
+            const nxui::Rect screen{body.x + 2.f, body.y + 2.f, body.width - 4.f, body.height - 4.f};
+            r.drawRect(screen, {1.f, 1.f, 1.f, 0.12f * a});
+            r.drawRect({screen.x, screen.y, screen.width * p, screen.height}, kInstallInk.withAlpha(a));
+            // The card: chamfered top-left corner and a label, dropping in.
+            const float cycle = 1.6f;
+            const float t = std::fmod(time, cycle) / cycle;
+            float k = std::clamp(t / 0.55f, 0.f, 1.f);
+            const float c1 = 1.70158f, c3 = c1 + 1.f; // ease out back: a soft settle
+            k = 1.f + c3 * std::pow(k - 1.f, 3.f) + c1 * std::pow(k - 1.f, 2.f);
+            const float fade = t < 0.75f ? 1.f : std::max(0.f, 1.f - (t - 0.75f) / 0.2f);
+            const float top = y - 19.f, h = 11.f, w = 9.f;
+            const float cy0 = top + (body.y - h + 4.f - top) * k; // ends tucked into the top edge
+            r.pushClipRect({cap.x, cap.y, 44.f, body.y + 1.f - cap.y});
+            const nxui::Color cc = c.withAlpha(c.a * fade);
+            const float x0 = cx - w * 0.5f;
+            r.drawRect({x0 + 2.f, cy0, w - 2.f, h}, cc);
+            r.drawRect({x0, cy0 + 2.f, 2.f, h - 2.f}, cc);
+            r.drawTriangle({x0, cy0 + 2.f}, {x0 + 2.f, cy0}, {x0 + 2.f, cy0 + 2.f}, cc);
+            r.drawRect({x0 + 2.f, cy0 + 2.5f, w - 4.f, 4.f}, kInstallInk.withAlpha(a * fade));
             r.popClipRect();
-            // The slot.
-            r.drawRoundedRect({cx - 10.f, y + 2.f, 20.f, 3.f}, c, 1.5f);
-            r.drawRoundedRect({cx - 12.f, y + 7.f, 24.f, 3.f}, c.withAlpha(c.a * 0.6f), 1.5f);
-            if (w > kBadge + 20.f) {
+            // A short glow on the slot as the card goes in.
+            const float glow = t > 0.45f && t < 0.75f ? std::sin((t - 0.45f) / 0.3f * 3.14159f) : 0.f;
+            if (glow > 0.f)
+                r.drawRoundedRect({body.x + 3.f, body.y - 2.f, body.width - 6.f, 2.f}, kInstallInk.withAlpha(a * glow), 1.f);
+            if (w > 0.f && m_islandW[kInstall] > kBadge + 20.f) {
                 const std::string text = st.installLabel + " " + std::to_string(static_cast<int>(p * 100.f)) + "%";
                 const float ts = 0.8f;
                 const nxui::Vec2 tsz = m_pill.measure(text);
-                r.drawText(text, {cap.x + 44.f, y - 4.f - tsz.y * ts * 0.5f}, &m_pill, kWhite.withAlpha(a), ts);
-                const nxui::Rect bar{cap.x + 44.f, y + 9.f, w - 62.f, 3.f};
+                r.drawText(text, {cap.x + 46.f, y - 4.f - tsz.y * ts * 0.5f}, &m_pill, kWhite.withAlpha(a), ts);
+                const float iw = m_islandW[kInstall];
+                const nxui::Rect bar{cap.x + 46.f, y + 9.f, iw - 64.f, 3.f};
                 r.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.25f * a}, 1.5f);
-                r.drawRoundedRect({bar.x, bar.y, bar.width * p, 3.f}, kInstallInk.withAlpha(a), 1.5f);
-            } else {
-                r.drawRoundedRect({cap.x + 6.f, cap.bottom() - 6.f, (w - 12.f) * p, 3.f}, kInstallInk.withAlpha(a), 1.5f);
+                r.drawRoundedRect({bar.x, bar.y, std::max(3.f, bar.width * p), 3.f}, kInstallInk.withAlpha(a), 1.5f);
             }
         } else {
             // The USB trident: a stem with an arrow head, a branch ending in

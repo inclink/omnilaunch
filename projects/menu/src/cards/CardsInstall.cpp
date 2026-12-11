@@ -288,10 +288,18 @@ void CardsHomeActivity::pollCartInstall() {
                 if (wasActive || !first) {
                     const std::string r = reason;
                     if (state == 2) {
+                        // Stays on screen until it is read (OmniLaunch-Mod).
                         m_audio.playSfx(Sfx::ConfirmPositive);
-                        showToast(i18n.tr("cards.install_done", "Installed") + ": " + m_cartInstall.title);
                         m_refreshQueued = true;
                         m_refreshDelayFrames = 3;
+                        if (m_userSelect) {
+                            m_userSelect->show(i18n.tr("cards.install_done_title", "Installation complete"),
+                                               m_cartInstall.title + "\n\n" +
+                                                   i18n.tr("cards.install_done_body",
+                                                           "It is installed on the console: you can play it without the game card."),
+                                               {{i18n.tr("button.ok", "OK"), []() {}, true}}, 0, {});
+                            focusManager().setFocus(m_userSelect.get());
+                        }
                     } else if (state == 4) {
                         showToast(i18n.tr("cards.install_cancelled", "Install cancelled"));
                     } else {
@@ -302,7 +310,15 @@ void CardsHomeActivity::pollCartInstall() {
                         // The step and its code, so the cause can be found.
                         char code[64];
                         std::snprintf(code, sizeof(code), " (%s %X)", reason, rc);
-                        showToast(r == "space" || r == "cancel" ? why : why + code);
+                        if (m_userSelect) {
+                            m_audio.playSfx(Sfx::ModalShow);
+                            m_userSelect->show(i18n.tr("cards.install_failed_title", "The game was not installed"),
+                                               m_cartInstall.title + "\n\n" + why + (r == "space" ? "" : code),
+                                               {{i18n.tr("button.ok", "OK"), []() {}, true}}, 0, {});
+                            focusManager().setFocus(m_userSelect.get());
+                        } else {
+                            showToast(why + code);
+                        }
                         DebugLog::log("[cart-install] failed: %s rc=0x%X", reason, rc);
                     }
                 }

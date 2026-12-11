@@ -2252,7 +2252,11 @@
     "install_ask": "Ask every time",
     "set_install_target": "Install game cards on",
     "set_install_target_desc": "With one chosen, + > Install on the console does not ask where",
-    "options_btn": "Options"
+    "options_btn": "Options",
+    "install_done_title": "Installation complete",
+    "install_done_body": "It is installed on the console: you can play it without the game card.",
+    "install_failed_title": "The game was not installed",
+    "power_hekate_short": "Hekate"
   },
   "news": {
     "empty_title": "No news",

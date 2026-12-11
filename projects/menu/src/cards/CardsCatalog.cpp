@@ -65,8 +65,9 @@ bool CardsCatalog::poll(AppListLoader& loader, const AppConfig& config) {
     // Jobs capture only shared result storage; abandoned results cannot reattach.
     for (auto& pending : m_pending) pending.cancelled->store(true);
     m_pending.clear();
-    m_parked.clear();
-    m_entries.clear();
+    // OmniLaunch-Mod: the icons already shown are kept (setPage parks and
+    // adopts them), so a refresh (a game card in or out) does not flash grey
+    // tiles while every icon decodes again.
     m_all = std::move(apps);
     const auto pageStart = Clock::now();
     setPage(m_page, config);
@@ -189,7 +190,8 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
         }
         for (auto& o : m_parked)
             if (o.app.titleId == c.app.titleId && o.iconFile == c.iconFile &&
-                o.homebrewPath == c.homebrewPath && o.version == c.version && o.needsDownload == c.needsDownload) {
+                o.homebrewPath == c.homebrewPath && (o.version == c.version || !c.isHomebrew) &&
+                o.needsDownload == c.needsDownload) {
                 c.icon = std::move(o.icon);
                 c.iconFresh = o.iconFresh;
                 c.iconSnap = std::move(o.iconSnap);

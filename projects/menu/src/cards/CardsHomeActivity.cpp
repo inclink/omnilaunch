@@ -1302,6 +1302,13 @@ void CardsHomeActivity::onUpdate(float dt) {
         loadDefaultBackground();
     }
     pollReceive();
+    if (!m_returnFileCleared && m_time > 3.f) {
+        // This menu really ran (one closed before it was ready keeps it for
+        // the next one): where the last launch started is used up now.
+        m_returnFileCleared = true;
+        std::error_code ec;
+        std::filesystem::remove("sdmc:/config/OmniLaunch/return_view.txt", ec);
+    }
 #ifdef SWITCHU_MENU
     // A homebrew left open behind HOME keeps running and slows the menu down:
     // close it (setting, on by default). Once, on the first frame.

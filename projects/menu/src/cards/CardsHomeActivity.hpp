@@ -425,6 +425,7 @@ private:
     std::map<std::uint64_t, float> m_reflowOff; // index offset at the start
     std::vector<std::uint64_t> m_reflowNew;
     float m_reflowAt = -10.f;
+    bool m_returnFileCleared = false; // return_view.txt is removed once this menu has really run
     ReturnOrigin m_launchOrigin; // set by a bottom-bar shortcut just before it launches
     float m_launchOriginAt = -10.f;
     bool m_batteryKnown = false;

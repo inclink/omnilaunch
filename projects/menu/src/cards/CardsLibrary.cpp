@@ -65,8 +65,9 @@ void CardsHomeActivity::loadReturnState() {
     unsigned long long focus = 0;
     const int got = std::fscanf(f, "%15s %lld %d %llx %d", word, &at, &page, &focus, &panel);
     std::fclose(f);
-    std::error_code ec;
-    std::filesystem::remove(kReturnStateFile, ec);
+    // Kept (OmniLaunch-Mod): a menu opened by HOME and closed again before it
+    // was ready used to eat it, so quitting the game later lost its tab. The
+    // next launch overwrites it.
     const long long now = static_cast<long long>(std::time(nullptr));
     const bool fresh = got >= 2 && at > 0 && now >= at && now - at < 12LL * 3600LL;
     if (!fresh)

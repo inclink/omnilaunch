@@ -2261,7 +2261,8 @@
     "info_update": "Update",
     "info_dlc": "DLC",
     "info_extras": "Extras",
-    "info_none": "None"
+    "info_none": "None",
+    "install_no_keys": "prod.keys is missing: make it on this console with Lockpick_RCM and put it in the switch folder of the micro SD card."
   },
   "news": {
     "empty_title": "No news",

@@ -2822,6 +2822,14 @@ std::uint64_t CardsHomeActivity::runningCardId() const {
         if (m_runningRomId)
             return m_runningRomId;
     }
+    // The TV player is the Live TV tile on the Media page (OmniLaunch-Mod).
+    {
+        std::string low = nro;
+        for (auto& ch : low) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (low.find("prismatv") != std::string::npos || low.find("tsvitch") != std::string::npos ||
+            low.find("iptvplayer") != std::string::npos)
+            return pages::systemId(pages::SystemTile::LiveTv);
+    }
     return pages::homebrewId(nro);
 }
 
@@ -3511,11 +3519,63 @@ void CardsHomeActivity::notifyBuzz() {
 }
 
 bool CardsHomeActivity::atLastGame() const {
+#ifdef SWITCHU_MENU
+    // Something open (a game, an app, the TV, a ROM): "there" is its card,
+    // on whichever page it lives (OmniLaunch-Mod).
+    if (const std::uint64_t rid = runningCardId(); rid != 0)
+        return !m_topZone && !m_panelZone && m_selected >= 0 && m_selected < m_catalog.count() &&
+               m_catalog.at(m_selected).app.titleId == rid;
+#endif
     return !m_libraryOpen && m_page == AppConfig::CardsPrefs::kGames && m_selected == 0 && !m_topZone &&
            !m_panelZone;
 }
 
 void CardsHomeActivity::goToLastGame() {
+#ifdef SWITCHU_MENU
+    if (const std::uint64_t rid = runningCardId(); rid != 0) {
+        // HOME goes to the card of what is open, on its own page; pressed
+        // again there, it goes back into it.
+        const auto& cards = m_core.config().cards;
+        int idx = m_catalog.indexOf(rid);
+        if (idx < 0) {
+            std::vector<int> where;
+            if (const int mp = cards.movedPage(rid); mp >= 0) where.push_back(mp);
+            if (rid == pages::systemId(pages::SystemTile::LiveTv) || cards.isMedia(rid))
+                where.push_back(AppConfig::CardsPrefs::kMedia);
+            if (retro::isRomId(rid)) {
+                const int rp = retro::pageOfRomPath(retro::romPathOf(rid));
+                if (rp >= 0) where.push_back(rp);
+            }
+            if (pages::isHomebrewId(rid)) {
+                const int pp = retro::portPage(m_core.launcher().runningHomebrew());
+                if (pp >= 0) where.push_back(pp);
+                where.push_back(AppConfig::CardsPrefs::kHomebrew);
+            }
+            where.push_back(pages::isForwarderId(rid) && !pages::isHomebrewId(rid) ? AppConfig::CardsPrefs::kHomebrew
+                                                                                     : AppConfig::CardsPrefs::kGames);
+            for (int p : where) {
+                if (cards.pageHidden(p)) continue;
+                if (m_libraryOpen) closeLibrary();
+                if (p != m_page) goToPage(p, -1);
+                idx = m_catalog.indexOf(rid);
+                if (idx >= 0) break;
+            }
+        }
+        m_topZone = false;
+        m_panelZone = false;
+        if (idx >= 0) {
+            if (m_selected != idx) {
+                m_selected = idx;
+                m_detailChangedAt = m_time;
+            }
+        } else {
+            m_deferredPageFocus = rid; // its page is still filling in
+        }
+        m_audio.playSfx(Sfx::Navigate);
+        m_waitRelease = true;
+        return;
+    }
+#endif
     if (m_libraryOpen)
         closeLibrary();
     if (m_page != AppConfig::CardsPrefs::kGames && !m_core.config().cards.pageHidden(AppConfig::CardsPrefs::kGames))

@@ -87,9 +87,11 @@ struct AppConfig {
         for (const auto& r : homebrewOpenRules)
             if (r.size() > 1 && low(r.substr(1)) == p)
                 return r[0] == '+';
-        // Every homebrew closes on HOME (orderly) unless marked "keep open":
-        // left suspended they made the menu slow. (OmniLaunch-Mod)
-        return false;
+        // Homebrew closes on HOME (orderly) unless marked "keep open": left
+        // suspended they made the menu slow. The TV players stay open, like a
+        // game: going back to them is going back to the channel. (OmniLaunch-Mod)
+        return p.find("prismatv") != std::string::npos || p.find("tsvitch") != std::string::npos ||
+               p.find("iptvplayer") != std::string::npos;
     }
     bool receiveInBackground = false; // OmniLaunch-Mod: LocalSend listens while the HOME is open
     int receiveBgMinutes = 5;         // 0 = always

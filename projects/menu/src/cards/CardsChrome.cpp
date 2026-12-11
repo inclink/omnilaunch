@@ -441,7 +441,9 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
     // The install capsule is as wide as its text needs (never cut).
     const float installFull = st.installProgress >= 0.f
         ? std::clamp(m_pill.measure(st.installLabel + " 100%").x * 0.8f + 72.f, 170.f, 300.f) : 0.f;
-    const float kFull[4] = {150.f, 280.f, 108.f, installFull};
+    // USB: just wide enough for its trident and "PC" (OmniLaunch-Mod).
+    const float usbFull = 40.f + m_pill.measure("PC").x + 18.f;
+    const float kFull[4] = {150.f, 280.f, usbFull, installFull};
     const float room = std::max(0.f, right - m_islandsLeft);
     float target[4] = {0.f, 0.f, 0.f, 0.f};
     {
@@ -574,14 +576,16 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
             // with a little settle, fades, and comes again.
             const float p = std::clamp(st.installProgress, 0.f, 1.f);
             const nxui::Color c = kWhite.withAlpha(a);
-            // The console: body with blue / red Joy-Con ends and a screen.
-            const nxui::Rect body{cx - 12.f, y - 2.f, 24.f, 13.f};
-            r.drawRoundedRect({body.x - 4.f, body.y, 5.f, body.height}, {0.f, 0.74f, 0.89f, a}, 2.5f);
-            r.drawRoundedRect({body.right() - 1.f, body.y, 5.f, body.height}, {1.f, 0.30f, 0.31f, a}, 2.5f);
-            r.drawRoundedRect(body, {0.12f, 0.13f, 0.16f, a}, 2.f);
+            // The console: the tablet with the blue / red Joy-Con on its
+            // sides, all the same height; a black screen that fills with the
+            // progress.
+            const nxui::Rect body{cx - 12.f, y - 3.f, 24.f, 15.f};
+            r.drawRoundedRect({body.x - 6.f, body.y, 7.f, body.height}, {0.f, 0.74f, 0.89f, a}, 3.f);
+            r.drawRoundedRect({body.right() - 1.f, body.y, 7.f, body.height}, {1.f, 0.30f, 0.31f, a}, 3.f);
+            r.drawRect(body, {0.16f, 0.17f, 0.20f, a});
             const nxui::Rect screen{body.x + 2.f, body.y + 2.f, body.width - 4.f, body.height - 4.f};
-            r.drawRect(screen, {1.f, 1.f, 1.f, 0.12f * a});
-            r.drawRect({screen.x, screen.y, screen.width * p, screen.height}, kInstallInk.withAlpha(a));
+            r.drawRect(screen, {0.f, 0.f, 0.f, a});
+            r.drawRect({screen.x, screen.y, screen.width * p, screen.height}, kInstallInk.withAlpha(0.9f * a));
             // The card: chamfered top-left corner and a label, dropping in.
             const float cycle = 1.6f;
             const float t = std::fmod(time, cycle) / cycle;
@@ -589,7 +593,7 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
             const float c1 = 1.70158f, c3 = c1 + 1.f; // ease out back: a soft settle
             k = 1.f + c3 * std::pow(k - 1.f, 3.f) + c1 * std::pow(k - 1.f, 2.f);
             const float fade = t < 0.75f ? 1.f : std::max(0.f, 1.f - (t - 0.75f) / 0.2f);
-            const float top = y - 19.f, h = 11.f, w = 9.f;
+            const float top = y - 20.f, h = 13.f, w = 11.f;
             const float cy0 = top + (body.y - h + 4.f - top) * k; // ends tucked into the top edge
             r.pushClipRect({cap.x, cap.y, 44.f, body.y + 1.f - cap.y});
             const nxui::Color cc = c.withAlpha(c.a * fade);

@@ -306,6 +306,8 @@ void CardsHomeActivity::pollCartInstall() {
                         const std::string why =
                             r == "space" ? i18n.tr("cards.install_no_space", "There is not enough free space")
                           : r == "card" ? i18n.tr("cards.install_card_out", "The game card could not be read. Leave it in until it ends.")
+                          : r == "keys" ? i18n.tr("cards.install_no_keys",
+                                                  "prod.keys is missing: make it on this console with Lockpick_RCM and put it in the switch folder of the micro SD card.")
                                         : i18n.tr("cards.install_failed", "The game could not be installed");
                         // The step and its code, so the cause can be found.
                         char code[64];

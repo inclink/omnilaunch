@@ -109,6 +109,81 @@ bool sameKey(const NcmContentMetaKey& a, const NcmContentMetaKey& b) {
     return a.id == b.id && a.version == b.version && a.type == b.type;
 }
 
+
+// ── Game card NCAs (OmniLaunch-Mod) ─────────────────────────────────────────
+// Every NCA on a game card says so in its header ("distribution: game
+// card"), and the system refuses to open such an NCA from the micro SD or
+// the system memory. Installing one means changing that byte to "download",
+// as the tools that turn a card dump into an installable package do. The
+// header is encrypted with the console's header key, read from the owner's
+// own prod.keys (made on this console with Lockpick_RCM); nothing of the
+// sort ships with OmniLaunch. The header's signature no longer matches
+// afterwards, which the signature patches (sys-patch) accept.
+u8 g_headerKey[32];
+bool g_headerKeyLoaded = false;
+
+bool loadHeaderKey() {
+    if (g_headerKeyLoaded)
+        return true;
+    for (const char* path : {"sdmc:/switch/prod.keys", "sdmc:/prod.keys", "sdmc:/switch/keys.txt"}) {
+        FILE* f = std::fopen(path, "r");
+        if (!f)
+            continue;
+        char line[512];
+        while (std::fgets(line, sizeof(line), f)) {
+            char name[96] = {}, hex[160] = {};
+            if (std::sscanf(line, " %95[^ =] = %159s", name, hex) != 2)
+                continue;
+            if (std::strcmp(name, "header_key") != 0 || std::strlen(hex) < 64)
+                continue;
+            for (int i = 0; i < 32; ++i) {
+                unsigned v = 0;
+                std::sscanf(hex + i * 2, "%2x", &v);
+                g_headerKey[i] = static_cast<u8>(v);
+            }
+            g_headerKeyLoaded = true;
+            break;
+        }
+        std::fclose(f);
+        if (g_headerKeyLoaded) {
+            dlog("header key from %s", path);
+            return true;
+        }
+    }
+    return false;
+}
+
+void xtsHeader(u8* data, bool encrypt) {
+    Aes128XtsContext ctx;
+    aes128XtsContextCreate(&ctx, g_headerKey, g_headerKey + 16, encrypt);
+    for (u64 sector = 0; sector < 6; ++sector) {
+        aes128XtsContextResetSector(&ctx, sector, true);
+        u8* p = data + sector * 0x200;
+        if (encrypt)
+            aes128XtsEncrypt(&ctx, p, p, 0x200);
+        else
+            aes128XtsDecrypt(&ctx, p, p, 0x200);
+    }
+}
+
+// 1 game card NCA (patched in `data` when `patch`), 0 already a download
+// one, -1 not an NCA header.
+int gameCardHeader(u8* data, bool patch) {
+    u8 hdr[0xC00];
+    std::memcpy(hdr, data, sizeof(hdr));
+    xtsHeader(hdr, false);
+    if (std::memcmp(hdr + 0x200, "NCA3", 4) != 0 && std::memcmp(hdr + 0x200, "NCA2", 4) != 0)
+        return -1;
+    if (hdr[0x204] != 1)
+        return 0;
+    if (patch) {
+        hdr[0x204] = 0; // download
+        xtsHeader(hdr, true);
+        std::memcpy(data, hdr, sizeof(hdr));
+    }
+    return 1;
+}
+
 struct Job {
     NcmContentMetaKey key;
     std::vector<u8> meta;
@@ -120,10 +195,20 @@ const char* copyContent(NcmContentStorage& src, NcmContentStorage& dst, const Nc
                         u64 appId, s64& done, s64 total, u64& lastWrite, bool& cancelled) {
     bool has = false;
     if (R_SUCCEEDED(ncmContentStorageHas(&dst, &has, &info.content_id)) && has) {
-        u64 size = 0;
-        ncmContentInfoSizeToU64(&info, &size);
-        done += static_cast<s64>(size);
-        return nullptr;
+        // Already there: kept only if it is a usable (download) NCA. One
+        // copied as it is on the card by an earlier version is done again.
+        static u8 head[0xC00];
+        int kind = 0;
+        if (R_SUCCEEDED(ncmContentStorageReadContentIdFile(&dst, head, sizeof(head), &info.content_id, 0)))
+            kind = gameCardHeader(head, false);
+        if (kind != 1) {
+            u64 size = 0;
+            ncmContentInfoSizeToU64(&info, &size);
+            done += static_cast<s64>(size);
+            return nullptr;
+        }
+        dlog("copy %02X%02X... is a game card NCA: copying it again", info.content_id.c[0], info.content_id.c[1]);
+        ncmContentStorageDelete(&dst, &info.content_id);
     }
     s64 size = 0;
     if (Result r = ncmContentStorageGetSizeFromContentId(&src, &size, &info.content_id); R_FAILED(r)) {
@@ -158,6 +243,10 @@ const char* copyContent(NcmContentStorage& src, NcmContentStorage& dst, const Nc
             dlog("read rc=0x%X at %lld", rc, static_cast<long long>(off));
             ncmContentStorageDeletePlaceHolder(&dst, &ph);
             return "card";
+        }
+        if (off == 0 && n >= 0xC00) {
+            const int kind = gameCardHeader(buf, true);
+            dlog("  header: %s", kind == 1 ? "game card -> download" : kind == 0 ? "download" : "not an NCA");
         }
         rc = ncmContentStorageWritePlaceHolder(&dst, &ph, static_cast<u64>(off), buf, n);
         if (R_FAILED(rc)) {
@@ -410,6 +499,41 @@ void install(u64 appId, NcmStorageId storage) {
         }
         bufOwned = owned;
         dlog("copy buffer %zu KB", g_chunk / 1024);
+        if (!loadHeaderKey()) {
+            dlog("no header_key: put prod.keys (Lockpick_RCM) in /switch on the micro SD");
+            finish(Failed, "keys", 0, total);
+            break;
+        }
+        // A copy left on the other storage by an earlier install (micro SD vs
+        // system memory) is removed: one copy, where it was asked for.
+        {
+            const NcmStorageId other = storage == NcmStorageId_SdCard ? NcmStorageId_BuiltInUser : NcmStorageId_SdCard;
+            NcmContentMetaDatabase odb{};
+            NcmContentStorage ocs{};
+            if (R_SUCCEEDED(ncmOpenContentMetaDatabase(&odb, other))) {
+                if (R_SUCCEEDED(ncmOpenContentStorage(&ocs, other))) {
+                    bool changed = false;
+                    for (const auto& job : jobs) {
+                        bool there = false;
+                        if (R_FAILED(ncmContentMetaDatabaseHas(&odb, &there, &job.key)) || !there)
+                            continue;
+                        NcmContentInfo infos[32] = {};
+                        s32 ni = 0;
+                        ncmContentMetaDatabaseListContentInfo(&odb, &ni, infos, 32, &job.key, 0);
+                        for (s32 c = 0; c < ni; ++c)
+                            ncmContentStorageDelete(&ocs, &infos[c].content_id);
+                        ncmContentMetaDatabaseRemove(&odb, &job.key);
+                        changed = true;
+                        dlog("removed the earlier copy of %016llX v%u from storage %d",
+                             static_cast<unsigned long long>(job.key.id), job.key.version, other);
+                    }
+                    if (changed)
+                        ncmContentMetaDatabaseCommit(&odb);
+                    ncmContentStorageClose(&ocs);
+                }
+                ncmContentMetaDatabaseClose(&odb);
+            }
+        }
         writeProgress(appId, 0, total, Copying, nullptr);
 
         // Copy every content, then record the game as installed.

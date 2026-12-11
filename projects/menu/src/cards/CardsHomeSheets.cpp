@@ -1095,7 +1095,7 @@ void CardsHomeActivity::drawMoveHint(nxui::Renderer& ren) {
 
 // ── Card options (HomeNX build 185 parity modal, C-UI-3) ───────────────────
 namespace {
-const nxui::Rect kOptCard{176.f, 84.f, 928.f, 552.f};
+const nxui::Rect kOptCard{200.f, 84.f, 880.f, 552.f}; // a little narrower (OmniLaunch-Mod)
 
 } // namespace
 
@@ -1627,7 +1627,9 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
 
     // Left: the cover with the facts under it. Right: the title and one list
     // of actions, grouped, Delete last (OmniLaunch-Mod).
-    const nxui::Rect art{card.x + 44.f, card.y + 40.f, 200.f, 280.f};
+    // Left column: the cover, then the facts under it, one per line.
+    constexpr float kLeftW = 270.f;
+    const nxui::Rect art{card.x + 40.f + (kLeftW - 180.f) * 0.5f, card.y + 40.f, 180.f, 252.f};
     ren.drawRoundedRect({art.x - 3.f, art.y + 8.f, art.width + 6.f, art.height + 6.f},
                         {0.f, 0.f, 0.f, 0.32f * a}, 27.f);
     const nxui::Texture* cover = (m_cardOptSystem) ? nullptr : m_art.cover(id);
@@ -1652,13 +1654,18 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
 
     // Facts under the cover.
     {
-        const float colX = art.x - 4.f, colW = art.width + 8.f;
-        float y = art.bottom() + 26.f;
+        const float colX = card.x + 40.f, colW = kLeftW;
+        float y = art.bottom() + 30.f;
+        int line = 0;
         auto fact = [&](const std::string& label, const std::string& value) {
-            if (value.empty() || y > card.bottom() - 50.f) return;
-            m_chrome.textMarquee(ren, sf, label, colX, y, colW * 0.46f, CardsChrome::kWhite.withAlpha(0.6f * a));
-            m_chrome.textMarquee(ren, sf, value, colX + colW * 0.48f, y, colW * 0.52f, CardsChrome::kWhite.withAlpha(a), true);
-            y += 27.f;
+            if (value.empty() || y > card.bottom() - 46.f) return;
+            // Every other line on a faint band: easy to follow across.
+            if (line++ % 2 == 0)
+                ren.drawRoundedRect({colX - 8.f, y - 13.f, colW + 16.f, 26.f}, {1.f, 1.f, 1.f, 0.05f * a}, 8.f);
+            const float lw = std::min(sf.measure(label).x, colW * 0.45f);
+            m_chrome.textMarquee(ren, sf, label, colX, y, colW * 0.45f, CardsChrome::kWhite.withAlpha(0.6f * a));
+            m_chrome.textMarquee(ren, sf, value, colX + lw + 12.f, y, colW - lw - 12.f, CardsChrome::kWhite.withAlpha(a), true);
+            y += 28.f;
         };
         if (m_cardOptSystem) {
             fact(i18n.tr("cards.info_kind", "Kind"), i18n.tr("cards.system_app", "System Application"));
@@ -1697,7 +1704,7 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
         }
     }
 
-    const float tx = art.right() + 40.f;
+    const float tx = card.x + 40.f + kLeftW + 40.f;
     const float colW = card.right() - 36.f - tx;
     m_chrome.textMarquee(ren, tf, m_cardOptTitle, tx, card.y + 58.f, colW, CardsChrome::kWhite.withAlpha(a));
     if (m_cardOptFull)

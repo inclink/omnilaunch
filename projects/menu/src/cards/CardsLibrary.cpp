@@ -158,11 +158,12 @@ void CardsHomeActivity::handleLibraryInput() {
         // Recent -> A-Z -> most played -> recent.
         auto& cfg = m_core.config();
         cfg.cardsSort = cfg.cardsSort == 0 ? 1 : cfg.cardsSort == 1 ? 2 : 0;
-        const std::uint64_t keep = (m_selected >= 0 && m_selected < n) ? m_catalog.at(m_selected).app.titleId : 0;
+        // A new order starts at its beginning: the view stays at the top,
+        // on the first game (OmniLaunch-Mod), not on wherever the old one went.
         m_catalog.sort(cfg);
-        const int idx = keep ? m_catalog.indexOf(keep) : 0;
-        m_selected = std::max(0, idx);
-        m_scroll = static_cast<float>(m_selected);
+        m_selected = 0;
+        m_scroll = 0.f;
+        m_libraryScroll = 0.f;
         m_audio.playSfx(Sfx::SpaceChange);
         saveConfig("library sort");
         return;

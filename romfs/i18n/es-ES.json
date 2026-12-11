@@ -2236,7 +2236,8 @@
     "info_update": "Actualización",
     "info_dlc": "DLC",
     "info_extras": "Extras",
-    "info_none": "Ninguno"
+    "info_none": "Ninguno",
+    "install_no_keys": "Falta prod.keys: créalo en esta consola con Lockpick_RCM y ponlo en la carpeta switch de la micro SD."
   },
   "news": {
     "empty_title": "Sin noticias",

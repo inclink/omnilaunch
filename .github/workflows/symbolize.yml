@@ -1,0 +1,36 @@
+name: symbolize
+# Resolves crash addresses (offsets from the module start shown on the
+# Atmosphere error screen) against the ELF of a given build run.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Build run whose symbols to use"
+        required: true
+      binary:
+        description: "switchu-daemon or SwitchU"
+        required: true
+        default: switchu-daemon
+      addrs:
+        description: "Space separated offsets, e.g. 0xCB4DC 0xC57C4"
+        required: true
+jobs:
+  symbolize:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SwitchU-symbols-sysmodule-release
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: sym
+      - name: Resolve
+        shell: bash
+        run: |
+          ls -la sym
+          for a in ${{ inputs.addrs }}; do
+            out=$(/opt/devkitpro/devkitA64/bin/aarch64-none-elf-addr2line -f -C -i -e "sym/${{ inputs.binary }}" "$a" | tr '\n' ' ')
+            echo "$a => $out"
+            echo "::notice title=$a::$out"
+          done

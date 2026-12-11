@@ -2172,6 +2172,8 @@
     "sys_psp": "PSP",
     "sys_ps2": "PS2",
     "sys_gc": "GameCube",
+    "sys_sega": "Sega",
+    "sys_nds": "Nintendo DS",
     "page_empty": "(sin juegos todavía)",
     "retro_no_core_title": "Falta el emulador",
     "retro_no_core_body": "Este sistema se abre con RetroArch. Copia RetroArch para Switch a la SD (sus núcleos van en /retroarch/cores/). Aquí se necesita:"

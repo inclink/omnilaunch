@@ -700,7 +700,7 @@ void AppConfig::CardsPrefs::normalize() {
     // Pages offered in this build. Homebrew (1) active from Part F.
     // OmniLaunch-Mod: the retro system pages (10..17, cards/RetroSystems)
     // follow the four built-in ones; they only show while they have games.
-    static constexpr int kListed[] = {kGames, kHomebrew, kNintendo, kMedia, 10, 11, 12, 13, 14, 15, 16, 17};
+    static constexpr int kListed[] = {kGames, kHomebrew, kNintendo, kMedia, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19};
     auto listed = [](int p) {
         for (int k : kListed)
             if (k == p) return true;

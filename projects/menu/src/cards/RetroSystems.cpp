@@ -40,6 +40,12 @@ const std::vector<System>& systems() {
         // Emulators and ports only (their own pickers open the games).
         {16, "cards.sys_ps2", "PlayStation 2", "consoles/ps2.png", {}, {}, {}, {"nethersx2", "re3", "revc", "reiii"}},
         {17, "cards.sys_gc", "GameCube", "consoles/gamecube.png", {}, {}, {}, {"dolphiin", "dolphin"}},
+        // Sega: Genesis / Mega Drive, plus Master System and Game Gear (same core).
+        {18, "cards.sys_sega", "Sega", "consoles/genesis.png",
+         {"genesis", "sega genesis", "megadrive", "mega drive", "segagenesis", "md", "mastersystem", "gamegear"},
+         {".md", ".gen", ".smd", ".bin", ".sms", ".gg", ".zip", ".7z"}, {"genesis_plus_gx", "picodrive"}, {}},
+        {19, "cards.sys_nds", "Nintendo DS", "consoles/nintendo_ds.png", {"nds", "ds"}, {".nds", ".zip", ".7z"},
+         {"melonds", "desmume", "desmume2015"}, {}},
     };
     return s;
 }

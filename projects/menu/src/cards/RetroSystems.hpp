@@ -12,7 +12,7 @@
 namespace retro {
 
 struct System {
-    int page;                         // CardsPrefs page id (10..17)
+    int page;                         // CardsPrefs page id (10..19)
     const char* key;                  // i18n key (cards.sys_*)
     const char* name;                 // fallback name
     const char* icon;                 // romfs icon for its ROM cards
@@ -24,7 +24,7 @@ struct System {
 
 const std::vector<System>& systems();
 const System* byPage(int page);
-inline bool isRetroPage(int page) { return page >= 10 && page <= 17; }
+inline bool isRetroPage(int page) { return page >= 10 && page <= 19; }
 
 struct Rom {
     std::string path;   // full sdmc: path

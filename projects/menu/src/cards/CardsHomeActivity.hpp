@@ -626,6 +626,11 @@ private:
         std::uint64_t titleId = 0;
         std::string version;
         std::optional<std::uint64_t> lastPlayed;
+        // OmniLaunch-Mod: everything it takes on the console (game, update
+        // and DLC together), and whether it has an update / DLC.
+        long long sizeBytes = -1;
+        bool hasUpdate = false;
+        bool hasDlc = false;
     };
     std::shared_ptr<Details> m_detailsPending;
     std::future<void> m_detailsFuture;

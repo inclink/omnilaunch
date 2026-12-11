@@ -2256,7 +2256,12 @@
     "install_done_title": "Installation complete",
     "install_done_body": "It is installed on the console: you can play it without the game card.",
     "install_failed_title": "The game was not installed",
-    "power_hekate_short": "Hekate"
+    "power_hekate_short": "Hekate",
+    "info_size": "Size",
+    "info_update": "Update",
+    "info_dlc": "DLC",
+    "info_extras": "Extras",
+    "info_none": "None"
   },
   "news": {
     "empty_title": "No news",

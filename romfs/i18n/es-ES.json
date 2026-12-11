@@ -2231,7 +2231,12 @@
     "install_done_title": "Instalación terminada",
     "install_done_body": "Ya está instalado en la consola: puedes jugarlo sin el cartucho.",
     "install_failed_title": "No se instaló el juego",
-    "power_hekate_short": "Hekate"
+    "power_hekate_short": "Hekate",
+    "info_size": "Tamaño",
+    "info_update": "Actualización",
+    "info_dlc": "DLC",
+    "info_extras": "Extras",
+    "info_none": "Ninguno"
   },
   "news": {
     "empty_title": "Sin noticias",

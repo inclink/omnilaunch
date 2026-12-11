@@ -5,6 +5,7 @@
 #include <nxui/core/Renderer.hpp>
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <cstdio>
 
 namespace cards {
@@ -145,6 +146,30 @@ void CardsChrome::textMid(nxui::Renderer& r, nxui::Font& f, const std::string& s
         return;
     const nxui::Vec2 m = f.measure(s);
     r.drawText(s, {x, cy - m.y * 0.5f}, &f, c);
+}
+
+void CardsChrome::textMarquee(nxui::Renderer& r, nxui::Font& f, const std::string& s, float x, float y, float maxW,
+                              const nxui::Color& c, bool alignRight) {
+    const float w = f.measure(s).x;
+    if (w <= maxW || maxW <= 4.f) {
+        textMid(r, f, s, alignRight ? x + maxW - w : x, y, c);
+        return;
+    }
+    using clock = std::chrono::steady_clock;
+    static const clock::time_point start = clock::now();
+    const float now = std::chrono::duration<float>(clock::now() - start).count();
+    const float travel = w - maxW + 8.f, speed = 28.f, move = travel / speed, rest = 1.6f;
+    const float cycle = (rest + move) * 2.f;
+    const float t = std::fmod(now, cycle);
+    float off = 0.f;
+    if (t < rest) off = 0.f;
+    else if (t < rest + move) off = (t - rest) * speed;
+    else if (t < rest * 2.f + move) off = travel;
+    else off = travel - (t - rest * 2.f - move) * speed;
+    const float h = f.measure("Ag").y + 8.f;
+    r.pushClipRect({x, y - h * 0.5f, maxW, h});
+    textMid(r, f, s, x - off, y, c);
+    r.popClipRect();
 }
 
 std::string CardsChrome::fit(nxui::Font& f, const std::string& s, float maxWidth) {

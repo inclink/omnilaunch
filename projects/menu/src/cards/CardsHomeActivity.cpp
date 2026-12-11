@@ -5,6 +5,8 @@
 #include "core/IconPack.hpp"
 #include "core/SysClk.hpp"
 #include "cards/RetroSystems.hpp"
+#include "core/NsService.hpp"
+#include <cstring>
 #include "bluetooth/BluetoothManager.hpp"
 #include "cards/CardsLayout.hpp"
 #include "cards/CardsAchievements.hpp"
@@ -2204,6 +2206,29 @@ void CardsHomeActivity::updateDetails(float dt) {
         if (switchu::control_cache::readMeta(pending->titleId, meta) && meta.display_version[0] != '\0')
             pending->version = meta.display_version;
         pending->lastPlayed = switchu::menu::playtime::queryLastPlayed(pending->titleId, pending->profile);
+        if (!pages::isHomebrewId(pending->titleId) && !retro::isRomId(pending->titleId) &&
+            R_SUCCEEDED(switchu::menu::ensureNsService("cards-details"))) {
+            // Occupied size: up to 4 storages, each with the game, its update
+            // and its DLC sizes (0x20 bytes per storage).
+            NsApplicationOccupiedSize occ{};
+            if (R_SUCCEEDED(nsCalculateApplicationOccupiedSize(pending->titleId, &occ))) {
+                long long sum = 0;
+                for (int k = 0; k < 4; ++k) {
+                    s64 v[3] = {};
+                    std::memcpy(v, occ.unk_x0 + k * 0x20 + 8, sizeof(v));
+                    for (s64 x : v)
+                        if (x > 0) sum += x;
+                }
+                pending->sizeBytes = sum;
+            }
+            NsApplicationContentMetaStatus st[32] = {};
+            s32 n = 0;
+            if (R_SUCCEEDED(nsListApplicationContentMetaStatus(pending->titleId, 0, st, 32, &n)))
+                for (s32 k = 0; k < n; ++k) {
+                    if (st[k].meta_type == NcmContentMetaType_Patch) pending->hasUpdate = true;
+                    if (st[k].meta_type == NcmContentMetaType_AddOnContent) pending->hasDlc = true;
+                }
+        }
 #endif
     });
 }
@@ -3824,7 +3849,7 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
             ren.drawRoundedRect({ix - 2.f, ly - 1.5f, 14.f, 3.f}, CardsChrome::kWhite, 1.5f);
         }
         const std::string optLabel = i18n.tr("cards.options_btn", "Options");
-        m_chrome.textMid(ren, lf, m_chrome.fit(lf, optLabel, ob.width - 66.f), ob.x + 52.f, cy, CardsChrome::kWhite);
+        m_chrome.textMarquee(ren, lf, optLabel, ob.x + 52.f, cy, ob.width - 66.f, CardsChrome::kWhite);
     }
     m_chrome.glassCircle(ren, layout::kGearCx, cy, layout::kBtnD, m_panelZone && m_panelIndex == 2, "gear", 28.f, m_time);
     m_chrome.glassCircle(ren, layout::kPowerCx, cy, layout::kBtnD, m_panelZone && m_panelIndex == 3, "power", 26.f, m_time);

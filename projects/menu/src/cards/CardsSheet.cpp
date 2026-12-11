@@ -413,7 +413,7 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
     if (twoCols) {
         // Two-column layout (HomeNX Settings)
         chrome.icon(ren, "gear", p.x + kSideX + 22.f, p.y + 52.f, 38.f, white);
-        chrome.textMid(ren, tf, chrome.fit(tf, m_title, 400.f), p.x + kSideX + 56.f, p.y + 52.f, white);
+        chrome.textMarquee(ren, tf, m_title, p.x + kSideX + 56.f, p.y + 52.f, 400.f, white);
 
         // Left sidebar tabs
         const float secW = kSideW;
@@ -441,7 +441,7 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                 chrome.icon(ren, sec.icon.c_str(), secR.x + 30.f, secR.y + secH * 0.5f, ir * 1.3f, white);
             }
             const float tx = sec.icon.empty() ? secR.x + 18.f : secR.x + 64.f;
-            chrome.textMid(ren, lf, chrome.fit(lf, sec.title, secW - (tx - secR.x) - 10.f), tx, secR.y + secH * 0.5f, white);
+            chrome.textMarquee(ren, lf, sec.title, tx, secR.y + secH * 0.5f, secW - (tx - secR.x) - 10.f, white);
         }
 
         // Right content card
@@ -481,7 +481,7 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                 if (row.toggle) drawToggle(ren, r.right() - 70.f, r.y + r.height * 0.5f, row.toggle(), a);
                 if (row.slider) drawSlider(ren, r.right() - 14.f - vw - 16.f - kSliderW, r.y + r.height * 0.5f,
                                            row.slider(), focus, a);
-                chrome.textMid(ren, lf, chrome.fit(lf, row.label, textW), r.x + 14.f, labelY, ink);
+                chrome.textMarquee(ren, lf, row.label, r.x + 14.f, labelY, textW, ink);
                 if (!value.empty())
                     chrome.textMid(ren, sf, value, r.right() - 14.f - vw, r.y + r.height * 0.5f, ink);
                 if (row.progress) {
@@ -535,7 +535,7 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
 
     } else {
         // Single-column sheet
-        chrome.textMid(ren, tf, chrome.fit(tf, m_title, kW - 64.f), p.x + 32.f, p.y + 40.f, white);
+        chrome.textMarquee(ren, tf, m_title, p.x + 32.f, p.y + 40.f, kW - 64.f, white);
 
         float y = p.y + 78.f;
         const auto& rows = m_sections[static_cast<std::size_t>(m_section)].rows;
@@ -565,7 +565,7 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                 if (row.toggle) drawToggle(ren, r.right() - 70.f, r.y + r.height * 0.5f, row.toggle(), a);
                 if (row.slider) drawSlider(ren, r.right() - 16.f - vw - 16.f - kSliderW, r.y + r.height * 0.5f,
                                            row.slider(), focus, a);
-                chrome.textMid(ren, lf, chrome.fit(lf, row.label, textW), r.x + 16.f, labelY, ink);
+                chrome.textMarquee(ren, lf, row.label, r.x + 16.f, labelY, textW, ink);
                 if (!value.empty())
                     chrome.textMid(ren, sf, value, r.right() - 16.f - vw, r.y + r.height * 0.5f, ink);
                 if (row.progress) {

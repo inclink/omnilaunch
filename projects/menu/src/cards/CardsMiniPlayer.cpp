@@ -99,9 +99,14 @@ void CardsHomeActivity::handleMiniPlayerInput() {
         press(m_miniFocus);
         return;
     }
-    // Shortcuts: L / R skip without moving the focus.
-    if (in.isDown(B::L)) { press(0); return; }
-    if (in.isDown(B::R)) { press(2); return; }
+    // L + R again closes it (the same press that opened it). ZL / ZR change
+    // the song without moving the focus. (OmniLaunch-Mod)
+    if ((in.isDown(B::L) && in.isHeld(B::R)) || (in.isDown(B::R) && in.isHeld(B::L))) {
+        closeMiniPlayer();
+        return;
+    }
+    if (in.isDown(B::ZL)) { press(0); return; }
+    if (in.isDown(B::ZR)) { press(2); return; }
     // Everything else stays with the player: nothing moves behind it.
 }
 

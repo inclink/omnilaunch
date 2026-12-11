@@ -89,6 +89,11 @@ public:
     std::string fit(nxui::Font& f, const std::string& s, float maxWidth);
     /// Word-wraps `s` to `maxWidth`; at most `maxLines`, the last one ending in
     /// "..." only when text is still left over.
+    /// Text that does not fit glides slowly to its end and back (with rests
+    /// at both ends) so it can be read whole; text that fits is drawn as is
+    /// (right-aligned in its room when alignRight). (OmniLaunch-Mod)
+    void textMarquee(nxui::Renderer& r, nxui::Font& f, const std::string& s, float x, float y, float maxW,
+                     const nxui::Color& c, bool alignRight = false);
     std::vector<std::string> wrap(nxui::Font& f, const std::string& s, float maxWidth, int maxLines = 4);
 
     struct AccentDef {

@@ -161,7 +161,7 @@ void CardsHomeActivity::drawInstallDialog(nxui::Renderer& ren) {
     const float colW = card.right() - 40.f - tx;
     m_chrome.textMid(ren, sf, i18n.tr("cards.install_title", "Install on the console"), tx, card.y + 52.f,
                      CardsChrome::kInstallInk.withAlpha(a));
-    m_chrome.textMid(ren, tf, m_chrome.fit(tf, m_installDlgTitle, colW), tx, card.y + 88.f, CardsChrome::kWhite.withAlpha(a));
+    m_chrome.textMarquee(ren, tf, m_installDlgTitle, tx, card.y + 88.f, colW, CardsChrome::kWhite.withAlpha(a));
     float y = card.y + 128.f;
     for (const auto& line : m_chrome.wrap(sf, i18n.tr("cards.install_body",
                                                       "It installs in the background: you can keep using the console. "
@@ -203,11 +203,11 @@ void CardsHomeActivity::drawInstallDialog(nxui::Renderer& ren) {
                 ren.drawRoundedRect({ix + 16.f, iy - 11.f, 6.f, 22.f}, {1.f, 0.3f, 0.31f, a}, 3.f);
             }
             const float lx = r.x + 72.f, room = r.width - 90.f;
-            m_chrome.textMid(ren, lf, m_chrome.fit(lf, c.label, room), lx, r.y + (c.detail.empty() ? h * 0.5f : 24.f),
-                             CardsChrome::kWhite.withAlpha(a));
+            m_chrome.textMarquee(ren, lf, c.label, lx, r.y + (c.detail.empty() ? h * 0.5f : 24.f), room,
+                                 CardsChrome::kWhite.withAlpha(a));
             if (!c.detail.empty()) {
-                m_chrome.textMid(ren, sf, m_chrome.fit(sf, c.detail, room * 0.55f), lx, r.y + 48.f,
-                                 CardsChrome::kWhite.withAlpha(0.65f * a));
+                m_chrome.textMarquee(ren, sf, c.detail, lx, r.y + 48.f, room * 0.55f,
+                                     CardsChrome::kWhite.withAlpha(0.65f * a));
                 if (c.used >= 0.f) {
                     const nxui::Rect bar{r.right() - 18.f - room * 0.4f, r.y + 46.f, room * 0.4f, 5.f};
                     ren.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.18f * a}, 2.5f);

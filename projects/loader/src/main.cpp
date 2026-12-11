@@ -42,6 +42,7 @@ std::string readLine(const char* path) {
 // One line per start, overwritten each time: what this loader was asked to
 // open and whether it could. Without it a homebrew that did not open left no
 // trace at all.
+std::string g_lastArgs;
 constexpr const char* kLoaderLog = "sdmc:/config/OmniLaunch/loader.log";
 void note(const char* what, const std::string& path, Result rc, const std::string& content = {}) {
     if (FILE* f = std::fopen(kLoaderLog, "w")) {
@@ -49,6 +50,7 @@ void note(const char* what, const std::string& path, Result rc, const std::strin
                      exists(path) ? 1 : 0, static_cast<unsigned>(rc));
         if (!content.empty())
             std::fprintf(f, "content=%s exists=%d\n", content.c_str(), exists(content) ? 1 : 0);
+        std::fprintf(f, "argv=%s\n", g_lastArgs.c_str());
         std::fclose(f);
     }
 }
@@ -69,8 +71,15 @@ bool chain(const std::string& path, const std::string& content = {}) {
     // The same form RetroArch uses when it reopens itself with a game:
     // `path "content"` (argv[0] the .nro, argv[1] the game).
     std::string args = path.find(' ') == std::string::npos ? path : "\"" + path + "\"";
-    if (!content.empty())
-        args += " \"" + content + "\"";
+    if (!content.empty()) {
+        // RetroArch keeps its paths as "/roms/..." (the SD card is the default
+        // device); "sdmc:/roms/..." is not taken as a full path there.
+        std::string game = content;
+        if (game.rfind("sdmc:/", 0) == 0)
+            game = game.substr(5);
+        args += " \"" + game + "\"";
+    }
+    g_lastArgs = args;
     const Result rc = envSetNextLoad(path.c_str(), args.c_str());
     note(R_SUCCEEDED(rc) ? "chain" : "chain-failed", path, rc, content);
     if (R_FAILED(rc)) return false;

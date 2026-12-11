@@ -1163,10 +1163,23 @@ void CardsHomeActivity::openCardOptions(bool full) {
         closeCardOptions();
         downloadSingleTitleArt(titleId, title);
     });
+    if (card.isRom) {
+        // A ROM's card is square like a game's: a SteamGridDB icon, or a
+        // picture of yours from the SD card (OmniLaunch-Mod).
+        add(i18n.tr("cards.opt_card_image", "Card image"), "copy", [this, titleId, title]() {
+            closeCardOptions();
+            openTitlePicker(titleId, title, SteamGridDbManager::ArtworkKind::Icon);
+        });
+        add(i18n.tr("cards.icon_from_sd", "Icon from the SD card"), "copy", [this, titleId]() {
+            closeCardOptions();
+            openLocalImagePicker(titleId, true);
+        });
+    } else {
     add(i18n.tr("cards.opt_card_image", "Card image"), "copy", [this, titleId, title]() {
         closeCardOptions();
         openTitlePicker(titleId, title, SteamGridDbManager::ArtworkKind::Cover);
     });
+    }
     if (!card.isHomebrew) {
         add(i18n.tr("cards.opt_title_image", "Title image"), "tag", [this, titleId, title]() {
             closeCardOptions();
@@ -3792,6 +3805,11 @@ void CardsHomeActivity::pollArtJobs() {
         } catch (...) {
         }
         m_art.invalidate();
+        // A ROM's card picture is its icon: decode it again.
+        if (ok && m_selected >= 0 && m_selected < m_catalog.count() && m_catalog.at(m_selected).isRom) {
+            m_catalog.dropIcon(m_catalog.at(m_selected).app.titleId);
+            m_catalog.rebuild(m_core.config());
+        }
         showToast(ok ? tr.tr("cards.art_downloaded", "Artwork updated")
                      : tr.tr("cards.art_download_failed", "Could not download artwork"));
     }

@@ -6,6 +6,7 @@
 #include "home/AppFetch.hpp"
 #include "homebrew/HomebrewStore.hpp"
 #include "launcher/AppListLoader.hpp"
+#include "steamgriddb/SteamGridDbManager.hpp"
 #include <nxui/core/GpuDevice.hpp>
 #include <nxui/core/I18n.hpp>
 #include <nxui/core/Renderer.hpp>
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <system_error>
 
@@ -236,7 +238,21 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
                 c.app.englishTitle = rom.title;
                 c.app.kind = GridEntryKind::Application;
                 c.app.userRequired = false;
-                c.iconFile = icon;
+                // The ROM's own square picture (OmniLaunch-Mod): one from the SD
+                // card, a SteamGridDB icon, or its cover (cropped square);
+                // otherwise the console's icon.
+                c.iconFile = customTileIcon(c.app.titleId);
+                if (c.iconFile.empty()) {
+                    const std::string sgdbIcon = SteamGridDbManager::iconPath(c.app.titleId);
+                    if (FILE* f = std::fopen(sgdbIcon.c_str(), "rb")) {
+                        std::fclose(f);
+                        c.iconFile = sgdbIcon;
+                    }
+                }
+                if (c.iconFile.empty())
+                    c.iconFile = retro::romCover(rom.path);
+                if (c.iconFile.empty())
+                    c.iconFile = icon;
                 c.author = sys->name;
                 retro::rememberRom(c.app.titleId, rom.path);
                 adopt(c);
@@ -467,6 +483,10 @@ void CardsCatalog::sort(const AppConfig& config) {
                 return lb;
             return config.lastOpenedAt(a.app.titleId) > config.lastOpenedAt(b.app.titleId);
         });
+        // A game card in the slot comes first (OmniLaunch-Mod), like the PS5
+        // puts the inserted disc at the front.
+        std::stable_partition(m_entries.begin(), m_entries.end(),
+                              [](const CardEntry& e) { return e.app.isGameCardInserted(); });
         return;
     }
     // Ties keep last-opened order, so "most played" with no figures yet and
@@ -645,6 +665,20 @@ void CardsCatalog::decodeCardIcon(IconStreamer::DecodedIcon& out, std::uint64_t 
     if (!iconFile.empty()) {
         // Nintendo page tile: a 256 px PNG from the assets.
         nxui::DecodedImage img = nxui::Texture::decodeFile(iconFile, 256);
+        if (img.valid() && img.width != img.height && img.width > 0 && img.height > 0) {
+            // Cards are square (OmniLaunch-Mod): a cover or picture of another
+            // shape is cropped to its middle square (from the top for a tall box).
+            const int side = std::min(img.width, img.height);
+            const int ox = (img.width - side) / 2;
+            const int oy = img.height > img.width ? (img.height - side) / 6 : 0;
+            std::vector<std::uint8_t> sq(static_cast<std::size_t>(side) * side * 4);
+            for (int y = 0; y < side; ++y)
+                std::memcpy(&sq[static_cast<std::size_t>(y) * side * 4],
+                            &img.rgba[(static_cast<std::size_t>(y + oy) * img.width + ox) * 4],
+                            static_cast<std::size_t>(side) * 4);
+            img.rgba = std::move(sq);
+            img.width = img.height = side;
+        }
         if (img.valid()) {
             out.rgba = std::move(img.rgba);
             out.w = img.width;

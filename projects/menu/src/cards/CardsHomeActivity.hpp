@@ -137,7 +137,12 @@ private:
     std::uint64_t runningCardId() const;
     bool isRunningCard(std::uint64_t id) const { return id != 0 && id == runningCardId(); }
     void confirmCloseSuspended();
-    void showSuspendedCloseDialog();
+    /// `then` (OmniLaunch-Mod): what to open once the suspended software has
+    /// closed, so "Close" goes straight on to what was chosen.
+    void showSuspendedCloseDialog(std::function<void()> then = {}, const std::string& nextName = {});
+    std::function<void()> m_afterClose;
+    bool m_afterCloseReady = false;
+    float m_afterCloseAt = 0.f;
     // E4: delete with confirmation, on the Core pool behind a progress dialog.
     void confirmDeleteSoftware();
     void startDeleteSoftware(std::uint64_t titleId, const std::string& title, bool removeSdFiles = true);
@@ -398,6 +403,21 @@ private:
         std::uint64_t focusId = 0;
         int panel = -1; // bottom-bar index when launched from there
     } m_returnOrigin;
+    // Mini player (OmniLaunch-Mod): L / R drop a small player from the top.
+    // While it is open the controller drives only it.
+    void openMiniPlayer();
+    void closeMiniPlayer();
+    void handleMiniPlayerInput();
+    void drawMiniPlayer(nxui::Renderer& ren);
+    bool m_mini = false;
+    float m_miniK = 0.f, m_miniV = 0.f, m_miniLastT = 0.f, m_miniOpenAt = 0.f;
+    float m_miniPressAt = -10.f;
+    int m_miniPressed = -1; // 0 previous, 1 play/pause, 2 next: a short press flash
+    std::unique_ptr<nxui::Texture> m_miniCover;
+    std::shared_ptr<nxui::DecodedImage> m_miniCoverImg;
+    std::future<void> m_miniCoverJob;
+    std::string m_miniCoverFor;
+    float m_miniCoverAt = 0.f;
     ReturnOrigin m_launchOrigin; // set by a bottom-bar shortcut just before it launches
     float m_launchOriginAt = -10.f;
     bool m_batteryKnown = false;

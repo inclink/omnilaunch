@@ -1010,6 +1010,8 @@ bool readSongCover(const std::string& path, std::vector<std::uint8_t>& out) {
 }
 } // namespace
 
+bool readSongCoverFile(const std::string& path, std::vector<std::uint8_t>& out) { return readSongCover(path, out); }
+
 void CardsMusicSheet::requestCover(const std::string& path) {
     if (m_coverJob.valid() && m_coverJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
         return; // one at a time; the next frame asks again

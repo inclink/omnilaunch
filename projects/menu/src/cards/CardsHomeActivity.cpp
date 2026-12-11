@@ -1416,6 +1416,16 @@ void CardsHomeActivity::onUpdate(float dt) {
         }
         updateSgdbKeyPairing();
 #ifdef SWITCHU_MENU
+        // The software closed after "Close and open": open the chosen one.
+        if (m_afterClose && m_afterCloseReady && !overlayActive() && !m_leaving && !m_launching &&
+            m_core.launcher().suspendedTitleId() == 0) {
+            auto next = std::move(m_afterClose);
+            m_afterClose = nullptr;
+            m_afterCloseReady = false;
+            next();
+        } else if (m_afterClose && !m_afterCloseReady && m_time - m_afterCloseAt > 15.f) {
+            m_afterClose = nullptr; // it never closed: forget it
+        }
         if (m_closeConfirmQueued && !(m_userSelect && m_userSelect->isActive())) {
             m_closeConfirmQueued = false;
             if (m_selected >= 0 && m_selected < m_catalog.count() &&
@@ -2121,6 +2131,12 @@ bool CardsHomeActivity::handleTouchInput() {
                       static_cast<int>(TopButton::Bell) == static_cast<int>(touch::kBell),
                   "touch::TopSlot must follow cards::TopButton");
     auto& in = app().input();
+    if (m_mini) {
+        // A tap outside the mini player closes it; nothing behind reacts.
+        if (in.touchDown() && !(in.touchY() < 210.f && std::abs(in.touchX() - 640.f) < 310.f))
+            closeMiniPlayer();
+        return in.isTouching() || in.touchUp() || in.touchDown();
+    }
     touch::Pointer p;
     p.down = in.touchDown();
     p.up = in.touchUp();
@@ -2228,6 +2244,15 @@ void CardsHomeActivity::handleInput() {
         openCardOptions(false);
         return;
     }
+    // Mini player (OmniLaunch-Mod): L / R drop it; while open it has the controller.
+    if (m_mini) {
+        handleMiniPlayerInput();
+        return;
+    }
+    if (in.isDown(B::L) || in.isDown(B::R)) {
+        openMiniPlayer();
+        return;
+    }
     // Global shortcuts are available from every focus zone.
     if (in.isDown(B::ZL) || in.isDown(B::ZR)) {
         const int d = in.isDown(B::ZR) ? 1 : -1;
@@ -2257,16 +2282,23 @@ void CardsHomeActivity::handleInput() {
         };
         if (hidden(m_topIndex))
             m_topIndex = static_cast<int>(TopButton::User);
-        if (l) {
-            int i = m_topIndex - 1;
-            while (i >= 0 && hidden(i)) --i;
-            if (i >= 0) { m_topIndex = i; m_audio.playSfx(Sfx::Navigate); }
+        // Left / right follow what is on screen, left to right: the song
+        // island, your user, power, settings (OmniLaunch-Mod).
+        static const TopButton kScreenOrder[] = {TopButton::Music, TopButton::User, TopButton::Power,
+                                                 TopButton::Settings};
+        constexpr int kOrderN = static_cast<int>(sizeof(kScreenOrder) / sizeof(kScreenOrder[0]));
+        int pos = 0;
+        for (int k = 0; k < kOrderN; ++k)
+            if (static_cast<int>(kScreenOrder[k]) == m_topIndex) pos = k;
+        if (l || r) {
+            int k = pos + (l ? -1 : 1);
+            while (k >= 0 && k < kOrderN && hidden(static_cast<int>(kScreenOrder[k]))) k += l ? -1 : 1;
+            if (k >= 0 && k < kOrderN) {
+                m_topIndex = static_cast<int>(kScreenOrder[k]);
+                m_audio.playSfx(Sfx::Navigate);
+            }
         }
-        if (r) {
-            int i = m_topIndex + 1;
-            while (i < kTopCount && hidden(i)) ++i;
-            if (i < kTopCount) { m_topIndex = i; m_audio.playSfx(Sfx::Navigate); }
-        }
+        (void)kTopCount;
         if (in.isDown(B::DDown) || (in.isDown(B::LStickD) || in.isDown(B::RStickD)) || in.isDown(B::B)) {
             m_topZone = false;
             m_audio.playSfx(Sfx::Navigate);
@@ -2421,7 +2453,8 @@ void CardsHomeActivity::openLiveTv() {
             resumeSuspended();
             return;
         }
-        showSuspendedCloseDialog();
+        showSuspendedCloseDialog([this]() { openLiveTv(); },
+                                 nxui::I18n::instance().tr("cards.tile_tv", "Live TV"));
         return;
     }
     startLaunchHomebrew(found);
@@ -2471,7 +2504,14 @@ void CardsHomeActivity::launchRom(const CardEntry& card) {
         return;
     }
     if (m_core.launcher().suspendedTitleId() != 0) {
-        showSuspendedCloseDialog();
+        showSuspendedCloseDialog(
+            [this, id = card.app.titleId]() {
+                const int i = m_catalog.indexOf(id);
+                if (i < 0) return;
+                m_selected = i;
+                launchTitle(m_catalog.at(i));
+            },
+            card.app.title);
         return;
     }
     if (m_launching || m_leaving)
@@ -2508,7 +2548,14 @@ void CardsHomeActivity::launchTitle(const CardEntry& card) {
             return;
         }
         if (m_core.launcher().suspendedTitleId() != 0) {
-            showSuspendedCloseDialog();
+            showSuspendedCloseDialog(
+            [this, id = card.app.titleId]() {
+                const int i = m_catalog.indexOf(id);
+                if (i < 0) return;
+                m_selected = i;
+                launchTitle(m_catalog.at(i));
+            },
+            card.app.title);
             return;
         }
         startLaunchHomebrew(card.homebrewPath);
@@ -2529,8 +2576,15 @@ void CardsHomeActivity::launchTitle(const CardEntry& card) {
     }
     if (m_core.launcher().suspendedTitleId() != 0) {
         // Another game is suspended; the stock HOME asks to close it first.
-        DebugLog::log("[cards] launch refused: another title is suspended");
-        showSuspendedCloseDialog();
+        DebugLog::log("[cards] launch: another title is suspended, asking to close it");
+        showSuspendedCloseDialog(
+            [this, id = entry.titleId]() {
+                const int i = m_catalog.indexOf(id);
+                if (i < 0) return;
+                m_selected = i;
+                launchTitle(m_catalog.at(i));
+            },
+            entry.title);
         return;
     }
 
@@ -2646,7 +2700,7 @@ std::uint64_t CardsHomeActivity::runningCardId() const {
     return pages::homebrewId(nro);
 }
 
-void CardsHomeActivity::showSuspendedCloseDialog() {
+void CardsHomeActivity::showSuspendedCloseDialog(std::function<void()> then, const std::string& nextName) {
     const auto suspended = m_core.launcher().suspendedTitleId();
     if (!suspended || !m_userSelect)
         return;
@@ -2703,14 +2757,26 @@ void CardsHomeActivity::showSuspendedCloseDialog() {
     } else {
         body = i18n.tr("suspended.active", "Suspended software: ") + hostName;
     }
+    if (then) {
+        // OmniLaunch-Mod: say what opens after it.
+        titleText = isHb ? i18n.tr("cards.running_hb_title", "An app is open")
+                         : i18n.tr("cards.running_title", "A game is in progress");
+        if (!nextName.empty())
+            body += "\n\n" + i18n.tr("cards.close_then_open", "Close it and open") + " " + nextName + "?";
+    }
     body += "\n" + i18n.tr("suspended.unsaved", "Unsaved progress will be lost if closed. Press HOME to resume instead.");
 
     m_audio.playSfx(Sfx::ModalShow);
+    const std::string closeLabel = then ? i18n.tr("button.close_open", "Close and open") : i18n.tr("button.close", "Close");
     m_userSelect->show(titleText, body,
-                       {{i18n.tr("button.cancel", "Cancel"), []() {}, true},
-                        {i18n.tr("button.close", "Close"), [this, suspended]() {
-                             if (m_core.launcher().suspendedTitleId() == suspended)
+                       {{i18n.tr("button.cancel", "Cancel"), [this]() { m_afterClose = nullptr; }, true},
+                        {closeLabel, [this, suspended, then]() {
+                             if (m_core.launcher().suspendedTitleId() == suspended) {
+                                 m_afterClose = then;
+                                 m_afterCloseReady = false;
+                                 m_afterCloseAt = m_time;
                                  m_core.launcher().terminateApplication();
+                             }
                          }, true}}, 0, {});
     focusManager().setFocus(m_userSelect.get());
 }
@@ -2786,6 +2852,8 @@ void CardsHomeActivity::pollDaemonNotifications() {
             launcher.setAppHasForeground(false);
             launcher.setSuspendedTitleId(0);
             m_launching = false;
+            if (m_afterClose)
+                m_afterCloseReady = true; // open what was chosen (OmniLaunch-Mod)
             m_playtimeQueued = true;
             break;
         case switchu::smi::MenuMessage::ApplicationSuspended:
@@ -3019,6 +3087,23 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
         }
     }
 #endif
+    if (entry.app.isGameCard()) {
+        // Game card badge (OmniLaunch-Mod): a small cartridge at the lower
+        // right, bright while it is in the slot, faint when it is not.
+        const bool in = entry.app.isGameCardInserted();
+        const float k = std::clamp(card.width / 150.f, 0.6f, 1.25f);
+        const float bw = 15.f * k, bh = 18.f * k;
+        const nxui::Vec2 c{card.right() - 17.f * k, card.bottom() - 17.f * k};
+        ren.drawCircle(c, 15.f * k, {0.f, 0.f, 0.f, in ? 0.55f : 0.40f}, 28);
+        const nxui::Color ink = CardsChrome::kWhite.withAlpha(in ? 1.f : 0.5f);
+        const float x = c.x - bw * 0.5f, y = c.y - bh * 0.5f;
+        ren.drawRoundedRect({x, y, bw, bh}, ink, 2.f * k);
+        // The cut corner and the label of a Switch game card.
+        const float cut = 4.5f * k;
+        ren.drawTriangle({x + bw - cut, y - 0.5f}, {x + bw + 0.5f, y - 0.5f}, {x + bw + 0.5f, y + cut},
+                         {0.f, 0.f, 0.f, 1.f});
+        ren.drawRoundedRect({x + 2.5f * k, y + bh * 0.42f, bw - 5.f * k, bh * 0.40f}, {0.f, 0.f, 0.f, 0.55f}, 1.5f * k);
+    }
     if (entry.isHomebrew && homebrewHasUpdate(entry.homebrewPath, entry.version)) {
         // Update badge (G5): an accent dot with an arrow at the top right.
         const nxui::Vec2 c{card.right() - 18.f, card.y + 18.f};
@@ -3738,6 +3823,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     drawDots(ren);
     drawPower(ren);
     drawCardOptions(ren);
+    drawMiniPlayer(ren);
     m_sheet.render(ren, m_chrome);
     m_musicSheet.render(ren, m_chrome, m_core.audioServices());
     m_newsSheet.render(ren, m_chrome, m_time);

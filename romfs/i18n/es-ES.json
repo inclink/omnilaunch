@@ -952,6 +952,7 @@
     "delete_theme_song": "La música de un tema se borra con el tema."
   },
   "button": {
+    "close_open": "Cerrar y abrir",
     "close_hint": "(B) Cerrar",
     "ok": "OK",
     "cancel": "Cancelar",
@@ -1617,6 +1618,13 @@
     "sys_joined": "se unió al servidor"
   },
   "cards": {
+    "mini_paused": "En pausa",
+    "mini_playing": "Reproduciendo",
+    "mini_none": "No hay música sonando",
+    "mini_open": "A abre tu música",
+    "running_title": "Hay un juego en curso",
+    "running_hb_title": "Hay una app abierta",
+    "close_then_open": "¿Cerrarlo y abrir",
     "moved_back": "Volvió a su página",
     "opt_card_image": "Imagen de la tarjeta",
     "opt_title_image": "Imagen del título",

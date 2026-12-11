@@ -969,6 +969,7 @@
     "delete_theme_song": "Theme songs are removed with their theme."
   },
   "button": {
+    "close_open": "Close and open",
     "close_hint": "(B) Close",
     "ok": "OK",
     "cancel": "Cancel",
@@ -1641,6 +1642,13 @@
     "sys_joined": "joined the server"
   },
   "cards": {
+    "mini_paused": "Paused",
+    "mini_playing": "Playing",
+    "mini_none": "Nothing playing",
+    "mini_open": "A opens your music",
+    "running_title": "A game is in progress",
+    "running_hb_title": "An app is open",
+    "close_then_open": "Close it and open",
     "moved_back": "Moved back to its page",
     "opt_card_image": "Card image",
     "opt_title_image": "Title image",

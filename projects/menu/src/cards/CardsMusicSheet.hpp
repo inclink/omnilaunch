@@ -30,6 +30,9 @@ namespace nxui { class ThreadPool; struct Theme; }
 
 namespace cards {
 
+/// The cover of a song file (tags, or a picture beside it). OmniLaunch-Mod.
+bool readSongCoverFile(const std::string& path, std::vector<std::uint8_t>& out);
+
 class CardsMusicSheet {
 public:
     // `pool` scans the installed themes' music when the second list is opened.

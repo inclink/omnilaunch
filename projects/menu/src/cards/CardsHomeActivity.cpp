@@ -3597,6 +3597,10 @@ void CardsHomeActivity::trackGameCards(bool firstLoad) {
         for (auto id : now)
             if (std::find(m_insertedCards.begin(), m_insertedCards.end(), id) == m_insertedCards.end()) {
                 m_gameCardFocus = id;
+                // Put in again: its pictures may be gone since (deleted with
+                // the game); allow another automatic try.
+                m_autoArtTried.erase(std::remove(m_autoArtTried.begin(), m_autoArtTried.end(), id),
+                                     m_autoArtTried.end());
                 // Put in the slot: it takes the first place once, as if just
                 // played; later games push it along like any other.
                 auto& config = m_core.config();

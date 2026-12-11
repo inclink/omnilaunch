@@ -1941,6 +1941,9 @@ void CardsHomeActivity::pollDeleteSoftware() {
         const std::uint64_t id = m_deleteTitleId;
         auto& config = m_core.config();
         switchu::control_cache::forget(id);
+        // Its pictures went with it: if the game card is still in (or comes
+        // back), they are fetched again by themselves.
+        m_autoArtTried.erase(std::remove(m_autoArtTried.begin(), m_autoArtTried.end(), id), m_autoArtTried.end());
         bool dirty = pages::forgetTitle(config.cards, id);
         if (config.hasCustomTitle(id)) {
             config.setCustomTitle(id, "");

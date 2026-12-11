@@ -118,6 +118,14 @@ jobs:
           test -d "$package_root/atmosphere"
           test -d "$package_root/switch"
 
+          # The loader the menu installs as hbmenu.nro lives in OmniLaunch/bin
+          # (the install step only puts it in its own folder).
+          loader="$(find "$package_root" build -name 'OmniLaunch-Loader.nro' | head -n 1)"
+          test -n "$loader"
+          mkdir -p "$package_root/switch/OmniLaunch/bin"
+          cp -f "$loader" "$package_root/switch/OmniLaunch/bin/loader.nro"
+          rm -rf "$package_root/switch/OmniLaunch-Loader"
+
           mkdir -p "$repo_root/artifacts"
           cd "$package_root"
           zip -r "$archive_path" atmosphere switch

@@ -2225,8 +2225,7 @@
     "install_sd": "micro SD card",
     "install_nand": "System memory",
     "install_free": "free",
-    "install_body": "Where should it go? It is copied in the background: you can keep using the console. Leave the game card in until it ends.",
-    "install_note": "This copy is only for this console: do not share it or use it online.",
+    "install_body": "It installs in the background: you can keep using the console. Leave the game card in your Nintendo Switch until it ends.",
     "install_title": "Install on the console",
     "install_failed": "The game could not be installed",
     "install_started": "Installing from the game card...",
@@ -2247,7 +2246,12 @@
     "picker_logo": "Title",
     "picker_cover": "Cover",
     "picker_icon": "Card image",
-    "rom_delete_failed": "The ROM could not be deleted"
+    "rom_delete_failed": "The ROM could not be deleted",
+    "install_go": "Install",
+    "install_of": "of",
+    "install_ask": "Ask every time",
+    "set_install_target": "Install game cards on",
+    "set_install_target_desc": "With one chosen, + > Install on the console does not ask where"
   },
   "news": {
     "empty_title": "No news",

@@ -83,7 +83,7 @@ bool CardsHomeActivity::overlayActive(bool ignoreFetch) const {
            (m_profiles && m_profiles->isActive()) ||
            (m_quick && m_quick->isActive()) || (m_deleteProgress && m_deleteProgress->isActive()) ||
            (!ignoreFetch && m_fetchProgress && m_fetchProgress->isActive()) ||
-           (m_picker && m_picker->isActive()) || (m_padTest && m_padTest->isActive());
+           (m_picker && m_picker->isActive()) || (m_padTest && m_padTest->isActive()) || m_installDlgOpen;
 }
 
 namespace {
@@ -2586,6 +2586,25 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             saveConfig("cards hb close");
         };
         s.rows.push_back(std::move(hbClose));
+        Row cartTarget;
+        cartTarget.label = i18n.tr("cards.set_install_target", "Install game cards on");
+        cartTarget.detail = i18n.tr("cards.set_install_target_desc", "With one chosen, + > Install on the console does not ask");
+        cartTarget.value = [this]() {
+            auto& t = nxui::I18n::instance();
+            const int v = m_core.config().cartInstallTarget;
+            return v == 5 ? t.tr("cards.install_sd", "micro SD card")
+                 : v == 4 ? t.tr("cards.install_nand", "System memory")
+                          : t.tr("cards.install_ask", "Ask every time");
+        };
+        cartTarget.onChange = [this](int d) {
+            static const int kSteps[] = {0, 5, 4};
+            int& v = m_core.config().cartInstallTarget;
+            int i = v == 5 ? 1 : v == 4 ? 2 : 0;
+            i = (i + (d < 0 ? 2 : 1)) % 3;
+            v = kSteps[i];
+            saveConfig("cards install target");
+        };
+        s.rows.push_back(std::move(cartTarget));
         Row panel;
         panel.label = i18n.tr("cards.panel_shortcuts", "Shortcuts next to Play");
         panel.detail = i18n.tr("cards.panel_shortcuts_desc", "Up to 3 apps: + on a card, then Add next to Play");

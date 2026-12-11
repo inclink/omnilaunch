@@ -2200,8 +2200,7 @@
     "install_sd": "Micro SD",
     "install_nand": "Memoria de la consola",
     "install_free": "libres",
-    "install_body": "¿Dónde lo instalo? Se copia en segundo plano: puedes seguir usando la consola. Deja el cartucho puesto hasta que termine.",
-    "install_note": "Esta copia es solo para esta consola: no la compartas ni la uses en línea.",
+    "install_body": "La instalación ocurrirá en segundo plano: puedes seguir usando la consola. Deja el cartucho dentro de tu Nintendo Switch hasta que termine.",
     "install_title": "Instalar en la consola",
     "install_failed": "No se pudo instalar el juego",
     "install_started": "Instalando desde el cartucho...",
@@ -2222,7 +2221,12 @@
     "picker_logo": "Título",
     "picker_cover": "Portada",
     "picker_icon": "Imagen de la tarjeta",
-    "rom_delete_failed": "No se pudo borrar la ROM"
+    "rom_delete_failed": "No se pudo borrar la ROM",
+    "install_go": "Instalar",
+    "install_of": "de",
+    "install_ask": "Preguntar cada vez",
+    "set_install_target": "Instalar cartuchos en",
+    "set_install_target_desc": "Si eliges uno, + > Instalar en la consola ya no pregunta dónde"
   },
   "news": {
     "empty_title": "Sin noticias",

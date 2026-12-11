@@ -159,6 +159,24 @@ private:
         std::string title;
     } m_cartInstall;
     void askCartInstall(std::uint64_t titleId, const std::string& title);
+    // The install window (OmniLaunch-Mod): the game's cover, one short line,
+    // then where to put it (with the free space of each) or, with a default
+    // place set in Settings, just Install / Cancel.
+    struct InstallChoice {
+        std::string label, detail;
+        float used = -1.f;   // 0..1 of that storage already used, < 0 none
+        int storage = 0;     // 5 micro SD, 4 system memory, -1 cancel
+        const char* icon = nullptr;
+    };
+    bool m_installDlgOpen = false;
+    std::uint64_t m_installDlgId = 0;
+    std::string m_installDlgTitle;
+    std::vector<InstallChoice> m_installDlgChoices;
+    int m_installDlgSel = 0;
+    float m_installDlgIn = 0.f;
+    std::vector<nxui::Rect> m_installDlgRects;
+    bool handleInstallDialogInput(nxui::Input& in);
+    void drawInstallDialog(nxui::Renderer& ren);
     void startCartInstall(std::uint64_t titleId, const std::string& title, int storage);
     void cancelCartInstall();
     void pollCartInstall();

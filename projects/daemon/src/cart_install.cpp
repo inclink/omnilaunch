@@ -4,6 +4,7 @@
 #include <switch.h>
 
 #include <algorithm>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -24,6 +25,23 @@ constexpr std::size_t kChunk = 1024 * 1024;
 enum State { Copying = 1, Done = 2, Failed = 3, Cancelled = 4 };
 
 Thread g_thread;
+Result g_lastRc = 0; // the call that failed, shown to the owner with the reason
+
+// Every step also goes to cart_install/log.txt, written straight away (the
+// daemon's own log is buffered and only reaches the card later).
+void dlog(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
+void dlog(const char* fmt, ...) {
+    char line[256];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(line, sizeof(line), fmt, ap);
+    va_end(ap);
+    dlog("%s", line);
+    if (FILE* f = std::fopen("sdmc:/config/OmniLaunch/cart_install/log.txt", "a")) {
+        std::fprintf(f, "%s\n", line);
+        std::fclose(f);
+    }
+}
 alignas(0x1000) u8 g_stack[0x8000];
 
 bool exists(const char* path) {
@@ -35,9 +53,9 @@ void writeProgress(u64 id, s64 done, s64 total, int state, const char* reason) {
     mkdir(kDir, 0777);
     const std::string tmp = std::string(kProgress) + ".tmp";
     if (FILE* f = std::fopen(tmp.c_str(), "w")) {
-        std::fprintf(f, "%016llx %lld %lld %d %s\n", static_cast<unsigned long long>(id),
+        std::fprintf(f, "%016llx %lld %lld %d %s %X\n", static_cast<unsigned long long>(id),
                      static_cast<long long>(done), static_cast<long long>(total), state,
-                     reason && *reason ? reason : "-");
+                     reason && *reason ? reason : "-", state == Failed ? g_lastRc : 0);
         std::fclose(f);
         std::remove(kProgress);
         std::rename(tmp.c_str(), kProgress);
@@ -101,15 +119,22 @@ const char* copyContent(NcmContentStorage& src, NcmContentStorage& dst, const Nc
         return nullptr;
     }
     s64 size = 0;
-    if (R_FAILED(ncmContentStorageGetSizeFromContentId(&src, &size, &info.content_id)))
+    if (Result r = ncmContentStorageGetSizeFromContentId(&src, &size, &info.content_id); R_FAILED(r)) {
+        g_lastRc = r;
+        dlog("size rc=0x%X", r);
         return "card";
+    }
     NcmPlaceHolderId ph{};
-    if (R_FAILED(ncmContentStorageGeneratePlaceHolderId(&dst, &ph)))
-        return "fail";
+    if (Result r = ncmContentStorageGeneratePlaceHolderId(&dst, &ph); R_FAILED(r)) {
+        g_lastRc = r;
+        dlog("placeholder id rc=0x%X", r);
+        return "placeholder";
+    }
     Result rc = ncmContentStorageCreatePlaceHolder(&dst, &info.content_id, &ph, size);
     if (R_FAILED(rc)) {
-        FileLog::log("[cart-install] create placeholder rc=0x%X", rc);
-        return "space";
+        g_lastRc = rc;
+        dlog("create placeholder rc=0x%X size=%lld", rc, static_cast<long long>(size));
+        return "create";
     }
     for (s64 off = 0; off < size;) {
         if (exists(kCancel)) {
@@ -120,13 +145,15 @@ const char* copyContent(NcmContentStorage& src, NcmContentStorage& dst, const Nc
         const std::size_t n = static_cast<std::size_t>(std::min<s64>(static_cast<s64>(kChunk), size - off));
         rc = ncmContentStorageReadContentIdFile(&src, buf, n, &info.content_id, off);
         if (R_FAILED(rc)) {
-            FileLog::log("[cart-install] read rc=0x%X at %lld", rc, static_cast<long long>(off));
+            g_lastRc = rc;
+            dlog("read rc=0x%X at %lld", rc, static_cast<long long>(off));
             ncmContentStorageDeletePlaceHolder(&dst, &ph);
             return "card";
         }
         rc = ncmContentStorageWritePlaceHolder(&dst, &ph, static_cast<u64>(off), buf, n);
         if (R_FAILED(rc)) {
-            FileLog::log("[cart-install] write rc=0x%X at %lld", rc, static_cast<long long>(off));
+            g_lastRc = rc;
+            dlog("write rc=0x%X at %lld", rc, static_cast<long long>(off));
             ncmContentStorageDeletePlaceHolder(&dst, &ph);
             return "write";
         }
@@ -140,24 +167,27 @@ const char* copyContent(NcmContentStorage& src, NcmContentStorage& dst, const Nc
     }
     rc = ncmContentStorageRegister(&dst, &info.content_id, &ph);
     if (R_FAILED(rc)) {
-        FileLog::log("[cart-install] register rc=0x%X", rc);
+        g_lastRc = rc;
+        dlog("register rc=0x%X", rc);
         ncmContentStorageDeletePlaceHolder(&dst, &ph);
-        return "fail";
+        return "register";
     }
     return nullptr;
 }
 
 void install(u64 appId, NcmStorageId storage) {
-    FileLog::log("[cart-install] start %016llX to storage %d", static_cast<unsigned long long>(appId), storage);
+    dlog("start %016llX to storage %d", static_cast<unsigned long long>(appId), storage);
     writeProgress(appId, 0, 0, Copying, nullptr);
     auto finish = [&](int state, const char* reason, s64 done, s64 total) {
         writeProgress(appId, done, total, state, reason);
         std::remove(kCancel);
-        FileLog::log("[cart-install] %016llX end state=%d reason=%s (%lld/%lld)", static_cast<unsigned long long>(appId),
+        dlog("%016llX end state=%d reason=%s (%lld/%lld)", static_cast<unsigned long long>(appId),
                      state, reason ? reason : "-", static_cast<long long>(done), static_cast<long long>(total));
     };
-    if (R_FAILED(ncmInitialize())) {
-        finish(Failed, "fail", 0, 0);
+    g_lastRc = 0;
+    if (Result r = ncmInitialize(); R_FAILED(r)) {
+        g_lastRc = r;
+        finish(Failed, "ncm", 0, 0);
         return;
     }
     NcmContentMetaDatabase srcDb{}, dstDb{};
@@ -168,15 +198,23 @@ void install(u64 appId, NcmStorageId storage) {
     std::vector<Job> jobs;
 
     do {
-        srcDbOk = R_SUCCEEDED(ncmOpenContentMetaDatabase(&srcDb, NcmStorageId_GameCard));
-        srcCsOk = R_SUCCEEDED(ncmOpenContentStorage(&srcCs, NcmStorageId_GameCard));
+        Result r1 = ncmOpenContentMetaDatabase(&srcDb, NcmStorageId_GameCard);
+        Result r2 = ncmOpenContentStorage(&srcCs, NcmStorageId_GameCard);
+        srcDbOk = R_SUCCEEDED(r1);
+        srcCsOk = R_SUCCEEDED(r2);
+        dlog("open card db rc=0x%X storage rc=0x%X", r1, r2);
         if (!srcDbOk || !srcCsOk) {
+            g_lastRc = R_FAILED(r1) ? r1 : r2;
             finish(Failed, "card", 0, 0);
             break;
         }
-        dstDbOk = R_SUCCEEDED(ncmOpenContentMetaDatabase(&dstDb, storage));
-        dstCsOk = R_SUCCEEDED(ncmOpenContentStorage(&dstCs, storage));
+        r1 = ncmOpenContentMetaDatabase(&dstDb, storage);
+        r2 = ncmOpenContentStorage(&dstCs, storage);
+        dstDbOk = R_SUCCEEDED(r1);
+        dstCsOk = R_SUCCEEDED(r2);
+        dlog("open target db rc=0x%X storage rc=0x%X", r1, r2);
         if (!dstDbOk || !dstCsOk) {
+            g_lastRc = R_FAILED(r1) ? r1 : r2;
             finish(Failed, "storage", 0, 0);
             break;
         }
@@ -194,11 +232,17 @@ void install(u64 appId, NcmStorageId storage) {
         }
         NcmContentMetaKey keys[64] = {};
         s32 listed = 0, written = 0;
-        if (R_FAILED(ncmContentMetaDatabaseList(&srcDb, &listed, &written, keys, 64, NcmContentMetaType_Unknown, 0, 0,
-                                                UINT64_MAX, NcmContentInstallType_Full))) {
-            finish(Failed, "card", 0, 0);
+        if (Result r = ncmContentMetaDatabaseList(&srcDb, &listed, &written, keys, 64, NcmContentMetaType_Unknown, 0, 0,
+                                                  UINT64_MAX, NcmContentInstallType_Full);
+            R_FAILED(r)) {
+            g_lastRc = r;
+            dlog("list card metas rc=0x%X", r);
+            finish(Failed, "list", 0, 0);
             break;
         }
+        dlog("card holds %d metas", written);
+        for (s32 i = 0; i < written; ++i)
+            dlog("  meta %016llX v%u type 0x%X", static_cast<unsigned long long>(keys[i].id), keys[i].version, keys[i].type);
         const u64 base = appId & ~0xFFFULL;
         for (s32 i = 0; i < written; ++i) {
             const auto& k = keys[i];
@@ -210,17 +254,24 @@ void install(u64 appId, NcmStorageId storage) {
             Job job;
             job.key = k;
             u64 metaSize = 0;
-            if (R_FAILED(ncmContentMetaDatabaseGetSize(&srcDb, &metaSize, &k)) || metaSize == 0)
+            if (Result r = ncmContentMetaDatabaseGetSize(&srcDb, &metaSize, &k); R_FAILED(r) || metaSize == 0) {
+                dlog("meta size rc=0x%X", r);
                 continue;
+            }
             job.meta.resize(metaSize);
             u64 got = 0;
-            if (R_FAILED(ncmContentMetaDatabaseGet(&srcDb, &k, &got, job.meta.data(), metaSize)))
+            if (Result r = ncmContentMetaDatabaseGet(&srcDb, &k, &got, job.meta.data(), metaSize); R_FAILED(r)) {
+                dlog("meta get rc=0x%X", r);
                 continue;
+            }
             job.meta.resize(got);
             NcmContentInfo infos[32] = {};
             s32 ni = 0;
-            if (R_FAILED(ncmContentMetaDatabaseListContentInfo(&srcDb, &ni, infos, 32, &k, 0)))
+            if (Result r = ncmContentMetaDatabaseListContentInfo(&srcDb, &ni, infos, 32, &k, 0); R_FAILED(r)) {
+                dlog("content infos rc=0x%X", r);
                 continue;
+            }
+            dlog("  %016llX: %d contents", static_cast<unsigned long long>(k.id), ni);
             for (s32 c = 0; c < ni; ++c) {
                 job.contents.push_back(infos[c]);
                 u64 sz = 0;
@@ -232,9 +283,10 @@ void install(u64 appId, NcmStorageId storage) {
         if (jobs.empty() || std::none_of(jobs.begin(), jobs.end(), [](const Job& j) {
                 return j.key.type == NcmContentMetaType_Application;
             })) {
-            finish(Failed, "card", 0, 0);
+            finish(Failed, "nogame", 0, 0);
             break;
         }
+        dlog("to copy: %zu metas, %lld bytes", jobs.size(), static_cast<long long>(total));
         s64 freeSpace = 0;
         if (R_SUCCEEDED(nsGetFreeSpaceSize(storage, &freeSpace)) && freeSpace < total + 64LL * 1024 * 1024) {
             finish(Failed, "space", 0, total);
@@ -242,7 +294,8 @@ void install(u64 appId, NcmStorageId storage) {
         }
         buf = static_cast<u8*>(std::malloc(kChunk));
         if (!buf) {
-            finish(Failed, "fail", 0, total);
+            dlog("no memory for the copy buffer");
+            finish(Failed, "memory", 0, total);
             break;
         }
         writeProgress(appId, 0, total, Copying, nullptr);
@@ -269,27 +322,35 @@ void install(u64 appId, NcmStorageId storage) {
         for (const auto& job : jobs) {
             const Result rc = ncmContentMetaDatabaseSet(&dstDb, &job.key, job.meta.data(), job.meta.size());
             if (R_FAILED(rc)) {
-                FileLog::log("[cart-install] meta set rc=0x%X", rc);
-                reason = "fail";
+                g_lastRc = rc;
+                dlog("meta set rc=0x%X", rc);
+                reason = "metaset";
                 break;
             }
         }
-        if (!reason && R_FAILED(ncmContentMetaDatabaseCommit(&dstDb)))
-            reason = "fail";
+        if (!reason) {
+            if (Result r = ncmContentMetaDatabaseCommit(&dstDb); R_FAILED(r)) {
+                g_lastRc = r;
+                dlog("commit rc=0x%X", r);
+                reason = "commit";
+            }
+        }
         if (reason) {
             finish(Failed, reason, done, total);
             break;
         }
 
         Service am{};
-        if (R_FAILED(nsGetApplicationManagerInterface(&am))) {
-            finish(Failed, "fail", done, total);
+        if (Result r = nsGetApplicationManagerInterface(&am); R_FAILED(r)) {
+            g_lastRc = r;
+            dlog("ns am rc=0x%X", r);
+            finish(Failed, "ns", done, total);
             break;
         }
         std::vector<ContentStorageRecord> old, records;
         Result rc = listRecordContentMeta(&am, appId, old);
         if (R_FAILED(rc))
-            FileLog::log("[cart-install] list records rc=0x%X", rc);
+            dlog("list records rc=0x%X", rc);
         for (const auto& r : old) {
             const bool replaced = std::any_of(jobs.begin(), jobs.end(), [&](const Job& j) { return sameKey(j.key, r.key); });
             if (!replaced)
@@ -302,14 +363,15 @@ void install(u64 appId, NcmStorageId storage) {
             records.push_back(r);
         }
         rc = deleteRecord(&am, appId);
-        FileLog::log("[cart-install] delete record rc=0x%X (had %zu, now %zu)", rc, old.size(), records.size());
+        dlog("delete record rc=0x%X (had %zu, now %zu)", rc, old.size(), records.size());
         rc = pushRecord(&am, appId, records);
         if (R_FAILED(rc)) {
-            FileLog::log("[cart-install] push record rc=0x%X; putting the old one back", rc);
+            dlog("push record rc=0x%X; putting the old one back", rc);
             if (!old.empty())
                 pushRecord(&am, appId, old);
+            g_lastRc = rc;
             serviceClose(&am);
-            finish(Failed, "fail", done, total);
+            finish(Failed, "record", done, total);
             break;
         }
         serviceClose(&am);
@@ -355,7 +417,7 @@ void worker(void*) {
 
 void start() {
     if (R_FAILED(threadCreate(&g_thread, worker, nullptr, g_stack, sizeof(g_stack), 0x3E, -2))) {
-        FileLog::log("[cart-install] threadCreate failed");
+        dlog("threadCreate failed");
         return;
     }
     threadStart(&g_thread);

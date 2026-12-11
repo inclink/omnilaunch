@@ -37,31 +37,188 @@ void CardsHomeActivity::askCartInstall(std::uint64_t titleId, const std::string&
         showToast(i18n.tr("cards.install_busy", "A game is already being installed"));
         return;
     }
-    if (!m_userSelect)
-        return;
-    std::string sd = i18n.tr("cards.install_sd", "micro SD card");
-    std::string nand = i18n.tr("cards.install_nand", "System memory");
+    m_installDlgChoices.clear();
+    auto storageChoice = [&](int storage) {
+        InstallChoice c;
+        c.storage = storage;
+        c.icon = storage == 5 ? "sd" : "console";
+        c.label = storage == 5 ? i18n.tr("cards.install_sd", "micro SD card") : i18n.tr("cards.install_nand", "System memory");
 #ifdef SWITCHU_MENU
-    s64 freeSd = 0, freeNand = 0;
-    if (R_SUCCEEDED(nsGetFreeSpaceSize(NcmStorageId_SdCard, &freeSd)))
-        sd += " (" + gigabytes(freeSd) + " " + i18n.tr("cards.install_free", "free") + ")";
-    if (R_SUCCEEDED(nsGetFreeSpaceSize(NcmStorageId_BuiltInUser, &freeNand)))
-        nand += " (" + gigabytes(freeNand) + " " + i18n.tr("cards.install_free", "free") + ")";
+        s64 freeB = 0, totalB = 0;
+        const NcmStorageId id = storage == 5 ? NcmStorageId_SdCard : NcmStorageId_BuiltInUser;
+        if (R_SUCCEEDED(nsGetFreeSpaceSize(id, &freeB))) {
+            c.detail = gigabytes(freeB) + " " + i18n.tr("cards.install_free", "free");
+            if (R_SUCCEEDED(nsGetTotalSpaceSize(id, &totalB)) && totalB > 0) {
+                c.detail += " " + i18n.tr("cards.install_of", "of") + " " + gigabytes(totalB);
+                c.used = std::clamp(1.f - static_cast<float>(static_cast<double>(freeB) / totalB), 0.f, 1.f);
+            }
+        }
 #endif
-    const std::string body =
-        title + "\n\n" +
-        i18n.tr("cards.install_body",
-                "Where should it go? It is copied in the background: you can keep using the console. "
-                "Leave the game card in until it ends.") +
-        "\n\n" +
-        i18n.tr("cards.install_note", "This copy is only for this console: do not share it or use it online.");
-    std::vector<OverlayDialog::ButtonDef> buttons;
-    buttons.push_back({sd, [this, titleId, title]() { startCartInstall(titleId, title, 5); }, true});
-    buttons.push_back({nand, [this, titleId, title]() { startCartInstall(titleId, title, 4); }, true});
-    buttons.push_back({i18n.tr("button.cancel", "Cancel"), []() {}, true});
+        m_installDlgChoices.push_back(std::move(c));
+    };
+    const int target = m_core.config().cartInstallTarget;
+    if (target == 4 || target == 5) {
+        // A place chosen in Settings: no question, just go (or not).
+        storageChoice(target);
+        m_installDlgChoices.back().label = i18n.tr("cards.install_go", "Install") + " · " + m_installDlgChoices.back().label;
+    } else {
+        storageChoice(5);
+        storageChoice(4);
+    }
+    InstallChoice cancel;
+    cancel.storage = -1;
+    cancel.label = i18n.tr("button.cancel", "Cancel");
+    m_installDlgChoices.push_back(std::move(cancel));
+    m_installDlgId = titleId;
+    m_installDlgTitle = title;
+    m_installDlgSel = 0;
+    m_installDlgIn = 0.f;
+    m_installDlgOpen = true;
     m_audio.playSfx(Sfx::ModalShow);
-    m_userSelect->show(i18n.tr("cards.install_title", "Install on the console"), body, std::move(buttons), 0, {});
-    focusManager().setFocus(m_userSelect.get());
+}
+
+bool CardsHomeActivity::handleInstallDialogInput(nxui::Input& in) {
+    if (!m_installDlgOpen)
+        return false;
+    using B = nxui::Button;
+    const int n = static_cast<int>(m_installDlgChoices.size());
+    auto choose = [&](int i) {
+        const InstallChoice c = m_installDlgChoices[static_cast<std::size_t>(i)];
+        m_installDlgOpen = false;
+        m_waitRelease = true;
+        if (c.storage > 0)
+            startCartInstall(m_installDlgId, m_installDlgTitle, c.storage);
+        else
+            m_audio.playSfx(Sfx::ModalHide);
+    };
+    if (in.touchUp()) {
+        for (std::size_t i = 0; i < m_installDlgRects.size() && i < m_installDlgChoices.size(); ++i)
+            if (m_installDlgRects[i].contains(in.touchX(), in.touchY())) {
+                choose(static_cast<int>(i));
+                return true;
+            }
+        return true;
+    }
+    const bool up = in.isDown(B::DUp) || in.isDown(B::LStickU) || in.isDown(B::DLeft) || in.isDown(B::LStickL);
+    const bool down = in.isDown(B::DDown) || in.isDown(B::LStickD) || in.isDown(B::DRight) || in.isDown(B::LStickR);
+    if (up && n > 0) {
+        m_installDlgSel = (m_installDlgSel + n - 1) % n;
+        m_audio.playSfx(Sfx::Navigate);
+    } else if (down && n > 0) {
+        m_installDlgSel = (m_installDlgSel + 1) % n;
+        m_audio.playSfx(Sfx::Navigate);
+    }
+    if (in.isDown(B::B)) {
+        m_installDlgOpen = false;
+        m_waitRelease = true;
+        m_audio.playSfx(Sfx::ModalHide);
+        return true;
+    }
+    if (in.isDown(B::A) && m_installDlgSel >= 0 && m_installDlgSel < n)
+        choose(m_installDlgSel);
+    return true;
+}
+
+void CardsHomeActivity::drawInstallDialog(nxui::Renderer& ren) {
+    if (!m_installDlgOpen)
+        return;
+    m_installDlgIn = std::min(1.f, m_installDlgIn + 1.f / 10.f);
+    const float a = 1.f - (1.f - m_installDlgIn) * (1.f - m_installDlgIn);
+    auto& i18n = nxui::I18n::instance();
+    auto& tf = m_chrome.titleFont();
+    auto& lf = m_chrome.labelFont();
+    auto& sf = m_chrome.smallFont();
+
+    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.45f * a});
+    const float rise = (1.f - a) * 24.f;
+    const nxui::Rect card{220.f, 120.f + rise, 840.f, 470.f};
+    drawGlassCard(ren, card, 32.f, a);
+
+    // The game's cover, like the + menu.
+    const nxui::Rect art{card.x + 40.f, card.y + 40.f, 220.f, 308.f};
+    ren.drawRoundedRect({art.x - 3.f, art.y + 8.f, art.width + 6.f, art.height + 6.f}, {0.f, 0.f, 0.f, 0.32f * a}, 27.f);
+    if (const nxui::Texture* cover = m_art.cover(m_installDlgId)) {
+        CardsChrome::drawCover(ren, cover, art, 24.f, CardsChrome::kWhite.withAlpha(a));
+    } else {
+        ren.drawRoundedRect(art, {0.28f, 0.31f, 0.40f, 0.88f * a}, 24.f);
+        const int at = m_catalog.indexOf(m_installDlgId);
+        if (at >= 0 && m_catalog.at(at).icon && m_catalog.at(at).icon->valid()) {
+            const float side = 170.f;
+            ren.drawTextureRounded(m_catalog.at(at).icon.get(),
+                                   {art.x + (art.width - side) * 0.5f, art.y + (art.height - side) * 0.42f, side, side},
+                                   24.f, CardsChrome::kWhite.withAlpha(a));
+        }
+    }
+    // A game card badge on the cover's corner.
+    {
+        const nxui::Rect badge{art.right() - 54.f, art.bottom() - 54.f, 42.f, 42.f};
+        ren.drawCircle({badge.x + 21.f, badge.y + 21.f}, 21.f, {0.05f, 0.06f, 0.09f, 0.85f * a}, 32);
+        ren.drawRoundedRect({badge.x + 13.f, badge.y + 10.f, 16.f, 22.f}, CardsChrome::kInstallInk.withAlpha(a), 3.f);
+        ren.drawRect({badge.x + 17.f, badge.y + 14.f, 8.f, 3.f}, {0.f, 0.f, 0.f, 0.6f * a});
+    }
+
+    const float tx = art.right() + 40.f;
+    const float colW = card.right() - 40.f - tx;
+    m_chrome.textMid(ren, sf, i18n.tr("cards.install_title", "Install on the console"), tx, card.y + 52.f,
+                     CardsChrome::kInstallInk.withAlpha(a));
+    m_chrome.textMid(ren, tf, m_chrome.fit(tf, m_installDlgTitle, colW), tx, card.y + 88.f, CardsChrome::kWhite.withAlpha(a));
+    float y = card.y + 128.f;
+    for (const auto& line : m_chrome.wrap(sf, i18n.tr("cards.install_body",
+                                                      "It installs in the background: you can keep using the console. "
+                                                      "Leave the game card in your Nintendo Switch until it ends."),
+                                          colW, 3)) {
+        m_chrome.textMid(ren, sf, line, tx, y, CardsChrome::kWhite.withAlpha(0.75f * a));
+        y += 26.f;
+    }
+
+    // Choices: a place with its free space (and a bar of how full it is),
+    // or Install / Cancel.
+    m_installDlgRects.assign(m_installDlgChoices.size(), nxui::Rect());
+    float by = std::max(y + 18.f, card.y + 220.f);
+    for (std::size_t i = 0; i < m_installDlgChoices.size(); ++i) {
+        const auto& c = m_installDlgChoices[i];
+        const bool cancel = c.storage < 0;
+        const float h = cancel ? 48.f : 66.f;
+        const nxui::Rect r{tx, by, colW, h};
+        m_installDlgRects[i] = r;
+        const bool chosen = static_cast<int>(i) == m_installDlgSel;
+        ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (chosen ? 0.20f : 0.08f) * a}, cancel ? h * 0.5f : 18.f);
+        if (chosen)
+            ren.drawRoundedRectOutline(r.expanded(3.f), CardsChrome::accent(a), (cancel ? h * 0.5f : 18.f) + 3.f, 2.5f);
+        if (cancel) {
+            const float w = lf.measure(c.label).x;
+            m_chrome.textMid(ren, lf, c.label, r.x + (r.width - w) * 0.5f, r.y + h * 0.5f, CardsChrome::kWhite.withAlpha(a));
+        } else {
+            // Icon: a micro SD card or the console.
+            const float ix = r.x + 34.f, iy = r.y + h * 0.5f;
+            const nxui::Color ink = CardsChrome::kWhite.withAlpha(a);
+            if (c.storage == 5) {
+                ren.drawRoundedRect({ix - 10.f, iy - 14.f, 20.f, 26.f}, ink, 3.f);
+                for (int k = 0; k < 4; ++k)
+                    ren.drawRect({ix - 6.f + k * 4.f, iy - 11.f, 2.f, 6.f}, {0.f, 0.f, 0.f, 0.6f * a});
+            } else {
+                ren.drawRoundedRect({ix - 17.f, iy - 11.f, 34.f, 22.f}, ink, 5.f);
+                ren.drawRoundedRect({ix - 11.f, iy - 8.f, 22.f, 16.f}, {0.f, 0.f, 0.f, 0.65f * a}, 2.f);
+                ren.drawRoundedRect({ix - 22.f, iy - 11.f, 6.f, 22.f}, {0.f, 0.74f, 0.89f, a}, 3.f);
+                ren.drawRoundedRect({ix + 16.f, iy - 11.f, 6.f, 22.f}, {1.f, 0.3f, 0.31f, a}, 3.f);
+            }
+            const float lx = r.x + 72.f, room = r.width - 90.f;
+            m_chrome.textMid(ren, lf, m_chrome.fit(lf, c.label, room), lx, r.y + (c.detail.empty() ? h * 0.5f : 24.f),
+                             CardsChrome::kWhite.withAlpha(a));
+            if (!c.detail.empty()) {
+                m_chrome.textMid(ren, sf, m_chrome.fit(sf, c.detail, room * 0.55f), lx, r.y + 48.f,
+                                 CardsChrome::kWhite.withAlpha(0.65f * a));
+                if (c.used >= 0.f) {
+                    const nxui::Rect bar{r.right() - 18.f - room * 0.4f, r.y + 46.f, room * 0.4f, 5.f};
+                    ren.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.18f * a}, 2.5f);
+                    ren.drawRoundedRect({bar.x, bar.y, std::max(5.f, bar.width * c.used), 5.f},
+                                        (c.used > 0.9f ? nxui::Color(1.f, 0.42f, 0.38f, a) : CardsChrome::kInstallInk.withAlpha(a)),
+                                        2.5f);
+                }
+            }
+        }
+        by += h + 12.f;
+    }
 }
 
 void CardsHomeActivity::startCartInstall(std::uint64_t titleId, const std::string& title, int storage) {
@@ -110,7 +267,8 @@ void CardsHomeActivity::pollCartInstall() {
         long long done = 0, total = 0;
         int state = 0;
         char reason[32] = {};
-        const int n = std::fscanf(f, "%llx %lld %lld %d %31s", &id, &done, &total, &state, reason);
+        unsigned rc = 0;
+        const int n = std::fscanf(f, "%llx %lld %lld %d %31s %x", &id, &done, &total, &state, reason, &rc);
         std::fclose(f);
         if (n >= 4 && (id == m_cartInstall.id || first || m_cartInstall.id == 0)) {
             const bool wasActive = m_cartInstall.state == 1 || m_cartInstall.pending;
@@ -141,7 +299,11 @@ void CardsHomeActivity::pollCartInstall() {
                             r == "space" ? i18n.tr("cards.install_no_space", "There is not enough free space")
                           : r == "card" ? i18n.tr("cards.install_card_out", "The game card could not be read. Leave it in until it ends.")
                                         : i18n.tr("cards.install_failed", "The game could not be installed");
-                        showToast(why);
+                        // The step and its code, so the cause can be found.
+                        char code[64];
+                        std::snprintf(code, sizeof(code), " (%s %X)", reason, rc);
+                        showToast(r == "space" || r == "cancel" ? why : why + code);
+                        DebugLog::log("[cart-install] failed: %s rc=0x%X", reason, rc);
                     }
                 }
                 m_cartInstall.state = 0;

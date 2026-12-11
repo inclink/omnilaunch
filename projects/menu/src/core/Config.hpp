@@ -73,6 +73,7 @@ struct AppConfig {
     bool mtpEnabled = true;
     int usbMode = 0;                  // OmniLaunch-Mod: 0 ask, 1 always share, 2 only charge
     bool closeHomebrewOnHome = true;
+    int cartInstallTarget = 0; // OmniLaunch-Mod: where game cards install: 0 ask, 5 micro SD, 4 system memory
     // OmniLaunch-Mod: per-homebrew exceptions to closeHomebrewOnHome, "+path"
     // keep open / "-path" close. TV players (TsVitch, IPTV Player) stay open
     // unless listed with "-".

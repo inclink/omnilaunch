@@ -1535,6 +1535,8 @@ void CardsHomeActivity::onUpdate(float dt) {
             handlePowerInput(app().input());
         } else if (m_dotsOpen) {
             handleDotsInput(app().input());
+        } else if (m_installDlgOpen) {
+            handleInstallDialogInput(app().input());
         } else if (m_cardOptOpen) {
             handleCardOptionsInput(app().input());
         } else if (m_waitRelease) {
@@ -4084,6 +4086,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     drawDots(ren);
     drawPower(ren);
     drawCardOptions(ren);
+    drawInstallDialog(ren);
     m_sheet.render(ren, m_chrome);
     m_musicSheet.render(ren, m_chrome, m_core.audioServices());
     m_newsSheet.render(ren, m_chrome, m_time);

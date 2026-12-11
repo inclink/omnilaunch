@@ -36,7 +36,7 @@ void dlog(const char* fmt, ...) {
     va_start(ap, fmt);
     std::vsnprintf(line, sizeof(line), fmt, ap);
     va_end(ap);
-    dlog("%s", line);
+    FileLog::log("[cart-install] %s", line);
     if (FILE* f = std::fopen("sdmc:/config/OmniLaunch/cart_install/log.txt", "a")) {
         std::fprintf(f, "%s\n", line);
         std::fflush(f);

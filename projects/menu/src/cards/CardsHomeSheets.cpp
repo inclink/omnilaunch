@@ -4066,7 +4066,8 @@ void CardsHomeActivity::pollArtJobs() {
             m_catalog.rebuild(m_core.config());
         }
         if (res.cover || res.hero || res.logo) {
-            showToast(tr.tr("cards.art_downloaded", "Artwork updated"));
+            if (!quiet) // fetched by itself (a game card put in): no message
+                showToast(tr.tr("cards.art_downloaded", "Artwork updated"));
         } else if (!quiet) {
             showToast(tr.tr("cards.art_download_failed", "Could not download artwork"));
         }

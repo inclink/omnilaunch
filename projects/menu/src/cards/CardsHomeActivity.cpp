@@ -3565,7 +3565,9 @@ void CardsHomeActivity::queueAutoArt(std::uint64_t id) {
         return;
     // No pictures (never fetched, or deleted since): fetch them. Once per
     // menu run, so a game with nothing online is not asked for again and again.
-    if (CardsArtSources::hasHero(id) || CardsArtSources::hasCover(id) ||
+    // Only a game with all its pictures is left alone: a cover without the
+    // background behind it is fetched too.
+    if ((CardsArtSources::hasHero(id) && CardsArtSources::hasCover(id)) ||
         std::find(m_autoArtTried.begin(), m_autoArtTried.end(), id) != m_autoArtTried.end())
         return;
     DebugLog::log("[cards] auto art queued for %016llX", static_cast<unsigned long long>(id));

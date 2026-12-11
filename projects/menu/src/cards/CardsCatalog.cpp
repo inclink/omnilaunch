@@ -483,10 +483,6 @@ void CardsCatalog::sort(const AppConfig& config) {
                 return lb;
             return config.lastOpenedAt(a.app.titleId) > config.lastOpenedAt(b.app.titleId);
         });
-        // A game card in the slot comes first (OmniLaunch-Mod), like the PS5
-        // puts the inserted disc at the front.
-        std::stable_partition(m_entries.begin(), m_entries.end(),
-                              [](const CardEntry& e) { return e.app.isGameCardInserted(); });
         return;
     }
     // Ties keep last-opened order, so "most played" with no figures yet and

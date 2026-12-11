@@ -955,13 +955,32 @@ void CardsHomeActivity::handleMoveInput() {
     }
     const bool left = in.isHeld(B::DLeft) || in.isHeld(B::LStickL);
     const bool right = in.isHeld(B::DRight) || in.isHeld(B::LStickR);
-    const int dir = left == right ? 0 : (left ? -1 : 1);
+    // In the Game library (a grid) up / down carry the game a whole row.
+    const bool up = m_libraryOpen && (in.isHeld(B::DUp) || in.isHeld(B::LStickU));
+    const bool down = m_libraryOpen && (in.isHeld(B::DDown) || in.isHeld(B::LStickD));
+    const int cols = m_libraryOpen ? layout::kLibCols : 1;
+    const int dir = left != right ? (left ? -1 : 1) : up != down ? (up ? -cols : cols) : 0;
     auto carry = [this](int d) {
-        const int next = m_selected + d;
-        if (next < 0 || next >= m_catalog.count())
+        const int step = d > 0 ? 1 : -1;
+        int at = m_selected;
+        for (int k = 0; k != d; k += step) { // one swap at a time keeps the others in order
+            const int next = at + step;
+            if (next < 0 || next >= m_catalog.count() ||
+                m_catalog.at(next).app.titleId == pages::libraryId())
+                break;
+            m_catalog.swapEntries(at, next);
+            at = next;
+        }
+        if (at == m_selected)
             return;
-        m_catalog.swapEntries(m_selected, next);
-        m_selected = next;
+        m_selected = at;
+        if (m_libraryOpen) {
+            const int row = m_selected / layout::kLibCols;
+            const float top = m_libraryScroll;
+            if (row < top) m_libraryScroll = static_cast<float>(row);
+            else if (row > top + (layout::kLibRowsVisible - 2))
+                m_libraryScroll = static_cast<float>(row - (layout::kLibRowsVisible - 2));
+        }
         m_audio.playSfx(Sfx::Navigate);
     };
     if (dir != 0 && dir != m_repeatDir) {
@@ -983,7 +1002,9 @@ void CardsHomeActivity::drawMoveHint(nxui::Renderer& ren) {
     if (!m_moving)
         return;
     auto& i18n = nxui::I18n::instance();
-    const std::string hint = i18n.tr("cards.move_hint", "Left/Right  Move     A  Drop     B  Cancel");
+    const std::string hint = m_libraryOpen
+        ? i18n.tr("cards.move_hint_grid", "D-Pad  Move     A  Drop     B  Cancel")
+        : i18n.tr("cards.move_hint", "Left/Right  Move     A  Drop     B  Cancel");
     auto& f = m_chrome.labelFont();
     const float w = f.measure(hint).x + 48.f;
     const nxui::Rect box{640.f - w * 0.5f, 272.f, w, 44.f};

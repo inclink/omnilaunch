@@ -106,7 +106,7 @@ void CardsHomeActivity::handleMiniPlayerInput() {
 }
 
 void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
-    if (m_mini && (m_leaving || m_launching || m_lock.isLocked() || overlayActive()))
+    if (m_mini && (m_leaving || m_launching || m_lock.isLocked()))
         m_mini = false;
     // Spring with a little overshoot: it drops in and settles.
     const float dt = std::clamp(m_time - m_miniLastT, 0.f, 0.05f);

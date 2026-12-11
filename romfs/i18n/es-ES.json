@@ -1677,6 +1677,7 @@
     "sort_mine": "Mi orden",
     "media_order": "Multimedia mantiene tu orden: + > Mover",
     "move_hint": "Izq./Der.  Mover     A  Soltar     B  Cancelar",
+    "move_hint_grid": "Cruceta  Mover     A  Soltar     B  Cancelar",
     "opt_move": "Mover",
     "opt_to_media": "Mover a Multimedia",
     "opt_to_games": "Mover a Juegos",

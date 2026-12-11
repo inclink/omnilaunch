@@ -419,6 +419,12 @@ private:
     std::future<void> m_miniCoverJob;
     std::string m_miniCoverFor;
     float m_miniCoverAt = 0.f;
+    // Row reflow (OmniLaunch-Mod): when the list changes (a game card in or
+    // out), cards glide from where they were and new ones rise in.
+    void beginReflow(const std::vector<std::uint64_t>& before);
+    std::map<std::uint64_t, float> m_reflowOff; // index offset at the start
+    std::vector<std::uint64_t> m_reflowNew;
+    float m_reflowAt = -10.f;
     ReturnOrigin m_launchOrigin; // set by a bottom-bar shortcut just before it launches
     float m_launchOriginAt = -10.f;
     bool m_batteryKnown = false;

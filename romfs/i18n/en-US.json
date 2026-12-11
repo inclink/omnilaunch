@@ -1776,6 +1776,7 @@
     "sort_mine": "My order",
     "media_order": "Media keeps your order: + > Move",
     "move_hint": "Left/Right  Move     A  Drop     B  Cancel",
+    "move_hint_grid": "D-Pad  Move     A  Drop     B  Cancel",
     "opt_move": "Move",
     "opt_to_media": "Move to Media",
     "opt_to_games": "Move to Games",

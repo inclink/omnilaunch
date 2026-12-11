@@ -1174,6 +1174,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     switchu::menu::frame_probe::mark("cards-pre-catalog");
     const std::uint64_t previousId =
         (m_selected >= 0 && m_selected < m_catalog.count()) ? m_catalog.at(m_selected).app.titleId : 0;
+    const std::vector<std::uint64_t> idsBeforePoll = m_catalog.pageIds();
     if (!m_moving && !m_sheet.isOpen() && !m_musicSheet.isOpen() && !m_newsSheet.isOpen() && !overlayActive() &&
         m_catalog.poll(m_core.catalog(), m_core.config())) {
         // Keep the card in focus; on first load, prefer the suspended title,
@@ -1262,6 +1263,8 @@ void CardsHomeActivity::onUpdate(float dt) {
             m_returnOrigin.valid = false;
         m_leaveSession.valid = false;
         trackGameCards(!m_gameCardsSeen);
+        if (previousId != 0)
+            beginReflow(idsBeforePoll); // the list changed under the owner: glide
         m_gameCardsSeen = true;
         maybeShowTutorial();
     }
@@ -1461,8 +1464,15 @@ void CardsHomeActivity::onUpdate(float dt) {
         // D2/D4: input is held off during the switch fade, leaving launch animation,
         // and, after arriving by a switch, until the confirming press is released.
         bool rowInput = false; // reached the card row: only then does a finger count
+        auto& gin = app().input();
+        const bool lrCombo = (gin.isDown(nxui::Button::L) && gin.isHeld(nxui::Button::R)) ||
+                             (gin.isDown(nxui::Button::R) && gin.isHeld(nxui::Button::L));
         if (m_switchFade >= 0.f || m_leaving) {
             // no input
+        } else if (m_mini) {
+            handleMiniPlayerInput(); // the mini player has the controller, wherever it opened
+        } else if (lrCombo && !m_launching && !m_waitRelease && !overlayActive() && !m_overlayLatch) {
+            openMiniPlayer(); // L + R from anywhere (OmniLaunch-Mod)
         } else if (m_powerOpen) {
             handlePowerInput(app().input());
         } else if (m_dotsOpen) {
@@ -1499,10 +1509,10 @@ void CardsHomeActivity::onUpdate(float dt) {
                 m_newsSheet.handleInput(app().input(), dt, m_chrome, m_audio);
             } else if (m_receiveOpen) {
                 handleReceiveInput();
+            } else if (m_moving) {
+                handleMoveInput(); // also inside the Game library
             } else if (m_libraryOpen) {
                 handleLibraryInput();
-            } else if (m_moving) {
-                handleMoveInput();
             } else {
                 rowInput = true;
                 if (!handleTouchInput())
@@ -3402,16 +3412,44 @@ void CardsHomeActivity::focusInsertedGameCard() {
 }
 
 // Inserted game cards now, against the last look: a new one is focused.
+void CardsHomeActivity::beginReflow(const std::vector<std::uint64_t>& before) {
+    const auto after = m_catalog.pageIds();
+    if (after == before || before.empty())
+        return;
+    m_reflowOff.clear();
+    m_reflowNew.clear();
+    for (std::size_t i = 0; i < after.size(); ++i) {
+        const auto it = std::find(before.begin(), before.end(), after[i]);
+        if (it == before.end())
+            m_reflowNew.push_back(after[i]);
+        else if (static_cast<std::size_t>(it - before.begin()) != i)
+            m_reflowOff[after[i]] = static_cast<float>(it - before.begin()) - static_cast<float>(i);
+    }
+    m_reflowAt = m_time;
+}
+
 void CardsHomeActivity::trackGameCards(bool firstLoad) {
     std::vector<std::uint64_t> now;
     for (const auto& a : m_catalog.all())
         if (a.isGameCardInserted())
             now.push_back(a.titleId);
+    bool bumped = false;
     if (!firstLoad)
         for (auto id : now)
-            if (std::find(m_insertedCards.begin(), m_insertedCards.end(), id) == m_insertedCards.end())
+            if (std::find(m_insertedCards.begin(), m_insertedCards.end(), id) == m_insertedCards.end()) {
                 m_gameCardFocus = id;
+                // Put in the slot: it takes the first place once, as if just
+                // played; later games push it along like any other.
+                auto& config = m_core.config();
+                config.noteOpened(id, config.nextLastOpenedAt());
+                bumped = true;
+            }
     m_insertedCards = std::move(now);
+    if (bumped) {
+        m_configSaveDirty = true;
+        if (m_page == AppConfig::CardsPrefs::kGames && !m_libraryOpen)
+            m_catalog.rebuild(m_core.config());
+    }
 }
 
 void CardsHomeActivity::activatePanelPin(int i) {
@@ -3771,6 +3809,26 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     auto& tr = nxui::I18n::instance();
     const std::string pageLabel = retro::pageName(m_page);
 
+    // Reflow (OmniLaunch-Mod): a card that changed place glides from its old
+    // spot; a new one rises and grows in.
+    const float reflowT = std::clamp((m_time - m_reflowAt) / 0.42f, 0.f, 1.f);
+    const float reflowK = 1.f - nxui::Easing::outCubic(reflowT);
+    auto applyReflow = [&](int i, nxui::Rect& r) {
+        if (reflowK <= 0.f || i < 0 || i >= m_catalog.count())
+            return;
+        const std::uint64_t id = m_catalog.at(i).app.titleId;
+        auto it = m_reflowOff.find(id);
+        if (it != m_reflowOff.end())
+            r.x += it->second * layout::kCardPitch * reflowK;
+        if (std::find(m_reflowNew.begin(), m_reflowNew.end(), id) != m_reflowNew.end()) {
+            const float s = 1.f - 0.25f * reflowK;
+            const float cx = r.x + r.width * 0.5f, cy = r.y + r.height * 0.5f;
+            r.width *= s;
+            r.height *= s;
+            r.x = cx - r.width * 0.5f;
+            r.y = cy - r.height * 0.5f + 40.f * reflowK;
+        }
+    };
     // Neighbours first, focused card last so its outline sits on top.
     const bool zoomLeaving = m_leaving && m_core.config().cardsLaunchStyle == 1;
     // Page change (E1): the new row slides in from the side it came from.
@@ -3788,6 +3846,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
         float chosen = 0.f;
         if (layout::cardRect(i, m_scroll, r, chosen)) {
             r.x += slide;
+            applyReflow(i, r);
             // Neighbours trail the focused card a little.
             r.y += unlockRise * (1.f + 0.12f * std::min(4.f, std::abs(static_cast<float>(i - m_selected))));
             drawCard(ren, i, r, chosen);
@@ -3801,6 +3860,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
             float chosen = 0.f;
             if (layout::cardRect(m_selected, m_scroll, r, chosen)) {
                 r.x += slide;
+                applyReflow(m_selected, r);
                 r.y += unlockRise;
                 if (m_moving)
                     r.y += 10.f; // the carried card drops below the row (C-IN-5)
@@ -3831,7 +3891,6 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     drawDots(ren);
     drawPower(ren);
     drawCardOptions(ren);
-    drawMiniPlayer(ren);
     m_sheet.render(ren, m_chrome);
     m_musicSheet.render(ren, m_chrome, m_core.audioServices());
     m_newsSheet.render(ren, m_chrome, m_time);
@@ -3852,6 +3911,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
         m_deleteProgress->render(ren);
     if (m_fetchProgress && m_fetchProgress->isActive())
         m_fetchProgress->render(ren);
+    drawMiniPlayer(ren); // on top of sheets and the library
     // D2 switch: fade to black on the way out, from black on the way in.
     float black = m_fadeIn;
     if (m_switchFade >= 0.f)

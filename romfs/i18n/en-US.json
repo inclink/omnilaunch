@@ -2251,7 +2251,8 @@
     "install_of": "of",
     "install_ask": "Ask every time",
     "set_install_target": "Install game cards on",
-    "set_install_target_desc": "With one chosen, + > Install on the console does not ask where"
+    "set_install_target_desc": "With one chosen, + > Install on the console does not ask where",
+    "options_btn": "Options"
   },
   "news": {
     "empty_title": "No news",

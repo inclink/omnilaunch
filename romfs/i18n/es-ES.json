@@ -2226,7 +2226,8 @@
     "install_of": "de",
     "install_ask": "Preguntar cada vez",
     "set_install_target": "Instalar cartuchos en",
-    "set_install_target_desc": "Si eliges uno, + > Instalar en la consola ya no pregunta dónde"
+    "set_install_target_desc": "Si eliges uno, + > Instalar en la consola ya no pregunta dónde",
+    "options_btn": "Opciones"
   },
   "news": {
     "empty_title": "Sin noticias",

@@ -20,7 +20,10 @@ constexpr const char* kRequest = "sdmc:/config/OmniLaunch/cart_install/request.t
 constexpr const char* kCancel = "sdmc:/config/OmniLaunch/cart_install/cancel";
 constexpr const char* kProgress = "sdmc:/config/OmniLaunch/cart_install/progress.txt";
 
-constexpr std::size_t kChunk = 1024 * 1024;
+// The daemon has little memory of its own: the copy uses the biggest buffer
+// it can get, down to a 64 KB one kept for this. (OmniLaunch-Mod)
+alignas(0x1000) u8 g_fallbackBuf[64 * 1024];
+std::size_t g_chunk = sizeof(g_fallbackBuf);
 
 enum State { Copying = 1, Done = 2, Failed = 3, Cancelled = 4 };
 
@@ -148,7 +151,7 @@ const char* copyContent(NcmContentStorage& src, NcmContentStorage& dst, const Nc
             ncmContentStorageDeletePlaceHolder(&dst, &ph);
             return "cancel";
         }
-        const std::size_t n = static_cast<std::size_t>(std::min<s64>(static_cast<s64>(kChunk), size - off));
+        const std::size_t n = static_cast<std::size_t>(std::min<s64>(static_cast<s64>(g_chunk), size - off));
         rc = ncmContentStorageReadContentIdFile(&src, buf, n, &info.content_id, off);
         if (R_FAILED(rc)) {
             g_lastRc = rc;
@@ -200,6 +203,7 @@ void install(u64 appId, NcmStorageId storage) {
     NcmContentStorage srcCs{}, dstCs{};
     bool srcDbOk = false, dstDbOk = false, srcCsOk = false, dstCsOk = false;
     u8* buf = nullptr;
+    bool bufOwned = false;
     s64 done = 0, total = 0;
     std::vector<Job> jobs;
 
@@ -299,12 +303,22 @@ void install(u64 appId, NcmStorageId storage) {
             finish(Failed, "space", 0, total);
             break;
         }
-        buf = static_cast<u8*>(std::malloc(kChunk));
-        if (!buf) {
-            dlog("no memory for the copy buffer");
-            finish(Failed, "memory", 0, total);
-            break;
+        bool owned = false;
+        for (std::size_t want : {std::size_t(1) << 20, std::size_t(512) << 10, std::size_t(256) << 10,
+                                 std::size_t(128) << 10}) {
+            buf = static_cast<u8*>(std::malloc(want));
+            if (buf) {
+                g_chunk = want;
+                owned = true;
+                break;
+            }
         }
+        if (!buf) {
+            buf = g_fallbackBuf;
+            g_chunk = sizeof(g_fallbackBuf);
+        }
+        bufOwned = owned;
+        dlog("copy buffer %zu KB", g_chunk / 1024);
         writeProgress(appId, 0, total, Copying, nullptr);
 
         // Copy every content, then record the game as installed.
@@ -387,7 +401,8 @@ void install(u64 appId, NcmStorageId storage) {
         finish(Done, nullptr, total, total);
     } while (false);
 
-    std::free(buf);
+    if (bufOwned)
+        std::free(buf);
     if (dstCsOk) ncmContentStorageClose(&dstCs);
     if (srcCsOk) ncmContentStorageClose(&srcCs);
     if (dstDbOk) ncmContentMetaDatabaseClose(&dstDb);

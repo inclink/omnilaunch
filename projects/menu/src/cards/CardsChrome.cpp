@@ -680,8 +680,9 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
     }
     r.drawRoundedRect({body.right() + 2.f, y - 5.f, 3.5f, 10.f}, {1.f, 1.f, 1.f, 0.45f}, 1.75f);
 
-    topIcon(kPowerX, "power", on(TopButton::Power), kTopIcon);
-    topIcon(kGearX, "gear", on(TopButton::Settings), kTopIcon + 2.f);
+    // Power and Settings live next to Play now (OmniLaunch-Mod): the top bar
+    // keeps its room for the status islands.
+    (void)topIcon;
 }
 
 } // namespace cards

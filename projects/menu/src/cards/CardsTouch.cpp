@@ -19,8 +19,7 @@ Result hitTest(float x, float y, const Context& ctx) {
         const float cy = L::kTopY;
         if (ctx.musicHit.width > 0.f && ctx.musicHit.contains(x, y)) return {Act::TopButton, kMusic};
         if (ctx.userHit.contains(x, y)) return {Act::TopButton, kUser};
-        if (inCircle(x, y, L::kPowerX, cy, 29.f)) return {Act::TopButton, kPower};
-        if (inCircle(x, y, L::kGearX, cy, 29.f)) return {Act::TopButton, kSettings};
+
         return none;
     }
     if (y >= kRowTop && y <= kRowBottom) {
@@ -49,8 +48,10 @@ Result hitTest(float x, float y, const Context& ctx) {
                 return {Act::PanelButton, 2 + i};
         if (ctx.count > 0) {
             if (L::kPlay.contains(x, y)) return {Act::PanelPlay, 0};
-            if (inCircle(x, y, L::kDotsCx, cy, r)) return {Act::PanelDots, 1};
+            if (L::kOptBtn.contains(x, y)) return {Act::PanelDots, 1};
         }
+        if (inCircle(x, y, L::kGearCx, cy, r)) return {Act::PanelButton, 2};
+        if (inCircle(x, y, L::kPowerCx, cy, r)) return {Act::PanelButton, 3};
     }
     return none;
 }

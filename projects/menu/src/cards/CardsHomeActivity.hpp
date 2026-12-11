@@ -102,6 +102,7 @@ private:
     void runPowerAction(int sel);
     // Shortcuts next to Play (OmniLaunch-Mod).
     int pinCount() const;
+    void activatePanelSlot(int index); // 2 Settings, 3 Power (OmniLaunch-Mod)
     const nxui::Texture* pinIcon(int i);
     void togglePin(const CardEntry& card);
     void activatePanelPin(int i);

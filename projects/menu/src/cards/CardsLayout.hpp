@@ -24,7 +24,7 @@ inline constexpr float kTabsX = 60.f;     // first page tab
 // Menu, Sort, [User pill], Bell, Music, Power, Settings.
 // Top bar (OmniLaunch-Mod): status pill, Power, Settings. Menu/Sort/Bell are gone;
 // kMenuX still anchors nothing visible.
-inline constexpr float kMenuX = 770.f, kSortX = 818.f, kPillRight = 1128.f;
+inline constexpr float kMenuX = 770.f, kSortX = 818.f, kPillRight = 1240.f; // OmniLaunch-Mod: Power/Settings moved next to Play
 // Music has no top icon any more (OmniLaunch-Mod): the player lives in the "..." menu.
 inline constexpr float kBellX = 1140.f, kMusicX = -1000.f, kPowerX = 1168.f, kGearX = 1228.f;
 
@@ -50,6 +50,11 @@ inline constexpr float kDotsCx = kInfoX + 230.f + 44.f;
 inline constexpr float kPanelBtnCx = kDotsCx + 66.f;
 inline constexpr float kPinPitch = 66.f; // OmniLaunch-Mod: up to 3 shortcuts in a row
 inline constexpr float kBtnD = 60.f;       // round buttons next to Play
+// OmniLaunch-Mod: next to Play, an "Options" pill (the + menu), then
+// Settings and Power (moved down from the top bar).
+inline const nxui::Rect kOptBtn{kInfoX + 230.f + 14.f, 494.f, 176.f, 60.f};
+inline constexpr float kGearCx = kInfoX + 230.f + 14.f + 176.f + 14.f + kBtnD * 0.5f;
+inline constexpr float kPowerCx = kGearCx + kBtnD + 12.f;
 // Touch / focus region of the info area.
 inline const nxui::Rect kPanel{40.f, 300.f, 720.f, 290.f};
 

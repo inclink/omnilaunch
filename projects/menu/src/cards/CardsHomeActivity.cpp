@@ -2312,7 +2312,7 @@ bool CardsHomeActivity::handleTouchInput() {
         m_topZone = false;
         m_panelZone = true;
         m_panelIndex = r.index;
-        activatePanelPin(r.index - 2);
+        activatePanelSlot(r.index);
         return true;
     case touch::Act::TopButton:
         m_topZone = true;
@@ -2331,18 +2331,11 @@ void CardsHomeActivity::handleInput() {
         if (in.isHeld(B::Plus)) {
             if (m_time - m_plusAt >= 0.45f) {
                 m_plusPending = false;
-                if (m_panelZone && m_panelIndex >= 2)
-                    openPinOptions(m_panelIndex - 2);
-                else
-                    openCardOptions(true);
+                openCardOptions(true);
             }
             return;
         }
         m_plusPending = false;
-        if (m_panelZone && m_panelIndex >= 2) {
-            openPinOptions(m_panelIndex - 2); // a shortcut: its own small menu
-            return;
-        }
         openCardOptions(false);
         return;
     }
@@ -2385,6 +2378,7 @@ void CardsHomeActivity::handleInput() {
         auto hidden = [miniPlayer](int i) {
             const auto b = static_cast<TopButton>(i);
             return b == TopButton::Menu || b == TopButton::Sort || b == TopButton::Bell ||
+                   b == TopButton::Power || b == TopButton::Settings || // next to Play now
                    (b == TopButton::Music && !miniPlayer);
         };
         if (hidden(m_topIndex))
@@ -2415,19 +2409,14 @@ void CardsHomeActivity::handleInput() {
         return;
     }
     if (m_panelZone) {
-        const int pins = pinCount();
-        const bool panelBtn = pins > 0;
+        // Play, Options, Settings, Power (OmniLaunch-Mod).
         const bool empty = m_catalog.count() == 0;
-        if (empty && !panelBtn) {
-            m_panelZone = false;
-            return;
-        }
-        if (empty)
-            m_panelIndex = 2; // only the panel button exists without a card
+        if (empty && m_panelIndex < 2)
+            m_panelIndex = 2; // no card: only Settings and Power
         const bool l = in.isDown(B::DLeft) || (in.isDown(B::LStickL) || in.isDown(B::RStickL));
         const bool r = in.isDown(B::DRight) || (in.isDown(B::LStickR) || in.isDown(B::RStickR));
-        if (l && !empty && m_panelIndex > 0) { --m_panelIndex; m_audio.playSfx(Sfx::Navigate); }
-        if (r && m_panelIndex < 1 + pins) { ++m_panelIndex; m_audio.playSfx(Sfx::Navigate); }
+        if (l && m_panelIndex > (empty ? 2 : 0)) { --m_panelIndex; m_audio.playSfx(Sfx::Navigate); }
+        if (r && m_panelIndex < 3) { ++m_panelIndex; m_audio.playSfx(Sfx::Navigate); }
         if (in.isDown(B::DUp) || (in.isDown(B::LStickU) || in.isDown(B::RStickU)) || in.isDown(B::B)) {
             m_panelZone = false;
             m_audio.playSfx(Sfx::Navigate);
@@ -2436,11 +2425,10 @@ void CardsHomeActivity::handleInput() {
                 activateSelected();
                 return;
             }
-            if (m_panelIndex >= 2 && panelBtn) {
-                activatePanelPin(m_panelIndex - 2);
-            } else {
+            if (m_panelIndex >= 2)
+                activatePanelSlot(m_panelIndex);
+            else
                 openCardOptions();
-            }
         }
 #ifdef SWITCHU_MENU
         else if (!empty && in.isDown(B::X) && isRunningCard(m_catalog.at(m_selected).app.titleId)) {
@@ -2455,8 +2443,7 @@ void CardsHomeActivity::handleInput() {
         m_audio.playSfx(Sfx::Navigate);
         return;
     }
-    if ((in.isDown(B::DDown) || (in.isDown(B::LStickD) || in.isDown(B::RStickD))) &&
-        (m_catalog.count() > 0 || pinCount() > 0)) {
+    if (in.isDown(B::DDown) || (in.isDown(B::LStickD) || in.isDown(B::RStickD))) {
         m_panelZone = true;
         m_panelIndex = m_catalog.count() > 0 ? 0 : 2;
         m_audio.playSfx(Sfx::Navigate);
@@ -3287,8 +3274,18 @@ void CardsHomeActivity::drawPanelButton(nxui::Renderer& ren, float cy) {
 }
 
 int CardsHomeActivity::pinCount() const {
-    const auto& c = m_core.config().cards;
-    return c.panelButtonEnabled ? static_cast<int>(std::min<std::size_t>(3, c.panelPins.size())) : 0;
+    // OmniLaunch-Mod: the shortcuts next to Play gave their place to Settings
+    // and Power.
+    return 0;
+}
+
+void CardsHomeActivity::activatePanelSlot(int index) {
+    if (index == 2) {
+        openSettingsSheet();
+    } else if (index == 3) {
+        m_topIndex = static_cast<int>(TopButton::Power);
+        openPowerMenu();
+    }
 }
 
 const nxui::Texture* CardsHomeActivity::pinIcon(int i) {
@@ -3805,14 +3802,31 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
     const float triX = cx - (lw + 24.f) * 0.5f;
     ren.drawTriangle({triX, cy - 8.f}, {triX, cy + 8.f}, {triX + 13.f, cy}, ink);
     m_chrome.textMid(ren, lf, label, triX + 24.f, cy, ink);
-    m_chrome.glassCircle(ren, layout::kDotsCx, cy, layout::kBtnD, dotsFocus, "dots", 26.f, m_time);
-
-    drawPanelButton(ren, cy);
+    {
+        // "Options" (OmniLaunch-Mod): a glass pill that says what it opens,
+        // with a small list icon (the game's + menu).
+        const nxui::Rect ob = layout::kOptBtn;
+        ren.drawRoundedRect(ob, {0.f, 0.f, 0.f, 0.30f}, ob.height * 0.5f);
+        ren.drawRoundedRect(ob, {1.f, 1.f, 1.f, dotsFocus ? 0.26f : 0.12f}, ob.height * 0.5f);
+        if (dotsFocus) {
+            const float pulse = 0.8f + 0.2f * std::sin(m_time * 5.f);
+            ren.drawRoundedRectOutline(ob.expanded(5.f), CardsChrome::accent(pulse), ob.height * 0.5f + 5.f, 3.f);
+        }
+        // Icon: three lines with a dot each (a menu of options).
+        const float ix = ob.x + 30.f;
+        for (int k = 0; k < 3; ++k) {
+            const float ly = cy - 9.f + 9.f * static_cast<float>(k);
+            ren.drawCircle({ix - 7.f, ly}, 2.4f, CardsChrome::kWhite, 12);
+            ren.drawRoundedRect({ix - 2.f, ly - 1.5f, 14.f, 3.f}, CardsChrome::kWhite, 1.5f);
+        }
+        const std::string optLabel = i18n.tr("cards.options_btn", "Options");
+        m_chrome.textMid(ren, lf, m_chrome.fit(lf, optLabel, ob.width - 66.f), ob.x + 52.f, cy, CardsChrome::kWhite);
+    }
+    m_chrome.glassCircle(ren, layout::kGearCx, cy, layout::kBtnD, m_panelZone && m_panelIndex == 2, "gear", 28.f, m_time);
+    m_chrome.glassCircle(ren, layout::kPowerCx, cy, layout::kBtnD, m_panelZone && m_panelIndex == 3, "power", 26.f, m_time);
     if (suspended) {
         const std::string hint = i18n.tr("cards.hint_close", "X  Close software");
-        const int pins = pinCount();
-        const float hx = (pins > 0 ? layout::kPanelBtnCx + layout::kPinPitch * static_cast<float>(pins - 1)
-                                   : layout::kDotsCx) + layout::kBtnD * 0.5f + 22.f;
+        const float hx = layout::kPowerCx + layout::kBtnD * 0.5f + 22.f;
         m_chrome.textMid(ren, m_chrome.smallFont(), hint, hx, cy, dim);
     }
 }

@@ -1179,7 +1179,7 @@ void CardsHomeActivity::openCardOptions(bool full) {
             closeCardOptions();
             renameSelected();
         });
-        panelPin();
+        (void)panelPin; // shortcuts next to Play are gone (OmniLaunch-Mod)
         m_optGroup = 3;
         if (titleId == pages::systemId(pages::SystemTile::Receive))
             addReceiveOptions(m_cardOptItems);
@@ -1257,7 +1257,7 @@ void CardsHomeActivity::openCardOptions(bool full) {
         renameSelected();
     });
     if (card.isHomebrew)
-        panelPin();
+        (void)panelPin; // shortcuts next to Play are gone (OmniLaunch-Mod)
 
     m_optGroup = 2;
     add(i18n.tr("cards.opt_new_pictures", "Download new pictures"), "restart", [this, titleId, title]() {
@@ -2605,17 +2605,6 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             saveConfig("cards install target");
         };
         s.rows.push_back(std::move(cartTarget));
-        Row panel;
-        panel.label = i18n.tr("cards.panel_shortcuts", "Shortcuts next to Play");
-        panel.detail = i18n.tr("cards.panel_shortcuts_desc", "Up to 3 apps: + on a card, then Add next to Play");
-        panel.value = [this]() { return onOff(m_core.config().cards.panelButtonEnabled); };
-        panel.toggle = [this]() { return m_core.config().cards.panelButtonEnabled; };
-        panel.onChange = [this](int) {
-            auto& c = m_core.config().cards;
-            c.panelButtonEnabled = !c.panelButtonEnabled;
-            saveConfig("cards panel button");
-        };
-        s.rows.push_back(std::move(panel));
         Row scan;
         scan.label = i18n.tr("cards.set_scan", "Look for new software");
         scan.detail = i18n.tr("cards.set_scan_desc", "Reads the installed list and the Homebrew folder again");

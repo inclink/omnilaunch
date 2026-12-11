@@ -3,19 +3,31 @@ on: workflow_dispatch
 jobs:
   probe:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [plain, edge, persist0, both]
     steps:
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq mpv >/dev/null && mpv --version | head -2
       - name: Probe
         run: |
           curl -sSL https://raw.githubusercontent.com/BuddyChewChew/pluto/main/pluto_mx.m3u -o mx.m3u
-          echo "channels: $(grep -c '^#EXTINF' mx.m3u)"; head -c 300 mx.m3u | sed 's/jwt=[^&]*/jwt=X/'; echo
-          URL=$(grep -m1 '^http' mx.m3u)
-          echo "== master"; curl -sS "$URL" | sed 's/jwt=[^&"]*/jwt=X/g' | head -30 | cut -c1-220
-          VAR=$(curl -sS "$URL" | grep -v '^#' | head -1)
-          case "$VAR" in http*) V="$VAR";; *) V="$(dirname "${URL%%\?*}")/$VAR";; esac
-          echo "== media"; curl -sS "$V" | sed 's/jwt=[^&"]*/jwt=X/g' | head -40 | cut -c1-200
-          echo "== ffmpeg 45s"; timeout 70 ffmpeg -hide_banner -loglevel info -t 45 -i "$URL" -f null - 2>&1 | grep -vE "^frame=|Opening" | sed 's/jwt=[^&]*/jwt=X/g' | cut -c1-200 | tail -40
-          echo "== ffmpeg http_persistent=0"; timeout 70 ffmpeg -hide_banner -loglevel warning -stats -http_persistent 0 -t 45 -i "$URL" -f null - 2>&1 | tr '\r' '\n' | tail -3 | cut -c1-200
-          echo "== EPG"; curl -sSIL https://github.com/matthuisman/i.mjh.nz/raw/master/PlutoTV/mx.xml.gz | grep -iE "^HTTP|content-length" | tail -2
-          curl -sSL https://github.com/matthuisman/i.mjh.nz/raw/master/PlutoTV/mx.xml.gz | gunzip | head -c 1500; echo
-          curl -sSL https://github.com/matthuisman/i.mjh.nz/raw/master/PlutoTV/mx.xml.gz | gunzip | wc -c
+          URL=$(grep '^http' mx.m3u | sed -n 3p)
+          cat > tick.lua <<'L'
+          local t0 = mp.get_time()
+          mp.add_periodic_timer(2, function()
+            print(string.format("t=%4.0f pos=%s pause=%s idle=%s eof=%s cache=%s", mp.get_time()-t0,
+              tostring(mp.get_property("time-pos")), mp.get_property("pause"), mp.get_property("core-idle"),
+              tostring(mp.get_property("eof-reached")), tostring(mp.get_property("paused-for-cache"))))
+          end)
+          L
+          O=""
+          case "${{ matrix.variant }}" in
+            edge) O="--demuxer-lavf-o=live_start_index=-1";;
+            persist0) O="--demuxer-lavf-o=http_persistent=0";;
+            both) O="--demuxer-lavf-o=live_start_index=-1,http_persistent=0,max_reload=10";;
+          esac
+          timeout 95 mpv --no-config --vo=null --ao=null --keep-open=yes --idle=yes --hwdec=no \
+            --demuxer-lavf-analyzeduration=0.4 --demuxer-lavf-probescore=24 --cache=no \
+            --script=tick.lua --msg-level=all=warn,cplayer=info,ffmpeg=warn $O "$URL" 2>&1 \
+            | sed 's/jwt=[^& ]*/jwt=X/g' | grep -vE "Opening|^\s*$" | cut -c1-160 | head -90 || true

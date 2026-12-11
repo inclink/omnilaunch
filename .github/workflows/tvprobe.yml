@@ -6,7 +6,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [plain, both]
+        variant: [alang, alangedge, ch10]
     steps:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq mpv >/dev/null && mpv --version | head -2
       - name: Probe
@@ -15,15 +15,17 @@ jobs:
           URL=$(grep '^http' mx.m3u | sed -n 3p)
           cat > tick.lua <<'L'
           local t0 = mp.get_time()
-          mp.add_periodic_timer(2, function()
+          mp.add_periodic_timer(6, function()
             print(string.format("t=%4.0f pos=%s pause=%s idle=%s eof=%s cache=%s", mp.get_time()-t0,
               tostring(mp.get_property("time-pos")), mp.get_property("pause"), mp.get_property("core-idle"),
-              tostring(mp.get_property("eof-reached")), tostring(mp.get_property("paused-for-cache"))))
+              tostring(mp.get_property("eof-reached")), tostring(mp.get_property("paused-for-cache"))) .. " aid=" .. tostring(mp.get_property("aid")))
           end)
           L
           O=""
           case "${{ matrix.variant }}" in
-            edge) O="--demuxer-lavf-o=live_start_index=-1";;
+            alang) O="--alang=es,spa,en,eng";;
+            alangedge) O="--alang=es,spa,en,eng --demuxer-lavf-o=live_start_index=-1";;
+            ch10) O="--alang=es,spa,en,eng"; URL=$(grep '^http' mx.m3u | sed -n 10p);;
             persist0) O="--demuxer-lavf-o=http_persistent=0";;
             both) O="--demuxer-lavf-o=live_start_index=-1,http_persistent=0,max_reload=10";;
           esac

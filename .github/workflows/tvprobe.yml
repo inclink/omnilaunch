@@ -3,29 +3,19 @@ on: workflow_dispatch
 jobs:
   probe:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [verbose]
     steps:
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq mpv >/dev/null && mpv --version | head -2
       - name: Probe
         run: |
           curl -sSL https://raw.githubusercontent.com/BuddyChewChew/pluto/main/pluto_mx.m3u -o mx.m3u
           URL=$(grep '^http' mx.m3u | sed -n 3p)
-          cat > tick.lua <<'L'
-          local t0 = mp.get_time()
-          mp.add_periodic_timer(6, function()
-            print(string.format("t=%4.0f pos=%s pause=%s idle=%s eof=%s cache=%s", mp.get_time()-t0,
-              tostring(mp.get_property("time-pos")), mp.get_property("pause"), mp.get_property("core-idle"),
-              tostring(mp.get_property("eof-reached")), tostring(mp.get_property("paused-for-cache"))) .. " aid=" .. tostring(mp.get_property("aid")))
-          end)
-          L
-          O=""
-          case "${{ matrix.variant }}" in
-            verbose) O="--msg-level=all=warn,ffmpeg=debug,ffmpeg/demuxer=debug,tick=info";;
-          esac
-          timeout 40 mpv --no-config --vo=null --ao=null --keep-open=yes --idle=yes --hwdec=no \
-            --demuxer-lavf-analyzeduration=0.4 --demuxer-lavf-probescore=24 --cache=no \
-            --script=tick.lua --msg-level=all=warn,cplayer=v,tick=info,ffmpeg=warn $O "$URL" 2>&1 \
-            | sed 's/jwt=[^& ]*/jwt=X/g' | grep -vE "Opening|^\s*$" | cut -c1-160 | grep -iE "tick|http|playlist|error|fail|skip|reload|endlist|sequence|segment|EOF|discontin|keepalive|403|404" | grep -vE "^\[cplayer\] (Set property|Run command|Setting option)" | head -150 || true
+          red() { sed 's/jwt=[^&"]*/jwt=X/g' | cut -c1-260; }
+          echo "== URL params"; echo "$URL" | tr '?&' '\n\n' | sed 's/=.*//' | tr '\n' ' '; echo
+          echo "$URL" | tr '?&' '\n\n' | grep -E "^(sid|deviceId|clientID|sessionID)=" 
+          JWT=$(echo "$URL" | tr '?&' '\n\n' | sed -n 's/^jwt=//p')
+          echo "$JWT" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | head -c 600; echo
+          M=$(curl -sS -D master.h "$URL"); grep -iE "^HTTP|set-cookie|location" master.h | cut -c1-120
+          VAR=$(echo "$M" | grep -v '^#' | grep . | head -1)
+          BASE="${URL%%\?*}"; BASE="${BASE%/*}"
+          V="$BASE/$VAR"
+          echo "== variant fetch 1"; curl -sS "$V" | red | grep -vE "EXT-X-KEY|^https" | head -20
+          for k in 1 2 3; do sleep 6; echo "== variant fetch after $((k*6))s"; curl -sS -D v.h "$V" | red | head -30; grep -iE "^HTTP" v.h; done

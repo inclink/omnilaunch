@@ -115,10 +115,10 @@ index 4ab1fc0..6e1cc77 100644
 \ No newline at end of file
 diff --git a/tsvitch/include/utils/epg.hpp b/tsvitch/include/utils/epg.hpp
 new file mode 100644
-index 0000000..6e7f4fc
+index 0000000..1ee83ac
 --- /dev/null
 +++ b/tsvitch/include/utils/epg.hpp
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,52 @@
 +#pragma once
 +
 +// Prisma TV: what is on now and next, from an XMLTV guide (gzip).
@@ -159,6 +159,7 @@ index 0000000..6e7f4fc
 +    void load(const std::string& url);
 +    void parse(const std::string& xml);
 +    void fetchPluto(std::vector<std::string> ids);
++    void fetchPlutoSafe(std::vector<std::string> ids);
 +
 +    std::vector<std::string> m_plutoIds;
 +    time_t m_plutoAt = 0;
@@ -234,7 +235,7 @@ index 34d35c8..fd681b1 100644
      void draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
                brls::FrameContext* ctx) override;
 diff --git a/tsvitch/source/activity/live_player_activity.cpp b/tsvitch/source/activity/live_player_activity.cpp
-index d35df48..e54be89 100644
+index d35df48..3b737f3 100644
 --- a/tsvitch/source/activity/live_player_activity.cpp
 +++ b/tsvitch/source/activity/live_player_activity.cpp
 @@ -7,6 +7,8 @@
@@ -419,7 +420,7 @@ index d35df48..e54be89 100644
 -            this->startLive();
 -        }
 -    });
-+    tsvitch::Epg::instance().ensureLoaded(PRISMA_TV_EPG_URL);
++    brls::Logger::info("PrismaTV: player open on {} ({} channels)", liveData.title, channelList.size());
  
 -    GA("open_live", {
 -        {"title", this->liveData.title},
@@ -930,6 +931,19 @@ index d35df48..e54be89 100644
      CLIENT::get_ad(
          [callback](const std::string& adUrl, int statusCode) {
              if (statusCode == 200 && !adUrl.empty()) {
+diff --git a/tsvitch/source/activity/main_activity.cpp b/tsvitch/source/activity/main_activity.cpp
+index 7cd8436..e73b9bb 100644
+--- a/tsvitch/source/activity/main_activity.cpp
++++ b/tsvitch/source/activity/main_activity.cpp
+@@ -40,7 +40,7 @@ void MainActivity::onContentAvailable() {
+         brls::Logger::info("No internet connection detected, navigating to Downloads tab");
+         // Se non c'è internet, vai direttamente al tab Downloads (indice 2)
+         if (this->tabFrame) {
+-            this->tabFrame->focusTab(2); // Assumendo che Downloads sia il 3° tab (indice 2)
++            this->tabFrame->focusTab(0);  // Prisma TV: no Downloads tab
+         }
+     }
+     this->registerAction(
 diff --git a/tsvitch/source/api/video_detail_api.cpp b/tsvitch/source/api/video_detail_api.cpp
 index 421ad56..03b8e8e 100644
 --- a/tsvitch/source/api/video_detail_api.cpp
@@ -962,6 +976,30 @@ index 421ad56..03b8e8e 100644
      auto timeoutMs = ProgramConfig::instance().getIntOption(SettingItem::M3U8_TIMEOUT);
      
      // Timeout più intelligente basato sulla dimensione prevista
+diff --git a/tsvitch/source/core/ChannelManager.cpp b/tsvitch/source/core/ChannelManager.cpp
+index 9e0f11c..1d52dd6 100644
+--- a/tsvitch/source/core/ChannelManager.cpp
++++ b/tsvitch/source/core/ChannelManager.cpp
+@@ -1,3 +1,5 @@
++#include "utils/pluto.hpp"
++#include "utils/config_helper.hpp"
+ #include "core/ChannelManager.hpp"
+ #include "utils/config_helper.hpp"
+ #include <fstream>
+@@ -148,6 +150,13 @@ tsvitch::LiveM3u8ListResult ChannelManager::loadIfValid(int maxAgeMinutes) const
+         }
+         
+         brls::Logger::debug("ChannelManager: Loaded {} channels from cache", result.size());
++        // Prisma TV: a list saved from another source (e.g. an old shared Pluto
++        // playlist) is not used once Pluto is loaded directly.
++        if (tsvitch::pluto::isSource(ProgramConfig::instance().getM3U8Url()) &&
++            (result.empty() || !tsvitch::pluto::isChannel(result.front().url))) {
++            brls::Logger::info("ChannelManager: cached list is from another source, reloading");
++            return {};
++        }
+         return result;
+     }
+     
 diff --git a/tsvitch/source/fragment/home_live.cpp b/tsvitch/source/fragment/home_live.cpp
 index 31d8882..dfad7b3 100644
 --- a/tsvitch/source/fragment/home_live.cpp
@@ -1005,10 +1043,48 @@ index 31d8882..dfad7b3 100644
          auto grouping_start = std::chrono::high_resolution_clock::now();
          
 diff --git a/tsvitch/source/main.cpp b/tsvitch/source/main.cpp
-index 70be9c1..402533d 100644
+index 70be9c1..77c36ee 100644
 --- a/tsvitch/source/main.cpp
 +++ b/tsvitch/source/main.cpp
-@@ -82,42 +82,13 @@ int main(int argc, char* argv[]) {
+@@ -16,6 +16,10 @@
+ #include "core/FavoriteManager.hpp"
+ #include "core/DownloadProgressManager.hpp"
+ 
++#include <sys/stat.h>
++#include <exception>
++#include <string>
++
+ #ifdef IOS
+ #include <SDL2/SDL_main.h>
+ #endif
+@@ -37,6 +41,26 @@ int main(int argc, char* argv[]) {
+     }
+ 
+ #if __SWITCH__
++    // Prisma TV: always keep the last run's log on the SD.
++    {
++        mkdir("sdmc:/config", 0777);
++        mkdir("sdmc:/config/PrismaTV", 0777);
++        if (std::FILE* lf = std::fopen("sdmc:/config/PrismaTV/log.txt", "w")) {
++            setvbuf(lf, nullptr, _IOLBF, 0);
++            brls::Logger::setLogOutput(lf);
++        }
++        std::set_terminate([]() {
++            std::string why = "unknown";
++            try {
++                if (auto e = std::current_exception()) std::rethrow_exception(e);
++            } catch (const std::exception& ex) {
++                why = ex.what();
++            } catch (...) {
++            }
++            brls::Logger::error("PrismaTV crashed: {}", why);
++            std::abort();
++        });
++    }
+     if (brls::Logger::getLogLevel() >= brls::LogLevel::LOG_DEBUG) {
+         socketInitializeDefault();
+         nxlinkStdio();
+@@ -82,42 +106,13 @@ int main(int argc, char* argv[]) {
          Intent::openHint();
      }
  
@@ -1068,10 +1144,10 @@ index 98e9c40..37f40aa 100644
  #elif defined(__PSV__)
 diff --git a/tsvitch/source/utils/epg.cpp b/tsvitch/source/utils/epg.cpp
 new file mode 100644
-index 0000000..5df3b3a
+index 0000000..f33249b
 --- /dev/null
 +++ b/tsvitch/source/utils/epg.cpp
-@@ -0,0 +1,317 @@
+@@ -0,0 +1,346 @@
 +// Prisma TV: now / next from an XMLTV guide. See epg.hpp.
 +
 +#include "utils/epg.hpp"
@@ -1084,6 +1160,7 @@ index 0000000..5df3b3a
 +#include <cstring>
 +#include <filesystem>
 +#include <thread>
++#include <borealis/core/thread.hpp>
 +#include <algorithm>
 +#include <sys/stat.h>
 +
@@ -1201,6 +1278,11 @@ index 0000000..5df3b3a
 +    }
 +}
 +
++std::string jsonStr(const nlohmann::json& j, const char* key) {
++    auto it = j.find(key);
++    return it != j.end() && it->is_string() ? it->get<std::string>() : "";
++}
++
 +// "2026-12-10T23:57:00.000Z" -> UTC seconds.
 +time_t parseIso(const std::string& s) {
 +    if (s.size() < 19) return 0;
@@ -1218,7 +1300,8 @@ index 0000000..5df3b3a
 +        if (m_plutoBusy) return;
 +        m_plutoBusy = true;
 +    }
-+    std::thread([this, ids = channelIds]() { this->fetchPluto(ids); }).detach();
++    auto ids = channelIds;
++    brls::async([this, ids]() { this->fetchPlutoSafe(ids); });
 +}
 +
 +void Epg::refreshIfStale() {
@@ -1229,7 +1312,21 @@ index 0000000..5df3b3a
 +        m_plutoBusy = true;
 +        ids         = m_plutoIds;
 +    }
-+    std::thread([this, ids]() { this->fetchPluto(ids); }).detach();
++    brls::async([this, ids]() { this->fetchPlutoSafe(ids); });
++}
++
++void Epg::fetchPlutoSafe(std::vector<std::string> ids) {
++    try {
++        fetchPluto(std::move(ids));
++        return;
++    } catch (const std::exception& e) {
++        brls::Logger::error("EPG: Pluto guide failed: {}", e.what());
++    } catch (...) {
++        brls::Logger::error("EPG: Pluto guide failed");
++    }
++    std::lock_guard<std::mutex> lock(m_mutex);
++    m_plutoAt   = time(nullptr) - 80 * 60;
++    m_plutoBusy = false;
 +}
 +
 +void Epg::fetchPluto(std::vector<std::string> ids) {
@@ -1262,14 +1359,16 @@ index 0000000..5df3b3a
 +        auto j = nlohmann::json::parse(r.text, nullptr, false);
 +        if (!j.is_object() || !j.contains("data") || !j["data"].is_array()) continue;
 +        for (auto& ch : j["data"]) {
-+            const std::string id = ch.value("channelId", std::string{});
++            if (!ch.is_object()) continue;
++            const std::string id = jsonStr(ch, "channelId");
 +            if (id.empty() || !ch.contains("timelines") || !ch["timelines"].is_array()) continue;
 +            auto& v = got[id];
 +            for (auto& t : ch["timelines"]) {
++                if (!t.is_object()) continue;
 +                EpgProgram p;
-+                p.start = parseIso(t.value("start", std::string{}));
-+                p.stop  = parseIso(t.value("stop", std::string{}));
-+                p.title = t.value("title", std::string{});
++                p.start = parseIso(jsonStr(t, "start"));
++                p.stop  = parseIso(jsonStr(t, "stop"));
++                p.title = jsonStr(t, "title");
 +                if (p.stop > p.start && !p.title.empty()) {
 +                    v.push_back(std::move(p));
 +                    ++count;
@@ -1298,7 +1397,13 @@ index 0000000..5df3b3a
 +        if (m_started || url.empty()) return;
 +        m_started = true;
 +    }
-+    std::thread([this, url]() { this->load(url); }).detach();
++    brls::async([this, url]() {
++        try {
++            this->load(url);
++        } catch (...) {
++            brls::Logger::error("EPG: load failed");
++        }
++    });
 +}
 +
 +void Epg::load(const std::string& url) {
@@ -1391,10 +1496,10 @@ index 0000000..5df3b3a
 +}  // namespace tsvitch
 diff --git a/tsvitch/source/utils/pluto.cpp b/tsvitch/source/utils/pluto.cpp
 new file mode 100644
-index 0000000..584f55e
+index 0000000..459796f
 --- /dev/null
 +++ b/tsvitch/source/utils/pluto.cpp
-@@ -0,0 +1,195 @@
+@@ -0,0 +1,228 @@
 +// Prisma TV: Pluto TV channel source. See pluto.hpp.
 +
 +#include "utils/pluto.hpp"
@@ -1453,6 +1558,18 @@ index 0000000..584f55e
 +    return buf;
 +}
 +
++// JSON helpers that never throw (Pluto sometimes sends null or other types).
++std::string jstr(const nlohmann::json& j, const char* key) {
++    if (!j.is_object()) return "";
++    auto it = j.find(key);
++    return it != j.end() && it->is_string() ? it->get<std::string>() : "";
++}
++long jnum(const nlohmann::json& j, const char* key, long fallback) {
++    if (!j.is_object()) return fallback;
++    auto it = j.find(key);
++    return it != j.end() && it->is_number() ? it->get<long>() : fallback;
++}
++
 +cpr::Header baseHeaders() {
 +    return cpr::Header{{"accept", "*/*"},
 +                       {"accept-language", "es-MX,es;q=0.9,en;q=0.8"},
@@ -1480,10 +1597,10 @@ index 0000000..584f55e
 +        error = "Respuesta inválida de Pluto TV";
 +        return false;
 +    }
-+    g_token  = j.value("sessionToken", std::string{});
-+    g_params = j.value("stitcherParams", std::string{});
++    g_token  = jstr(j, "sessionToken");
++    g_params = jstr(j, "stitcherParams");
 +    g_at     = time(nullptr);
-+    const long refresh = j.contains("refreshInSec") && j["refreshInSec"].is_number() ? j["refreshInSec"].get<long>() : 0;
++    const long refresh = jnum(j, "refreshInSec", 0);
 +    g_life             = refresh > 120 ? std::min<time_t>(refresh, kMaxSessionAge) : kMaxSessionAge;
 +    if (g_token.empty()) {
 +        error = "Pluto TV no abrió la sesión";
@@ -1496,7 +1613,12 @@ index 0000000..584f55e
 +bool ensureSession(std::string& error) {
 +    std::lock_guard<std::mutex> lock(g_mutex);
 +    if (!g_token.empty() && time(nullptr) - g_at < g_life - 60) return true;
-+    return bootLocked(error);
++    try {
++        return bootLocked(error);
++    } catch (...) {
++        error = "Pluto TV no respondió";
++        return false;
++    }
 +}
 +
 +nlohmann::json getJson(const std::string& url, const std::string& token, long& status) {
@@ -1524,13 +1646,29 @@ index 0000000..584f55e
 +std::string resolve(const std::string& url) {
 +    if (!isChannel(url)) return url;
 +    std::string err;
-+    ensureSession(err);
++    try {
++        ensureSession(err);
++    } catch (...) {
++    }
 +    std::lock_guard<std::mutex> lock(g_mutex);
 +    return "https://ipv4.pluto.tv/api/tn/video/playout/v2/stitch/hls/channel/" + url.substr(strlen(kPrefix)) +
 +           "/master.m3u8?" + g_params + "&jwt=" + g_token + "&masterJWTPassthrough=true&includeExtendedEvents=true";
 +}
 +
++static bool loadChannelsImpl(std::vector<LiveM3u8>& out, std::string& error);
++
 +bool loadChannels(std::vector<LiveM3u8>& out, std::string& error) {
++    try {
++        return loadChannelsImpl(out, error);
++    } catch (const std::exception& e) {
++        error = std::string("Error al cargar Pluto TV: ") + e.what();
++    } catch (...) {
++        error = "Error al cargar Pluto TV";
++    }
++    return false;
++}
++
++static bool loadChannelsImpl(std::vector<LiveM3u8>& out, std::string& error) {
 +    if (!ensureSession(error)) return false;
 +    const std::string token = sessionToken();
 +
@@ -1539,8 +1677,8 @@ index 0000000..584f55e
 +    std::map<std::string, std::string> group;
 +    if (cats.is_object() && cats.contains("data") && cats["data"].is_array()) {
 +        for (auto& c : cats["data"]) {
-+            const std::string name = c.value("name", std::string{});
-+            if (!c.contains("channelIDs") || !c["channelIDs"].is_array()) continue;
++            const std::string name = jstr(c, "name");
++            if (!c.is_object() || !c.contains("channelIDs") || !c["channelIDs"].is_array()) continue;
 +            for (auto& id : c["channelIDs"])
 +                if (id.is_string() && !group.count(id.get<std::string>())) group[id.get<std::string>()] = name;
 +        }
@@ -1557,11 +1695,11 @@ index 0000000..584f55e
 +    };
 +    std::vector<Row> rows;
 +    for (auto& c : list["data"]) {
-+        const std::string id   = c.value("id", std::string{});
-+        const std::string name = c.value("name", std::string{});
++        const std::string id   = jstr(c, "id");
++        const std::string name = jstr(c, "name");
 +        if (id.empty() || name.empty()) continue;
 +        Row row;
-+        row.number = c.contains("number") && c["number"].is_number() ? c["number"].get<long>() : 99999;
++        row.number = jnum(c, "number", 99999);
 +        row.ch.id    = id;
 +        row.ch.title = name;
 +        row.ch.chno  = row.number < 99999 ? std::to_string(row.number) : "";
@@ -1570,8 +1708,8 @@ index 0000000..584f55e
 +        row.ch.groupTitle = g != group.end() ? g->second : "Pluto TV";
 +        if (c.contains("images") && c["images"].is_array())
 +            for (auto& im : c["images"])
-+                if (im.value("type", std::string{}) == "colorLogoPNG") {
-+                    row.ch.logo = im.value("url", std::string{});
++                if (jstr(im, "type") == "colorLogoPNG") {
++                    row.ch.logo = jstr(im, "url");
 +                    break;
 +                }
 +        rows.push_back(std::move(row));

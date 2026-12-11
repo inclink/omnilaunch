@@ -1279,7 +1279,7 @@ void CardsHomeActivity::onUpdate(float dt) {
         const int index = deferred >= 0 ? deferred : m_catalog.indexOf(pageFocus);
         // The card to come back to may arrive with a later batch of page
         // files (OmniLaunch-Mod): keep waiting for it for a few seconds.
-        if (deferred >= 0 || m_time > 8.f)
+        if (deferred >= 0 || (m_time > 8.f && !m_catalog.loading()) || m_time > 25.f)
             m_deferredPageFocus = 0;
         m_selected = std::clamp(index, 0, std::max(0, m_catalog.count() - 1));
         m_scroll = static_cast<float>(m_selected);
@@ -1303,7 +1303,14 @@ void CardsHomeActivity::onUpdate(float dt) {
         loadDefaultBackground();
     }
     pollReceive();
-    if (!m_returnFileCleared && m_time > 3.f) {
+#ifdef SWITCHU_MENU
+    // A game still open behind HOME keeps where it was started from: every
+    // HOME press comes back there (the Game library, for one opened there).
+    const bool appOpen = runningCardId() != 0;
+#else
+    const bool appOpen = false;
+#endif
+    if (!m_returnFileCleared && m_time > 3.f && !appOpen) {
         // This menu really ran (one closed before it was ready keeps it for
         // the next one): where the last launch started is used up now.
         m_returnFileCleared = true;
@@ -1433,7 +1440,15 @@ void CardsHomeActivity::onUpdate(float dt) {
         {
             const bool pickerActive = m_picker && m_picker->isActive();
             if (m_pickerWasActive && !pickerActive) {
-                if (app().input().isDown(nxui::Button::B) && m_cardOptReturn.valid) {
+                const bool back = app().input().isDown(nxui::Button::B);
+                const std::uint64_t fromSheet = m_pickerFromArtSheet;
+                m_pickerFromArtSheet = 0;
+                if (back && fromSheet != 0) {
+                    // One step back: the Images sheet it was chosen from.
+                    m_overlayLatch = false;
+                    openArtSheet(fromSheet);
+                    m_waitRelease = true;
+                } else if (back && m_cardOptReturn.valid) {
                     m_overlayLatch = false;
                     reopenCardOptions();
                     m_waitRelease = true;
@@ -1535,8 +1550,8 @@ void CardsHomeActivity::onUpdate(float dt) {
                 // A sheet opened from the + menu: B goes back to that menu.
                 if (back && !m_sheet.isOpen() && m_cardOptReturn.valid)
                     reopenCardOptions();
-                else if (!m_sheet.isOpen())
-                    m_cardOptReturn.valid = false;
+                else if (!m_sheet.isOpen() && !(m_picker && m_picker->isActive()))
+                    m_cardOptReturn.valid = false; // left for good (not to a picker)
             } else if (m_musicSheet.isOpen()) {
                 m_musicSheet.handleInput(app().input(), m_core.audioServices(), m_core.config());
             } else if (m_newsSheet.isOpen()) {
@@ -1582,6 +1597,13 @@ void CardsHomeActivity::onUpdate(float dt) {
                 if (m_leaveTitleId != 0) {
                     auto& config = m_core.config();
                     config.noteOpened(m_leaveTitleId, config.nextLastOpenedAt());
+                    // The one just opened leads its page even when cards were
+                    // moved there by hand (the others shift along).
+                    auto& own = config.cards.gamesOrder;
+                    if (!own.empty()) {
+                        own.erase(std::remove(own.begin(), own.end(), m_leaveTitleId), own.end());
+                        own.insert(own.begin(), m_leaveTitleId);
+                    }
                     saveConfigNow("last used homebrew");
                 }
                 const std::string romPath = m_leaveRomPath;

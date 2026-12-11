@@ -760,57 +760,66 @@ static void restoreNormalPerformance(const char* source) {
 
     u32 before = 0;
     const Result beforeRc = readPerformanceConfiguration(apmSys.value, before);
-    if (R_SUCCEEDED(beforeRc) && !isBoostPerformanceConfiguration(before)) {
-        return;
+    if (R_FAILED(beforeRc) || isBoostPerformanceConfiguration(before)) {
+        // apm:sys SetCpuBoostMode (cmd 6)
+        const u32 mode = ApmCpuBoostMode_Normal;
+        const Result setRc = serviceDispatchIn(&apmSys.value, 6, mode);
+        // No RequestPerformanceMode (cmd 0) here. The performance mode belongs
+        // to the dock state; forcing Normal left a docked console on the
+        // handheld configuration until the next undock.
+        // apm:sys LoadAndApplySettings (cmd 5)
+        const Result loadRc = serviceDispatch(&apmSys.value, 5);
+        u32 after = 0;
+        const Result afterRc = readPerformanceConfiguration(apmSys.value, after);
+        switchu::FileLog::log(
+            "[perf-config] %s boost reset before=0x%08X(boost=%d rc=0x%X) set=0x%X load=0x%X after=0x%08X(boost=%d rc=0x%X)",
+            source, before, isBoostPerformanceConfiguration(before) ? 1 : 0, beforeRc,
+            setRc, loadRc, after, isBoostPerformanceConfiguration(after) ? 1 : 0, afterRc);
+        if (R_SUCCEEDED(afterRc))
+            before = after;
     }
-    // apm:sys SetCpuBoostMode (cmd 6)
-    const u32 mode = ApmCpuBoostMode_Normal;
-    const Result setRc = serviceDispatchIn(&apmSys.value, 6, mode);
-    // No RequestPerformanceMode (cmd 0) here. The performance mode belongs to
-    // the dock state: Normal in handheld, Boost on the dock, and the system
-    // only requests it again when the console is docked or undocked. Forcing
-    // Normal on every app exit and menu ready left a docked console on the
-    // handheld configuration (GPU 307.2 MHz instead of 768) until the next
-    // undock, games included.
-    // apm:sys LoadAndApplySettings (cmd 5)
-    const Result loadRc = serviceDispatch(&apmSys.value, 5);
-    u32 after = 0;
-    const Result afterRc = readPerformanceConfiguration(apmSys.value, after);
 
-    switchu::FileLog::log(
-        "[perf-config] %s boost reset before=0x%08X(boost=%d rc=0x%X) set=0x%X load=0x%X after=0x%08X(boost=%d rc=0x%X)",
-        source, before, isBoostPerformanceConfiguration(before) ? 1 : 0, beforeRc,
-        setRc, loadRc, after, isBoostPerformanceConfiguration(after) ? 1 : 0, afterRc);
-
-    // Query and restore actual hardware clocks via clkrst (Horizon 8.0.0+)
+    // OmniLaunch-Mod: a homebrew that sets the clocks itself (an emulator's
+    // overclock or underclock, through pcv/clkrst) leaves them there when it
+    // ends: apm never hears of it, so its configuration still reads normal
+    // while the GPU sits at 76.8 MHz and the menu drops frames. Put CPU, GPU
+    // and memory back to what the current apm configuration asks for.
+    struct Rates { u32 config, cpu, gpu, mem; };
+    static const Rates kTable[] = {
+        {0x00010000, 1020000000, 384000000, 1600000000}, {0x00010001, 1020000000, 768000000, 1600000000},
+        {0x00010002, 1224000000, 691200000, 1600000000}, {0x00020000, 1020000000, 230400000, 1600000000},
+        {0x00020001, 1020000000, 307200000, 1600000000}, {0x00020002, 1224000000, 230400000, 1600000000},
+        {0x00020003, 1020000000, 307200000, 1331200000}, {0x00020004, 1020000000, 384000000, 1331200000},
+        {0x00020005, 1020000000, 307200000, 1065600000}, {0x00020006, 1020000000, 384000000, 1065600000},
+        {0x92220007, 1020000000, 460800000, 1600000000}, {0x92220008, 1020000000, 460800000, 1331200000},
+    };
+    const bool docked = appletGetOperationMode() == AppletOperationMode_Console;
+    Rates want{0, 1020000000, docked ? 768000000u : 307200000u, docked ? 1600000000u : 1331200000u};
+    for (const auto& r : kTable)
+        if (r.config == before) {
+            want = r;
+            break;
+        }
     if (R_SUCCEEDED(clkrstInitialize())) {
-        ClkrstSession gpuSession{};
-        if (R_SUCCEEDED(clkrstOpenSession(&gpuSession, PcvModuleId_GPU, 3))) {
-            u32 gpuHz = 0;
-            clkrstGetClockRate(&gpuSession, &gpuHz);
-            switchu::FileLog::log("[perf-clkrst] %s GPU clock: %u MHz", source, gpuHz / 1000000u);
-            if (gpuHz < 307200000u) {
-                Result setGpuRc = clkrstSetClockRate(&gpuSession, 307200000u);
-                clkrstGetClockRate(&gpuSession, &gpuHz);
-                switchu::FileLog::log("[perf-clkrst] %s GPU clock restored to %u MHz (rc=0x%X)",
-                                      source, gpuHz / 1000000u, setGpuRc);
+        auto fix = [&](PcvModuleId module, u32 hz, const char* name) {
+            ClkrstSession session{};
+            if (R_FAILED(clkrstOpenSession(&session, module, 3)))
+                return;
+            u32 cur = 0;
+            clkrstGetClockRate(&session, &cur);
+            // Within 1 MHz is the same step.
+            if (cur + 1000000u < hz || cur > hz + 1000000u) {
+                const Result rc = clkrstSetClockRate(&session, hz);
+                u32 now = 0;
+                clkrstGetClockRate(&session, &now);
+                switchu::FileLog::log("[perf-clkrst] %s %s %u -> %u MHz (want %u, config 0x%08X rc=0x%X)", source, name,
+                                      cur / 1000000u, now / 1000000u, hz / 1000000u, before, rc);
             }
-            clkrstCloseSession(&gpuSession);
-        }
-
-        ClkrstSession emcSession{};
-        if (R_SUCCEEDED(clkrstOpenSession(&emcSession, PcvModuleId_EMC, 3))) {
-            u32 emcHz = 0;
-            clkrstGetClockRate(&emcSession, &emcHz);
-            switchu::FileLog::log("[perf-clkrst] %s EMC clock: %u MHz", source, emcHz / 1000000u);
-            if (emcHz < 1331200000u) {
-                Result setEmcRc = clkrstSetClockRate(&emcSession, 1331200000u);
-                clkrstGetClockRate(&emcSession, &emcHz);
-                switchu::FileLog::log("[perf-clkrst] %s EMC clock restored to %u MHz (rc=0x%X)",
-                                      source, emcHz / 1000000u, setEmcRc);
-            }
-            clkrstCloseSession(&emcSession);
-        }
+            clkrstCloseSession(&session);
+        };
+        fix(PcvModuleId_CpuBus, want.cpu, "CPU");
+        fix(PcvModuleId_GPU, want.gpu, "GPU");
+        fix(PcvModuleId_EMC, want.mem, "MEM");
         clkrstExit();
     }
 }

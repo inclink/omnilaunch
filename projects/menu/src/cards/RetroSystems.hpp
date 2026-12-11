@@ -47,6 +47,8 @@ std::string pageName(int page);
 /// Pages that have something to show (ROMs or ports); the others stay hidden.
 void setAvailable(const std::vector<int>& pages);
 bool available(int page);
+/// Retro pages that hold titles moved there by hand (shown even with no ROMs).
+void setMovedPages(const std::vector<int>& pages);
 /// Remembers / looks up the ROM behind a card id (art lookups on the pool).
 void rememberRom(std::uint64_t id, const std::string& path);
 std::string romPathOf(std::uint64_t id);

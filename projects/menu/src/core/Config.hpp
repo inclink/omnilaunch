@@ -11,6 +11,7 @@
 #include <vector>
 #include <map>
 #include <cstdio>
+#include <cstdlib>
 #include <cmath>
 #include <string>
 
@@ -199,6 +200,27 @@ struct AppConfig {
             for (int h : hiddenPages)
                 if (h == page) return true;
             return false;
+        }
+        // OmniLaunch-Mod: titles moved by hand to another tab (+ > Move to
+        // tab): "<id hex>,<page>". A port installed as a Switch title can
+        // live on its console's tab, for example.
+        std::vector<std::string> pageMoves;
+        int movedPage(std::uint64_t id) const {
+            char key[24];
+            std::snprintf(key, sizeof(key), "%016llx,", static_cast<unsigned long long>(id));
+            for (const auto& m : pageMoves)
+                if (m.rfind(key, 0) == 0)
+                    return std::atoi(m.c_str() + 17);
+            return -1;
+        }
+        void setMovedPage(std::uint64_t id, int page) {
+            char key[24];
+            std::snprintf(key, sizeof(key), "%016llx,", static_cast<unsigned long long>(id));
+            pageMoves.erase(std::remove_if(pageMoves.begin(), pageMoves.end(),
+                                           [&](const std::string& m) { return m.rfind(key, 0) == 0; }),
+                            pageMoves.end());
+            if (page >= 0)
+                pageMoves.push_back(std::string(key) + std::to_string(page));
         }
         bool isMedia(std::uint64_t titleId) const {
             for (auto id : mediaTitles)

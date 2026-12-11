@@ -201,6 +201,49 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             }
     };
     m_page = page;
+    {
+        std::vector<int> moved;
+        for (const auto& m : config.cards.pageMoves)
+            if (m.size() > 17) {
+                const int p = std::atoi(m.c_str() + 17);
+                if (retro::isRetroPage(p)) moved.push_back(p);
+            }
+        retro::setMovedPages(moved);
+    }
+    // A homebrew (.nro) card (OmniLaunch-Mod: shared by every page it can be on).
+    auto homebrewCard = [&](const HomebrewApp& hb) {
+        CardEntry c;
+        c.isHomebrew = true;
+        c.homebrewPath = hb.path;
+        c.author = hb.author;
+        c.version = hb.version;
+        c.app.title = hb.name.empty() ? std::filesystem::path(c.homebrewPath).stem().string() : hb.name;
+        c.app.englishTitle = c.app.title;
+        c.app.titleId = pg::homebrewId(c.homebrewPath);
+        c.app.title = config.customTitle(c.app.titleId, c.app.title);
+        c.app.kind = GridEntryKind::Application;
+        c.app.userRequired = false;
+        adopt(c);
+        m_entries.push_back(std::move(c));
+    };
+    // Titles moved here by hand (+ > Move to tab).
+    auto addMovedHere = [&](int here) {
+        for (const auto& a : m_all) {
+            if (config.cards.movedPage(a.titleId) != here)
+                continue;
+            CardEntry c;
+            c.app = a;
+            c.app.title = config.customTitle(a.titleId, a.title);
+            adopt(c);
+            m_entries.push_back(std::move(c));
+        }
+#ifdef SWITCHU_MENU
+        for (const HomebrewApp& hb : m_files.homebrew)
+            if (config.cards.movedPage(pg::homebrewId(hb.path)) == here)
+                homebrewCard(hb);
+#endif
+    };
+    (void)homebrewCard;
     if (page == pg::Prefs::kNintendo) {
         auto& i18n = nxui::I18n::instance();
         struct Tile { pg::SystemTile id; const char* key; const char* fallback; const char* icon; };
@@ -264,6 +307,7 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
 #ifdef SWITCHU_MENU
         for (const HomebrewApp& hb : m_files.homebrew) {
             if (retro::portPage(hb.path) != page) continue;
+            if (config.cards.movedPage(pg::homebrewId(hb.path)) >= 0) continue; // moved: added below
             CardEntry c;
             c.isHomebrew = true;
             c.homebrewPath = hb.path;
@@ -279,9 +323,12 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             m_entries.push_back(std::move(c));
         }
 #endif
+        addMovedHere(page);
     } else if (page == pg::Prefs::kHomebrew) {
 #ifdef SWITCHU_MENU
         for (const HomebrewApp& hb : m_files.homebrew) {
+            if (const int mp = config.cards.movedPage(pg::homebrewId(hb.path)); mp >= 0 && mp != page)
+                continue;
             CardEntry c;
             c.system = false;
             c.isHomebrew = true;
@@ -302,6 +349,18 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
         // among the games. It still launches as an application.
         for (const auto& a : m_all) {
             if (!pg::isForwarderId(a.titleId) || config.cards.isMedia(a.titleId))
+                continue;
+            if (config.cards.movedPage(a.titleId) >= 0)
+                continue; // moved by hand: on that page
+            CardEntry c;
+            c.app = a;
+            c.app.title = config.customTitle(a.titleId, a.title);
+            adopt(c);
+            m_entries.push_back(std::move(c));
+        }
+        // Installed titles moved here by hand (homebrew .nro ones are above).
+        for (const auto& a : m_all) {
+            if (config.cards.movedPage(a.titleId) != page)
                 continue;
             CardEntry c;
             c.app = a;
@@ -325,16 +384,25 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
     } else {
         const bool media = page == pg::Prefs::kMedia;
         for (const auto& a : m_all) {
+            if (const int mp = config.cards.movedPage(a.titleId); mp >= 0) {
+                if (mp != page) continue; // moved by hand to another page
+            } else {
             if (config.cards.isMedia(a.titleId) != media)
                 continue;
             if (!media && pg::isForwarderId(a.titleId))
                 continue; // forwarders are on the Homebrew page
+            }
             CardEntry c;
             c.app = a;
             c.app.title = config.customTitle(a.titleId, a.title);
             adopt(c);
             m_entries.push_back(std::move(c));
         }
+#ifdef SWITCHU_MENU
+        for (const HomebrewApp& hb : m_files.homebrew)
+            if (config.cards.movedPage(pg::homebrewId(hb.path)) == page)
+                homebrewCard(hb);
+#endif
         if (media) {
             // Media app fetched on first use (as CardsNX): the BrowseNX
             // browser (OmniLaunch-Mod: the TikTok card was removed). The card keeps one stable id before and after

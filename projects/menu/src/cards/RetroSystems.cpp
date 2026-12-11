@@ -157,8 +157,14 @@ std::string pageName(int page) {
 }
 
 void setAvailable(const std::vector<int>& pages) { g_available = pages; }
+namespace {
+std::vector<int> g_moved;
+}
+void setMovedPages(const std::vector<int>& pages) { g_moved = pages; }
+
 bool available(int page) {
-    return std::find(g_available.begin(), g_available.end(), page) != g_available.end();
+    return std::find(g_available.begin(), g_available.end(), page) != g_available.end() ||
+           std::find(g_moved.begin(), g_moved.end(), page) != g_moved.end();
 }
 
 void rememberRom(std::uint64_t id, const std::string& path) {
@@ -217,14 +223,19 @@ std::vector<std::string> thumbnailUrls(const std::string& romPath, const char* t
     for (auto& c : stem)
         if (std::strchr("&*/:`<>?\\|\"", c)) c = '_';
     std::vector<std::string> names = {stem};
-    const std::string nice = niceTitle(stem);
-    if (stem.find('(') == std::string::npos) {
-        for (const char* region : {" (USA)", " (USA, Europe)", " (World)", " (Europe)", " (Japan)"})
-            names.push_back(stem + region);
-    } else if (!nice.empty() && nice != stem) {
-        names.push_back(nice + " (USA)");
-        names.push_back(nice);
-    }
+    // The name without tags ("Super Mario World (USA) (Rev 1)" -> "Super
+    // Mario World"), "_" and "." as spaces, then the usual regions.
+    std::string base = stem;
+    if (const auto cut = base.find_first_of("([") ; cut != std::string::npos)
+        base = base.substr(0, cut);
+    for (auto& c : base)
+        if (c == '_' || c == '.') c = ' ';
+    while (!base.empty() && base.back() == ' ') base.pop_back();
+    auto push = [&names](const std::string& n) {
+        if (!n.empty() && std::find(names.begin(), names.end(), n) == names.end()) names.push_back(n);
+    };
+    for (const char* region : {" (USA)", " (USA, Europe)", " (World)", " (Europe)", " (Japan)", " (USA) (Rev 1)", ""})
+        push(base + region);
     std::vector<std::string> urls;
     for (const auto& f : folders)
         for (const auto& n : names)

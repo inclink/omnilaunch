@@ -237,6 +237,10 @@ bool AppConfig::load() {
         readIds("iconTitles", cards.iconTitles);
         readIds("coverBackgroundTitles", cards.coverBackgroundTitles);
         readIds("plainBackgroundTitles", cards.plainBackgroundTitles);
+        cards.pageMoves.clear();
+        if (c.contains("pageMoves") && c["pageMoves"].is_array())
+            for (const auto& v : c["pageMoves"])
+                if (v.is_string()) cards.pageMoves.push_back(v.get<std::string>());
         cards.artFraming.clear();
         if (c.contains("artFraming") && c["artFraming"].is_array())
             for (const auto& v : c["artFraming"])
@@ -531,6 +535,7 @@ bool AppConfig::save() const {
         c["coverBackgroundTitles"] = ids(cards.coverBackgroundTitles);
         c["plainBackgroundTitles"] = ids(cards.plainBackgroundTitles);
         c["artFraming"] = cards.artFraming;
+        c["pageMoves"] = cards.pageMoves;
         c["logoTitles"] = ids(cards.logoTitles);
         {
             std::vector<std::uint64_t> pins = cards.panelPins;

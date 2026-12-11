@@ -1225,41 +1225,23 @@ void CardsHomeActivity::openCardOptions(bool full) {
     // Move to Media, New pictures, Card image, Background image, Show as
     // card image, Delete. Games: Move, Rename, Move to Games/Homebrew (or
     // Media), New pictures, Card image, Title image, Background, Achievements.
+    // HomeNX order, grouped (OmniLaunch-Mod): organise, then pictures, then
+    // the rest, Delete last.
     add(i18n.tr("cards.opt_move", "Move"), "arrows", [this]() {
         closeCardOptions();
         startMove();
     });
+    if (!card.isRom && !card.needsDownload)
+        add(i18n.tr("cards.opt_move_tab", "Move to tab"), "dots", [this, titleId]() {
+            closeCardOptions();
+            openMoveToTabSheet(titleId);
+        });
     add(i18n.tr("dialog.details_rename", "Rename"), "tag", [this]() {
         closeCardOptions();
         renameSelected();
     });
     if (card.isHomebrew)
         panelPin();
-
-    // Moving between pages: Media holds games and homebrew put there by hand.
-    const bool media = m_page == AppConfig::CardsPrefs::kMedia;
-    auto movePage = [this, titleId](bool toMedia) {
-        closeCardOptions();
-        auto& config = m_core.config();
-        if (!pages::setMedia(config.cards, titleId, toMedia))
-            return;
-        if (toMedia && config.cards.pageHidden(AppConfig::CardsPrefs::kMedia))
-            pages::togglePage(config.cards, AppConfig::CardsPrefs::kMedia);
-        saveConfig("cards media");
-        m_catalog.rebuild(config);
-        m_selected = std::clamp(m_selected, 0, std::max(0, m_catalog.count() - 1));
-        m_scroll = static_cast<float>(m_selected);
-        auto& t = nxui::I18n::instance();
-        showToast(toMedia ? t.tr("cards.moved_media", "Moved to Media")
-                          : t.tr("cards.moved_back", "Moved back to its page"));
-    };
-    if (media) {
-        add(card.isHomebrew ? i18n.tr("cards.opt_to_homebrew", "Move to Homebrew")
-                            : i18n.tr("cards.opt_to_games", "Move to Games"),
-            card.isHomebrew ? "dots" : "play", [movePage]() { movePage(false); });
-    } else {
-        add(i18n.tr("cards.opt_to_media", "Move to Media"), "music", [movePage]() { movePage(true); });
-    }
 
     add(i18n.tr("cards.opt_new_pictures", "Download new pictures"), "restart", [this, titleId, title]() {
         closeCardOptions();
@@ -1301,26 +1283,6 @@ void CardsHomeActivity::openCardOptions(bool full) {
         closeCardOptions();
         startFraming(titleId);
     });
-    if (card.isHomebrew && m_core.config().closeHomebrewOnHome && !path.empty()) {
-        // OmniLaunch-Mod: this homebrew stays open behind HOME (a player, a
-        // download...) or closes like the rest.
-        const bool keep = m_core.config().keepHomebrewOpen(path);
-        add(i18n.tr("cards.hb_keep_open", "On HOME") + ": " +
-                (keep ? i18n.tr("cards.hb_keep", "keep open") : i18n.tr("cards.hb_close", "close")),
-            "home", [this, path, keep]() {
-                auto& rules = m_core.config().homebrewOpenRules;
-                rules.erase(std::remove_if(rules.begin(), rules.end(),
-                                           [&path](const std::string& r) { return r.size() > 1 && r.substr(1) == path; }),
-                            rules.end());
-                rules.push_back((keep ? "-" : "+") + path);
-                m_audio.playSfx(keep ? Sfx::ToggleOff : Sfx::ThemeToggle);
-                saveConfig("homebrew open rule");
-                closeCardOptions();
-                showToast(nxui::I18n::instance().tr(keep ? "cards.hb_will_close" : "cards.hb_will_stay",
-                                                    keep ? "It will close when you go back to HOME"
-                                                         : "It will stay open when you go back to HOME"));
-            });
-    }
     if (card.isHomebrew) {
         // HomeNX "Show as card image": the homebrew icon fills the card
         // instead of a cover (toggle of the per-title icon choice).
@@ -1345,6 +1307,27 @@ void CardsHomeActivity::openCardOptions(bool full) {
         });
     }
 
+    if (card.isHomebrew && m_core.config().closeHomebrewOnHome && !path.empty()) {
+        // OmniLaunch-Mod: this homebrew stays open behind HOME (a player, a
+        // download...) or closes like the rest.
+        const bool keep = m_core.config().keepHomebrewOpen(path);
+        add(i18n.tr("cards.hb_keep_open", "On HOME") + ": " +
+                (keep ? i18n.tr("cards.hb_keep", "keep open") : i18n.tr("cards.hb_close", "close")),
+            "home", [this, path, keep]() {
+                auto& rules = m_core.config().homebrewOpenRules;
+                rules.erase(std::remove_if(rules.begin(), rules.end(),
+                                           [&path](const std::string& r) { return r.size() > 1 && r.substr(1) == path; }),
+                            rules.end());
+                rules.push_back((keep ? "-" : "+") + path);
+                m_audio.playSfx(keep ? Sfx::ToggleOff : Sfx::ThemeToggle);
+                saveConfig("homebrew open rule");
+                closeCardOptions();
+                showToast(nxui::I18n::instance().tr(keep ? "cards.hb_will_close" : "cards.hb_will_stay",
+                                                    keep ? "It will close when you go back to HOME"
+                                                         : "It will stay open when you go back to HOME"));
+            });
+    }
+
     // Delete
 #ifdef SWITCHU_MENU
     if (card.isHomebrew) {
@@ -1356,7 +1339,7 @@ void CardsHomeActivity::openCardOptions(bool full) {
                 m_audio.playSfx(Sfx::ModalShow);
                 m_userSelect->show(
                     t.tr("cards.hb_delete_title", "Delete homebrew?"),
-                    title + "\n" + path,
+                    title + "\n\n" + t.tr("cards.hb_delete_body", "It will be deleted from the SD card."),
                     {{t.tr("button.cancel", "Cancel"), []() {}, true},
                      {t.tr("cards.hb_delete_confirm", "Delete"), [this, path, title, titleId]() {
                           if (m_hbFuture.valid() &&
@@ -1403,7 +1386,9 @@ void CardsHomeActivity::openCardOptions(bool full) {
                 focusManager().setFocus(m_userSelect.get());
             }, true);
         }
-    } else if (!card.app.isGameCard()) {
+    } else {
+        // Game cards too (OmniLaunch-Mod): removes its icon, updates and DLC
+        // from the console; the cartridge itself is not touched.
         if (!suspended) {
             add(i18n.tr("game.delete_software", "Delete"), "trash", [this, titleId]() {
                 closeCardOptions();
@@ -1798,36 +1783,27 @@ void CardsHomeActivity::confirmDeleteSoftware() {
     if (!m_userSelect || index < 0 || deleteRunning())
         return;
     const AppEntry& app = m_catalog.at(index).app;
-    if (app.isGameCard() || m_core.launcher().isAppSuspended(titleId) ||
-        switchu::titles::isProtectedTitleId(titleId))
+    if (m_core.launcher().isAppSuspended(titleId) || switchu::titles::isProtectedTitleId(titleId))
         return;
     auto& i18n = nxui::I18n::instance();
     const std::string title = app.title;
+    // Plain words (OmniLaunch-Mod): what goes, and that the saves stay.
     std::string body = title + "\n\n" +
-        i18n.tr("dialog.delete_software_body",
-                "This removes the software from the console. It cannot be undone "
-                "here -- the software has to be downloaded or installed again.");
-    const auto footprint = switchu::titles::sdFootprint(titleId, title);
-    if (!footprint.empty()) {
-        body += "\n\n";
-        body += i18n.tr("dialog.delete_software_files", "These folders on the SD card will be removed too:");
-        for (const std::string& path : footprint)
-            body += "\n" + path;
-    }
+        (app.isGameCard()
+             ? i18n.tr("dialog.delete_card_body",
+                       "It will be removed from the console. The cartridge is not changed and your saves are kept.")
+             : i18n.tr("dialog.delete_game_body", "The game will be deleted from the console. Your saves are kept."));
+    if (!switchu::titles::sdFootprint(titleId, title).empty())
+        body += "\n" + i18n.tr("dialog.delete_game_mods", "Its mods on the SD card are deleted too.");
     m_audio.playSfx(Sfx::ModalShow);
     // Cancel is the default button: an accidental A does not delete.
     std::vector<OverlayDialog::ButtonDef> deleteOptions;
     deleteOptions.push_back({i18n.tr("button.cancel", "Cancel"), []() {}, true});
-    if (!footprint.empty()) {
-        deleteOptions.push_back({i18n.tr("dialog.mods_remove", "Remove"), [this, titleId, title]() {
-             startDeleteSoftware(titleId, title, false);
-         }, true});
-    }
     deleteOptions.push_back({i18n.tr("button.delete", "Delete"), [this, titleId, title]() {
          startDeleteSoftware(titleId, title, true);
      }, true});
     m_userSelect->show(
-        i18n.tr("dialog.delete_software", "Delete software?"), body,
+        i18n.tr("dialog.delete_game", "Delete game?"), body,
         std::move(deleteOptions),
         0, {});
     focusManager().setFocus(m_userSelect.get());
@@ -3455,6 +3431,67 @@ void CardsHomeActivity::activatePanelShortcut() {
     activatePanelPin(0);
 }
 
+// "Move to tab" (OmniLaunch-Mod): any card to any tab, e.g. an N64 port
+// installed as a Switch title onto the N64 tab.
+void CardsHomeActivity::openMoveToTabSheet(std::uint64_t titleId) {
+    using Row = CardsSheet::Row;
+    auto& tr = nxui::I18n::instance();
+    const int idx = m_catalog.indexOf(titleId);
+    if (idx < 0)
+        return;
+    const CardEntry& card = m_catalog.at(idx);
+    const bool nro = card.isHomebrew && !card.homebrewPath.empty() && pages::isHomebrewId(titleId);
+    const int port = nro ? retro::portPage(card.homebrewPath) : -1;
+    const int natural = nro ? (port >= 0 ? port : AppConfig::CardsPrefs::kHomebrew)
+                            : pages::isForwarderId(titleId) ? AppConfig::CardsPrefs::kHomebrew
+                                                            : AppConfig::CardsPrefs::kGames;
+    auto current = [this, titleId, natural, nro]() {
+        const auto& c = m_core.config().cards;
+        const int mp = c.movedPage(titleId);
+        if (mp >= 0) return mp;
+        if (!nro && c.isMedia(titleId)) return static_cast<int>(AppConfig::CardsPrefs::kMedia);
+        return natural;
+    };
+    std::vector<int> targets = {AppConfig::CardsPrefs::kGames, AppConfig::CardsPrefs::kHomebrew,
+                                AppConfig::CardsPrefs::kMedia};
+    for (int p = 10; p <= 19; ++p)
+        if (retro::byPage(p))
+            targets.push_back(p);
+    std::vector<Row> rows;
+    int focusRow = 0;
+    for (int target : targets) {
+        Row r;
+        r.label = retro::pageName(target);
+        if (target == current())
+            focusRow = static_cast<int>(rows.size());
+        r.value = [current, target]() {
+            return target == current() ? nxui::I18n::instance().tr("cards.tab_current", "Current") : std::string();
+        };
+        r.onA = [this, titleId, target, natural, nro]() {
+            auto& config = m_core.config();
+            config.cards.setMovedPage(titleId, -1);
+            if (!nro)
+                pages::setMedia(config.cards, titleId, false);
+            if (target == AppConfig::CardsPrefs::kMedia && !nro)
+                pages::setMedia(config.cards, titleId, true);
+            else if (target != natural)
+                config.cards.setMovedPage(titleId, target);
+            if (config.cards.pageHidden(target))
+                pages::togglePage(config.cards, target);
+            config.cards.normalize();
+            saveConfig("cards move to tab");
+            m_cardOptReturn.valid = false;
+            m_sheet.close();
+            m_catalog.rebuild(config);
+            m_selected = std::clamp(m_selected, 0, std::max(0, m_catalog.count() - 1));
+            m_scroll = static_cast<float>(m_selected);
+            showToast(nxui::I18n::instance().tr("cards.moved_to", "Moved to") + " " + retro::pageName(target));
+        };
+        rows.push_back(std::move(r));
+    }
+    m_sheet.open(tr.tr("cards.opt_move_tab", "Move to tab"), {{std::string(), std::move(rows)}}, 0, focusRow);
+}
+
 void CardsHomeActivity::openArtSheet(std::uint64_t titleId) {
     using Row = CardsSheet::Row;
     auto& tr = nxui::I18n::instance();
@@ -3520,6 +3557,7 @@ void CardsHomeActivity::openArtSheet(std::uint64_t titleId) {
     pickCover.label = tr.tr("cards.art_pick_cover", "Choose card cover");
     pickCover.onA = [this, titleId, titleName]() {
         m_sheet.close();
+        m_pickerFromArtSheet = titleId; // B in the picker comes back to this sheet
         openTitlePicker(titleId, titleName, SteamGridDbManager::ArtworkKind::Cover);
     };
 
@@ -3527,6 +3565,7 @@ void CardsHomeActivity::openArtSheet(std::uint64_t titleId) {
     pickHero.label = tr.tr("cards.art_pick_hero", "Choose background image");
     pickHero.onA = [this, titleId, titleName]() {
         m_sheet.close();
+        m_pickerFromArtSheet = titleId; // B in the picker comes back to this sheet
         openTitlePicker(titleId, titleName, SteamGridDbManager::ArtworkKind::Hero);
     };
 
@@ -3534,6 +3573,7 @@ void CardsHomeActivity::openArtSheet(std::uint64_t titleId) {
     pickLogo.label = tr.tr("cards.art_pick_logo", "Choose title logo");
     pickLogo.onA = [this, titleId, titleName]() {
         m_sheet.close();
+        m_pickerFromArtSheet = titleId; // B in the picker comes back to this sheet
         openTitlePicker(titleId, titleName, SteamGridDbManager::ArtworkKind::Logo);
     };
 

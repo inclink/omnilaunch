@@ -710,7 +710,7 @@
     "version_unknown": "Desconocida",
     "publisher_unknown": "Editor desconocido",
     "title_id": "ID del título",
-    "delete_software": "Eliminar software",
+    "delete_software": "Borrar",
     "delete_software_desc": "Elimina el software de la consola. Los datos de guardado no se eliminan.",
     "delete_gamecard_unavailable": "El software de tarjeta de juego no se puede eliminar de la consola.",
     "delete_confirmation": "El software se eliminará. Los datos de guardado se conservarán.",
@@ -1427,7 +1427,11 @@
     "delete_software_files": "Estas carpetas de la tarjeta SD también se eliminarán:",
     "non_game_options_body_folder": "Los homebrews y ports no tienen detalles, ilustraciones ni mods que gestionar. Se pueden archivar en una carpeta o eliminar.",
     "details_rename": "Renombrar",
-    "details_rename_guide": "Escribe un nombre. Déjalo vacío para usar el original."
+    "details_rename_guide": "Escribe un nombre. Déjalo vacío para usar el original.",
+    "delete_game": "¿Borrar juego?",
+    "delete_game_body": "Se borrará el juego de la consola. Tus partidas guardadas no se borran.",
+    "delete_card_body": "Se quitará de la consola. El cartucho no cambia y tus partidas guardadas no se borran.",
+    "delete_game_mods": "También se borran sus mods de la micro SD."
   },
   "platform_picker": {
     "title": "Plataforma original",
@@ -1650,7 +1654,7 @@
     "music_next": "Siguiente",
     "music_stop": "Detener",
     "music_volume": "Volumen",
-    "sgdb_searching": "Buscando en SteamGridDB...",
+    "sgdb_searching": "Buscando imágenes...",
     "sgdb_choices": "{n} opciones para {name}",
     "sgdb_search": "Búsqueda:",
     "sgdb_change_name": "[X] Cambiar nombre",
@@ -2185,7 +2189,12 @@
     "sys_nds": "Nintendo DS",
     "page_empty": "(sin juegos todavía)",
     "retro_no_core_title": "Falta el emulador",
-    "retro_no_core_body": "Este sistema se abre con RetroArch. Copia RetroArch para Switch a la SD (sus núcleos van en /retroarch/cores/). Aquí se necesita:"
+    "retro_no_core_body": "Este sistema se abre con RetroArch. Copia RetroArch para Switch a la SD (sus núcleos van en /retroarch/cores/). Aquí se necesita:",
+    "opt_move_tab": "Mover a pestaña",
+    "moved_to": "Movido a",
+    "tab_current": "Actual",
+    "rom_art_none": "No se encontraron imágenes. Nombra la ROM como en No-Intro, por ejemplo \"Super Mario World (USA)\".",
+    "hb_delete_body": "Se borrará de la micro SD."
   },
   "news": {
     "empty_title": "Sin noticias",

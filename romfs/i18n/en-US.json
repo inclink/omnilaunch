@@ -1452,7 +1452,11 @@
     "delete_software_files": "These folders on the SD card will be removed too:",
     "non_game_options_body_folder": "Homebrew and ports have no game details, artwork or mods to manage. They can be filed into a folder or removed.",
     "details_rename": "Rename",
-    "details_rename_guide": "Enter a name. Leave it empty to use the original."
+    "details_rename_guide": "Enter a name. Leave it empty to use the original.",
+    "delete_game": "Delete game?",
+    "delete_game_body": "The game will be deleted from the console. Your saves are kept.",
+    "delete_card_body": "It will be removed from the console. The cartridge is not changed and your saves are kept.",
+    "delete_game_mods": "Its mods on the SD card are deleted too."
   },
   "platform_picker": {
     "title": "Original Platform",
@@ -1674,7 +1678,7 @@
     "music_next": "Next",
     "music_stop": "Stop",
     "music_volume": "Volume",
-    "sgdb_searching": "Searching SteamGridDB...",
+    "sgdb_searching": "Searching for pictures...",
     "sgdb_choices": "{n} choices for {name}",
     "sgdb_search": "Search:",
     "sgdb_change_name": "[X] Change name",
@@ -2210,7 +2214,12 @@
     "sys_nds": "Nintendo DS",
     "page_empty": "(no games yet)",
     "retro_no_core_title": "Missing emulator",
-    "retro_no_core_body": "This system opens with RetroArch. Copy RetroArch for Switch to the SD card (its cores go in /retroarch/cores/). Needed here:"
+    "retro_no_core_body": "This system opens with RetroArch. Copy RetroArch for Switch to the SD card (its cores go in /retroarch/cores/). Needed here:",
+    "opt_move_tab": "Move to tab",
+    "moved_to": "Moved to",
+    "tab_current": "Current",
+    "rom_art_none": "No pictures found. Name the ROM as in No-Intro, e.g. \"Super Mario World (USA)\".",
+    "hb_delete_body": "It will be deleted from the SD card."
   },
   "news": {
     "empty_title": "No news",

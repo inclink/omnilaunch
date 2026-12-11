@@ -1,4 +1,5 @@
 #include <nxui/core/ImageDecode.hpp>
+#include <nxui/core/I18n.hpp>
 #include <nxui/third_party/stb/stb_image.h>
 #include "cards/CardsArtSources.hpp"
 
@@ -335,11 +336,27 @@ SteamGridDbManager::BrowseResult CardsArtSources::browseAll(
     SteamGridDbManager::ArtworkKind kind,
     const std::string& fallbackTitle) {
     const std::string effFallback = !query.empty() ? query : fallbackTitle;
-    auto res = SteamGridDbManager::browse(apiKey, titleId, title, effFallback, kind);
+    if (!retro::isRomId(titleId))
+        return SteamGridDbManager::browse(apiKey, titleId, title, effFallback, kind);
 
-    // A ROM: pictures from the libretro thumbnail library first (no key
-    // needed; SteamGridDB only answers with your own API key). OmniLaunch-Mod.
-    if (retro::isRomId(titleId)) {
+    // A ROM (OmniLaunch-Mod): pictures from the libretro thumbnail library
+    // (the one RetroArch uses, no key needed) and, only with your own key,
+    // SteamGridDB after them. A SteamGridDB failure no longer hides them.
+    SteamGridDbManager::BrowseResult res;
+    res.titleId = titleId;
+    res.title = title;
+    res.gameName = title;
+    res.query = effFallback.empty() ? title : effFallback;
+    res.kind = kind;
+    if (!apiKey.empty()) {
+        try {
+            res = SteamGridDbManager::browse(apiKey, titleId, title, effFallback, kind);
+        } catch (const std::exception& e) {
+            DebugLog::log("[art] ROM %016llX: SteamGridDB: %s", static_cast<unsigned long long>(titleId), e.what());
+        } catch (...) {
+        }
+    }
+    {
         const std::string rom = retro::romPathOf(titleId);
         std::vector<std::string> urls;
         auto add = [&](const char* type, std::size_t max) {
@@ -371,10 +388,17 @@ SteamGridDbManager::BrowseResult CardsArtSources::browseAll(
             found.push_back(std::move(c));
             if (found.size() >= 4) break;
         }
+        DebugLog::log("[art] ROM %016llX %s: %zu libretro pictures from %zu tries", static_cast<unsigned long long>(titleId),
+                      rom.c_str(), found.size(), urls.size());
         if (!found.empty()) {
             res.candidates.insert(res.candidates.begin(), found.begin(), found.end());
             res.success = true;
             res.error.clear();
+        }
+        if (res.candidates.empty()) {
+            res.success = false;
+            res.error = nxui::I18n::instance().tr("cards.rom_art_none",
+                                                  "No pictures found. Name the ROM as in No-Intro, e.g. \"Super Mario World (USA)\".");
         }
     }
 

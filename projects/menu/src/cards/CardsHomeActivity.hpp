@@ -443,6 +443,8 @@ private:
         std::uint64_t id = 0;
     } m_cardOptReturn;
     bool m_pickerWasActive = false;
+    std::uint64_t m_pickerFromArtSheet = 0; // the picker was opened from the Images sheet
+    void openMoveToTabSheet(std::uint64_t titleId);
     void reopenCardOptions();
     ReturnOrigin m_launchOrigin; // set by a bottom-bar shortcut just before it launches
     float m_launchOriginAt = -10.f;

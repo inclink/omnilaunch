@@ -53,36 +53,188 @@ index 4dedb3a..2bee2cb 100644
  target_link_libraries(${PROJECT_NAME} PRIVATE wiliwiliLibExtra borealis lunasvg pystring z ${APP_PLATFORM_LIB})
  target_link_options(${PROJECT_NAME} PRIVATE ${APP_PLATFORM_LINK_OPTION})
 \ No newline at end of file
+diff --git a/resources/xml/activity/main.xml b/resources/xml/activity/main.xml
+index 085fab2..d7d9b60 100644
+--- a/resources/xml/activity/main.xml
++++ b/resources/xml/activity/main.xml
+@@ -29,12 +29,6 @@
+                 <HomeFavorites/>
+             </Tab>
+ 
+-            <Tab label=""
+-                 fontSize="18"
+-                 icon="@res/svg/ico-downloads.svg"
+-                 iconActivate="@res/svg/ico-downloads-activate.svg">
+-                <HomeDownloads/>
+-            </Tab>
+ 
+             <Tab label=""
+                  fontSize="18"
 diff --git a/tsvitch/include/activity/live_player_activity.hpp b/tsvitch/include/activity/live_player_activity.hpp
-index 4ab1fc0..755ee24 100644
+index 4ab1fc0..6e1cc77 100644
 --- a/tsvitch/include/activity/live_player_activity.hpp
 +++ b/tsvitch/include/activity/live_player_activity.hpp
-@@ -71,4 +71,8 @@ protected:
+@@ -10,6 +10,7 @@
+ #include "presenter/live_data.hpp"
+ 
+ class VideoView;
++struct NVGcontext;
+ 
+ class LiveActivity : public brls::Activity, public LiveDataRequest {
+ public:
+@@ -71,4 +72,29 @@ protected:
  
  private:
     void getAdUrlFromServer(std::function<void(const std::string&)> callback = nullptr);
-+   // Prisma TV
++   // Prisma TV: a TV-style screen drawn over the picture.
 +   void zap(int dir);
++   void tuneTo(size_t index, int dir);
++   void loadCurrent();
++   void recover(const char* why);
++   void tvTick(double now);
++   void drawTv(NVGcontext* vg, float x, float y, float w, float h, float alpha);
++   void showInfo(double seconds);
++   void showToast(const std::string& text, double seconds = 2.4);
++   void changeVolume(int delta);
++   void togglePause();
 +   std::string channelBanner() const;
++   std::string channelNumber(size_t index) const;
 +   void rememberChannel() const;
++   static double clockNow();
++
++   size_t lastChannelIndex = (size_t)-1;
++   double infoUntil = 0, zapUntil = 0, volUntil = 0, toastUntil = 0, pendingLoadAt = 0;
++   int zapDir = 0;
++   double zapAt = 0;
++   std::string toastText;
++   bool userPaused = false, gaveUp = false, loaded = false, volDirty = false;
++   double pausedAt = 0, lastAdvance = 0, lastPos = -1, startedAt = 0, recoveryWindow = 0, lastFrame = 0;
++   int recoveries = 0;
++   float aInfo = 0, aZap = 0, aVol = 0, aToast = 0, aPause = 0;
  };
 \ No newline at end of file
+diff --git a/tsvitch/include/utils/epg.hpp b/tsvitch/include/utils/epg.hpp
+new file mode 100644
+index 0000000..6e7f4fc
+--- /dev/null
++++ b/tsvitch/include/utils/epg.hpp
+@@ -0,0 +1,51 @@
++#pragma once
++
++// Prisma TV: what is on now and next, from an XMLTV guide (gzip).
++// Loaded once in the background and kept for the session; the downloaded
++// file is cached on the SD for a few hours.
++
++#include <ctime>
++#include <map>
++#include <mutex>
++#include <string>
++#include <vector>
++
++namespace tsvitch {
++
++struct EpgProgram {
++    time_t start = 0, stop = 0;
++    std::string title;
++};
++
++class Epg {
++public:
++    static Epg& instance();
++
++    /// Starts loading `url` in the background (once).
++    void ensureLoaded(const std::string& url);
++
++    /// Loads the guide straight from Pluto TV for these channels (background).
++    void loadPluto(const std::vector<std::string>& channelIds);
++
++    /// Fetches the Pluto guide again when it is getting old (call often; cheap).
++    void refreshIfStale();
++
++    /// The programme on `channelId` at `now`, and the one after it.
++    /// Returns false while the guide has nothing for that channel.
++    bool nowNext(const std::string& channelId, time_t now, EpgProgram& cur, EpgProgram& next);
++
++private:
++    void load(const std::string& url);
++    void parse(const std::string& xml);
++    void fetchPluto(std::vector<std::string> ids);
++
++    std::vector<std::string> m_plutoIds;
++    time_t m_plutoAt = 0;
++    bool m_plutoBusy = false;
++
++    std::mutex m_mutex;
++    std::map<std::string, std::vector<EpgProgram>> m_programs;
++    bool m_started = false;
++};
++
++}  // namespace tsvitch
+diff --git a/tsvitch/include/utils/pluto.hpp b/tsvitch/include/utils/pluto.hpp
+new file mode 100644
+index 0000000..5e657e3
+--- /dev/null
++++ b/tsvitch/include/utils/pluto.hpp
+@@ -0,0 +1,28 @@
++#pragma once
++
++// Prisma TV: Pluto TV as a channel source. The app opens its own Pluto
++// session (like the official web player), so streams don't end after a few
++// seconds the way shared, pre-made playlists do. Channels are stored with
++// the url "pluto://<channel id>" and turned into a playable url right before
++// playing, with a session that is renewed when it gets old.
++
++#include <string>
++#include <vector>
++
++#include "api/tsvitch/result/home_live_result.h"
++
++namespace tsvitch::pluto {
++
++bool isSource(const std::string& listUrl);
++bool isChannel(const std::string& url);
++
++/// Pluto's channel list for the console's region, in Pluto's own order.
++bool loadChannels(std::vector<LiveM3u8>& out, std::string& error);
++
++/// A playable url for `url` ("pluto://id"); other urls come back as they are.
++std::string resolve(const std::string& url);
++
++/// The current session token ("" when there is none).
++std::string sessionToken();
++
++}  // namespace tsvitch::pluto
 diff --git a/tsvitch/include/view/video_view.hpp b/tsvitch/include/view/video_view.hpp
-index 34d35c8..f90f64b 100644
+index 34d35c8..fd681b1 100644
 --- a/tsvitch/include/view/video_view.hpp
 +++ b/tsvitch/include/view/video_view.hpp
-@@ -173,6 +173,9 @@ public:
+@@ -173,6 +173,24 @@ public:
      void toggleFavorite();
  
      void setFavoriteCallback(std::function<void(bool)> callback);
 +    /// Prisma TV: Up / Down (without ZR) change channel like a TV remote.
 +    void setChannelStepCallback(std::function<void(int)> callback) { channelStepCallback = std::move(callback); }
 +    std::function<void(int)> channelStepCallback;
++
++    /// Prisma TV mode: the stock controls never show; `overlay` draws the
++    /// TV screen over the picture every frame, a tap calls `tap`, and a
++    /// stream that fails calls `error` instead of opening a dialog.
++    void setTvMode(std::function<void(NVGcontext*, float, float, float, float, float)> overlay,
++                   std::function<void()> tap, std::function<void()> error) {
++        tvMode    = true;
++        tvOverlay = std::move(overlay);
++        tvTap     = std::move(tap);
++        tvError   = std::move(error);
++        hideOSD();
++    }
++    bool tvMode = false;
++    std::function<void(NVGcontext*, float, float, float, float, float)> tvOverlay;
++    std::function<void()> tvTap, tvError;
  
      void draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
                brls::FrameContext* ctx) override;
 diff --git a/tsvitch/source/activity/live_player_activity.cpp b/tsvitch/source/activity/live_player_activity.cpp
-index d35df48..91a3fee 100644
+index d35df48..e54be89 100644
 --- a/tsvitch/source/activity/live_player_activity.cpp
 +++ b/tsvitch/source/activity/live_player_activity.cpp
 @@ -7,6 +7,8 @@
@@ -94,14 +246,93 @@ index d35df48..91a3fee 100644
  #include <chrono>
  #include <algorithm>
  #include <fmt/format.h>
-@@ -72,66 +74,17 @@ void LiveActivity::onContentAvailable() {
-         return true;
-     });
+@@ -19,6 +21,15 @@
+ #include "utils/playback_position_manager.hpp"
  
+ #include "view/video_view.hpp"
++#include "utils/epg.hpp"
++#include "utils/pluto.hpp"
++#include "fragment/player_setting.hpp"
++#include <cmath>
++#include <ctime>
++
++#ifndef PRISMA_TV_EPG_URL
++#define PRISMA_TV_EPG_URL "https://github.com/matthuisman/i.mjh.nz/raw/master/PlutoTV/mx.xml.gz"
++#endif
+ 
+ #include "view/grid_dropdown.hpp"
+ #include "view/qr_image.hpp"
+@@ -42,96 +53,58 @@ LiveActivity::LiveActivity(const std::vector<tsvitch::LiveM3u8>& channels, size_
+ void LiveActivity::onContentAvailable() {
+     brls::Logger::debug("LiveActivity: onContentAvailable");
+ 
+-    // Ottieni i riferimenti agli elementi UI
+     video = dynamic_cast<VideoView*>(this->getView("video"));
+ 
+     MPVCore::instance().setAspect(
+         ProgramConfig::instance().getSettingItem(SettingItem::PLAYER_ASPECT, std::string{"-1"}));
+ 
+-    this->video->registerAction("", brls::BUTTON_B, [this](...) {
+-        if (this->video->isOSDLock()) {
+-            this->video->toggleOSD();
+-        } else {
+-            if (this->video->getTvControlMode() && this->video->isOSDShown()) {
+-                this->video->toggleOSD();
++    // Prisma TV: the stock player controls never show. The TV screen is drawn
++    // over the picture (drawTv) and every button is a TV remote button.
++    this->video->setTvMode(
++        [this](NVGcontext* vg, float x, float y, float w, float h, float a) { this->drawTv(vg, x, y, w, h, a); },
++        [this]() {
++            if (clockNow() < infoUntil) infoUntil = 0;
++            else showInfo(8);
++        },
++        [this]() { this->recover("error"); });
++
++    auto act = [this](brls::ControllerButton b, std::function<void()> fn, bool repeat = false) {
++        this->video->registerAction(
++            "", b,
++            [fn](brls::View*) {
++                fn();
+                 return true;
+-            }
+-            brls::Logger::debug("exit live");
+-            brls::Application::popActivity();
+-        }
+-        return true;
++            },
++            true, repeat);
++    };
++    act(brls::BUTTON_NAV_UP, [this]() { zap(+1); }, true);
++    act(brls::BUTTON_NAV_DOWN, [this]() { zap(-1); }, true);
++    act(brls::BUTTON_RB, [this]() { zap(+1); }, true);
++    act(brls::BUTTON_LB, [this]() { zap(-1); }, true);
++    act(brls::BUTTON_NAV_RIGHT, [this]() { changeVolume(+5); }, true);
++    act(brls::BUTTON_NAV_LEFT, [this]() { changeVolume(-5); }, true);
++    act(brls::BUTTON_A, [this]() {
++        if (clockNow() < infoUntil) infoUntil = 0;
++        else showInfo(8);
+     });
+-
+-    this->video->registerAction("hints/toggle_favorite"_i18n, brls::BUTTON_X, [this](...) {
+-        this->video->toggleFavorite();
+-        return true;
++    act(brls::BUTTON_Y, [this]() {
++        if (lastChannelIndex < channelList.size()) tuneTo(lastChannelIndex, 0);
++        else showToast("Aún no hay canal anterior");
+     });
+-
+-    this->video->registerAction("Scarica video", brls::BUTTON_Y, [this](...) {
+-        this->startDownload();
+-        return true;
++    act(brls::BUTTON_X, [this]() {
++        FavoriteManager::get()->toggle(this->liveData);
++        const bool fav = FavoriteManager::get()->isFavorite(liveData.url);
++        this->video->setFavoriteIcon(fav);
++        showToast(fav ? "Agregado a favoritos" : "Quitado de favoritos");
+     });
+-
 -    //Button R go to next channel
-+    // Prisma TV: R / L and Up / Down change channel, wrapping around the list
-+    // like a TV, with the channel's number and name shown for a moment.
-     this->video->registerAction("hints/next_channel"_i18n, brls::BUTTON_RB, [this](...) {
+-    this->video->registerAction("hints/next_channel"_i18n, brls::BUTTON_RB, [this](...) {
 -        if (!this->isAd) {
 -            if (this->video->isOSDLock()) {
 -                this->video->toggleOSD();
@@ -128,11 +359,16 @@ index d35df48..91a3fee 100644
 -                }
 -            }
 -        }
-+        this->zap(+1);
++    act(brls::BUTTON_BACK, [this]() { togglePause(); });
++    act(brls::BUTTON_START, []() { brls::Application::pushActivity(new brls::Activity(new PlayerSetting())); });
++    act(brls::BUTTON_RT, []() {});
++    act(brls::BUTTON_LT, []() {});
++    this->video->registerAction("", brls::BUTTON_B, [](...) {
++        brls::Application::popActivity();
          return true;
-     });
+-    });
 -    //Button L go to previous channel
-     this->video->registerAction("hints/previous_channel"_i18n, brls::BUTTON_LB, [this](...) {
+-    this->video->registerAction("hints/previous_channel"_i18n, brls::BUTTON_LB, [this](...) {
 -        if (!this->isAd) {
 -            if (this->video->isOSDLock()) {
 -                this->video->toggleOSD();
@@ -159,14 +395,13 @@ index d35df48..91a3fee 100644
 -                }
 -            }
 -        }
-+        this->zap(-1);
-         return true;
-     });
-+    this->video->setChannelStepCallback([this](int dir) { this->zap(dir); });
+-        return true;
+-    });
++    }, true);
  
      this->video->hideSubtitleSetting();
      this->video->hideVideoRelatedSetting();
-@@ -139,7 +92,7 @@ void LiveActivity::onContentAvailable() {
+@@ -139,27 +112,16 @@ void LiveActivity::onContentAvailable() {
      this->video->hideHighlightLineSetting();
      this->video->disableCloseOnEndOfFile();
      this->video->setFullscreenIcon(true);
@@ -174,38 +409,505 @@ index d35df48..91a3fee 100644
 +    this->video->setTitle(channelBanner());
      this->video->setFavoriteIcon(FavoriteManager::get()->isFavorite(liveData.url));
      this->video->setStatusLabelLeft("");
-     this->video->setFavoriteCallback([this](bool state) { FavoriteManager::get()->toggle(this->liveData); });
-@@ -186,6 +139,7 @@ void LiveActivity::startAd(std::string adUrl) {
+-    this->video->setFavoriteCallback([this](bool state) { FavoriteManager::get()->toggle(this->liveData); });
+ 
+-    this->getAdUrlFromServer([&](const std::string& adUrl) {
+-        brls::Logger::debug("LiveActivity: adUrl: {}", adUrl);
+-        if (!adUrl.empty()) {
+-            this->startAd(adUrl);
+-        } else {
+-            this->startLive();
+-        }
+-    });
++    tsvitch::Epg::instance().ensureLoaded(PRISMA_TV_EPG_URL);
+ 
+-    GA("open_live", {
+-        {"title", this->liveData.title},
+-        {"url", this->liveData.url},
+-        {"group", this->liveData.groupTitle},
+-        {"index", std::to_string(currentChannelIndex)},
+-    });
++    showInfo(6);
++    this->startLive();
+ }
++
+ void LiveActivity::startAd(std::string adUrl) {
+     brls::Logger::debug("LiveActivity: adUrl: {}", adUrl);
+     this->isAd = true;
+@@ -186,53 +148,38 @@ void LiveActivity::startAd(std::string adUrl) {
  
  void LiveActivity::startLive() {
      this->isAd = false;
+-    
+-    // Rileva il tipo di contenuto PRIMA di caricare l'URL
+-    // Questo imposta correttamente isLiveMode per eventuali errori di caricamento
 +    this->rememberChannel();
-     
-     // Rileva il tipo di contenuto PRIMA di caricare l'URL
-     // Questo imposta correttamente isLiveMode per eventuali errori di caricamento
-@@ -468,7 +422,44 @@ void LiveActivity::retryRequestData() {
+     this->detectContentType();
+-    
+-    // Riabilita il seek quando non è più un annuncio
+     this->video->disableProgressSliderSeek(false);
+-    
+-    this->video->setCustomToggleAction([this]() {
+-        if (MPVCore::instance().isStopped()) {
+-            this->onLiveData(this->liveData.url);
+-        } else if (MPVCore::instance().isPaused()) {
+-            MPVCore::instance().resume();
+-        } else {
+-            this->video->showOSD(false);
+-            MPVCore::instance().pause();
+-            brls::cancelDelay(toggleDelayIter);
+-            ASYNC_RETAIN
+-            toggleDelayIter = brls::delay(5000, [ASYNC_TOKEN]() {
+-                ASYNC_RELEASE
+-                if (MPVCore::instance().isPaused()) {
+-                    MPVCore::instance().stop();
+-                }
+-            });
+-        }
++    this->video->setCustomToggleAction([this]() { this->togglePause(); });
++    // A live channel that "ends" is a dropped stream: pick it up again.
++    this->video->setOnEndCallback([this]() {
++        if (!userPaused) this->recover("eof");
+     });
+-    
+-    this->video->setUrl(liveData.url);
+-    
+-    // Registra un listener per l'evento MPV_LOADED per ri-verificare il tipo con la durata effettiva
+-    // e per ripristinare la posizione salvata
+-    this->tl_event_id = MPVCore::instance().getEvent()->subscribe([this](MpvEventEnum event) {
+-        if (event == MPV_LOADED) {
+-            // Ri-verifica il tipo di contenuto con la durata effettiva da MPV
+-            this->detectContentType();
+-            
+-            // Ripristina la posizione salvata solo per video on-demand (non per live stream)
+-            if (!tsvitch::isLiveStream(liveData.url, liveData.title)) {
+-                int64_t savedPosition = tsvitch::PlaybackPositionManager::getPosition(liveData.url);
+-                if (savedPosition > 0) {
+-                    MPVCore::instance().seek(savedPosition);
+-                    brls::Logger::info("LiveActivity: Restored playback position to {} seconds", savedPosition);
++
++    loaded      = false;
++    userPaused  = false;
++    startedAt   = clockNow();
++    lastAdvance = startedAt;
++    lastPos     = -1;
++    this->video->setUrl(tsvitch::pluto::resolve(liveData.url));
++
++    if (!mpvEventRegistered) {
++        this->tl_event_id = MPVCore::instance().getEvent()->subscribe([this](MpvEventEnum event) {
++            if (event == MPV_LOADED) {
++                loaded      = true;
++                lastAdvance = clockNow();
++                this->detectContentType();
++                // Never start a channel paused (the player can carry a pause over).
++                if (!userPaused) MPVCore::instance().resume();
++                if (!tsvitch::isLiveStream(liveData.url, liveData.title)) {
++                    int64_t savedPosition = tsvitch::PlaybackPositionManager::getPosition(liveData.url);
++                    if (savedPosition > 0) MPVCore::instance().seek(savedPosition);
+                 }
+             }
+-        }
+-    });
+-    mpvEventRegistered = true;
++        });
++        mpvEventRegistered = true;
++    }
+ }
+ 
+ void LiveActivity::detectContentType() {
+@@ -468,7 +415,414 @@ void LiveActivity::retryRequestData() {
      });
  }
  
 +std::string LiveActivity::channelBanner() const {
-+    return fmt::format("{}   {}", currentChannelIndex + 1, liveData.title);
++    return fmt::format("{}   {}", channelNumber(currentChannelIndex), liveData.title);
++}
++
++std::string LiveActivity::channelNumber(size_t index) const {
++    if (index < channelList.size() && !channelList[index].chno.empty()) return channelList[index].chno;
++    return std::to_string(index + 1);
++}
++
++// ---------------------------------------------------------------------------
++// Prisma TV: remote buttons, the watchdog and the TV screen.
++// ---------------------------------------------------------------------------
++
++double LiveActivity::clockNow() {
++    using namespace std::chrono;
++    return duration_cast<duration<double>>(steady_clock::now().time_since_epoch()).count();
++}
++
++void LiveActivity::showInfo(double seconds) { infoUntil = clockNow() + seconds; }
++
++void LiveActivity::showToast(const std::string& text, double seconds) {
++    toastText  = text;
++    toastUntil = clockNow() + seconds;
 +}
 +
 +void LiveActivity::zap(int dir) {
-+    if (this->isAd || channelList.empty())
-+        return;
-+    if (this->video->isOSDLock()) {
-+        this->video->toggleOSD();
-+        return;
-+    }
++    if (channelList.empty()) return;
 +    const size_t n = channelList.size();
-+    currentChannelIndex = (currentChannelIndex + n + (dir > 0 ? 1 : n - 1)) % n;
-+    this->video->stop();
-+    this->liveData = channelList[currentChannelIndex];
++    tuneTo((currentChannelIndex + n + (dir > 0 ? 1 : n - 1)) % n, dir > 0 ? 1 : -1);
++}
++
++void LiveActivity::tuneTo(size_t index, int dir) {
++    if (index >= channelList.size()) return;
++    // Y goes back to the channel you were actually watching, not to every
++    // channel flicked past while holding the button.
++    if (index != currentChannelIndex && pendingLoadAt == 0) lastChannelIndex = currentChannelIndex;
++    currentChannelIndex = index;
++    this->liveData      = channelList[currentChannelIndex];
 +    this->video->setTitle(channelBanner());
 +    this->video->setFavoriteIcon(FavoriteManager::get()->isFavorite(liveData.url));
-+    this->video->showOSD(true); // the banner: number and name, then it hides
-+    this->startLive();
++    MPVCore::instance().stop();
++    gaveUp      = false;
++    recoveries  = 0;
++    userPaused  = false;
++    loaded      = false;
++    toastUntil  = 0;
++    const double now = clockNow();
++    // Flicking through channels only loads the one you stop on.
++    pendingLoadAt = now + 0.45;
++    zapDir        = dir;
++    zapAt         = now;
++    zapUntil      = now + 2.4;
++    showInfo(5);
++}
++
++void LiveActivity::loadCurrent() { this->startLive(); }
++
++void LiveActivity::recover(const char* why) {
++    brls::Logger::warning("PrismaTV: channel {} dropped ({}), reconnecting", liveData.title, why);
++    const double now = clockNow();
++    if (now - recoveryWindow > 90) {
++        recoveryWindow = now;
++        recoveries     = 0;
++    }
++    if (++recoveries > 3) {
++        gaveUp = true;
++        MPVCore::instance().stop();
++        showToast("Este canal no está disponible ahora  ·  cambia con  ", 8);
++        return;
++    }
++    showToast("Reconectando…", 2);
++    loadCurrent();
++}
++
++void LiveActivity::changeVolume(int delta) {
++    auto& m = MPVCore::instance();
++    int v   = std::clamp(MPVCore::VIDEO_VOLUME + delta, 0, 100);
++    m.setVolume(v);
++    volUntil = clockNow() + 1.6;
++    volDirty = true;
++}
++
++void LiveActivity::togglePause() {
++    auto& m          = MPVCore::instance();
++    const double now = clockNow();
++    if (userPaused) {
++        userPaused = false;
++        // After a long pause, jump back to what is on now.
++        if (now - pausedAt > 30) loadCurrent();
++        else m.resume();
++        lastAdvance = now;
++    } else {
++        m.pause();
++        userPaused = true;
++        pausedAt   = now;
++    }
++}
++
++void LiveActivity::tvTick(double now) {
++    if (pendingLoadAt > 0 && now >= pendingLoadAt) {
++        pendingLoadAt = 0;
++        loadCurrent();
++        return;
++    }
++    if (volDirty && now > volUntil) {
++        volDirty = false;
++        ProgramConfig::instance().setSettingItem(SettingItem::PLAYER_VOLUME, MPVCore::VIDEO_VOLUME);
++    }
++    if (userPaused || gaveUp || pendingLoadAt > 0 || isAd) return;
++    auto& m = MPVCore::instance();
++    if (!loaded) {
++        if (now - startedAt > 25) recover("timeout");
++        return;
++    }
++    if (m.video_eof) {
++        recover("eof");
++        return;
++    }
++    if (m.isPaused()) {  // paused by the system (HOME, sleep): not a stall
++        lastAdvance = now;
++        return;
++    }
++    if (m.playback_time != lastPos) {
++        lastPos     = m.playback_time;
++        lastAdvance = now;
++    } else if (now - lastAdvance > 8) {
++        recover("stall");
++    }
++}
++
++namespace {
++
++float approach(float cur, float target, float dt, float speed = 12.f) {
++    return cur + (target - cur) * (1.f - std::exp(-speed * dt));
++}
++
++void roundRect(NVGcontext* vg, float x, float y, float w, float h, float r, NVGcolor c) {
++    nvgBeginPath(vg);
++    nvgRoundedRect(vg, x, y, w, h, r);
++    nvgFillColor(vg, c);
++    nvgFill(vg);
++}
++
++float textWidth(NVGcontext* vg, const std::string& s) { return nvgTextBounds(vg, 0, 0, s.c_str(), nullptr, nullptr); }
++
++std::string fitText(NVGcontext* vg, const std::string& s, float maxW) {
++    if (maxW <= 0) return "";
++    if (textWidth(vg, s) <= maxW) return s;
++    std::string t = s;
++    while (!t.empty()) {
++        size_t i = t.size() - 1;
++        while (i > 0 && (t[i] & 0xC0) == 0x80) --i;
++        t.erase(i);
++        while (!t.empty() && t.back() == ' ') t.pop_back();
++        if (textWidth(vg, t + "…") <= maxW) return t + "…";
++    }
++    return "…";
++}
++
++void text(NVGcontext* vg, float x, float y, const std::string& s, float size, NVGcolor c, int align) {
++    nvgFontSize(vg, size);
++    nvgTextAlign(vg, align);
++    nvgFillColor(vg, c);
++    nvgText(vg, x, y, s.c_str(), nullptr);
++}
++
++void chevron(NVGcontext* vg, float cx, float cy, float s, bool up, NVGcolor c) {
++    nvgBeginPath(vg);
++    const float d = up ? -1.f : 1.f;
++    nvgMoveTo(vg, cx - s, cy - d * s * 0.5f);
++    nvgLineTo(vg, cx, cy + d * s * 0.5f);
++    nvgLineTo(vg, cx + s, cy - d * s * 0.5f);
++    nvgStrokeColor(vg, c);
++    nvgStrokeWidth(vg, s * 0.38f);
++    nvgLineCap(vg, NVG_ROUND);
++    nvgLineJoin(vg, NVG_ROUND);
++    nvgStroke(vg);
++}
++
++std::string remainingText(time_t secs) {
++    const long m = (long)((secs + 59) / 60);
++    if (m < 60) return fmt::format("quedan {} min", m);
++    return fmt::format("quedan {} h {:02d} min", m / 60, (int)(m % 60));
++}
++
++}  // namespace
++
++void LiveActivity::drawTv(NVGcontext* vg, float x, float y, float w, float h, float alpha) {
++    const double now = clockNow();
++    const float dt   = lastFrame > 0 ? (float)std::min(0.1, now - lastFrame) : 0.016f;
++    lastFrame        = now;
++    tvTick(now);
++
++    aInfo  = approach(aInfo, now < infoUntil ? 1.f : 0.f, dt, 9.f);
++    aZap   = approach(aZap, now < zapUntil ? 1.f : 0.f, dt, 10.f);
++    aVol   = approach(aVol, now < volUntil ? 1.f : 0.f, dt, 12.f);
++    aToast = approach(aToast, now < toastUntil ? 1.f : 0.f, dt, 10.f);
++    aPause = approach(aPause, userPaused ? 1.f : 0.f, dt, 12.f);
++
++    const float s = w / 1280.f;
++    nvgSave(vg);
++    nvgFontFaceId(vg, brls::Application::getDefaultFont());
++
++    // --- Info: what is on now, at the bottom ---------------------------------
++    if (aInfo > 0.01f) {
++        tsvitch::Epg::instance().refreshIfStale();
++        const float a  = aInfo * alpha;
++        const float rise = (1.f - aInfo) * 18.f * s;
++        const float gh = 300.f * s;
++        nvgBeginPath(vg);
++        nvgRect(vg, x, y + h - gh, w, gh);
++        nvgFillPaint(vg, nvgLinearGradient(vg, x, y + h - gh, x, y + h, nvgRGBAf(0, 0, 0, 0),
++                                           nvgRGBAf(0, 0, 0, 0.86f * a)));
++        nvgFill(vg);
++
++        const float L = x + 64.f * s, R = x + w - 64.f * s;
++        float row     = y + h - 214.f * s + rise;
++
++        // Channel number and name.
++        const std::string num = channelNumber(currentChannelIndex);
++        nvgFontSize(vg, 26.f * s);
++        const float nw = std::max(58.f * s, textWidth(vg, num) + 28.f * s);
++        roundRect(vg, L, row - 23.f * s, nw, 46.f * s, 12.f * s, nvgRGBAf(1, 1, 1, 0.16f * a));
++        text(vg, L + nw * 0.5f, row, num, 26.f * s, nvgRGBAf(1, 1, 1, a), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
++        const float nameX = L + nw + 18.f * s;
++        nvgFontSize(vg, 32.f * s);
++        const std::string name = fitText(vg, liveData.title, R - nameX - 150.f * s);
++        text(vg, nameX, row, name, 32.f * s, nvgRGBAf(1, 1, 1, a), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
++        // "EN VIVO" tag.
++        const float tagX = nameX + textWidth(vg, name) + 18.f * s;
++        nvgFontSize(vg, 13.f * s);
++        const float tagW = textWidth(vg, "EN VIVO") + 30.f * s;
++        roundRect(vg, tagX, row - 13.f * s, tagW, 26.f * s, 13.f * s, nvgRGBAf(1, 1, 1, 0.12f * a));
++        nvgBeginPath(vg);
++        nvgCircle(vg, tagX + 12.f * s, row, 4.f * s);
++        nvgFillColor(vg, nvgRGBAf(1.f, 0.30f, 0.30f, a * (0.65f + 0.35f * (float)std::sin(now * 3.0))));
++        nvgFill(vg);
++        text(vg, tagX + 21.f * s, row + 0.5f * s, "EN VIVO", 13.f * s, nvgRGBAf(1, 1, 1, 0.85f * a),
++             NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
++        if (FavoriteManager::get()->isFavorite(liveData.url)) {
++            const float fx = tagX + tagW + 10.f * s;
++            nvgFontSize(vg, 13.f * s);
++            const float fw = textWidth(vg, "FAVORITO") + 22.f * s;
++            roundRect(vg, fx, row - 13.f * s, fw, 26.f * s, 13.f * s, nvgRGBAf(1.f, 0.80f, 0.30f, 0.22f * a));
++            text(vg, fx + fw * 0.5f, row + 0.5f * s, "FAVORITO", 13.f * s, nvgRGBAf(1.f, 0.88f, 0.55f, a),
++                 NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
++        }
++
++        // Category.
++        row += 38.f * s;
++        if (!liveData.groupTitle.empty())
++            text(vg, nameX, row, liveData.groupTitle, 17.f * s, nvgRGBAf(1, 1, 1, 0.55f * a),
++                 NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
++
++        // Now / next from the guide.
++        row += 46.f * s;
++        tsvitch::EpgProgram cur, next;
++        const time_t wall = time(nullptr);
++        if (tsvitch::Epg::instance().nowNext(liveData.id, wall, cur, next)) {
++            text(vg, L, row, "AHORA", 13.f * s, nvgRGBAf(1, 1, 1, 0.5f * a), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
++            const std::string left = remainingText(cur.stop - wall);
++            nvgFontSize(vg, 15.f * s);
++            const float lw = textWidth(vg, left);
++            text(vg, R, row, left, 15.f * s, nvgRGBAf(1, 1, 1, 0.65f * a), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
++            nvgFontSize(vg, 23.f * s);
++            text(vg, L + 72.f * s, row, fitText(vg, cur.title, R - L - 72.f * s - lw - 24.f * s), 23.f * s,
++                 nvgRGBAf(1, 1, 1, a), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
++            // Progress through the programme.
++            const float py = row + 24.f * s;
++            const float p  = std::clamp((float)(wall - cur.start) / (float)std::max<time_t>(1, cur.stop - cur.start),
++                                       0.f, 1.f);
++            roundRect(vg, L, py, R - L, 4.f * s, 2.f * s, nvgRGBAf(1, 1, 1, 0.18f * a));
++            roundRect(vg, L, py, std::max(4.f * s, (R - L) * p), 4.f * s, 2.f * s, nvgRGBAf(1, 1, 1, 0.92f * a));
++            if (!next.title.empty()) {
++                const float ny = py + 30.f * s;
++                text(vg, L, ny, "DESPUÉS", 13.f * s, nvgRGBAf(1, 1, 1, 0.45f * a), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
++                nvgFontSize(vg, 17.f * s);
++                text(vg, L + 72.f * s, ny, fitText(vg, next.title, R - L - 72.f * s), 17.f * s,
++                     nvgRGBAf(1, 1, 1, 0.7f * a), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
++            }
++        } else {
++            text(vg, L, row, "Sin guía para este canal por ahora", 16.f * s, nvgRGBAf(1, 1, 1, 0.45f * a),
++                 NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
++        }
++
++        // Remote hints.
++        const std::string hints =
++            " Canal       Volumen       Canal anterior       Favorito      "
++            " Pausa       Canales";
++        text(vg, L, y + h - 26.f * s, hints, 15.f * s, nvgRGBAf(1, 1, 1, 0.5f * a), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
++    }
++
++    // --- Channel dial: next above, previous below, on the right -------------
++    if (aZap > 0.01f && !channelList.empty()) {
++        const float a   = aZap * alpha;
++        const float pw  = 380.f * s, rowH = 58.f * s;
++        const float px  = x + w - 48.f * s - pw + (1.f - aZap) * 30.f * s;
++        const float cy  = y + h * 0.36f;
++        roundRect(vg, px, cy - rowH * 1.5f - 10.f * s, pw, rowH * 3.f + 20.f * s, 22.f * s,
++                  nvgRGBAf(0.04f, 0.05f, 0.07f, 0.72f * a));
++        // A short slide in the direction of the change.
++        const float t     = std::clamp((float)(now - zapAt) / 0.18f, 0.f, 1.f);
++        const float slide = (1.f - (1.f - t) * (1.f - t)) - 1.f;  // -1 -> 0
++        const float off   = slide * rowH * (float)zapDir;  // the new channel glides in from where it was
++        const size_t n    = channelList.size();
++        nvgSave(vg);
++        nvgIntersectScissor(vg, px, cy - rowH * 1.5f - 6.f * s, pw, rowH * 3.f + 12.f * s);
++        for (int k = -2; k <= 2; ++k) {
++            // Rows above are the next channels (Up goes up the list).
++            const size_t ci = (currentChannelIndex + n * 4 - (size_t)k) % n;
++            const float ry   = cy + k * rowH + off;
++            const float dist = std::fabs(ry - cy) / rowH;
++            if (dist > 1.6f) continue;
++            const bool center = k == 0;
++            const float ta    = (center ? 1.f : 0.55f) * a * std::clamp(1.6f - dist, 0.f, 1.f);
++            const float fs    = (center ? 24.f : 18.f) * s;
++            const std::string cn = channelNumber(ci);
++            text(vg, px + 62.f * s, ry, cn, fs, nvgRGBAf(1, 1, 1, ta), NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
++            nvgFontSize(vg, fs);
++            text(vg, px + 78.f * s, ry, fitText(vg, channelList[ci].title, pw - 100.f * s), fs, nvgRGBAf(1, 1, 1, ta),
++                 NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
++        }
++        nvgRestore(vg);
++        // The current row, highlighted, with the up / down marks.
++        nvgBeginPath(vg);
++        nvgRoundedRect(vg, px + 8.f * s, cy - rowH * 0.5f, pw - 16.f * s, rowH, 16.f * s);
++        nvgStrokeColor(vg, nvgRGBAf(1, 1, 1, 0.55f * a));
++        nvgStrokeWidth(vg, 2.f * s);
++        nvgStroke(vg);
++        chevron(vg, px + pw * 0.5f, cy - rowH * 1.5f - 22.f * s, 9.f * s, true, nvgRGBAf(1, 1, 1, 0.8f * a));
++        chevron(vg, px + pw * 0.5f, cy + rowH * 1.5f + 22.f * s, 9.f * s, false, nvgRGBAf(1, 1, 1, 0.8f * a));
++    }
++
++    // --- Volume, on the left -------------------------------------------------
++    if (aVol > 0.01f) {
++        const float a  = aVol * alpha;
++        const float bw = 14.f * s, bh = 190.f * s;
++        const float bx = x + 52.f * s - (1.f - aVol) * 20.f * s, by = y + h * 0.42f - bh * 0.5f;
++        roundRect(vg, bx - 18.f * s, by - 46.f * s, bw + 36.f * s, bh + 92.f * s, 25.f * s,
++                  nvgRGBAf(0.04f, 0.05f, 0.07f, 0.72f * a));
++        const float v = std::clamp((float)MPVCore::VIDEO_VOLUME / 100.f, 0.f, 1.f);
++        roundRect(vg, bx, by, bw, bh, bw * 0.5f, nvgRGBAf(1, 1, 1, 0.18f * a));
++        if (v > 0) roundRect(vg, bx, by + bh * (1.f - v), bw, std::max(bw, bh * v), bw * 0.5f, nvgRGBAf(1, 1, 1, 0.95f * a));
++        text(vg, bx + bw * 0.5f, by - 24.f * s, std::to_string((int)(v * 100 + 0.5f)), 17.f * s, nvgRGBAf(1, 1, 1, a),
++             NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
++        // Speaker mark.
++        const float sx = bx + bw * 0.5f - 7.f * s, sy = by + bh + 25.f * s;
++        nvgBeginPath(vg);
++        nvgMoveTo(vg, sx - 4.f * s, sy - 4.f * s);
++        nvgLineTo(vg, sx + 1.f * s, sy - 4.f * s);
++        nvgLineTo(vg, sx + 7.f * s, sy - 9.f * s);
++        nvgLineTo(vg, sx + 7.f * s, sy + 9.f * s);
++        nvgLineTo(vg, sx + 1.f * s, sy + 4.f * s);
++        nvgLineTo(vg, sx - 4.f * s, sy + 4.f * s);
++        nvgClosePath(vg);
++        nvgFillColor(vg, nvgRGBAf(1, 1, 1, 0.85f * a));
++        nvgFill(vg);
++        if (v > 0) {
++            nvgBeginPath(vg);
++            nvgArc(vg, sx + 8.f * s, sy, 7.f * s, -0.8f, 0.8f, NVG_CW);
++            nvgStrokeColor(vg, nvgRGBAf(1, 1, 1, 0.85f * a));
++            nvgStrokeWidth(vg, 2.f * s);
++            nvgLineCap(vg, NVG_ROUND);
++            nvgStroke(vg);
++        }
++    }
++
++    // --- Paused --------------------------------------------------------------
++    if (aPause > 0.01f) {
++        const float a = aPause * alpha, cx = x + w * 0.5f, cy = y + h * 0.5f, r = 46.f * s;
++        nvgBeginPath(vg);
++        nvgCircle(vg, cx, cy, r);
++        nvgFillColor(vg, nvgRGBAf(0, 0, 0, 0.5f * a));
++        nvgFill(vg);
++        roundRect(vg, cx - 15.f * s, cy - 17.f * s, 10.f * s, 34.f * s, 3.f * s, nvgRGBAf(1, 1, 1, a));
++        roundRect(vg, cx + 5.f * s, cy - 17.f * s, 10.f * s, 34.f * s, 3.f * s, nvgRGBAf(1, 1, 1, a));
++    }
++
++    // --- Toast at the top ----------------------------------------------------
++    if (aToast > 0.01f && !toastText.empty()) {
++        const float a = aToast * alpha;
++        nvgFontSize(vg, 18.f * s);
++        const float tw = textWidth(vg, toastText) + 48.f * s, th = 46.f * s;
++        const float tx = x + (w - tw) * 0.5f, ty = y + 36.f * s - (1.f - aToast) * 14.f * s;
++        roundRect(vg, tx, ty, tw, th, th * 0.5f, nvgRGBAf(0.04f, 0.05f, 0.07f, 0.78f * a));
++        text(vg, x + w * 0.5f, ty + th * 0.5f, toastText, 18.f * s, nvgRGBAf(1, 1, 1, a),
++             NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
++    }
++    nvgRestore(vg);
 +}
 +
 +// The channel playing now, remembered: Prisma TV opens straight into it.
@@ -228,6 +930,38 @@ index d35df48..91a3fee 100644
      CLIENT::get_ad(
          [callback](const std::string& adUrl, int statusCode) {
              if (statusCode == 200 && !adUrl.empty()) {
+diff --git a/tsvitch/source/api/video_detail_api.cpp b/tsvitch/source/api/video_detail_api.cpp
+index 421ad56..03b8e8e 100644
+--- a/tsvitch/source/api/video_detail_api.cpp
++++ b/tsvitch/source/api/video_detail_api.cpp
+@@ -14,6 +14,7 @@
+ 
+ #include "tsvitch/result/home_live_result.h"
+ #include "utils/config_helper.hpp"
++#include "utils/pluto.hpp"
+ 
+ namespace tsvitch {
+ 
+@@ -189,6 +190,19 @@ void TsVitchClient::get_file_m3u8(const std::function<void(LiveM3u8ListResult)>&
+                                   const ErrorCallback&                           error)
+ {
+     auto m3u8Url = ProgramConfig::instance().getM3U8Url();
++    // Prisma TV: Pluto TV straight from Pluto, with the app's own session.
++    if (tsvitch::pluto::isSource(m3u8Url)) {
++        brls::Threading::async([callback, error]() {
++            LiveM3u8ListResult result;
++            std::string err;
++            if (tsvitch::pluto::loadChannels(result, err)) {
++                if (callback) callback(result);
++            } else if (error) {
++                error(err, -1);
++            }
++        });
++        return;
++    }
+     auto timeoutMs = ProgramConfig::instance().getIntOption(SettingItem::M3U8_TIMEOUT);
+     
+     // Timeout più intelligente basato sulla dimensione prevista
 diff --git a/tsvitch/source/fragment/home_live.cpp b/tsvitch/source/fragment/home_live.cpp
 index 31d8882..dfad7b3 100644
 --- a/tsvitch/source/fragment/home_live.cpp
@@ -332,6 +1066,530 @@ index 98e9c40..37f40aa 100644
  #elif defined(PS4)
      return "/data/tsvitch";
  #elif defined(__PSV__)
+diff --git a/tsvitch/source/utils/epg.cpp b/tsvitch/source/utils/epg.cpp
+new file mode 100644
+index 0000000..5df3b3a
+--- /dev/null
++++ b/tsvitch/source/utils/epg.cpp
+@@ -0,0 +1,317 @@
++// Prisma TV: now / next from an XMLTV guide. See epg.hpp.
++
++#include "utils/epg.hpp"
++
++#include <cpr/cpr.h>
++#include <zlib.h>
++
++#include <borealis/core/logger.hpp>
++#include <cstdio>
++#include <cstring>
++#include <filesystem>
++#include <thread>
++#include <algorithm>
++#include <sys/stat.h>
++
++#include "utils/config_helper.hpp"
++#include "utils/pluto.hpp"
++#include <nlohmann/json.hpp>
++
++namespace tsvitch {
++
++namespace {
++
++constexpr time_t kCacheMaxAge = 6 * 3600;
++
++// Days since 1970-01-01 for a civil date (Howard Hinnant's algorithm).
++long daysFromCivil(int y, unsigned m, unsigned d) {
++    y -= m <= 2;
++    const long era      = (y >= 0 ? y : y - 399) / 400;
++    const unsigned yoe  = (unsigned)(y - era * 400);
++    const unsigned doy  = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
++    const unsigned doe  = yoe * 365 + yoe / 4 - yoe / 100 + doy;
++    return era * 146097 + (long)doe - 719468;
++}
++
++// "20261211002500 +0000" -> UTC seconds.
++time_t parseXmltvTime(const char* s, size_t n) {
++    if (n < 14) return 0;
++    auto num = [&](size_t at, size_t len) {
++        int v = 0;
++        for (size_t i = at; i < at + len; ++i) {
++            if (s[i] < '0' || s[i] > '9') return -1;
++            v = v * 10 + (s[i] - '0');
++        }
++        return v;
++    };
++    const int Y = num(0, 4), M = num(4, 2), D = num(6, 2), h = num(8, 2), mi = num(10, 2), se = num(12, 2);
++    if (Y < 0 || M < 1 || D < 1 || h < 0 || mi < 0 || se < 0) return 0;
++    time_t t = (time_t)daysFromCivil(Y, (unsigned)M, (unsigned)D) * 86400 + h * 3600 + mi * 60 + se;
++    // Optional zone, "+hhmm" or "-hhmm".
++    size_t i = 14;
++    while (i < n && s[i] == ' ') ++i;
++    if (i + 5 <= n && (s[i] == '+' || s[i] == '-')) {
++        const int zh = num(i + 1, 2), zm = num(i + 3, 2);
++        if (zh >= 0 && zm >= 0) {
++            const int off = zh * 3600 + zm * 60;
++            t += s[i] == '+' ? -off : off;
++        }
++    }
++    return t;
++}
++
++std::string unescapeXml(const std::string& in) {
++    std::string out;
++    out.reserve(in.size());
++    for (size_t i = 0; i < in.size(); ++i) {
++        if (in[i] != '&') {
++            out += in[i];
++            continue;
++        }
++        const size_t semi = in.find(';', i);
++        if (semi == std::string::npos || semi - i > 10) {
++            out += in[i];
++            continue;
++        }
++        const std::string ent = in.substr(i + 1, semi - i - 1);
++        unsigned cp           = 0;
++        if (ent == "amp") cp = '&';
++        else if (ent == "lt") cp = '<';
++        else if (ent == "gt") cp = '>';
++        else if (ent == "quot") cp = '"';
++        else if (ent == "apos") cp = '\'';
++        else if (!ent.empty() && ent[0] == '#')
++            cp = (unsigned)strtoul(ent.c_str() + (ent.size() > 1 && (ent[1] == 'x' || ent[1] == 'X') ? 2 : 1), nullptr,
++                                   (ent.size() > 1 && (ent[1] == 'x' || ent[1] == 'X')) ? 16 : 10);
++        if (!cp) {
++            out += in[i];
++            continue;
++        }
++        // UTF-8 encode.
++        if (cp < 0x80) out += (char)cp;
++        else if (cp < 0x800) {
++            out += (char)(0xC0 | (cp >> 6));
++            out += (char)(0x80 | (cp & 0x3F));
++        } else if (cp < 0x10000) {
++            out += (char)(0xE0 | (cp >> 12));
++            out += (char)(0x80 | ((cp >> 6) & 0x3F));
++            out += (char)(0x80 | (cp & 0x3F));
++        } else {
++            out += (char)(0xF0 | (cp >> 18));
++            out += (char)(0x80 | ((cp >> 12) & 0x3F));
++            out += (char)(0x80 | ((cp >> 6) & 0x3F));
++            out += (char)(0x80 | (cp & 0x3F));
++        }
++        i = semi;
++    }
++    return out;
++}
++
++// The value of attribute `name` inside the tag text [b, e).
++bool attr(const std::string& s, size_t b, size_t e, const char* name, size_t& vb, size_t& vl) {
++    const size_t nl = strlen(name);
++    size_t p        = b;
++    while (true) {
++        p = s.find(name, p);
++        if (p == std::string::npos || p >= e) return false;
++        if (p > b && (s[p - 1] == ' ' || s[p - 1] == '\t' || s[p - 1] == '\n') && p + nl + 1 < e && s[p + nl] == '=' &&
++            (s[p + nl + 1] == '"' || s[p + nl + 1] == '\'')) {
++            const char q = s[p + nl + 1];
++            vb           = p + nl + 2;
++            const size_t ve = s.find(q, vb);
++            if (ve == std::string::npos || ve > e) return false;
++            vl = ve - vb;
++            return true;
++        }
++        p += nl;
++    }
++}
++
++// "2026-12-10T23:57:00.000Z" -> UTC seconds.
++time_t parseIso(const std::string& s) {
++    if (s.size() < 19) return 0;
++    std::string d = s.substr(0, 4) + s.substr(5, 2) + s.substr(8, 2) + s.substr(11, 2) + s.substr(14, 2) + s.substr(17, 2);
++    return parseXmltvTime(d.c_str(), d.size());
++}
++
++}  // namespace
++
++void Epg::loadPluto(const std::vector<std::string>& channelIds) {
++    {
++        std::lock_guard<std::mutex> lock(m_mutex);
++        m_started  = true;  // Pluto's own guide: no XMLTV needed
++        m_plutoIds = channelIds;
++        if (m_plutoBusy) return;
++        m_plutoBusy = true;
++    }
++    std::thread([this, ids = channelIds]() { this->fetchPluto(ids); }).detach();
++}
++
++void Epg::refreshIfStale() {
++    std::vector<std::string> ids;
++    {
++        std::lock_guard<std::mutex> lock(m_mutex);
++        if (m_plutoBusy || m_plutoIds.empty() || time(nullptr) - m_plutoAt < 90 * 60) return;
++        m_plutoBusy = true;
++        ids         = m_plutoIds;
++    }
++    std::thread([this, ids]() { this->fetchPluto(ids); }).detach();
++}
++
++void Epg::fetchPluto(std::vector<std::string> ids) {
++    const time_t now = time(nullptr);
++    char start[32];
++    {
++        const time_t t = now - (now % 3600) - 3600;  // from the hour before
++        struct tm g {};
++        gmtime_r(&t, &g);
++        strftime(start, sizeof(start), "%Y-%m-%dT%H:00:00.000Z", &g);
++    }
++    std::map<std::string, std::vector<EpgProgram>> got;
++    size_t count = 0;
++    for (size_t i = 0; i < ids.size(); i += 40) {
++        std::string list;
++        for (size_t k = i; k < std::min(ids.size(), i + 40); ++k) list += (list.empty() ? "" : ",") + ids[k];
++        const std::string token = pluto::sessionToken();
++        if (token.empty()) break;
++        cpr::Header h{{"accept", "*/*"},
++                      {"origin", "https://pluto.tv"},
++                      {"referer", "https://pluto.tv/"},
++                      {"authorization", "Bearer " + token}};
++        auto r = cpr::Get(cpr::Url{"https://service-channels.clusters.pluto.tv/v2/guide/timelines"},
++                          cpr::Parameters{{"start", start}, {"channelIds", list}, {"duration", "480"}}, h,
++                          cpr::Timeout{20000});
++        if (r.status_code != 200) {
++            brls::Logger::warning("EPG: Pluto guide failed ({})", r.status_code);
++            continue;
++        }
++        auto j = nlohmann::json::parse(r.text, nullptr, false);
++        if (!j.is_object() || !j.contains("data") || !j["data"].is_array()) continue;
++        for (auto& ch : j["data"]) {
++            const std::string id = ch.value("channelId", std::string{});
++            if (id.empty() || !ch.contains("timelines") || !ch["timelines"].is_array()) continue;
++            auto& v = got[id];
++            for (auto& t : ch["timelines"]) {
++                EpgProgram p;
++                p.start = parseIso(t.value("start", std::string{}));
++                p.stop  = parseIso(t.value("stop", std::string{}));
++                p.title = t.value("title", std::string{});
++                if (p.stop > p.start && !p.title.empty()) {
++                    v.push_back(std::move(p));
++                    ++count;
++                }
++            }
++        }
++    }
++    for (auto& kv : got)
++        std::sort(kv.second.begin(), kv.second.end(),
++                  [](const EpgProgram& a, const EpgProgram& b) { return a.start < b.start; });
++    brls::Logger::info("EPG: Pluto guide, {} programmes for {} channels", count, got.size());
++    std::lock_guard<std::mutex> lock(m_mutex);
++    for (auto& kv : got) m_programs[kv.first] = std::move(kv.second);
++    m_plutoAt   = count > 0 ? now : now - 80 * 60;  // failed: try again in ~10 min
++    m_plutoBusy = false;
++}
++
++Epg& Epg::instance() {
++    static Epg epg;
++    return epg;
++}
++
++void Epg::ensureLoaded(const std::string& url) {
++    {
++        std::lock_guard<std::mutex> lock(m_mutex);
++        if (m_started || url.empty()) return;
++        m_started = true;
++    }
++    std::thread([this, url]() { this->load(url); }).detach();
++}
++
++void Epg::load(const std::string& url) {
++    const std::string dir  = ProgramConfig::instance().getConfigDir();
++    const std::string path = dir + "/guide.xml.gz";
++    std::error_code ec;
++    std::filesystem::create_directories(dir, ec);
++
++    bool fresh = false;
++    {
++        struct stat st {};
++        if (::stat(path.c_str(), &st) == 0 && st.st_size > 0 && time(nullptr) - st.st_mtime < kCacheMaxAge) fresh = true;
++    }
++    if (!fresh) {
++        auto r = cpr::Get(cpr::Url{url}, cpr::Timeout{20000}, cpr::Redirect{true});
++        if (r.status_code == 200 && r.text.size() > 64) {
++            if (FILE* f = fopen((path + ".tmp").c_str(), "wb")) {
++                fwrite(r.text.data(), 1, r.text.size(), f);
++                fclose(f);
++                std::filesystem::rename(path + ".tmp", path, ec);
++            }
++        } else {
++            brls::Logger::warning("EPG: download failed ({})", r.status_code);
++        }
++    }
++
++    gzFile gz = gzopen(path.c_str(), "rb");
++    if (!gz) return;
++    std::string xml;
++    char buf[65536];
++    int n;
++    while ((n = gzread(gz, buf, sizeof(buf))) > 0) xml.append(buf, (size_t)n);
++    gzclose(gz);
++    parse(xml);
++}
++
++void Epg::parse(const std::string& xml) {
++    const time_t now  = time(nullptr);
++    const time_t from = now - 2 * 3600, to = now + 18 * 3600;
++    std::map<std::string, std::vector<EpgProgram>> out;
++    size_t p = 0, count = 0;
++    while ((p = xml.find("<programme", p)) != std::string::npos) {
++        const size_t tagEnd = xml.find('>', p);
++        if (tagEnd == std::string::npos) break;
++        const size_t end = xml.find("</programme>", tagEnd);
++        if (end == std::string::npos) break;
++        size_t sb, sl, eb, el, cb, cl;
++        if (attr(xml, p, tagEnd, "start", sb, sl) && attr(xml, p, tagEnd, "stop", eb, el) &&
++            attr(xml, p, tagEnd, "channel", cb, cl)) {
++            EpgProgram pr;
++            pr.start = parseXmltvTime(xml.data() + sb, sl);
++            pr.stop  = parseXmltvTime(xml.data() + eb, el);
++            if (pr.stop > from && pr.start < to && pr.stop > pr.start) {
++                const size_t t0 = xml.find("<title", tagEnd);
++                if (t0 != std::string::npos && t0 < end) {
++                    const size_t tb = xml.find('>', t0);
++                    const size_t te = xml.find("</title>", tb);
++                    if (tb != std::string::npos && te != std::string::npos && te < end)
++                        pr.title = unescapeXml(xml.substr(tb + 1, te - tb - 1));
++                }
++                out[xml.substr(cb, cl)].push_back(std::move(pr));
++                ++count;
++            }
++        }
++        p = end + 12;
++    }
++    for (auto& kv : out)
++        std::sort(kv.second.begin(), kv.second.end(),
++                  [](const EpgProgram& a, const EpgProgram& b) { return a.start < b.start; });
++    brls::Logger::info("EPG: {} programmes for {} channels", count, out.size());
++    std::lock_guard<std::mutex> lock(m_mutex);
++    m_programs.swap(out);
++}
++
++bool Epg::nowNext(const std::string& channelId, time_t now, EpgProgram& cur, EpgProgram& next) {
++    std::lock_guard<std::mutex> lock(m_mutex);
++    auto it = m_programs.find(channelId);
++    if (it == m_programs.end()) return false;
++    const auto& v = it->second;
++    for (size_t i = 0; i < v.size(); ++i) {
++        if (v[i].start <= now && now < v[i].stop) {
++            cur  = v[i];
++            next = i + 1 < v.size() ? v[i + 1] : EpgProgram{};
++            return true;
++        }
++    }
++    return false;
++}
++
++}  // namespace tsvitch
+diff --git a/tsvitch/source/utils/pluto.cpp b/tsvitch/source/utils/pluto.cpp
+new file mode 100644
+index 0000000..584f55e
+--- /dev/null
++++ b/tsvitch/source/utils/pluto.cpp
+@@ -0,0 +1,195 @@
++// Prisma TV: Pluto TV channel source. See pluto.hpp.
++
++#include "utils/pluto.hpp"
++
++#include <cpr/cpr.h>
++#include <nlohmann/json.hpp>
++
++#include <algorithm>
++#include <borealis/core/logger.hpp>
++#include <cstdio>
++#include <cstring>
++#include <ctime>
++#include <filesystem>
++#include <map>
++#include <mutex>
++#include <random>
++
++#include "utils/config_helper.hpp"
++#include "utils/epg.hpp"
++
++namespace tsvitch::pluto {
++
++namespace {
++
++constexpr const char* kPrefix = "pluto://";
++constexpr time_t kMaxSessionAge = 4 * 3600;
++
++std::mutex g_mutex;
++std::string g_token, g_params;
++time_t g_at = 0, g_life = kMaxSessionAge;
++
++std::string clientId() {
++    const std::string dir  = ProgramConfig::instance().getConfigDir();
++    const std::string path = dir + "/client_id.txt";
++    char buf[64]           = {0};
++    if (FILE* f = fopen(path.c_str(), "r")) {
++        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
++        fclose(f);
++        std::string id(buf, n);
++        while (!id.empty() && (id.back() == '\n' || id.back() == '\r' || id.back() == ' ')) id.pop_back();
++        if (id.size() >= 32) return id;
++    }
++    std::random_device rd;
++    std::mt19937_64 gen(((uint64_t)rd() << 32) ^ rd() ^ (uint64_t)time(nullptr));
++    uint64_t a = gen(), b = gen();
++    a = (a & 0xFFFFFFFFFFFF0FFFull) | 0x0000000000004000ull;  // version 4
++    b = (b & 0x3FFFFFFFFFFFFFFFull) | 0x8000000000000000ull;  // variant
++    snprintf(buf, sizeof(buf), "%08x-%04x-%04x-%04x-%012llx", (unsigned)(a >> 32), (unsigned)((a >> 16) & 0xFFFF),
++             (unsigned)(a & 0xFFFF), (unsigned)(b >> 48), (unsigned long long)(b & 0xFFFFFFFFFFFFull));
++    std::error_code ec;
++    std::filesystem::create_directories(dir, ec);
++    if (FILE* f = fopen(path.c_str(), "w")) {
++        fputs(buf, f);
++        fclose(f);
++    }
++    return buf;
++}
++
++cpr::Header baseHeaders() {
++    return cpr::Header{{"accept", "*/*"},
++                       {"accept-language", "es-MX,es;q=0.9,en;q=0.8"},
++                       {"origin", "https://pluto.tv"},
++                       {"referer", "https://pluto.tv/"},
++                       {"user-agent",
++                        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 "
++                        "Safari/537.36"}};
++}
++
++// Must be called with g_mutex held.
++bool bootLocked(std::string& error) {
++    // No DRM capability: Pluto then sends plain (AES) streams the player can open.
++    cpr::Parameters p{{"appName", "web"},       {"appVersion", "8.1.0"},     {"deviceVersion", "133.0.0"},
++                      {"deviceModel", "web"},   {"deviceMake", "chrome"},    {"deviceType", "web"},
++                      {"clientID", clientId()}, {"clientModelNumber", "1.0.0"}, {"serverSideAds", "false"},
++                      {"architecture", "x86_64"}, {"buildVersion", "1.0.0"}};
++    auto r = cpr::Get(cpr::Url{"https://boot.pluto.tv/v4/start"}, p, baseHeaders(), cpr::Timeout{20000});
++    if (r.status_code != 200) {
++        error = "Pluto TV no respondió (" + std::to_string(r.status_code) + ")";
++        return false;
++    }
++    auto j = nlohmann::json::parse(r.text, nullptr, false);
++    if (j.is_discarded() || !j.is_object()) {
++        error = "Respuesta inválida de Pluto TV";
++        return false;
++    }
++    g_token  = j.value("sessionToken", std::string{});
++    g_params = j.value("stitcherParams", std::string{});
++    g_at     = time(nullptr);
++    const long refresh = j.contains("refreshInSec") && j["refreshInSec"].is_number() ? j["refreshInSec"].get<long>() : 0;
++    g_life             = refresh > 120 ? std::min<time_t>(refresh, kMaxSessionAge) : kMaxSessionAge;
++    if (g_token.empty()) {
++        error = "Pluto TV no abrió la sesión";
++        return false;
++    }
++    brls::Logger::info("PrismaTV: Pluto session ready");
++    return true;
++}
++
++bool ensureSession(std::string& error) {
++    std::lock_guard<std::mutex> lock(g_mutex);
++    if (!g_token.empty() && time(nullptr) - g_at < g_life - 60) return true;
++    return bootLocked(error);
++}
++
++nlohmann::json getJson(const std::string& url, const std::string& token, long& status) {
++    cpr::Header h = baseHeaders();
++    h["authorization"] = "Bearer " + token;
++    auto r             = cpr::Get(cpr::Url{url}, h, cpr::Timeout{20000});
++    status             = r.status_code;
++    if (r.status_code != 200) return nlohmann::json();
++    return nlohmann::json::parse(r.text, nullptr, false);
++}
++
++}  // namespace
++
++bool isSource(const std::string& listUrl) {
++    return listUrl.rfind(kPrefix, 0) == 0 || listUrl.find("BuddyChewChew/pluto") != std::string::npos;
++}
++
++bool isChannel(const std::string& url) { return url.rfind(kPrefix, 0) == 0; }
++
++std::string sessionToken() {
++    std::lock_guard<std::mutex> lock(g_mutex);
++    return g_token;
++}
++
++std::string resolve(const std::string& url) {
++    if (!isChannel(url)) return url;
++    std::string err;
++    ensureSession(err);
++    std::lock_guard<std::mutex> lock(g_mutex);
++    return "https://ipv4.pluto.tv/api/tn/video/playout/v2/stitch/hls/channel/" + url.substr(strlen(kPrefix)) +
++           "/master.m3u8?" + g_params + "&jwt=" + g_token + "&masterJWTPassthrough=true&includeExtendedEvents=true";
++}
++
++bool loadChannels(std::vector<LiveM3u8>& out, std::string& error) {
++    if (!ensureSession(error)) return false;
++    const std::string token = sessionToken();
++
++    long status = 0;
++    auto cats   = getJson("https://service-channels.clusters.pluto.tv/v2/guide/categories", token, status);
++    std::map<std::string, std::string> group;
++    if (cats.is_object() && cats.contains("data") && cats["data"].is_array()) {
++        for (auto& c : cats["data"]) {
++            const std::string name = c.value("name", std::string{});
++            if (!c.contains("channelIDs") || !c["channelIDs"].is_array()) continue;
++            for (auto& id : c["channelIDs"])
++                if (id.is_string() && !group.count(id.get<std::string>())) group[id.get<std::string>()] = name;
++        }
++    }
++
++    auto list = getJson("https://service-channels.clusters.pluto.tv/v2/guide/channels?limit=1000", token, status);
++    if (!list.is_object() || !list.contains("data") || !list["data"].is_array()) {
++        error = "No se pudo cargar la lista de canales (" + std::to_string(status) + ")";
++        return false;
++    }
++    struct Row {
++        long number;
++        LiveM3u8 ch;
++    };
++    std::vector<Row> rows;
++    for (auto& c : list["data"]) {
++        const std::string id   = c.value("id", std::string{});
++        const std::string name = c.value("name", std::string{});
++        if (id.empty() || name.empty()) continue;
++        Row row;
++        row.number = c.contains("number") && c["number"].is_number() ? c["number"].get<long>() : 99999;
++        row.ch.id    = id;
++        row.ch.title = name;
++        row.ch.chno  = row.number < 99999 ? std::to_string(row.number) : "";
++        row.ch.url   = std::string(kPrefix) + id;
++        auto g       = group.find(id);
++        row.ch.groupTitle = g != group.end() ? g->second : "Pluto TV";
++        if (c.contains("images") && c["images"].is_array())
++            for (auto& im : c["images"])
++                if (im.value("type", std::string{}) == "colorLogoPNG") {
++                    row.ch.logo = im.value("url", std::string{});
++                    break;
++                }
++        rows.push_back(std::move(row));
++    }
++    std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.number < b.number; });
++    out.clear();
++    out.reserve(rows.size());
++    std::vector<std::string> ids;
++    for (auto& r : rows) {
++        ids.push_back(r.ch.id);
++        out.push_back(std::move(r.ch));
++    }
++    brls::Logger::info("PrismaTV: {} Pluto channels", out.size());
++    Epg::instance().loadPluto(ids);
++    return !out.empty();
++}
++
++}  // namespace tsvitch::pluto
 diff --git a/tsvitch/source/utils/version_helper.cpp b/tsvitch/source/utils/version_helper.cpp
 index d01a638..1f4bd84 100644
 --- a/tsvitch/source/utils/version_helper.cpp
@@ -350,7 +1608,7 @@ index d01a638..1f4bd84 100644
      if (checking_update) return;
      checking_update = true;
 diff --git a/tsvitch/source/view/video_view.cpp b/tsvitch/source/view/video_view.cpp
-index 43aeb88..d37f057 100644
+index 43aeb88..8355552 100644
 --- a/tsvitch/source/view/video_view.cpp
 +++ b/tsvitch/source/view/video_view.cpp
 @@ -108,6 +108,11 @@ VideoView::VideoView() {
@@ -377,3 +1635,54 @@ index 43aeb88..d37f057 100644
              return false;
          },
          true, true);
+@@ -447,7 +457,7 @@ void VideoView::draw(NVGcontext* vg, float x, float y, float width, float height
+     if (!mpvCore->isValid()) return;
+     float alpha    = this->getAlpha();
+     time_t current = tsvitch::unix_time();
+-    bool drawOSD   = current < this->osdLastShowTime;
++    bool drawOSD   = !tvMode && current < this->osdLastShowTime;
+ 
+     mpvCore->draw(brls::Rect(x, y, width, height), alpha);
+ 
+@@ -507,6 +517,8 @@ void VideoView::draw(NVGcontext* vg, float x, float y, float width, float height
+     osdCenterBox2->frame(ctx);
+ 
+     videoProfile->frame(ctx);
++
++    if (tvMode && tvOverlay) tvOverlay(vg, x, y, width, height, alpha);
+ }
+ 
+ void VideoView::drawHighlightProgress(NVGcontext* vg, float x, float y, float width, float alpha) {
+@@ -631,6 +643,10 @@ void VideoView::setLastPlayedPosition(int64_t p) { lastPlayedPosition = p; }
+ int64_t VideoView::getLastPlayedPosition() const { return lastPlayedPosition; }
+ 
+ void VideoView::showOSD(bool temp) {
++    if (tvMode) {
++        this->osdLastShowTime = 0;
++        return;
++    }
+     if (temp) {
+         this->osdLastShowTime = tsvitch::unix_time() + VideoView::OSD_SHOW_TIME;
+         this->osd_state       = OSDState::SHOWN;
+@@ -676,6 +692,10 @@ void VideoView::toggleOSDLock() {
+ }
+ 
+ void VideoView::toggleOSD() {
++    if (tvMode) {
++        if (tvTap) tvTap();
++        return;
++    }
+     if (isOSDShown()) {
+         this->hideOSD();
+     } else {
+@@ -989,6 +1009,10 @@ void VideoView::registerMpvEvent() {
+             case MpvEventEnum::MPV_FILE_ERROR: {
+                 this->hideLoading();
+                 this->showOSD(false);
++                if (tvMode && tvError) {
++                    tvError();
++                    break;
++                }
+                 // Mostra messaggio di errore diverso per live e video
+                 std::string errorKey = this->isLiveMode ? "hints/live_error"_i18n : "hints/video_error"_i18n;
+                 auto dialog = new brls::Dialog(errorKey);

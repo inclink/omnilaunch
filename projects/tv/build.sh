@@ -1,15 +1,16 @@
 #!/bin/bash
 # Prisma TV (OmniLaunch-Mod): a TV-style build of TsVitch (GPL-3.0,
 # github.com/giovannimirulla/tsvitch). It opens straight into the last
-# channel, Up / Down and L / R change channel with a number banner, and it
-# comes with Pluto TV Mexico as its channel list. No accounts, ads or
-# upstream update checks. Runs inside the devkitpro/devkita64 container.
+# channel and works like a TV remote. Channels and the guide come straight
+# from Pluto TV with the app's own session (shared, pre-made playlists stop
+# after a few seconds). No accounts, ads or upstream update checks.
+# Runs inside the devkitpro/devkita64 container.
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${WORK:-/tmp/prisma-tv}"
 UPSTREAM=https://github.com/giovannimirulla/tsvitch.git
 COMMIT=8965bfd3adafdadb0d4ec9d689a7b860d158e787
-M3U8="${PRISMA_TV_M3U8:-https://raw.githubusercontent.com/BuddyChewChew/pluto/main/pluto_mx.m3u}"
+M3U8="${PRISMA_TV_M3U8:-pluto://mx}"
 
 rm -rf "$WORK"
 git clone --quiet "$UPSTREAM" "$WORK"

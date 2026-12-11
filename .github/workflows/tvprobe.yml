@@ -6,7 +6,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [alang, alangedge, ch10]
+        variant: [aid1, aid1ch10, hlsno]
     steps:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq mpv >/dev/null && mpv --version | head -2
       - name: Probe
@@ -23,11 +23,9 @@ jobs:
           L
           O=""
           case "${{ matrix.variant }}" in
-            alang) O="--alang=es,spa,en,eng";;
-            alangedge) O="--alang=es,spa,en,eng --demuxer-lavf-o=live_start_index=-1";;
-            ch10) O="--alang=es,spa,en,eng"; URL=$(grep '^http' mx.m3u | sed -n 10p);;
-            persist0) O="--demuxer-lavf-o=http_persistent=0";;
-            both) O="--demuxer-lavf-o=live_start_index=-1,http_persistent=0,max_reload=10";;
+            aid1) O="--aid=1";;
+            aid1ch10) O="--aid=1"; URL=$(grep '^http' mx.m3u | sed -n 10p);;
+            hlsno) O="--alang=es --hls-bitrate=min";;
           esac
           timeout 95 mpv --no-config --vo=null --ao=null --keep-open=yes --idle=yes --hwdec=no \
             --demuxer-lavf-analyzeduration=0.4 --demuxer-lavf-probescore=24 --cache=no \

@@ -39,10 +39,14 @@ void dlog(const char* fmt, ...) {
     dlog("%s", line);
     if (FILE* f = std::fopen("sdmc:/config/OmniLaunch/cart_install/log.txt", "a")) {
         std::fprintf(f, "%s\n", line);
+        std::fflush(f);
         std::fclose(f);
+        // On the card now: if the console stops on the next step, this line
+        // tells which one it was.
+        fsdevCommitDevice("sdmc");
     }
 }
-alignas(0x1000) u8 g_stack[0x8000];
+alignas(0x1000) u8 g_stack[0x20000];
 
 bool exists(const char* path) {
     struct stat st{};
@@ -136,6 +140,8 @@ const char* copyContent(NcmContentStorage& src, NcmContentStorage& dst, const Nc
         dlog("create placeholder rc=0x%X size=%lld", rc, static_cast<long long>(size));
         return "create";
     }
+    dlog("copy content %02X%02X%02X%02X... %lld bytes", info.content_id.c[0], info.content_id.c[1],
+         info.content_id.c[2], info.content_id.c[3], static_cast<long long>(size));
     for (s64 off = 0; off < size;) {
         if (exists(kCancel)) {
             cancelled = true;
@@ -198,6 +204,7 @@ void install(u64 appId, NcmStorageId storage) {
     std::vector<Job> jobs;
 
     do {
+        dlog("opening the game card");
         Result r1 = ncmOpenContentMetaDatabase(&srcDb, NcmStorageId_GameCard);
         Result r2 = ncmOpenContentStorage(&srcCs, NcmStorageId_GameCard);
         srcDbOk = R_SUCCEEDED(r1);
@@ -319,6 +326,7 @@ void install(u64 appId, NcmStorageId storage) {
             finish(Failed, reason, done, total);
             break;
         }
+        dlog("contents copied; recording the game");
         for (const auto& job : jobs) {
             const Result rc = ncmContentMetaDatabaseSet(&dstDb, &job.key, job.meta.data(), job.meta.size());
             if (R_FAILED(rc)) {
@@ -362,6 +370,7 @@ void install(u64 appId, NcmStorageId storage) {
             r.storageId = static_cast<u8>(storage);
             records.push_back(r);
         }
+        dlog("records listed (%zu)", old.size());
         rc = deleteRecord(&am, appId);
         dlog("delete record rc=0x%X (had %zu, now %zu)", rc, old.size(), records.size());
         rc = pushRecord(&am, appId, records);
@@ -408,8 +417,10 @@ void worker(void*) {
         std::fclose(f);
         std::remove(kRequest);
         std::remove(kCancel);
-        if (n == 2 && id != 0 && (storage == NcmStorageId_SdCard || storage == NcmStorageId_BuiltInUser))
+        if (n == 2 && id != 0 && (storage == NcmStorageId_SdCard || storage == NcmStorageId_BuiltInUser)) {
+            dlog("request %016llX storage %d", id, storage);
             install(id, static_cast<NcmStorageId>(storage));
+        }
     }
 }
 

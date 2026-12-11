@@ -685,6 +685,7 @@ private:
     std::uint64_t m_applyTitleId = 0;   // the card a chosen picture is for
     // Game cards with no pictures yet, fetched one after another (OmniLaunch-Mod).
     std::vector<std::uint64_t> m_autoArtQueue;
+    std::vector<std::uint64_t> m_autoArtTried; // this menu run
     void queueAutoArt(std::uint64_t id);
     void pumpAutoArt();   // the card being downloaded (bar under it)
     bool m_singleArtQuiet = false;     // automatic: no "failed" toast

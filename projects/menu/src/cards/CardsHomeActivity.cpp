@@ -3559,32 +3559,16 @@ void CardsHomeActivity::beginReflow(const std::vector<std::uint64_t>& before) {
     m_reflowAt = m_time;
 }
 
-namespace {
-constexpr const char* kAutoArtTried = "sdmc:/config/OmniLaunch/autoart_tried.txt";
-bool autoArtTried(std::uint64_t id) {
-    FILE* f = std::fopen(kAutoArtTried, "r");
-    if (!f) return false;
-    unsigned long long v = 0;
-    bool found = false;
-    while (!found && std::fscanf(f, "%llx", &v) == 1)
-        found = v == id;
-    std::fclose(f);
-    return found;
-}
-void markAutoArtTried(std::uint64_t id) {
-    if (FILE* f = std::fopen(kAutoArtTried, "a")) {
-        std::fprintf(f, "%016llx\n", static_cast<unsigned long long>(id));
-        std::fclose(f);
-    }
-}
-} // namespace
-
 void CardsHomeActivity::queueAutoArt(std::uint64_t id) {
     if (id == 0 || std::find(m_autoArtQueue.begin(), m_autoArtQueue.end(), id) != m_autoArtQueue.end() ||
         singleArtRunningFor(id))
         return;
-    if (CardsArtSources::hasHero(id) || CardsArtSources::hasCover(id) || autoArtTried(id))
+    // No pictures (never fetched, or deleted since): fetch them. Once per
+    // menu run, so a game with nothing online is not asked for again and again.
+    if (CardsArtSources::hasHero(id) || CardsArtSources::hasCover(id) ||
+        std::find(m_autoArtTried.begin(), m_autoArtTried.end(), id) != m_autoArtTried.end())
         return;
+    DebugLog::log("[cards] auto art queued for %016llX", static_cast<unsigned long long>(id));
     m_autoArtQueue.push_back(id);
 }
 
@@ -3597,7 +3581,7 @@ void CardsHomeActivity::pumpAutoArt() {
     m_autoArtQueue.erase(m_autoArtQueue.begin());
     for (const auto& a : m_catalog.all())
         if (a.titleId == id) {
-            markAutoArtTried(id); // one automatic try per game; + can always fetch again
+            m_autoArtTried.push_back(id);
             DebugLog::log("[cards] auto art for game card %016llX", static_cast<unsigned long long>(id));
             downloadSingleTitleArt(id, a.title, true);
             return;

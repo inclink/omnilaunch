@@ -19,6 +19,7 @@ constexpr const char* kHbmenu = "sdmc:/hbmenu.nro";
 constexpr const char* kChained = "sdmc:/config/OmniLaunch/hbl_chained.txt";
 // OmniLaunch-Mod: a file for the homebrew's argv[1] (a ROM for a RetroArch core).
 constexpr const char* kArgs = "sdmc:/config/OmniLaunch/hbl_args.txt";
+constexpr const char* kRetroResume = "sdmc:/config/OmniLaunch/retroarch_resume.cfg";
 
 bool exists(const std::string& path) {
     struct stat st;
@@ -77,6 +78,10 @@ bool chain(const std::string& path, const std::string& content = {}) {
         std::string game = content;
         if (game.rfind("sdmc:/", 0) == 0)
             game = game.substr(5);
+        // RetroArch: save the game when it closes (HOME closes it) and load it
+        // back when the ROM opens again. Appended to the owner's own settings.
+        if (path.find("/retroarch/cores/") != std::string::npos && exists(kRetroResume))
+            args += " --appendconfig \"/config/OmniLaunch/retroarch_resume.cfg\"";
         args += " \"" + game + "\"";
     }
     g_lastArgs = args;

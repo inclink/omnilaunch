@@ -2541,6 +2541,12 @@ void CardsHomeActivity::launchRom(const CardEntry& card) {
     }
     if (m_launching || m_leaving)
         return;
+    // RetroArch saves the game when HOME closes it, and loads it back the next
+    // time (the loader appends this to its settings). OmniLaunch-Mod.
+    if (FILE* f = std::fopen("sdmc:/config/OmniLaunch/retroarch_resume.cfg", "w")) {
+        std::fputs("savestate_auto_save = \"true\"\nsavestate_auto_load = \"true\"\n", f);
+        std::fclose(f);
+    }
     m_leaveRomPath = card.romPath;
     startLaunchHomebrew(core);
     if (!m_leaving) {

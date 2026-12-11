@@ -23,6 +23,7 @@
 #include "system_action_queue.hpp"
 #include "notifier_control.hpp"
 #include <ctime>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <atomic>
@@ -1226,6 +1227,21 @@ static bool openMenuForWakeLock() {
     return true;
 }
 
+// OmniLaunch-Mod: the homebrew running in the host application, as the menu
+// wrote it at launch (sdmc:/config/OmniLaunch/hbl_running.txt).
+static bool runningRetroArchCore() {
+    FILE* f = std::fopen("sdmc:/config/OmniLaunch/hbl_running.txt", "r");
+    if (!f)
+        return false;
+    char buf[768] = {};
+    const size_t n = std::fread(buf, 1, sizeof(buf) - 1, f);
+    std::fclose(f);
+    std::string p(buf, n);
+    for (auto& c : p)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return p.find("/retroarch/cores/") != std::string::npos;
+}
+
 static void openMenuFromHome(const char* source) {
     const uint64_t homeTick = armGetSystemTick();
     const auto elapsedMs = [homeTick](uint64_t previous) -> long long {
@@ -1242,6 +1258,18 @@ static void openMenuFromHome(const char* source) {
     logHomeState(source, "request");
     cancelViewPolling("home");
 
+    if (daemon::app::isRunning() && daemon::app::hasForeground() && runningRetroArchCore()) {
+        // OmniLaunch-Mod: a suspended RetroArch keeps the console busy and the
+        // menu could not start before the watchdog gave up (10 s). HOME asks it
+        // to close instead: it saves the game on the way out (auto save state,
+        // passed by the loader) and the menu opens once it has exited; opening
+        // the ROM again continues from there.
+        switchu::FileLog::log("[%s] HOME in RetroArch: asking it to close (it saves its state)", source);
+        const Result rc = daemon::app::beginTerminate();
+        if (R_SUCCEEDED(rc))
+            return;
+        switchu::FileLog::log("[%s] RetroArch close request failed rc=0x%X; suspending instead", source, rc);
+    }
     if (daemon::app::isRunning() && daemon::app::hasForeground()) {
         if (!takeForegroundFromRunningApp(source)) {
             switchu::FileLog::log("[%s] HOME aborted: foreground request failed", source);

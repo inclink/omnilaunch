@@ -786,6 +786,13 @@ bool CardsHomeActivity::onCreate() {
         if (std::find(shownPages.begin(), shownPages.end(), m_leaveSession.page) != shownPages.end())
             m_page = m_leaveSession.page;
     }
+    // The page the last launch started from wins (a homebrew opened from
+    // Media comes back to Media, not to the Homebrew page).
+    if (m_returnOrigin.valid) {
+        const auto shownPages = pages::shown(m_core.config().cards);
+        if (std::find(shownPages.begin(), shownPages.end(), m_returnOrigin.page) != shownPages.end())
+            m_page = m_returnOrigin.page;
+    }
     m_art.setConfig(&m_core.config());
     if (!m_core.config().safeMode())
         startWallpaper(m_core.config().cards.shuffleWall);
@@ -1171,6 +1178,14 @@ void CardsHomeActivity::onUpdate(float dt) {
         // Keep the card in focus; on first load, prefer the suspended title,
         // then the leave-session title (PoloNX #104), then the last-opened one (C-SW-5).
         std::uint64_t want = previousId;
+        // Back from a launch: the card it was started from (OmniLaunch-Mod).
+        const bool fromOrigin = previousId == 0 && m_returnOrigin.valid && m_returnOrigin.focusId != 0 &&
+                                m_page == m_returnOrigin.page && m_catalog.indexOf(m_returnOrigin.focusId) >= 0;
+        if (fromOrigin)
+            want = m_returnOrigin.focusId;
+        else if (previousId == 0 && m_returnOrigin.valid && m_returnOrigin.focusId != 0 &&
+                 m_page == m_returnOrigin.page)
+            m_deferredPageFocus = m_returnOrigin.focusId; // a page card still loading
 #ifdef SWITCHU_MENU
         if (want == 0)
             want = runningCardId();
@@ -1188,7 +1203,7 @@ void CardsHomeActivity::onUpdate(float dt) {
         }
         int index = want != 0 ? m_catalog.indexOf(want) : -1;
         // The title to land on may live on the Media page (E1).
-        if (index < 0 && want != 0 && previousId == 0 && m_page != AppConfig::CardsPrefs::kMedia &&
+        if (index < 0 && want != 0 && previousId == 0 && !m_returnOrigin.valid && m_page != AppConfig::CardsPrefs::kMedia &&
             m_core.config().cards.isMedia(want) &&
             !m_core.config().cards.pageHidden(AppConfig::CardsPrefs::kMedia)) {
             m_page = AppConfig::CardsPrefs::kMedia;
@@ -1196,7 +1211,7 @@ void CardsHomeActivity::onUpdate(float dt) {
             index = m_catalog.indexOf(want);
         }
         // A homebrew left open in its host game lives on the Homebrew page.
-        if (index < 0 && want != 0 && previousId == 0 && pages::isHomebrewId(want) &&
+        if (index < 0 && want != 0 && previousId == 0 && !m_returnOrigin.valid && pages::isHomebrewId(want) &&
             m_page != AppConfig::CardsPrefs::kHomebrew &&
             !m_core.config().cards.pageHidden(AppConfig::CardsPrefs::kHomebrew)) {
             m_page = AppConfig::CardsPrefs::kHomebrew;
@@ -1205,7 +1220,7 @@ void CardsHomeActivity::onUpdate(float dt) {
         }
         // A suspended game stays in focus even when the reopened page is
         // another one (leave session page, below in onCreate).
-        if (index < 0 && want != 0 && previousId == 0 && !pages::isHomebrewId(want) &&
+        if (index < 0 && want != 0 && previousId == 0 && !m_returnOrigin.valid && !pages::isHomebrewId(want) &&
             !pages::isSystemId(want) && m_page != AppConfig::CardsPrefs::kGames &&
             !m_core.config().cards.isMedia(want) &&
             !m_core.config().cards.pageHidden(AppConfig::CardsPrefs::kGames)) {
@@ -1213,7 +1228,7 @@ void CardsHomeActivity::onUpdate(float dt) {
             m_catalog.setPage(m_page, m_core.config());
             index = m_catalog.indexOf(want);
         }
-        if (index < 0 && pages::isHomebrewId(want)) m_deferredPageFocus = want;
+        if (index < 0 && pages::isHomebrewId(want) && !m_deferredPageFocus) m_deferredPageFocus = want;
         if (index < 0)
             index = 0;
         m_selected = std::clamp(index, 0, std::max(0, m_catalog.count() - 1));
@@ -1235,6 +1250,15 @@ void CardsHomeActivity::onUpdate(float dt) {
                 m_libraryScroll = static_cast<float>(std::max(0, row - (layout::kLibRowsVisible - 2)));
             }
         }
+        // Launched from a bottom-bar shortcut: focus it again.
+        if (previousId == 0 && m_returnOrigin.valid && m_returnOrigin.panel >= 0 && !m_libraryOpen &&
+            m_returnOrigin.panel <= 1 + pinCount()) {
+            m_panelZone = true;
+            m_topZone = false;
+            m_panelIndex = m_returnOrigin.panel;
+        }
+        if (previousId == 0)
+            m_returnOrigin.valid = false;
         m_leaveSession.valid = false;
         trackGameCards(!m_gameCardsSeen);
         m_gameCardsSeen = true;
@@ -2958,7 +2982,7 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
         const float scale = std::min(1.f, card.width / 150.f);
         m_chrome.textMid(ren, f, name, card.x + (card.width - w) * 0.5f, card.bottom() - card.height * 0.16f,
                          CardsChrome::kWhite.withAlpha(0.6f + 0.4f * scale));
-    } else if (hasIcon && !entry.system && !entry.needsDownload) {
+    } else if (hasIcon && (!entry.system || entry.customIcon) && !entry.needsDownload) {
         ren.drawTextureRounded(entry.icon.get(), card, layout::kCardRadius, CardsChrome::kWhite);
     } else {
         ren.drawRoundedRect(card, {0.20f, 0.23f, 0.31f, 0.88f}, layout::kCardRadius);
@@ -3056,6 +3080,8 @@ const nxui::Texture* CardsHomeActivity::pinIcon(int i) {
             file = how.substr(5);
         else if (how.rfind("hb:", 0) == 0)
             hb = how.substr(3);
+        else if (pages::isSystemId(id) && !CardsCatalog::customTileIcon(id).empty())
+            file = CardsCatalog::customTileIcon(id);
         else if (pages::isSystemId(id)) {
             if (const char* rel = systemTileIcon(id))
                 file = iconpack::resolve(rel, std::string(kAssets) + "/icons/" + rel);
@@ -3300,6 +3326,14 @@ void CardsHomeActivity::activatePanelPin(int i) {
     if (i < 0 || i >= pinCount())
         return;
     std::uint64_t id = c.panelPins[static_cast<std::size_t>(i)];
+    // Remember where this shortcut was used: the return comes back here,
+    // even though the launch first moves to the card's own page.
+    m_launchOrigin.valid = true;
+    m_launchOrigin.page = m_page;
+    m_launchOrigin.focusId = (m_selected >= 0 && m_selected < m_catalog.count())
+        ? m_catalog.at(m_selected).app.titleId : 0;
+    m_launchOrigin.panel = 2 + i;
+    m_launchOriginAt = m_time;
     if (id == pages::systemId(pages::SystemTile::Browser))
         id = pages::homebrewId(home::kBrowserNro);
     // System tiles (Music, Receive files, Album...) open right here.

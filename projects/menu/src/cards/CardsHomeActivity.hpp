@@ -153,7 +153,8 @@ private:
     void activateTop();
     void openCardOptions(bool full = true);
     void finishCardOptions(bool full, const std::string& playLabel);
-    void openLocalImagePicker(std::uint64_t titleId);
+    void openLocalImagePicker(std::uint64_t titleId, bool icon = false);
+    void openLocalIconPicker(std::uint64_t titleId, const std::vector<std::string>& files);
     void closeCardOptions();
     bool handleCardOptionsInput(nxui::Input& in);
     void drawCardOptions(nxui::Renderer& ren);
@@ -389,6 +390,16 @@ private:
     float m_receiveDoneAt = -100.f;   // files just arrived (the light flashes)
     void updateHomeLed();  // sys-clk answered when the quick settings opened   // the background "accept?" question is on screen
     bool m_returnToLibrary = false; // set by loadReturnState, used at the first catalog load
+    // Where the last launch started (OmniLaunch-Mod): the page, the focused
+    // card and the bottom-bar shortcut, so the return lands there again.
+    struct ReturnOrigin {
+        bool valid = false;
+        int page = 0;
+        std::uint64_t focusId = 0;
+        int panel = -1; // bottom-bar index when launched from there
+    } m_returnOrigin;
+    ReturnOrigin m_launchOrigin; // set by a bottom-bar shortcut just before it launches
+    float m_launchOriginAt = -10.f;
     bool m_batteryKnown = false;
     float m_chargeAnimAt = -100.f;
     float m_unlockEnterAt = -100.f; // the HOME row rises in after an unlock

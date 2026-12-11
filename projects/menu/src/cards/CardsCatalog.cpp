@@ -178,6 +178,13 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
     m_entries.clear();
     // A decode still pending keeps its request flag, so it is not queued twice.
     auto adopt = [this](CardEntry& c) {
+        if (c.system) {
+            const std::string own = customTileIcon(c.app.titleId);
+            if (!own.empty()) {
+                c.iconFile = own;
+                c.customIcon = true;
+            }
+        }
         for (auto& o : m_parked)
             if (o.app.titleId == c.app.titleId && o.iconFile == c.iconFile &&
                 o.homebrewPath == c.homebrewPath && o.version == c.version && o.needsDownload == c.needsDownload) {
@@ -605,6 +612,31 @@ void CardsCatalog::pumpIcons(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::Th
             continue;
         }
         m_pending.push_back(std::move(p));
+    }
+}
+
+std::string CardsCatalog::customTileIcon(std::uint64_t titleId) {
+    char id[17];
+    std::snprintf(id, sizeof(id), "%016llX", static_cast<unsigned long long>(titleId));
+    for (const char* ext : {".png", ".jpg", ".jpeg"}) {
+        const std::string p = std::string(tileIconDir()) + "/" + id + ext;
+        if (FILE* f = std::fopen(p.c_str(), "rb")) {
+            std::fclose(f);
+            return p;
+        }
+    }
+    return {};
+}
+
+void CardsCatalog::dropIcon(std::uint64_t titleId) {
+    std::erase_if(m_parked, [titleId](const CardEntry& e) { return e.app.titleId == titleId; });
+    for (auto& e : m_entries) {
+        if (e.app.titleId != titleId) continue;
+        e.icon.reset();
+        e.iconSnap.reset();
+        e.iconRequested = false;
+        e.iconFailed = false;
+        e.iconFile.clear(); // differs from the new one: decoded again
     }
 }
 

@@ -1087,6 +1087,12 @@ void CardsHomeActivity::openCardOptions(bool full) {
         panelPin();
         if (titleId == pages::systemId(pages::SystemTile::Receive))
             addReceiveOptions(m_cardOptItems);
+        // Your own picture as this tile's icon (OmniLaunch-Mod), like a game.
+        if (titleId != pages::libraryId())
+            add(i18n.tr("cards.icon_from_sd", "Icon from the SD card"), "copy", [this, titleId]() {
+                closeCardOptions();
+                openLocalImagePicker(titleId, true);
+            });
         // A picture of your own as this tile's background (OmniLaunch-Mod).
         add(i18n.tr("cards.bg_from_sd", "Background from the SD card"), "sun", [this, titleId]() {
             closeCardOptions();

@@ -1745,6 +1745,42 @@ index d01a638..1f4bd84 100644
      static bool checking_update = false;
      if (checking_update) return;
      checking_update = true;
+diff --git a/tsvitch/source/view/mpv_core.cpp b/tsvitch/source/view/mpv_core.cpp
+index adba723..938551d 100644
+--- a/tsvitch/source/view/mpv_core.cpp
++++ b/tsvitch/source/view/mpv_core.cpp
+@@ -1,5 +1,6 @@
+ 
+ 
++#include <algorithm>
+ #include <cstdlib>
+ #include <clocale>
+ #include <pystring.h>
+@@ -324,12 +325,18 @@ void MPVCore::init() {
+         }
+     }
+ 
+-    if (MPVCore::INMEMORY_CACHE) {
+-        brls::Logger::info("set memory cache: {}MB", MPVCore::INMEMORY_CACHE);
+-        mpvSetOptionString(mpv, "demuxer-max-bytes", fmt::format("{}MiB", MPVCore::INMEMORY_CACHE).c_str());
+-        mpvSetOptionString(mpv, "demuxer-max-back-bytes", fmt::format("{}MiB", MPVCore::INMEMORY_CACHE / 2).c_str());
+-    } else {
+-        mpvSetOptionString(mpv, "cache", "no");
++    // Prisma TV: live TV needs a buffer. Without one (the old Switch default,
++    // "0MB") any hiccup of the Wi-Fi or of the stream shows as a stutter.
++    {
++        const int mb = std::max(MPVCore::INMEMORY_CACHE, 48);
++        brls::Logger::info("set memory cache: {}MB", mb);
++        mpvSetOptionString(mpv, "cache", "yes");
++        mpvSetOptionString(mpv, "demuxer-max-bytes", fmt::format("{}MiB", mb).c_str());
++        mpvSetOptionString(mpv, "demuxer-max-back-bytes", "8MiB");
++        mpvSetOptionString(mpv, "demuxer-readahead-secs", "20");
++        mpvSetOptionString(mpv, "cache-secs", "30");
++        // After running dry, wait for ~3 s of video instead of stuttering on.
++        mpvSetOptionString(mpv, "cache-pause-wait", "3");
+     }
+ 
+     if (HARDWARE_DEC) {
 diff --git a/tsvitch/source/view/video_view.cpp b/tsvitch/source/view/video_view.cpp
 index 43aeb88..8355552 100644
 --- a/tsvitch/source/view/video_view.cpp

@@ -31,29 +31,55 @@ constexpr const char* kReturnStateFile = "sdmc:/config/OmniLaunch/return_view.tx
 void CardsHomeActivity::saveReturnState() {
     std::error_code ec;
     std::filesystem::remove(kReturnStateFile, ec);
-    if (!m_libraryOpen)
-        return;
+    // One line: "<library|row> <time> <page> <focused id hex> <panel index>".
+    std::uint64_t focus = (m_selected >= 0 && m_selected < m_catalog.count())
+        ? m_catalog.at(m_selected).app.titleId : 0;
+    int panel = m_panelZone ? m_panelIndex : -1;
+    int page = m_page;
+    bool library = m_libraryOpen;
+    // Launched by a bottom-bar shortcut a moment ago: come back to it.
+    if (m_launchOrigin.valid && m_time - m_launchOriginAt < 5.f) {
+        focus = m_launchOrigin.focusId;
+        panel = m_launchOrigin.panel;
+        page = m_launchOrigin.page;
+        library = false;
+    }
+    m_launchOrigin.valid = false;
     if (FILE* f = std::fopen(kReturnStateFile, "w")) {
-        std::fprintf(f, "library %lld\n", static_cast<long long>(std::time(nullptr)));
+        std::fprintf(f, "%s %lld %d %016llX %d\n", library ? "library" : "row",
+                     static_cast<long long>(std::time(nullptr)), page,
+                     static_cast<unsigned long long>(focus), panel);
         std::fclose(f);
     }
 }
 
 void CardsHomeActivity::loadReturnState() {
     m_returnToLibrary = false;
+    m_returnOrigin = {};
     FILE* f = std::fopen(kReturnStateFile, "r");
     if (!f)
         return;
     char word[16] = {};
     long long at = 0;
-    const int got = std::fscanf(f, "%15s %lld", word, &at);
+    int page = -1, panel = -1;
+    unsigned long long focus = 0;
+    const int got = std::fscanf(f, "%15s %lld %d %llx %d", word, &at, &page, &focus, &panel);
     std::fclose(f);
     std::error_code ec;
     std::filesystem::remove(kReturnStateFile, ec);
     const long long now = static_cast<long long>(std::time(nullptr));
-    m_returnToLibrary = got == 2 && std::string(word) == "library" && at > 0 && now >= at && now - at < 12LL * 3600LL;
-    if (m_returnToLibrary)
-        DebugLog::log("[cards] returning to the game library");
+    const bool fresh = got >= 2 && at > 0 && now >= at && now - at < 12LL * 3600LL;
+    if (!fresh)
+        return;
+    m_returnToLibrary = std::string(word) == "library";
+    if (got >= 5 && page >= 0) {
+        m_returnOrigin.valid = true;
+        m_returnOrigin.page = page;
+        m_returnOrigin.focusId = focus;
+        m_returnOrigin.panel = panel;
+        DebugLog::log("[cards] return origin: page %d focus %016llX panel %d%s", page, focus, panel,
+                      m_returnToLibrary ? " (library)" : "");
+    }
 }
 
 void CardsHomeActivity::openLibrary(bool quiet) {

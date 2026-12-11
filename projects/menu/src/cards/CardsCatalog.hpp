@@ -36,6 +36,7 @@ struct CardEntry {
     // opened through AppletLauncher, no play data (HomeNX E1).
     bool system = false;
     std::string iconFile;
+    bool customIcon = false; // OmniLaunch-Mod: the owner's picture, drawn edge to edge
     // Homebrew NRO (Part F): path to .nro on SD card.
     bool isHomebrew = false;
     bool needsDownload = false;
@@ -78,6 +79,12 @@ public:
     int libraryTotal() const { return m_libraryTotal; }
     /// Rebuilds the current page (after a rename or a move to/from Media).
     void rebuild(const AppConfig& config) { setPage(m_page, config); }
+    /// OmniLaunch-Mod: the owner's icon for a System / Media tile, or "".
+    static std::string customTileIcon(std::uint64_t titleId);
+    /// Folder those icons live in.
+    static const char* tileIconDir() { return "sdmc:/config/OmniLaunch/tile_icons"; }
+    /// Forgets the decoded icon of `titleId` so the next rebuild decodes it again.
+    void dropIcon(std::uint64_t titleId);
     /// Where the Nintendo page finds its tile icons.
     void setAssetsRoot(std::string root) { m_assetsRoot = std::move(root); }
     /// Move mode (HomeNX E2): swaps cards i and j on the current page.

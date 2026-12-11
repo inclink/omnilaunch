@@ -998,6 +998,78 @@ void CardsHomeActivity::handleMoveInput() {
     }
 }
 
+void CardsHomeActivity::startFraming(std::uint64_t titleId) {
+    auto& t = nxui::I18n::instance();
+    if (titleId == 0 || titleId != m_bgId || !m_art.background(titleId)) {
+        showToast(t.tr("cards.bg_adjust_none", "This title has no background picture yet"));
+        return;
+    }
+    m_core.config().cards.artFrame(titleId, m_frame[0], m_frame[1], m_frame[2]);
+    m_frameId = titleId;
+    m_framing = true;
+    m_waitRelease = true;
+    m_audio.playSfx(Sfx::ModalShow);
+}
+
+void CardsHomeActivity::handleFramingInput(float dt) {
+    auto& in = app().input();
+    using B = nxui::Button;
+    if (in.isDown(B::B)) {
+        m_framing = false;
+        m_audio.playSfx(Sfx::ToggleOff);
+        m_waitRelease = true;
+        return;
+    }
+    if (in.isDown(B::A)) {
+        m_core.config().cards.setArtFrame(m_frameId, m_frame[0], m_frame[1], m_frame[2]);
+        saveConfig("cards art framing");
+        m_framing = false;
+        m_audio.playSfx(Sfx::ThemeToggle);
+        m_waitRelease = true;
+        showToast(nxui::I18n::instance().tr("cards.bg_adjust_saved", "Background adjusted"));
+        return;
+    }
+    if (in.isDown(B::Y)) {
+        m_frame[0] = m_frame[1] = 0.f;
+        m_frame[2] = 1.f;
+        m_audio.playSfx(Sfx::Navigate);
+    }
+    float dx = in.leftStickX(), dy = -in.leftStickY();
+    if (std::fabs(dx) < 0.15f) dx = 0.f;
+    if (std::fabs(dy) < 0.15f) dy = 0.f;
+    if (in.isHeld(B::DLeft)) dx = -1.f;
+    if (in.isHeld(B::DRight)) dx = 1.f;
+    if (in.isHeld(B::DUp)) dy = -1.f;
+    if (in.isHeld(B::DDown)) dy = 1.f;
+    // Slower the more it is zoomed, so the picture moves at a steady pace.
+    const float speed = 0.45f / m_frame[2];
+    m_frame[0] = std::clamp(m_frame[0] + dx * speed * dt, -0.5f, 0.5f);
+    m_frame[1] = std::clamp(m_frame[1] + dy * speed * dt, -0.5f, 0.5f);
+    float dz = 0.f;
+    if (in.isHeld(B::R) || in.isHeld(B::ZR)) dz += 1.f;
+    if (in.isHeld(B::L) || in.isHeld(B::ZL)) dz -= 1.f;
+    const float ry = in.rightStickY();
+    if (std::fabs(ry) > 0.2f) dz += ry;
+    m_frame[2] = std::clamp(m_frame[2] + dz * 0.8f * dt, 1.f, 2.5f);
+}
+
+void CardsHomeActivity::drawFramingHint(nxui::Renderer& ren) {
+    auto& i18n = nxui::I18n::instance();
+    const std::string hint = i18n.tr("cards.bg_adjust_hint",
+                                     "D-Pad  Move     L/R  Zoom     Y  Reset     A  Save     B  Cancel");
+    auto& f = m_chrome.labelFont();
+    const float w = f.measure(hint).x + 48.f;
+    const nxui::Rect box{640.f - w * 0.5f, 650.f, w, 44.f};
+    ren.drawRoundedRect(box, {0.05f, 0.06f, 0.09f, 0.78f}, 22.f);
+    m_chrome.textMid(ren, f, hint, box.x + 24.f, box.y + 22.f, CardsChrome::kWhite);
+    char zoom[32];
+    std::snprintf(zoom, sizeof(zoom), "%d %%", static_cast<int>(std::lround(m_frame[2] * 100.f)));
+    const float zw = f.measure(zoom).x + 32.f;
+    const nxui::Rect zb{1280.f - 40.f - zw, 40.f, zw, 40.f};
+    ren.drawRoundedRect(zb, {0.05f, 0.06f, 0.09f, 0.70f}, 20.f);
+    m_chrome.textMid(ren, f, zoom, zb.x + 16.f, zb.y + 20.f, CardsChrome::kWhite);
+}
+
 void CardsHomeActivity::drawMoveHint(nxui::Renderer& ren) {
     if (!m_moving)
         return;
@@ -1029,6 +1101,15 @@ nxui::Rect cardOptionRow(std::size_t n, std::size_t i, float dy) {
     return {tx + (cw + 12.f) * static_cast<float>(k % 2), top + 60.f + pitch * static_cast<float>(k / 2), cw, pitch - 8.f};
 }
 } // namespace
+
+void CardsHomeActivity::reopenCardOptions() {
+    const CardOptReturn r = m_cardOptReturn;
+    m_cardOptReturn.valid = false;
+    if (!r.valid || m_selected < 0 || m_selected >= m_catalog.count() || m_catalog.at(m_selected).app.titleId != r.id)
+        return;
+    openCardOptions(r.full);
+    m_cardOptSel = std::clamp(r.sel, 0, std::max(0, static_cast<int>(m_cardOptItems.size()) - 1));
+}
 
 void CardsHomeActivity::closeCardOptions() {
     m_cardOptOpen = false;
@@ -1214,6 +1295,11 @@ void CardsHomeActivity::openCardOptions(bool full) {
     add(i18n.tr("cards.bg_from_sd", "Background from the SD card"), "sun", [this, titleId]() {
         closeCardOptions();
         openLocalImagePicker(titleId);
+    });
+    add(i18n.tr("cards.bg_adjust", "Adjust background"), "arrows", [this, titleId]() {
+        m_cardOptReturn.valid = false;
+        closeCardOptions();
+        startFraming(titleId);
     });
     if (card.isHomebrew && m_core.config().closeHomebrewOnHome && !path.empty()) {
         // OmniLaunch-Mod: this homebrew stays open behind HOME (a player, a
@@ -1454,6 +1540,9 @@ bool CardsHomeActivity::handleCardOptionsInput(nxui::Input& in) {
                 if (r.contains(x, y)) {
                     m_cardOptSel = static_cast<int>(i);
                     auto run = m_cardOptItems[i].run;
+                    m_cardOptReturn = {true, m_cardOptFull, static_cast<int>(i),
+                                       m_selected >= 0 && m_selected < m_catalog.count()
+                                           ? m_catalog.at(m_selected).app.titleId : 0};
                     closeCardOptions();
                     if (run) run();
                     return true;
@@ -1485,11 +1574,14 @@ bool CardsHomeActivity::handleCardOptionsInput(nxui::Input& in) {
         m_audio.playSfx(Sfx::Navigate);
     }
     if (in.isDown(B::B) || in.isDown(B::Plus)) {
+        m_cardOptReturn.valid = false; // closed on purpose: nothing to come back to
         closeCardOptions();
         return true;
     }
     if (in.isDown(B::A) && m_cardOptSel >= 0 && m_cardOptSel < n) {
         auto run = m_cardOptItems[static_cast<std::size_t>(m_cardOptSel)].run;
+        m_cardOptReturn = {true, m_cardOptFull, m_cardOptSel,
+                           m_selected >= 0 && m_selected < m_catalog.count() ? m_catalog.at(m_selected).app.titleId : 0};
         closeCardOptions();
         if (run) run();
         return true;
@@ -3712,21 +3804,32 @@ void CardsHomeActivity::applyPickerCandidate(const SteamGridDbManager::BrowseRes
     });
 }
 
-void CardsHomeActivity::downloadSingleTitleArt(std::uint64_t titleId, const std::string& title) {
+bool CardsHomeActivity::singleArtRunningFor(std::uint64_t titleId) const {
+    return titleId != 0 && titleId == m_singleArtId && m_singleArtFuture.valid() &&
+           m_singleArtFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
+}
+
+void CardsHomeActivity::downloadSingleTitleArt(std::uint64_t titleId, const std::string& title, bool quiet) {
     if (titleId == 0)
         return;
     auto& tr = nxui::I18n::instance();
     if (!m_core.net().online()) {
-        showToast(tr.tr("cards.net_offline", "No internet connection"));
+        if (!quiet)
+            showToast(tr.tr("cards.net_offline", "No internet connection"));
         return;
     }
     if (m_singleArtFuture.valid() &&
         m_singleArtFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
-        showToast(tr.tr("cards.art_downloading", "Downloading artwork..."));
+        if (!quiet)
+            showToast(tr.tr("cards.art_downloading", "Downloading artwork..."));
         return;
     }
 
-    showToast(tr.tr("cards.art_downloading", "Downloading artwork..."));
+    if (!quiet)
+        showToast(tr.tr("cards.art_downloading", "Downloading artwork..."));
+    m_singleArtId = titleId;
+    m_singleArtQuiet = quiet;
+    m_singleArtStart = m_time;
     const std::string apiKey = m_core.config().steamGridDbApiKey;
     const bool boxArt = m_core.config().cards.boxArt;
     const bool titlePics = m_core.config().cards.titlePics;
@@ -3842,9 +3945,18 @@ void CardsHomeActivity::pollArtJobs() {
         } catch (...) {
         }
         m_art.invalidate();
+        const std::uint64_t doneId = m_singleArtId;
+        const bool quiet = m_singleArtQuiet;
+        m_singleArtId = 0;
+        m_singleArtQuiet = false;
+        if (res.cover && retro::isRomId(doneId)) {
+            // The ROM card shows its new box art right away.
+            m_catalog.dropIcon(doneId);
+            m_catalog.rebuild(m_core.config());
+        }
         if (res.cover || res.hero || res.logo) {
             showToast(tr.tr("cards.art_downloaded", "Artwork updated"));
-        } else {
+        } else if (!quiet) {
             showToast(tr.tr("cards.art_download_failed", "Could not download artwork"));
         }
     }

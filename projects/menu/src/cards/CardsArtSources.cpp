@@ -3,6 +3,7 @@
 #include "cards/CardsArtSources.hpp"
 
 #include "cards/GameTdbIndex.hpp"
+#include "cards/RetroSystems.hpp"
 #include "core/DebugLog.hpp"
 #include "core/GridModel.hpp"
 #include "steamgriddb/ArtworkCache.hpp"
@@ -305,6 +306,26 @@ std::vector<std::uint8_t> CardsArtSources::fetchNlibBanner(net::NetService& net,
     return {};
 }
 
+namespace {
+// The first of `urls` that answers with a picture (OmniLaunch-Mod).
+std::vector<std::uint8_t> fetchFirstPicture(net::NetService& net, const std::vector<std::string>& urls,
+                                            const std::atomic<bool>* cancel) {
+    for (const auto& url : urls) {
+        if (cancel && cancel->load(std::memory_order_acquire))
+            break;
+        net::Request req;
+        req.url = url;
+        req.timeoutMs = 12000;
+        req.attempts = 1;
+        req.cancel = cancel;
+        auto res = net.request(req);
+        if (res.ok() && isPictureData(res.body))
+            return std::vector<std::uint8_t>(res.body.begin(), res.body.end());
+    }
+    return {};
+}
+} // namespace
+
 SteamGridDbManager::BrowseResult CardsArtSources::browseAll(
     net::NetService& net,
     const std::string& apiKey,
@@ -313,9 +334,49 @@ SteamGridDbManager::BrowseResult CardsArtSources::browseAll(
     const std::string& query,
     SteamGridDbManager::ArtworkKind kind,
     const std::string& fallbackTitle) {
-    (void)net; // future net use for direct custom scraping if required
     const std::string effFallback = !query.empty() ? query : fallbackTitle;
     auto res = SteamGridDbManager::browse(apiKey, titleId, title, effFallback, kind);
+
+    // A ROM: pictures from the libretro thumbnail library first (no key
+    // needed; SteamGridDB only answers with your own API key). OmniLaunch-Mod.
+    if (retro::isRomId(titleId)) {
+        const std::string rom = retro::romPathOf(titleId);
+        std::vector<std::string> urls;
+        auto add = [&](const char* type, std::size_t max) {
+            const auto u = retro::thumbnailUrls(rom, type);
+            for (std::size_t i = 0; i < u.size() && i < max; ++i) urls.push_back(u[i]);
+        };
+        if (kind == SteamGridDbManager::ArtworkKind::Hero) {
+            add("Named_Titles", 6);
+            add("Named_Snaps", 6);
+        } else if (kind != SteamGridDbManager::ArtworkKind::Logo) {
+            add("Named_Boxarts", 6);
+            add("Named_Titles", 3);
+        }
+        long long id = 9100001;
+        std::vector<SteamGridDbManager::Candidate> found;
+        for (const auto& u : urls) {
+            net::Request req;
+            req.url = u;
+            req.timeoutMs = 8000;
+            req.attempts = 1;
+            auto r = net.request(req);
+            if (!r.ok() || !isPictureData(r.body)) continue;
+            SteamGridDbManager::Candidate c;
+            c.id = id++;
+            c.url = u;
+            c.thumbnailUrl = u;
+            c.width = 512;
+            c.height = 512;
+            found.push_back(std::move(c));
+            if (found.size() >= 4) break;
+        }
+        if (!found.empty()) {
+            res.candidates.insert(res.candidates.begin(), found.begin(), found.end());
+            res.success = true;
+            res.error.clear();
+        }
+    }
 
     // Prepend GameTDB and nlib candidates for Covers and Heroes
     if (kind == SteamGridDbManager::ArtworkKind::Cover) {
@@ -497,6 +558,46 @@ CardsArtSources::SingleTitleResult CardsArtSources::downloadTitleArt(
         return result;
     if (cancel && cancel->load(std::memory_order_acquire))
         return result;
+
+    // A ROM (OmniLaunch-Mod): the box art goes next to it (roms/<system>/covers,
+    // where the card looks), the title screen or a snapshot is its background;
+    // both from the libretro thumbnail library.
+    if (retro::isRomId(titleId)) {
+        const std::string rom = retro::romPathOf(titleId);
+        if (rom.empty())
+            return result;
+        if (force || retro::romCover(rom).empty()) {
+            const auto bytes = fetchFirstPicture(net, retro::thumbnailUrls(rom, "Named_Boxarts"), cancel);
+            if (!bytes.empty()) {
+                const std::filesystem::path p(rom);
+                const std::string dir = (p.parent_path() / "covers").string();
+                std::error_code ec;
+                std::filesystem::create_directories(dir, ec);
+                result.cover = atomicWrite(dir + "/" + p.stem().string() + ".png", bytes);
+            }
+        } else {
+            result.cover = true;
+        }
+        if (force || !hasHero(titleId)) {
+            auto bytes = fetchFirstPicture(net, retro::thumbnailUrls(rom, "Named_Titles"), cancel);
+            if (bytes.empty())
+                bytes = fetchFirstPicture(net, retro::thumbnailUrls(rom, "Named_Snaps"), cancel);
+            if (!bytes.empty())
+                result.hero = saveHero(titleId, bytes);
+        } else {
+            result.hero = true;
+        }
+        if (titlePics && !apiKey.empty() && (force || !hasLogo(titleId))) {
+            try {
+                auto browse = SteamGridDbManager::browse(apiKey, titleId, title, fallbackTitle,
+                                                         SteamGridDbManager::ArtworkKind::Logo);
+                if (!browse.candidates.empty())
+                    result.logo = applyCandidate(net, browse, browse.candidates.front(), cancel);
+            } catch (...) {
+            }
+        }
+        return result;
+    }
 
     // 1. Cover
     if (force || !hasCover(titleId)) {

@@ -235,7 +235,8 @@ private:
                          SteamGridDbManager::ArtworkKind kind, const std::string& query = "");
     void applyPickerCandidate(const SteamGridDbManager::BrowseResult& browse,
                               const SteamGridDbManager::Candidate& candidate);
-    void downloadSingleTitleArt(std::uint64_t titleId, const std::string& title);
+    void downloadSingleTitleArt(std::uint64_t titleId, const std::string& title, bool quiet = false);
+    bool singleArtRunningFor(std::uint64_t titleId) const;
     void startSaveAll(bool forceAll);
     bool saveAllRunning() const;
     void activatePanelShortcut();
@@ -365,6 +366,13 @@ private:
     int m_pageDir = 1;
     // Move mode (E2).
     bool m_moving = false;
+    // "Adjust background" (OmniLaunch-Mod): pan and zoom the title's art.
+    bool m_framing = false;
+    std::uint64_t m_frameId = 0;
+    float m_frame[3] = {0.f, 0.f, 1.f};
+    void startFraming(std::uint64_t titleId);
+    void handleFramingInput(float dt);
+    void drawFramingHint(nxui::Renderer& ren);
     bool m_libraryOpen = false;
     bool m_receiveAsking = false;
     std::shared_ptr<std::atomic<int>> m_netBarsResult; // Wi-Fi signal read with the net state
@@ -426,6 +434,16 @@ private:
     std::vector<std::uint64_t> m_reflowNew;
     float m_reflowAt = -10.f;
     bool m_returnFileCleared = false; // return_view.txt is removed once this menu has really run
+    // B in a sheet or picker opened from the + menu comes back to the + menu
+    // (OmniLaunch-Mod), on the option it was opened from.
+    struct CardOptReturn {
+        bool valid = false;
+        bool full = false;
+        int sel = 0;
+        std::uint64_t id = 0;
+    } m_cardOptReturn;
+    bool m_pickerWasActive = false;
+    void reopenCardOptions();
     ReturnOrigin m_launchOrigin; // set by a bottom-bar shortcut just before it launches
     float m_launchOriginAt = -10.f;
     bool m_batteryKnown = false;
@@ -619,6 +637,9 @@ private:
     std::future<bool> m_applyFuture;
     std::future<int> m_saveAllFuture;
     std::future<CardsArtSources::SingleTitleResult> m_singleArtFuture;
+    std::uint64_t m_singleArtId = 0;   // the card being downloaded (bar under it)
+    bool m_singleArtQuiet = false;     // automatic: no "failed" toast
+    float m_singleArtStart = 0.f;
     std::atomic<int> m_saveAllDone{0};
     std::atomic<int> m_saveAllTotal{0};
     std::atomic<int> m_saveAllSaved{0};

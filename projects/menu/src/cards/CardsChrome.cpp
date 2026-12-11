@@ -360,7 +360,7 @@ void CardsChrome::drawWave(nxui::Renderer& r, const float* bands, const float* p
 void CardsChrome::drawBackground(nxui::Renderer& r, const nxui::Texture* current, float currentAlpha,
                                  const nxui::Texture* previous, float time, int hazePercent, bool bgMotion,
                                  const nxui::Texture* currentBlur, const nxui::Texture* previousBlur,
-                                 float previousAlpha) {
+                                 float previousAlpha, const float* currentFrame, const float* previousFrame) {
     const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
     // Under art that already covers the screen it would never be seen.
     if (!(current && current->valid() && currentAlpha >= 0.999f))
@@ -370,10 +370,18 @@ void CardsChrome::drawBackground(nxui::Renderer& r, const nxui::Texture* current
     const float zoom = bgMotion ? (1.02f + 0.015f * std::sin(time * 0.11f)) : 1.f;
     const float panX = bgMotion ? 0.25f * std::sin(time * 0.07f) : 0.f;
     const float panY = bgMotion ? 0.2f * std::cos(time * 0.05f) : 0.f;
+    // The owner's framing of a title's art ("Adjust background"): pan
+    // -0.5..0.5 and zoom 1..2.5, with the slow drift on top. (OmniLaunch-Mod)
+    auto framed = [&](const nxui::Texture* tex, float alpha, const float* f, const nxui::Texture* blur) {
+        const float fz = f ? std::clamp(f[2], 1.f, 2.5f) : 1.f;
+        const float fx = f ? f[0] : 0.f, fy = f ? f[1] : 0.f;
+        drawArt(r, tex, alpha, zoom * fz, std::clamp(fx + panX * 0.1f, -0.5f, 0.5f),
+                std::clamp(fy + panY * 0.1f, -0.5f, 0.5f), blur);
+    };
     if (previous && currentAlpha < 1.f)
-        drawArt(r, previous, previousAlpha, zoom, panX * 0.1f, panY * 0.1f, previousBlur);
+        framed(previous, previousAlpha, previousFrame, previousBlur);
     if (current)
-        drawArt(r, current, currentAlpha, zoom, panX * 0.1f, panY * 0.1f, currentBlur);
+        framed(current, currentAlpha, currentFrame, currentBlur);
     // Haze (0..80 %): softened to 40 % of the setting so the art reads
     // clearly (PS5 look). Legibility comes from the scrims instead: a dark band
     // behind the top bar and a deep fade over the lower part of the screen,

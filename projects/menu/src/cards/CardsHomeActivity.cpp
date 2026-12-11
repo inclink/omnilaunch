@@ -1,4 +1,5 @@
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/CardsArtSources.hpp"
 #include "localsend/LocalSendServer.hpp"
 #include "usb/Mtp.hpp"
 #include "core/IconPack.hpp"
@@ -1429,6 +1430,19 @@ void CardsHomeActivity::onUpdate(float dt) {
             m_picker->handleTouch(app().input());
         }
         updateSgdbKeyPairing();
+        {
+            const bool pickerActive = m_picker && m_picker->isActive();
+            if (m_pickerWasActive && !pickerActive) {
+                if (app().input().isDown(nxui::Button::B) && m_cardOptReturn.valid) {
+                    m_overlayLatch = false;
+                    reopenCardOptions();
+                    m_waitRelease = true;
+                } else {
+                    m_cardOptReturn.valid = false;
+                }
+            }
+            m_pickerWasActive = pickerActive;
+        }
 #ifdef SWITCHU_MENU
         // The software closed after "Close and open": open the chosen one.
         if (m_afterClose && m_afterCloseReady && !overlayActive() && !m_leaving && !m_launching &&
@@ -1476,6 +1490,13 @@ void CardsHomeActivity::onUpdate(float dt) {
                              (gin.isDown(nxui::Button::R) && gin.isHeld(nxui::Button::L));
         if (m_switchFade >= 0.f || m_leaving) {
             // no input
+        } else if (m_framing) {
+            if (m_waitRelease) {
+                if (!home::anyInputHeld(gin))
+                    m_waitRelease = false;
+            } else {
+                handleFramingInput(dt);
+            }
         } else if (m_mini) {
             handleMiniPlayerInput(); // the mini player has the controller, wherever it opened
         } else if (lrCombo && !m_launching && !m_waitRelease && !overlayActive() && !m_overlayLatch) {
@@ -1509,7 +1530,13 @@ void CardsHomeActivity::onUpdate(float dt) {
                     saveConfig("cards tutorial");
                 }
             } else if (m_sheet.isOpen()) {
+                const bool back = app().input().isDown(nxui::Button::B);
                 m_sheet.handleInput(app().input(), dt);
+                // A sheet opened from the + menu: B goes back to that menu.
+                if (back && !m_sheet.isOpen() && m_cardOptReturn.valid)
+                    reopenCardOptions();
+                else if (!m_sheet.isOpen())
+                    m_cardOptReturn.valid = false;
             } else if (m_musicSheet.isOpen()) {
                 m_musicSheet.handleInput(app().input(), m_core.audioServices(), m_core.config());
             } else if (m_newsSheet.isOpen()) {
@@ -1559,6 +1586,21 @@ void CardsHomeActivity::onUpdate(float dt) {
                 }
                 const std::string romPath = m_leaveRomPath;
                 m_leaveRomPath.clear();
+                {
+                    // The daemon closes this homebrew on HOME unless it is
+                    // marked "keep open" (+ on its card). OmniLaunch-Mod.
+                    const auto& cfg = m_core.config();
+                    const bool keep = !cfg.closeHomebrewOnHome || cfg.keepHomebrewOpen(hbPath);
+                    std::error_code kec;
+                    if (keep) {
+                        if (FILE* kf = std::fopen("sdmc:/config/OmniLaunch/hbl_keep_open.txt", "w")) {
+                            std::fputs(hbPath.c_str(), kf);
+                            std::fclose(kf);
+                        }
+                    } else {
+                        std::filesystem::remove("sdmc:/config/OmniLaunch/hbl_keep_open.txt", kec);
+                    }
+                }
                 scheduleLeaveCapture([this, hbPath, romPath]() {
                     if (m_core.launcher().launchNro(hbPath, 0, m_leaveUid, true, romPath))
                         return;
@@ -2265,6 +2307,7 @@ void CardsHomeActivity::handleInput() {
         openCardOptions(false);
         return;
     }
+    m_cardOptReturn.valid = false; // back on the row: no + menu to return to
     // The owner moved: a card still coming back from a launch no longer takes focus.
     if (in.isDown(B::DLeft) || in.isDown(B::DRight) || in.isDown(B::LStickL) || in.isDown(B::LStickR) ||
         in.isDown(B::ZL) || in.isDown(B::ZR))
@@ -3143,6 +3186,19 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
         ren.drawRect({c.x - 1.5f, c.y - 4.f, 3.f, 8.f}, CardsChrome::kWhite);
         ren.drawRect({c.x - 4.f, c.y - 4.f, 8.f, 2.f}, CardsChrome::kWhite);
     }
+    if (singleArtRunningFor(id)) {
+        // Downloading this card's pictures: a thin bar under the tile with a
+        // sliding light (the download has no known size).
+        const float bh = 5.f;
+        const nxui::Rect bar{card.x + 10.f, card.bottom() + 10.f + 6.f * chosen, card.width - 20.f, bh};
+        ren.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.22f}, bh * 0.5f);
+        const float seg = bar.width * 0.35f;
+        const float t = std::fmod((m_time - m_singleArtStart) * 0.9f, 1.f);
+        const float x0 = bar.x + (bar.width + seg) * t - seg;
+        const float l = std::max(bar.x, x0), r = std::min(bar.right(), x0 + seg);
+        if (r > l)
+            ren.drawRoundedRect({l, bar.y, r - l, bh}, CardsChrome::accent(1.f), bh * 0.5f);
+    }
     if (chosen > 0.5f && !m_topZone && !m_panelZone) {
         // PS5 focus: a white ring just outside the tile.
         const float pulse = 0.75f + 0.25f * std::sin(m_time * 4.f);
@@ -3456,6 +3512,15 @@ void CardsHomeActivity::trackGameCards(bool firstLoad) {
                 auto& config = m_core.config();
                 config.noteOpened(id, config.nextLastOpenedAt());
                 bumped = true;
+                // A new game with no pictures yet: fetch them now, quietly;
+                // a small bar under its card shows the download.
+                if (!CardsArtSources::hasHero(id) && !CardsArtSources::hasCover(id)) {
+                    for (const auto& a : m_catalog.all())
+                        if (a.titleId == id) {
+                            downloadSingleTitleArt(id, a.title, true);
+                            break;
+                        }
+                }
             }
     m_insertedCards = std::move(now);
     if (bumped) {
@@ -3803,10 +3868,25 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     }
     m_lastBgAlpha = bg && !wall ? bgIn : 0.f;
     m_lastPrevAlpha = prev ? prevAlpha * (1.f - m_lastBgAlpha) : 0.f;
-    m_chrome.drawBackground(ren, bg, bgIn, prevAlpha > 0.f ? prev : nullptr, m_time, m_core.config().cards.haze,
-                            m_core.config().cards.bgMotion,
+    // The owner's framing of each title's art (OmniLaunch-Mod); live while
+    // "Adjust background" is open.
+    float curFrame[3], prevFrame[3];
+    const bool hasCurFrame = !wall && bg &&
+        ((m_framing && m_frameId == m_bgId)
+             ? (std::copy(m_frame, m_frame + 3, curFrame), true)
+             : m_core.config().cards.artFrame(m_bgId, curFrame[0], curFrame[1], curFrame[2]));
+    const bool hasPrevFrame = prev && m_core.config().cards.artFrame(m_bgPrevId, prevFrame[0], prevFrame[1], prevFrame[2]);
+    m_chrome.drawBackground(ren, bg, bgIn, prevAlpha > 0.f ? prev : nullptr, m_time,
+                            m_core.config().cards.haze,
+                            m_framing ? false : m_core.config().cards.bgMotion,
                             (!wall && bg) ? m_art.backgroundBlur(m_bgId) : nullptr,
-                            prev ? m_art.backgroundBlur(m_bgPrevId) : nullptr, prevAlpha);
+                            prev ? m_art.backgroundBlur(m_bgPrevId) : nullptr, prevAlpha,
+                            hasCurFrame ? curFrame : nullptr, hasPrevFrame ? prevFrame : nullptr);
+    if (m_framing) {
+        // Only the picture and the controls while it is being placed.
+        drawFramingHint(ren);
+        return;
+    }
 
     if (m_core.config().waveEnabled) {
         if (m_waveVis > 0.f)

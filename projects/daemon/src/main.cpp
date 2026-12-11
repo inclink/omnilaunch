@@ -1227,9 +1227,14 @@ static bool openMenuForWakeLock() {
     return true;
 }
 
-// OmniLaunch-Mod: the homebrew running in the host application, as the menu
-// wrote it at launch (sdmc:/config/OmniLaunch/hbl_running.txt).
-static bool runningRetroArchCore() {
+// OmniLaunch-Mod: a homebrew running in its host application closes on HOME
+// (orderly), unless the menu marked it "keep open" at launch
+// (sdmc:/config/OmniLaunch/hbl_keep_open.txt). A homebrew left suspended keeps
+// the console busy and makes the menu slow, or keeps it from starting at all.
+static bool homebrewHostRunning();
+static bool homebrewClosesOnHome() {
+    if (!homebrewHostRunning())
+        return false;
     FILE* f = std::fopen("sdmc:/config/OmniLaunch/hbl_running.txt", "r");
     if (!f)
         return false;
@@ -1237,9 +1242,21 @@ static bool runningRetroArchCore() {
     const size_t n = std::fread(buf, 1, sizeof(buf) - 1, f);
     std::fclose(f);
     std::string p(buf, n);
+    while (!p.empty() && (p.back() == '\n' || p.back() == '\r' || p.back() == ' '))
+        p.pop_back();
+    if (p.empty())
+        return false;
     for (auto& c : p)
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return p.find("/retroarch/cores/") != std::string::npos;
+    // RetroArch always closes: suspended, it starves the menu (and it saves
+    // its state on the way out).
+    if (p.find("/retroarch/cores/") != std::string::npos)
+        return true;
+    if (FILE* k = std::fopen("sdmc:/config/OmniLaunch/hbl_keep_open.txt", "r")) {
+        std::fclose(k);
+        return false;
+    }
+    return true;
 }
 
 static void openMenuFromHome(const char* source) {
@@ -1258,17 +1275,17 @@ static void openMenuFromHome(const char* source) {
     logHomeState(source, "request");
     cancelViewPolling("home");
 
-    if (daemon::app::isRunning() && daemon::app::hasForeground() && runningRetroArchCore()) {
+    if (daemon::app::isRunning() && daemon::app::hasForeground() && homebrewClosesOnHome()) {
         // OmniLaunch-Mod: a suspended RetroArch keeps the console busy and the
         // menu could not start before the watchdog gave up (10 s). HOME asks it
         // to close instead: it saves the game on the way out (auto save state,
         // passed by the loader) and the menu opens once it has exited; opening
         // the ROM again continues from there.
-        switchu::FileLog::log("[%s] HOME in RetroArch: asking it to close (it saves its state)", source);
+        switchu::FileLog::log("[%s] HOME in a homebrew: asking it to close", source);
         const Result rc = daemon::app::beginTerminate();
         if (R_SUCCEEDED(rc))
             return;
-        switchu::FileLog::log("[%s] RetroArch close request failed rc=0x%X; suspending instead", source, rc);
+        switchu::FileLog::log("[%s] homebrew close request failed rc=0x%X; suspending instead", source, rc);
     }
     if (daemon::app::isRunning() && daemon::app::hasForeground()) {
         if (!takeForegroundFromRunningApp(source)) {
@@ -2230,6 +2247,7 @@ static void recoverMenuAfterApplicationHandoffFailure(
 
 static uint64_t g_homebrewHostTitleId = 0;
 static uint64_t g_homebrewHostStartMs = 0;
+static bool homebrewHostRunning() { return g_homebrewHostTitleId != 0; }
 
 static void releaseHomebrewHost() {
     if (g_homebrewHostTitleId != 0) {

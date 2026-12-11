@@ -237,6 +237,10 @@ bool AppConfig::load() {
         readIds("iconTitles", cards.iconTitles);
         readIds("coverBackgroundTitles", cards.coverBackgroundTitles);
         readIds("plainBackgroundTitles", cards.plainBackgroundTitles);
+        cards.artFraming.clear();
+        if (c.contains("artFraming") && c["artFraming"].is_array())
+            for (const auto& v : c["artFraming"])
+                if (v.is_string()) cards.artFraming.push_back(v.get<std::string>());
         readIds("logoTitles", cards.logoTitles);
         std::vector<std::uint64_t> panel;
         readIds("panelTitle", panel);
@@ -526,6 +530,7 @@ bool AppConfig::save() const {
         c["iconTitles"] = ids(cards.iconTitles);
         c["coverBackgroundTitles"] = ids(cards.coverBackgroundTitles);
         c["plainBackgroundTitles"] = ids(cards.plainBackgroundTitles);
+        c["artFraming"] = cards.artFraming;
         c["logoTitles"] = ids(cards.logoTitles);
         {
             std::vector<std::uint64_t> pins = cards.panelPins;

@@ -50,5 +50,11 @@ bool available(int page);
 /// Remembers / looks up the ROM behind a card id (art lookups on the pool).
 void rememberRom(std::uint64_t id, const std::string& path);
 std::string romPathOf(std::uint64_t id);
+/// The retro page a ROM path belongs to (by its roms/<folder>), or -1.
+int pageOfRomPath(const std::string& romPath);
+/// Pictures for a ROM in the libretro thumbnail library (the one RetroArch
+/// uses; free, no key), best guesses first. type: "Named_Boxarts",
+/// "Named_Titles" or "Named_Snaps".
+std::vector<std::string> thumbnailUrls(const std::string& romPath, const char* type);
 
 } // namespace retro

@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <cstring>
+#include <cctype>
 #include <functional>
 #include <mutex>
 #include <unordered_map>
@@ -168,6 +170,66 @@ std::string romPathOf(std::uint64_t id) {
     std::lock_guard<std::mutex> lk(g_romsMutex);
     const auto it = g_roms.find(id);
     return it == g_roms.end() ? std::string() : it->second;
+}
+
+int pageOfRomPath(const std::string& romPath) {
+    const std::string low = lower(romPath);
+    for (const auto& s : systems())
+        for (const char* d : s.dirs)
+            if (low.find(std::string("/roms/") + lower(d) + "/") != std::string::npos)
+                return s.page;
+    return -1;
+}
+
+namespace {
+std::string pctEncode(const std::string& s) {
+    static const char* kHex = "0123456789ABCDEF";
+    std::string out;
+    for (unsigned char c : s) {
+        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+            out += static_cast<char>(c);
+        } else {
+            out += '%';
+            out += kHex[c >> 4];
+            out += kHex[c & 15];
+        }
+    }
+    return out;
+}
+} // namespace
+
+std::vector<std::string> thumbnailUrls(const std::string& romPath, const char* type) {
+    std::vector<std::string> folders;
+    switch (pageOfRomPath(romPath)) {
+    case 10: folders = {"MAME", "FBNeo - Arcade Games"}; break;
+    case 11: folders = {"Nintendo - Super Nintendo Entertainment System"}; break;
+    case 12: folders = {"Nintendo - Game Boy Advance"}; break;
+    case 13: folders = {"Nintendo - Nintendo 64"}; break;
+    case 14: folders = {"Sony - PlayStation"}; break;
+    case 15: folders = {"Sony - PlayStation Portable"}; break;
+    case 18: folders = {"Sega - Mega Drive - Genesis", "Sega - Master System - Mark III", "Sega - Game Gear"}; break;
+    case 19: folders = {"Nintendo - Nintendo DS"}; break;
+    default: return {};
+    }
+    // The library names files after the game ("Super Mario World (USA)"),
+    // with &*/:`<>?\| written as "_".
+    std::string stem = std::filesystem::path(romPath).stem().string();
+    for (auto& c : stem)
+        if (std::strchr("&*/:`<>?\\|\"", c)) c = '_';
+    std::vector<std::string> names = {stem};
+    const std::string nice = niceTitle(stem);
+    if (stem.find('(') == std::string::npos) {
+        for (const char* region : {" (USA)", " (USA, Europe)", " (World)", " (Europe)", " (Japan)"})
+            names.push_back(stem + region);
+    } else if (!nice.empty() && nice != stem) {
+        names.push_back(nice + " (USA)");
+        names.push_back(nice);
+    }
+    std::vector<std::string> urls;
+    for (const auto& f : folders)
+        for (const auto& n : names)
+            urls.push_back("https://thumbnails.libretro.com/" + pctEncode(f) + "/" + type + "/" + pctEncode(n) + ".png");
+    return urls;
 }
 
 } // namespace retro

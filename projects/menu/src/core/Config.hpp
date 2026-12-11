@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 #include <map>
+#include <cstdio>
+#include <cmath>
 #include <string>
 
 bool isGamePortPlatform(const std::string& platform);
@@ -83,11 +85,9 @@ struct AppConfig {
         for (const auto& r : homebrewOpenRules)
             if (r.size() > 1 && low(r.substr(1)) == p)
                 return r[0] == '+';
-        // TV players, and RetroArch cores (a retro game must not be lost to
-        // HOME before it is saved): kept open unless the owner says otherwise.
-        return p.find("tsvitch") != std::string::npos || p.find("iptvplayer") != std::string::npos ||
-               p.find("prismatv") != std::string::npos ||
-               p.find("/retroarch/cores/") != std::string::npos;
+        // Every homebrew closes on HOME (orderly) unless marked "keep open":
+        // left suspended they made the menu slow. (OmniLaunch-Mod)
+        return false;
     }
     bool receiveInBackground = false; // OmniLaunch-Mod: LocalSend listens while the HOME is open
     int receiveBgMinutes = 5;         // 0 = always
@@ -140,6 +140,33 @@ struct AppConfig {
         std::vector<std::uint64_t> iconTitles; // use the installed icon, not a cover
         std::vector<std::uint64_t> coverBackgroundTitles; // cover instead of hero
         std::vector<std::uint64_t> plainBackgroundTitles; // no game background
+        // OmniLaunch-Mod: how a title's background art sits on screen, set with
+        // "Adjust background": "<id hex>,<panX>,<panY>,<zoom>" (pan -0.5..0.5,
+        // zoom 1..2.5).
+        std::vector<std::string> artFraming;
+        bool artFrame(std::uint64_t id, float& px, float& py, float& z) const {
+            char key[24];
+            std::snprintf(key, sizeof(key), "%016llx,", static_cast<unsigned long long>(id));
+            for (const auto& f : artFraming)
+                if (f.rfind(key, 0) == 0 &&
+                    std::sscanf(f.c_str() + 17, "%f,%f,%f", &px, &py, &z) == 3)
+                    return true;
+            px = py = 0.f;
+            z = 1.f;
+            return false;
+        }
+        void setArtFrame(std::uint64_t id, float px, float py, float z) {
+            char key[24];
+            std::snprintf(key, sizeof(key), "%016llx,", static_cast<unsigned long long>(id));
+            artFraming.erase(std::remove_if(artFraming.begin(), artFraming.end(),
+                                            [&](const std::string& f) { return f.rfind(key, 0) == 0; }),
+                             artFraming.end());
+            if (std::fabs(px) < 0.002f && std::fabs(py) < 0.002f && std::fabs(z - 1.f) < 0.002f)
+                return; // centred: nothing to keep
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "%s%.3f,%.3f,%.3f", key, px, py, z);
+            artFraming.push_back(buf);
+        }
         std::vector<std::uint64_t> logoTitles; // local title logo when available
         // Appearance (HomeNX E8, C-SK-6/8).
         int accent = 1;       // 0 White, 1 Blue, 2 Green, 3 Pink, 4 Orange, 5 Purple, 6 Gold

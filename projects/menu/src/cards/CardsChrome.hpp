@@ -68,7 +68,8 @@ public:
     void drawBackground(nxui::Renderer& r, const nxui::Texture* current, float currentAlpha,
                         const nxui::Texture* previous, float time, int hazePercent = 45, bool bgMotion = true,
                         const nxui::Texture* currentBlur = nullptr, const nxui::Texture* previousBlur = nullptr,
-                        float previousAlpha = 1.f);
+                        float previousAlpha = 1.f, const float* currentFrame = nullptr,
+                        const float* previousFrame = nullptr);
     void drawTopBar(nxui::Renderer& r, const StatusSnapshot& status, TopButton focused, bool topZone, float time);
     /// Pill hit areas from the last drawTopBar (empty when not drawn), for touch.
     const nxui::Rect& userHit() const { return m_userHit; }

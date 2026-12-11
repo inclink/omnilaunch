@@ -3,6 +3,10 @@ on: workflow_dispatch
 jobs:
   probe:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        v: [nodrm, nodrm_persist0, nodrm_ch0]
     steps:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq mpv >/dev/null
       - name: Probe
@@ -12,7 +16,7 @@ jobs:
           cid = str(uuid.uuid1())
           q = dict(appName="web", appVersion="8.1.0", deviceVersion="133.0.0", deviceModel="web", deviceMake="chrome",
                    deviceType="web", clientID=cid, clientModelNumber="1.0.0", serverSideAds="false",
-                   architecture="x86_64", buildVersion="1.0.0", drmCapabilities="widevine:L3")
+                   architecture="x86_64", buildVersion="1.0.0")
           H = {"accept": "*/*", "origin": "https://pluto.tv", "referer": "https://pluto.tv/",
                "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"}
           def get(url, h=H):
@@ -38,7 +42,7 @@ jobs:
               if d and d[0].get("timelines"):
                   t0 = d[0]["timelines"][0]; print("  timeline keys:", sorted(t0.keys()), t0.get("title"), t0.get("start"), t0.get("stop"), file=sys.stderr)
           except Exception as e: print("timelines failed", e, file=sys.stderr)
-          cid0 = ch[2]["id"]
+          cid0 = ch[0 if "${{ matrix.v }}" == "nodrm_ch0" else 2]["id"]
           print(f"https://ipv4.pluto.tv/api/tn/video/playout/v2/stitch/hls/channel/{cid0}/master.m3u8?{sp}&jwt={tok}&masterJWTPassthrough=true&includeExtendedEvents=true")
           P
           URL=$(python3 boot.py)
@@ -51,4 +55,4 @@ jobs:
           L
           timeout 75 mpv --no-config --vo=null --ao=null --keep-open=yes --idle=yes --hwdec=no --cache=no \
             --demuxer-lavf-analyzeduration=0.4 --demuxer-lavf-probescore=24 \
-            --script=tick.lua --msg-level=all=warn,tick=info,cplayer=info "$URL" 2>&1 | grep -E "tick|EOF|rror" | head -30 || true
+            $( [ "${{ matrix.v }}" = nodrm_persist0 ] && echo --demuxer-lavf-o=http_persistent=0 ) --script=tick.lua --msg-level=all=warn,tick=info,cplayer=info "$URL" 2>&1 | grep -E "tick|EOF|rror" | head -30 || true

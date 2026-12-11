@@ -578,7 +578,7 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
     // left out to keep the bar clean.
     // OmniLaunch-Mod: everything a size up (it read small on the handheld).
     const float face = 40.f, gap = 16.f;
-    const float wifiW = 30.f; // Wi-Fi mark between the avatar and the clock
+    const float wifiW = 36.f; // Wi-Fi mark between the avatar and the clock
     // Battery (OmniLaunch-Mod): an icon with the percentage inside, as on the
     // lock screen; green while charging (bolt beside it), red when low.
     const float bw = 56.f, bh = 27.f;
@@ -601,27 +601,13 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
                                  face * 0.5f + 5.f, 2.5f);
     x += face + 14.f;
     {
-        // Wi-Fi: a dot and three arcs, lit up to the signal; wired: all lit;
-        // not connected: dim with a slash (OmniLaunch-Mod).
-        const nxui::Vec2 base{x + wifiW * 0.5f, y + 8.f};
+        // Wi-Fi (OmniLaunch-Mod): crisp drawn icons, lit up to the signal;
+        // wired shows full; not connected shows the slashed one, dimmed.
         const int bars = st.wifiBars >= 4 ? 3 : st.wifiBars;
-        const bool off = st.wifiBars < 0;
-        const bool known = st.wifiBars != -2;
-        auto arcLine = [&](float rad, const nxui::Color& c) {
-            constexpr float a0 = -3.14159265f * 0.78f, a1 = -3.14159265f * 0.22f;
-            const int seg = 10;
-            for (int k = 0; k < seg; ++k) {
-                const float t0 = a0 + (a1 - a0) * k / seg, t1 = a0 + (a1 - a0) * (k + 1) / seg;
-                r.drawLine({base.x + std::cos(t0) * rad, base.y + std::sin(t0) * rad},
-                           {base.x + std::cos(t1) * rad, base.y + std::sin(t1) * rad}, c, 2.6f);
-            }
-        };
-        const nxui::Color on = kWhite, dim{1.f, 1.f, 1.f, 0.28f};
-        r.drawCircle(base, 2.6f, off ? dim : on, 12);
-        for (int k = 1; k <= 3; ++k)
-            arcLine(5.5f * k, (!off && bars >= k) ? on : dim);
-        if (off && known)
-            r.drawLine({base.x - 10.f, base.y - 15.f}, {base.x + 10.f, base.y + 2.f}, kWhite.withAlpha(0.8f), 2.2f);
+        const char* name = st.wifiBars == -1 ? "wifi_off" : st.wifiBars <= -2 ? "wifi0"
+                         : bars == 3 ? "wifi3" : bars == 2 ? "wifi2" : bars == 1 ? "wifi1" : "wifi0";
+        icon(r, name, x + wifiW * 0.5f, y - 1.f, wifiW,
+             st.wifiBars < 0 ? kWhite.withAlpha(0.6f) : kWhite);
         x += wifiW + 8.f;
     }
     r.drawText(st.clock, {x, y - clockSz.y * kClockScale * 0.5f}, &m_pill, kWhite, kClockScale);

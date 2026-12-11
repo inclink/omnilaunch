@@ -6,7 +6,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [plain, edge, persist0, both]
+        variant: [plain, both]
     steps:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq mpv >/dev/null && mpv --version | head -2
       - name: Probe
@@ -29,5 +29,5 @@ jobs:
           esac
           timeout 95 mpv --no-config --vo=null --ao=null --keep-open=yes --idle=yes --hwdec=no \
             --demuxer-lavf-analyzeduration=0.4 --demuxer-lavf-probescore=24 --cache=no \
-            --script=tick.lua --msg-level=all=warn,cplayer=info,ffmpeg=warn $O "$URL" 2>&1 \
-            | sed 's/jwt=[^& ]*/jwt=X/g' | grep -vE "Opening|^\s*$" | cut -c1-160 | head -90 || true
+            --script=tick.lua --msg-level=all=warn,cplayer=v,tick=info,ffmpeg=warn $O "$URL" 2>&1 \
+            | sed 's/jwt=[^& ]*/jwt=X/g' | grep -vE "Opening|^\s*$" | cut -c1-160 | grep -vE "^\[cplayer\] (Set property|Run command|Setting option)" | head -120 || true

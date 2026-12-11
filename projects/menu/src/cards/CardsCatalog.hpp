@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 // Cards view of the HomeCore catalogue (HomeNX D1a). The title list comes from
 // the Core's AppListLoader; this frontend keeps only its own ordering and the
 // GPU icon textures of the cards near the focus. Those textures belong to the
@@ -93,6 +94,12 @@ public:
     static const char* tileIconDir() { return "sdmc:/config/OmniLaunch/tile_icons"; }
     /// Forgets the decoded icon of `titleId` so the next rebuild decodes it again.
     void dropIcon(std::uint64_t titleId);
+    /// A ROM deleted from the SD card leaves its page now (OmniLaunch-Mod).
+    void forgetRom(const std::string& path) {
+        for (auto& [page, list] : m_files.roms)
+            list.erase(std::remove_if(list.begin(), list.end(), [&](const retro::Rom& r) { return r.path == path; }),
+                       list.end());
+    }
     /// Where the Nintendo page finds its tile icons.
     void setAssetsRoot(std::string root) { m_assetsRoot = std::move(root); }
     /// Move mode (HomeNX E2): swaps cards i and j on the current page.

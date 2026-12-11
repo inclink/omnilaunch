@@ -478,6 +478,11 @@ void CardsHomeActivity::samplePerfFrame() {
 bool CardsHomeActivity::onCreate() {
     DebugLog::log("[cards] activity create");
     loadReturnState();
+    // The card a launch started from is looked for in every update of the
+    // page until it shows up (the Homebrew page fills in batches), whichever
+    // update comes first (OmniLaunch-Mod).
+    if (m_returnOrigin.valid && m_returnOrigin.focusId != 0)
+        m_deferredPageFocus = m_returnOrigin.focusId;
     // A performance preset chosen before a restart is applied again (sys-clk
     // forgets overrides when the console restarts).
     if (m_core.config().clockPreset > 0)
@@ -1181,6 +1186,13 @@ void CardsHomeActivity::onUpdate(float dt) {
         // Keep the card in focus; on first load, prefer the suspended title,
         // then the leave-session title (PoloNX #104), then the last-opened one (C-SW-5).
         std::uint64_t want = previousId;
+        // Still waiting for the card a launch started from: it wins over
+        // whatever got the focus while the page was filling in.
+        if (m_deferredPageFocus && m_returnOrigin.valid && m_page == m_returnOrigin.page &&
+            m_catalog.indexOf(m_deferredPageFocus) >= 0) {
+            want = m_deferredPageFocus;
+            m_deferredPageFocus = 0;
+        }
         // Back from a launch: the card it was started from (OmniLaunch-Mod).
         const bool fromOrigin = previousId == 0 && m_returnOrigin.valid && m_returnOrigin.focusId != 0 &&
                                 m_page == m_returnOrigin.page && m_catalog.indexOf(m_returnOrigin.focusId) >= 0;
@@ -1303,6 +1315,9 @@ void CardsHomeActivity::onUpdate(float dt) {
         loadDefaultBackground();
     }
     pollReceive();
+    pollCartInstall();
+    if (m_time > 2.f)
+        pumpAutoArt();
 #ifdef SWITCHU_MENU
     // A game still open behind HOME keeps where it was started from: every
     // HOME press comes back there (the Game library, for one opened there).
@@ -3208,7 +3223,30 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
         ren.drawRect({c.x - 1.5f, c.y - 4.f, 3.f, 8.f}, CardsChrome::kWhite);
         ren.drawRect({c.x - 4.f, c.y - 4.f, 8.f, 2.f}, CardsChrome::kWhite);
     }
-    if (singleArtRunningFor(id)) {
+    if (cartInstallActive() && m_cartInstall.id == id) {
+        // Installing from the game card: a real progress bar in the install
+        // colour, with what is happening under it.
+        const float bh = 6.f;
+        const nxui::Rect bar{card.x + 8.f, card.bottom() + 10.f + 6.f * chosen, card.width - 16.f, bh};
+        ren.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.22f}, bh * 0.5f);
+        const float p = std::clamp(cartInstallFraction(), 0.f, 1.f);
+        if (m_cartInstall.pending || m_cartInstall.total <= 0) {
+            const float seg = bar.width * 0.3f;
+            const float t = std::fmod(m_time * 0.8f, 1.f);
+            const float x0 = bar.x + (bar.width + seg) * t - seg;
+            const float l = std::max(bar.x, x0), r = std::min(bar.right(), x0 + seg);
+            if (r > l) ren.drawRoundedRect({l, bar.y, r - l, bh}, CardsChrome::kInstallInk, bh * 0.5f);
+        } else if (p > 0.f) {
+            ren.drawRoundedRect({bar.x, bar.y, std::max(bh, bar.width * p), bh}, CardsChrome::kInstallInk, bh * 0.5f);
+        }
+        auto& sf = m_chrome.smallFont();
+        const std::string text = nxui::I18n::instance().tr("cards.installing", "Installing") + " " +
+                                 std::to_string(static_cast<int>(p * 100.f)) + "%";
+        const std::string fitText = m_chrome.fit(sf, text, card.width + 40.f);
+        const float tw = sf.measure(fitText).x;
+        m_chrome.textMid(ren, sf, fitText, card.x + (card.width - tw) * 0.5f, bar.bottom() + 16.f,
+                         CardsChrome::kWhite.withAlpha(0.9f));
+    } else if (singleArtRunningFor(id)) {
         // Downloading this card's pictures: a thin bar under the tile with a
         // sliding light (the download has no known size).
         const float bh = 5.f;
@@ -3519,6 +3557,51 @@ void CardsHomeActivity::beginReflow(const std::vector<std::uint64_t>& before) {
     m_reflowAt = m_time;
 }
 
+namespace {
+constexpr const char* kAutoArtTried = "sdmc:/config/OmniLaunch/autoart_tried.txt";
+bool autoArtTried(std::uint64_t id) {
+    FILE* f = std::fopen(kAutoArtTried, "r");
+    if (!f) return false;
+    unsigned long long v = 0;
+    bool found = false;
+    while (!found && std::fscanf(f, "%llx", &v) == 1)
+        found = v == id;
+    std::fclose(f);
+    return found;
+}
+void markAutoArtTried(std::uint64_t id) {
+    if (FILE* f = std::fopen(kAutoArtTried, "a")) {
+        std::fprintf(f, "%016llx\n", static_cast<unsigned long long>(id));
+        std::fclose(f);
+    }
+}
+} // namespace
+
+void CardsHomeActivity::queueAutoArt(std::uint64_t id) {
+    if (id == 0 || std::find(m_autoArtQueue.begin(), m_autoArtQueue.end(), id) != m_autoArtQueue.end() ||
+        singleArtRunningFor(id))
+        return;
+    if (CardsArtSources::hasHero(id) || CardsArtSources::hasCover(id) || autoArtTried(id))
+        return;
+    m_autoArtQueue.push_back(id);
+}
+
+void CardsHomeActivity::pumpAutoArt() {
+    if (m_autoArtQueue.empty() || !m_core.net().online())
+        return;
+    if (m_singleArtFuture.valid()) // running, or its result not read yet
+        return;
+    const std::uint64_t id = m_autoArtQueue.front();
+    m_autoArtQueue.erase(m_autoArtQueue.begin());
+    for (const auto& a : m_catalog.all())
+        if (a.titleId == id) {
+            markAutoArtTried(id); // one automatic try per game; + can always fetch again
+            DebugLog::log("[cards] auto art for game card %016llX", static_cast<unsigned long long>(id));
+            downloadSingleTitleArt(id, a.title, true);
+            return;
+        }
+}
+
 void CardsHomeActivity::trackGameCards(bool firstLoad) {
     std::vector<std::uint64_t> now;
     for (const auto& a : m_catalog.all())
@@ -3534,16 +3617,11 @@ void CardsHomeActivity::trackGameCards(bool firstLoad) {
                 auto& config = m_core.config();
                 config.noteOpened(id, config.nextLastOpenedAt());
                 bumped = true;
-                // A new game with no pictures yet: fetch them now, quietly;
-                // a small bar under its card shows the download.
-                if (!CardsArtSources::hasHero(id) && !CardsArtSources::hasCover(id)) {
-                    for (const auto& a : m_catalog.all())
-                        if (a.titleId == id) {
-                            downloadSingleTitleArt(id, a.title, true);
-                            break;
-                        }
-                }
             }
+    // Any game card with no pictures yet (put in now, or while the menu was
+    // closed): fetched quietly, a small bar under its card shows it.
+    for (auto id : now)
+        queueAutoArt(id);
     m_insertedCards = std::move(now);
     if (bumped) {
         m_configSaveDirty = true;

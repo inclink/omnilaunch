@@ -32,6 +32,8 @@ struct StatusSnapshot {
     float receiveProgress = -1.f; // Receive files in progress (0..1), < 0 none
     bool receiveListening = false; // Receive files is on (its island shows, idle)
     bool usbConnected = false;    // SD shared with a computer (MTP)
+    float installProgress = -1.f; // OmniLaunch-Mod: a game card being installed (0..1), < 0 none
+    std::string installLabel;     // "Installing" (localised), shown with the percentage
     int wifiBars = -2;            // OmniLaunch-Mod: 0..3 Wi-Fi signal, 4 wired, -1 not connected, -2 not known yet
 };
 
@@ -103,6 +105,7 @@ public:
     static const nxui::Color kWhite;
     static const nxui::Color kGlassEdge;
     static const nxui::Color kGreen;
+    static const nxui::Color kInstallInk; // a game card being installed (OmniLaunch-Mod)
     /// Battery colour while charging (OmniLaunch-Mod setting): a soft green or white.
     static nxui::Color chargeColor();
     static void setChargeColorChoice(int choice) { s_chargeChoice = choice; }
@@ -123,8 +126,8 @@ private:
     nxui::Rect m_userHit;
     nxui::Rect m_batteryRect{1080.f, 26.f, 56.f, 27.f};
     nxui::Rect m_musicHit;
-    float m_islandW[3]{};
-    float m_islandV[3]{};       // spring velocity of each width (Dynamic Island feel)
+    float m_islandW[4]{};
+    float m_islandV[4]{};       // spring velocity of each width (Dynamic Island feel)
     float m_islandTime = 0.f;
     float m_islandsLeft = 640.f; // islands never reach left of this (the page tabs end there)
     void drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float right, float y, float time,

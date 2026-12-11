@@ -1087,19 +1087,7 @@ void CardsHomeActivity::drawMoveHint(nxui::Renderer& ren) {
 // ── Card options (HomeNX build 185 parity modal, C-UI-3) ───────────────────
 namespace {
 const nxui::Rect kOptCard{176.f, 84.f, 928.f, 552.f};
-constexpr float kOptRowsY = 136.f;
 
-nxui::Rect cardOptionRow(std::size_t n, std::size_t i, float dy) {
-    const float tx = kOptCard.x + 32.f + 260.f + 36.f;
-    const float maxW = kOptCard.x + kOptCard.width - 32.f - tx;
-    const float top = kOptCard.y + kOptRowsY + dy;
-    if (i == 0) return {tx, top, std::min(maxW, 240.f), 52.f}; // compact Play (OmniLaunch-Mod)
-    const std::size_t k = i - 1;
-    const std::size_t rows = std::max<std::size_t>(1, (n - 1 + 1) / 2);
-    const float pitch = std::min(54.f, (kOptCard.height - kOptRowsY - 40.f - 60.f) / static_cast<float>(rows));
-    const float cw = (maxW - 12.f) * 0.5f;
-    return {tx + (cw + 12.f) * static_cast<float>(k % 2), top + 60.f + pitch * static_cast<float>(k / 2), cw, pitch - 8.f};
-}
 } // namespace
 
 void CardsHomeActivity::reopenCardOptions() {
@@ -1108,6 +1096,7 @@ void CardsHomeActivity::reopenCardOptions() {
     if (!r.valid || m_selected < 0 || m_selected >= m_catalog.count() || m_catalog.at(m_selected).app.titleId != r.id)
         return;
     openCardOptions(r.full);
+    m_cardOptFromQuick = r.fromQuick;
     m_cardOptSel = std::clamp(r.sel, 0, std::max(0, static_cast<int>(m_cardOptItems.size()) - 1));
 }
 
@@ -1125,6 +1114,7 @@ void CardsHomeActivity::openCardOptions(bool full) {
     if (m_selected < 0 || m_selected >= m_catalog.count())
         return;
     m_cardOptFull = full;
+    m_cardOptFromQuick = false;
     auto& i18n = nxui::I18n::instance();
     const CardEntry& card = m_catalog.at(m_selected);
     const std::uint64_t titleId = card.app.titleId;
@@ -1139,6 +1129,7 @@ void CardsHomeActivity::openCardOptions(bool full) {
     m_cardOptSystem = card.system;
     m_cardOptItems.clear();
 
+    m_optGroup = 0;
     auto add = [this](std::string label, const char* icon, std::function<void()> fn, bool danger = false, bool primary = false) {
         CardOptionItem item;
         item.label = std::move(label);
@@ -1146,6 +1137,7 @@ void CardsHomeActivity::openCardOptions(bool full) {
         item.run = std::move(fn);
         item.danger = danger;
         item.primary = primary;
+        item.group = m_optGroup;
         m_cardOptItems.push_back(std::move(item));
     };
 
@@ -1178,6 +1170,7 @@ void CardsHomeActivity::openCardOptions(bool full) {
         });
     };
     if (card.system) {
+        m_optGroup = 1;
         add(i18n.tr("cards.opt_move", "Move"), "arrows", [this]() {
             closeCardOptions();
             startMove();
@@ -1187,8 +1180,10 @@ void CardsHomeActivity::openCardOptions(bool full) {
             renameSelected();
         });
         panelPin();
+        m_optGroup = 3;
         if (titleId == pages::systemId(pages::SystemTile::Receive))
             addReceiveOptions(m_cardOptItems);
+        m_optGroup = 2;
         // Your own picture as this tile's icon (OmniLaunch-Mod), like a game.
         if (titleId != pages::libraryId())
             add(i18n.tr("cards.icon_from_sd", "Icon from the SD card"), "copy", [this, titleId]() {
@@ -1221,12 +1216,33 @@ void CardsHomeActivity::openCardOptions(bool full) {
     }
 #endif
 
+#ifdef SWITCHU_MENU
+    // Game card: install it on the console (OmniLaunch-Mod), or stop that.
+    if (card.app.isGameCardInserted() && !card.isRom) {
+        if (cartInstallActive() && m_cartInstall.id == titleId) {
+            add(i18n.tr("cards.install_cancel", "Stop installing"), "power", [this]() {
+                closeCardOptions();
+                cancelCartInstall();
+            }, true);
+        } else {
+            add(i18n.tr("cards.install_opt", "Install on the console"), "download", [this, titleId]() {
+                m_cardOptReturn.valid = false;
+                closeCardOptions();
+                const int at = m_catalog.indexOf(titleId);
+                askCartInstall(titleId, at >= 0 ? m_catalog.at(at).app.title : std::string());
+            });
+        }
+        m_cardOptItems.back().essential = true;
+    }
+#endif
+
     // HomeNX order. Homebrew: Move, Rename, Panel button, Move to Games,
     // Move to Media, New pictures, Card image, Background image, Show as
     // card image, Delete. Games: Move, Rename, Move to Games/Homebrew (or
     // Media), New pictures, Card image, Title image, Background, Achievements.
     // HomeNX order, grouped (OmniLaunch-Mod): organise, then pictures, then
     // the rest, Delete last.
+    m_optGroup = 1;
     add(i18n.tr("cards.opt_move", "Move"), "arrows", [this]() {
         closeCardOptions();
         startMove();
@@ -1243,6 +1259,7 @@ void CardsHomeActivity::openCardOptions(bool full) {
     if (card.isHomebrew)
         panelPin();
 
+    m_optGroup = 2;
     add(i18n.tr("cards.opt_new_pictures", "Download new pictures"), "restart", [this, titleId, title]() {
         closeCardOptions();
         downloadSingleTitleArt(titleId, title);
@@ -1307,6 +1324,7 @@ void CardsHomeActivity::openCardOptions(bool full) {
         });
     }
 
+    m_optGroup = 3;
     if (card.isHomebrew && m_core.config().closeHomebrewOnHome && !path.empty()) {
         // OmniLaunch-Mod: this homebrew stays open behind HOME (a player, a
         // download...) or closes like the rest.
@@ -1329,6 +1347,7 @@ void CardsHomeActivity::openCardOptions(bool full) {
     }
 
     // Delete
+    m_optGroup = 9;
 #ifdef SWITCHU_MENU
     if (card.isHomebrew) {
         if (!suspended) {
@@ -1339,7 +1358,7 @@ void CardsHomeActivity::openCardOptions(bool full) {
                 m_audio.playSfx(Sfx::ModalShow);
                 m_userSelect->show(
                     t.tr("cards.hb_delete_title", "Delete homebrew?"),
-                    title + "\n\n" + t.tr("cards.hb_delete_body", "It will be deleted from the SD card."),
+                    title,
                     {{t.tr("button.cancel", "Cancel"), []() {}, true},
                      {t.tr("cards.hb_delete_confirm", "Delete"), [this, path, title, titleId]() {
                           if (m_hbFuture.valid() &&
@@ -1411,6 +1430,7 @@ void CardsHomeActivity::addReceiveOptions(std::vector<CardOptionItem>& items) {
         item.icon = icon;
         item.run = std::move(fn);
         item.essential = true;
+        item.group = 3;
         items.push_back(std::move(item));
     };
     // Listening in the background: off, for 5 / 15 / 30 minutes, or always.
@@ -1481,27 +1501,40 @@ void CardsHomeActivity::addReceiveOptions(std::vector<CardOptionItem>& items) {
 // (and anything marked essential), then "More options". (OmniLaunch-Mod)
 void CardsHomeActivity::finishCardOptions(bool full, const std::string& playLabel) {
     auto& i18n = nxui::I18n::instance();
+    // In order of use: the main actions, organise, pictures, the rest, and
+    // Delete always last (OmniLaunch-Mod).
+    std::stable_sort(m_cardOptItems.begin(), m_cardOptItems.end(),
+                     [](const CardOptionItem& a, const CardOptionItem& b) { return a.group < b.group; });
     if (!full) {
         const std::string keep[] = {
             playLabel,
             i18n.tr("cards.opt_move", "Move"),
-            i18n.tr("game.delete_software", "Delete"),
-            i18n.tr("cards.hb_delete", "Delete"),
             i18n.tr("cards.close_software", "Close software"),
             i18n.tr("cards.hb_update_one", "Update"),
         };
-        std::vector<CardOptionItem> quick;
-        for (auto& item : m_cardOptItems)
-            if (item.essential || std::find(std::begin(keep), std::end(keep), item.label) != std::end(keep))
+        std::vector<CardOptionItem> quick, del;
+        for (auto& item : m_cardOptItems) {
+            if (item.group == 9)
+                del.push_back(std::move(item));
+            else if (item.essential || std::find(std::begin(keep), std::end(keep), item.label) != std::end(keep))
                 quick.push_back(std::move(item));
+        }
         CardOptionItem more;
-        more.label = i18n.tr("cards.opt_more", "More");
+        more.label = i18n.tr("cards.opt_more", "More options");
         more.icon = "dots";
-        more.run = [this]() { openCardOptions(true); };
+        more.group = 3;
+        more.run = [this]() {
+            m_cardOptReturn.valid = false;
+            openCardOptions(true);
+            m_cardOptFromQuick = true; // B comes back to the short menu
+        };
         quick.push_back(std::move(more));
+        for (auto& d : del)
+            quick.push_back(std::move(d));
         m_cardOptItems = std::move(quick);
     }
     m_cardOptSel = 0;
+    m_cardOptScroll = 0.f;
     m_cardOptIn = 0.f;
     m_popupBackdropValid = false;
     m_cardOptOpen = true;
@@ -1520,14 +1553,13 @@ bool CardsHomeActivity::handleCardOptionsInput(nxui::Input& in) {
         }
         if (in.touchUp()) {
             for (std::size_t i = 0; i < m_cardOptItems.size(); ++i) {
-                const nxui::Rect r = m_cardOptFull ? cardOptionRow(m_cardOptItems.size(), i, 0.f)
-                                   : (i < m_cardOptQuickRects.size() ? m_cardOptQuickRects[i] : nxui::Rect());
+                const nxui::Rect r = i < m_cardOptQuickRects.size() ? m_cardOptQuickRects[i] : nxui::Rect();
                 if (r.contains(x, y)) {
                     m_cardOptSel = static_cast<int>(i);
                     auto run = m_cardOptItems[i].run;
                     m_cardOptReturn = {true, m_cardOptFull, static_cast<int>(i),
                                        m_selected >= 0 && m_selected < m_catalog.count()
-                                           ? m_catalog.at(m_selected).app.titleId : 0};
+                                           ? m_catalog.at(m_selected).app.titleId : 0, m_cardOptFromQuick};
                     closeCardOptions();
                     if (run) run();
                     return true;
@@ -1541,32 +1573,33 @@ bool CardsHomeActivity::handleCardOptionsInput(nxui::Input& in) {
     const bool left = in.isDown(B::DLeft) || in.isDown(B::LStickL);
     const bool right = in.isDown(B::DRight) || in.isDown(B::LStickR);
     int s = m_cardOptSel;
-    if (!m_cardOptFull) {
-        if ((up || left) && s > 0) --s;
-        else if ((down || right) && s + 1 < n) ++s;
-    } else if (s == 0) {
-        if (down && n > 1) s = 1;
-    } else {
-        const int k = s - 1;
-        if (left && k % 2 == 1) s -= 1;
-        else if (right && k % 2 == 0 && s + 1 < n) s += 1;
-        else if (up) s = (k < 2) ? 0 : s - 2;
-        else if (down && s + 2 < n) s += 2;
-        else if (down && k % 2 == 1 && s + 1 < n) s += 1;
-    }
+    // One list, top to bottom (OmniLaunch-Mod); it wraps around.
+    if ((up || left) && n > 0) s = s > 0 ? s - 1 : n - 1;
+    else if ((down || right) && n > 0) s = s + 1 < n ? s + 1 : 0;
     if (s != m_cardOptSel) {
         m_cardOptSel = s;
         m_audio.playSfx(Sfx::Navigate);
     }
+    if (in.isDown(B::B) && m_cardOptFull && m_cardOptFromQuick) {
+        // All options came from the short menu: one step back to it, on
+        // "More options".
+        m_cardOptFromQuick = false;
+        openCardOptions(false);
+        for (std::size_t i = 0; i < m_cardOptItems.size(); ++i)
+            if (m_cardOptItems[i].group == 3 && std::string(m_cardOptItems[i].icon ? m_cardOptItems[i].icon : "") == "dots")
+                m_cardOptSel = static_cast<int>(i);
+        return true;
+    }
     if (in.isDown(B::B) || in.isDown(B::Plus)) {
         m_cardOptReturn.valid = false; // closed on purpose: nothing to come back to
+        m_cardOptFromQuick = false;
         closeCardOptions();
         return true;
     }
     if (in.isDown(B::A) && m_cardOptSel >= 0 && m_cardOptSel < n) {
         auto run = m_cardOptItems[static_cast<std::size_t>(m_cardOptSel)].run;
         m_cardOptReturn = {true, m_cardOptFull, m_cardOptSel,
-                           m_selected >= 0 && m_selected < m_catalog.count() ? m_catalog.at(m_selected).app.titleId : 0};
+                           m_selected >= 0 && m_selected < m_catalog.count() ? m_catalog.at(m_selected).app.titleId : 0, m_cardOptFromQuick};
         closeCardOptions();
         if (run) run();
         return true;
@@ -1581,13 +1614,11 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
 
     const nxui::Rect card = kOptCard;
     drawGlassCard(ren, card, 32.f, a);
-
-    const float dy = 0.f;
     const std::uint64_t id = m_cardOptTitleId;
 
-    // Quick view: a smaller cover with the facts under it, actions on the right.
-    const nxui::Rect art = m_cardOptFull ? nxui::Rect{card.x + 32.f, card.y + 50.f, 260.f, 368.f}
-                                         : nxui::Rect{card.x + 72.f, card.y + 36.f, 200.f, 280.f};
+    // Left: the cover with the facts under it. Right: the title and one list
+    // of actions, grouped, Delete last (OmniLaunch-Mod).
+    const nxui::Rect art{card.x + 44.f, card.y + 40.f, 220.f, 308.f};
     ren.drawRoundedRect({art.x - 3.f, art.y + 8.f, art.width + 6.f, art.height + 6.f},
                         {0.f, 0.f, 0.f, 0.32f * a}, 27.f);
     const nxui::Texture* cover = (m_cardOptSystem) ? nullptr : m_art.cover(id);
@@ -1610,55 +1641,15 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
     auto& sf = m_chrome.smallFont();
     auto& i18n = nxui::I18n::instance();
 
-    const float tx = m_cardOptFull ? art.x + art.width + 36.f : card.x + 32.f + 280.f + 36.f;
-    const float maxW = card.x + card.width - 32.f - tx;
-    const std::string nameFit = m_chrome.fit(tf, m_cardOptTitle, maxW);
-    m_chrome.textMid(ren, tf, nameFit, tx, card.y + 60.f, CardsChrome::kWhite.withAlpha(a));
-
-    std::string about;
-    if (m_cardOptSystem) {
-        about = i18n.tr("cards.system_app", "System Application");
-    } else if (m_cardOptIsHomebrew) {
-        about = m_cardOptAuthor.empty() ? i18n.tr("cards.homebrew", "Homebrew") : m_cardOptAuthor;
-    } else {
-        // Rendering must never perform a PDM IPC or wait for an event scan.
-        const std::uint64_t played = m_core.config().playtimeOf(id);
-        if (played > 0)
-            about = switchu::menu::playtime::format(played);
-        else
-            about = i18n.tr("cards.not_played", "Not played yet");
-        if (m_details.titleId == id && m_details.lastPlayed && *m_details.lastPlayed > 0) {
-            const std::string ago = lastPlayedText(*m_details.lastPlayed);
-            if (!ago.empty())
-                about += "    " + ago;
-        }
-    }
-    if (!m_cardOptVersion.empty()) {
-        about += (about.empty() ? "" : "   ") + m_cardOptVersion;
-    }
-    if (m_cardOptFull)
-        m_chrome.textMid(ren, sf, about, tx, card.y + 96.f, CardsChrome::kWhite.withAlpha(0.72f * a));
-
+    // Facts under the cover.
     {
-        std::vector<ui::glyph::ActionHint> hints = {
-            {ui::glyph::button(nxui::Button::A), i18n.tr("hint.select", "Select")},
-            {ui::glyph::button(nxui::Button::B), i18n.tr("hint.back", "Back")},
-        };
-        if (!m_cardOptFull)
-            hints.insert(hints.begin(), {ui::glyph::button(nxui::Button::Plus),
-                                         i18n.tr("cards.hold_more", "Hold: all options")});
-        ui::glyph::drawHintBar(ren, m_fontIcons, sf, hints, card.right() - 24.f, card.bottom() - 12.f, a);
-    }
-
-    if (!m_cardOptFull) {
-        // Quick view (OmniLaunch-Mod): facts under the cover (left column),
-        // the main actions stacked on the right under the title.
-        const float colX = card.x + 32.f, colW = 280.f;
-        float y = art.bottom() + 26.f;
+        const float colX = art.x, colW = art.width;
+        float y = art.bottom() + 28.f;
         auto fact = [&](const std::string& label, const std::string& value) {
-            if (value.empty() || y > card.bottom() - 70.f) return;
-            m_chrome.textMid(ren, sf, label, colX, y, CardsChrome::kWhite.withAlpha(0.6f * a));
-            const std::string v = m_chrome.fit(sf, value, colW * 0.58f);
+            if (value.empty() || y > card.bottom() - 60.f) return;
+            m_chrome.textMid(ren, sf, m_chrome.fit(sf, label, colW * 0.48f), colX, y,
+                             CardsChrome::kWhite.withAlpha(0.6f * a));
+            const std::string v = m_chrome.fit(sf, value, colW * 0.5f);
             m_chrome.textMid(ren, sf, v, colX + colW - sf.measure(v).x, y, CardsChrome::kWhite.withAlpha(a));
             y += 30.f;
         };
@@ -1681,89 +1672,125 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
                      m_catalog.at(m_cardOptIndex).app.isGameCard() ? i18n.tr("cards.info_cart", "Game card")
                                                                    : i18n.tr("cards.info_installed", "Installed"));
         }
-
-        // Actions, stacked.
-        m_cardOptQuickRects.clear();
-        const float bw = std::min(360.f, card.right() - 32.f - tx);
-        float by = card.y + 112.f;
-        // Every action fits in the card: rows get slimmer when there are many.
-        const float n = static_cast<float>(std::max<std::size_t>(1, m_cardOptItems.size()));
-        const float avail = card.bottom() - 20.f - by;
-        const float gap = n * 64.f - 10.f > avail ? 6.f : 10.f;
-        const float bh = std::clamp((avail + gap) / n - gap, 38.f, 54.f);
-        for (std::size_t i = 0; i < m_cardOptItems.size(); ++i) {
-            const auto& item = m_cardOptItems[i];
-            const bool chosen = static_cast<int>(i) == m_cardOptSel;
-            const nxui::Rect r{tx, by, bw, bh};
-            m_cardOptQuickRects.push_back(r);
-            if (item.primary)
-                ren.drawRoundedRect(r, CardsChrome::kWhite.withAlpha((chosen ? 1.f : 0.9f) * a), bh * 0.5f);
-            else
-                ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (chosen ? 0.20f : 0.09f) * a}, bh * 0.5f);
-            if (chosen)
-                ren.drawRoundedRectOutline(r.expanded(3.f), CardsChrome::accent(a), bh * 0.5f + 3.f, 2.5f);
-            const float d = bh - 16.f;
-            const nxui::Color disc = item.primary ? nxui::Color(0.f, 0.f, 0.f, 0.85f * a)
-                                   : item.danger ? nxui::Color(0.95f, 0.28f, 0.25f, 0.9f * a)
-                                   : nxui::Color(0.25f, 0.28f, 0.35f, 0.75f * a);
-            ren.drawCircle({r.x + 8.f + d * 0.5f, r.y + bh * 0.5f}, d * 0.5f, disc, 32);
-            if (item.icon)
-                m_chrome.icon(ren, item.icon, r.x + 8.f + d * 0.5f, r.y + bh * 0.5f, d * 0.55f,
-                              CardsChrome::kWhite.withAlpha(a));
-            const nxui::Color ink = item.primary ? nxui::Color(0.f, 0.f, 0.f, a)
-                                  : item.danger ? nxui::Color(1.f, 0.5f, 0.46f, a) : CardsChrome::kWhite.withAlpha(a);
-            m_chrome.textMid(ren, lf, m_chrome.fit(lf, item.label, bw - d - 34.f), r.x + d + 22.f, r.y + bh * 0.5f, ink);
-            by += bh + gap;
-        }
-        return;
     }
 
+    const float tx = art.right() + 40.f;
+    const float colW = card.right() - 36.f - tx;
+    m_chrome.textMid(ren, tf, m_chrome.fit(tf, m_cardOptTitle, colW), tx, card.y + 58.f,
+                     CardsChrome::kWhite.withAlpha(a));
+    if (m_cardOptFull)
+        m_chrome.textMid(ren, sf, i18n.tr("cards.opt_all", "All options"), tx, card.y + 92.f,
+                         CardsChrome::kWhite.withAlpha(0.6f * a));
+
+    // The list: rows, a small heading where a group starts (all options),
+    // a thin line before Delete.
+    const float listTop = card.y + (m_cardOptFull ? 116.f : 100.f);
+    const float listBottom = card.bottom() - 52.f;
+    const float rowH = m_cardOptFull ? 46.f : 50.f, gap = 8.f, headH = 32.f;
+    auto heading = [&](int g) -> std::string {
+        switch (g) {
+        case 1: return i18n.tr("cards.opt_group_organise", "Organise");
+        case 2: return i18n.tr("cards.opt_group_pictures", "Pictures");
+        case 3: return i18n.tr("cards.opt_group_more", "More");
+        default: return std::string();
+        }
+    };
+    struct Placed { float y; bool head; bool line; };
+    std::vector<Placed> placed;
+    placed.reserve(m_cardOptItems.size());
+    float y = 0.f;
+    int lastGroup = -1;
+    for (std::size_t i = 0; i < m_cardOptItems.size(); ++i) {
+        const int g = m_cardOptItems[i].group;
+        bool head = false, line = false;
+        if (g != lastGroup && i > 0) {
+            if (g == 9) {
+                line = true;
+                y += 12.f;
+            } else if (m_cardOptFull && !heading(g).empty()) {
+                head = true;
+                y += headH;
+            } else {
+                y += 4.f;
+            }
+        }
+        lastGroup = g;
+        placed.push_back({y, head, line});
+        y += rowH + gap;
+    }
+    const float contentH = std::max(0.f, y - gap);
+    const float viewH = listBottom - listTop;
+    // Keep the chosen row in view, with a little of what comes next.
+    float target = m_cardOptScroll;
+    if (m_cardOptSel >= 0 && m_cardOptSel < static_cast<int>(placed.size())) {
+        const float top = placed[static_cast<std::size_t>(m_cardOptSel)].y - (placed[static_cast<std::size_t>(m_cardOptSel)].head ? headH : 0.f);
+        const float bottom = placed[static_cast<std::size_t>(m_cardOptSel)].y + rowH;
+        if (top - target < 0.f) target = top - 8.f;
+        if (bottom - target > viewH) target = bottom - viewH + 24.f;
+    }
+    target = std::clamp(target, 0.f, std::max(0.f, contentH - viewH));
+    m_cardOptScroll += (target - m_cardOptScroll) * 0.3f;
+    if (std::fabs(target - m_cardOptScroll) < 0.5f) m_cardOptScroll = target;
+
+    m_cardOptQuickRects.assign(m_cardOptItems.size(), nxui::Rect());
+    ren.pushClipRect({tx - 8.f, listTop - 6.f, colW + 16.f, viewH + 12.f});
     for (std::size_t i = 0; i < m_cardOptItems.size(); ++i) {
         const auto& item = m_cardOptItems[i];
-        const nxui::Rect row = cardOptionRow(m_cardOptItems.size(), i, dy);
-        const bool chosen = (static_cast<int>(i) == m_cardOptSel);
-        const bool primary = item.primary;
-
-        if (primary) {
-            ren.drawRoundedRect(row, CardsChrome::kWhite.withAlpha((chosen ? 1.f : 0.88f) * a), row.height * 0.5f);
-            if (chosen)
-                ren.drawRoundedRectOutline({row.x - 3.f, row.y - 3.f, row.width + 6.f, row.height + 6.f},
-                                           CardsChrome::accent(a), row.height * 0.5f + 3.f, 2.5f);
-        } else {
-            ren.drawRoundedRect(row, {1.f, 1.f, 1.f, (chosen ? 0.18f : 0.08f) * a}, row.height * 0.5f);
-            if (chosen)
-                ren.drawRoundedRectOutline({row.x - 2.f, row.y - 2.f, row.width + 4.f, row.height + 4.f},
-                                           CardsChrome::accent(a), row.height * 0.5f + 2.f, 2.f);
-        }
-
-        const float cy = row.y + row.height * 0.5f;
-        const float d = row.height - 12.f;
-        const nxui::Color disc = primary ? nxui::Color(0.f, 0.f, 0.f, 0.85f * a)
+        const float ry = listTop + placed[i].y - m_cardOptScroll;
+        if (placed[i].head)
+            m_chrome.textMid(ren, sf, heading(item.group), tx + 6.f, ry - headH * 0.5f + 2.f,
+                             CardsChrome::kWhite.withAlpha(0.55f * a));
+        if (placed[i].line)
+            ren.drawRect({tx + 6.f, ry - 10.f, colW - 12.f, 1.f}, {1.f, 1.f, 1.f, 0.16f * a});
+        if (ry + rowH < listTop - 6.f || ry > listBottom + 6.f)
+            continue;
+        const nxui::Rect r{tx, ry, colW, rowH};
+        m_cardOptQuickRects[i] = r;
+        const bool chosen = static_cast<int>(i) == m_cardOptSel;
+        if (item.primary)
+            ren.drawRoundedRect(r, CardsChrome::kWhite.withAlpha((chosen ? 1.f : 0.9f) * a), rowH * 0.5f);
+        else if (item.danger)
+            ren.drawRoundedRect(r, {0.95f, 0.28f, 0.25f, (chosen ? 0.30f : 0.14f) * a}, rowH * 0.5f);
+        else
+            ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (chosen ? 0.20f : 0.08f) * a}, rowH * 0.5f);
+        if (chosen)
+            ren.drawRoundedRectOutline(r.expanded(3.f), CardsChrome::accent(a), rowH * 0.5f + 3.f, 2.5f);
+        const float d = rowH - 14.f;
+        const nxui::Color disc = item.primary ? nxui::Color(0.f, 0.f, 0.f, 0.85f * a)
                                : item.danger ? nxui::Color(0.95f, 0.28f, 0.25f, 0.9f * a)
                                : nxui::Color(0.25f, 0.28f, 0.35f, 0.75f * a);
-        ren.drawCircle({row.x + 10.f + d * 0.5f, cy}, d * 0.5f, disc, 32);
-        if (item.icon) {
-            m_chrome.icon(ren, item.icon, row.x + 10.f + d * 0.5f, cy, d * 0.55f, CardsChrome::kWhite.withAlpha(a));
-        }
-
-        const nxui::Color ink = primary ? nxui::Color(0.f, 0.f, 0.f, a)
-                              : item.danger ? nxui::Color(1.f, 0.45f, 0.42f, a)
-                              : CardsChrome::kWhite.withAlpha(a);
-        const float room = row.width - 24.f - d - 14.f;
+        const float cy = r.y + rowH * 0.5f;
+        ren.drawCircle({r.x + 8.f + d * 0.5f, cy}, d * 0.5f, disc, 32);
+        if (item.icon)
+            m_chrome.icon(ren, item.icon, r.x + 8.f + d * 0.5f, cy, d * 0.55f, CardsChrome::kWhite.withAlpha(a));
+        const nxui::Color ink = item.primary ? nxui::Color(0.f, 0.f, 0.f, a)
+                              : item.danger ? nxui::Color(1.f, 0.62f, 0.58f, a) : CardsChrome::kWhite.withAlpha(a);
+        const float room = colW - d - 40.f;
         const float full = lf.measure(item.label).x;
         if (chosen && full > room) {
-            // Too long: the chosen one scrolls so it can be read whole.
+            // Too long: the chosen one glides so it can be read whole.
             const float over = full - room + 12.f;
             const float cycle = 2.f + over / 40.f;
             const float ph = std::fmod(m_time, cycle * 2.f);
             const float k = std::clamp((ph < cycle ? ph : cycle * 2.f - ph) / cycle * 1.4f - 0.2f, 0.f, 1.f);
-            ren.pushClipRect({row.x + 18.f + d, row.y, room, row.height});
-            m_chrome.textMid(ren, lf, item.label, row.x + 18.f + d - over * k, cy, ink);
+            ren.pushClipRect({r.x + d + 22.f, r.y, room, rowH});
+            m_chrome.textMid(ren, lf, item.label, r.x + d + 22.f - over * k, cy, ink);
             ren.popClipRect();
         } else {
-            m_chrome.textMid(ren, lf, m_chrome.fit(lf, item.label, room), row.x + 18.f + d, cy, ink);
+            m_chrome.textMid(ren, lf, m_chrome.fit(lf, item.label, room), r.x + d + 22.f, cy, ink);
         }
     }
+    ren.popClipRect();
+    // More below / above: a soft fade at the edge.
+    if (m_cardOptScroll < contentH - viewH - 1.f)
+        ren.drawGradientRect({tx - 8.f, listBottom - 26.f, colW + 16.f, 32.f}, {0.08f, 0.09f, 0.12f, 0.f},
+                             {0.08f, 0.09f, 0.12f, 0.55f * a});
+
+    std::vector<ui::glyph::ActionHint> hints = {
+        {ui::glyph::button(nxui::Button::A), i18n.tr("hint.select", "Select")},
+        {ui::glyph::button(nxui::Button::B), i18n.tr("hint.back", "Back")},
+    };
+    ui::glyph::drawHintBar(ren, m_fontIcons, sf, hints, card.right() - 24.f, card.bottom() - 12.f, a);
 }
 
 #ifdef SWITCHU_MENU
@@ -1782,19 +1809,44 @@ void CardsHomeActivity::confirmDeleteSoftware() {
     const int index = m_catalog.indexOf(titleId);
     if (!m_userSelect || index < 0 || deleteRunning())
         return;
-    const AppEntry& app = m_catalog.at(index).app;
-    if (m_core.launcher().isAppSuspended(titleId) || switchu::titles::isProtectedTitleId(titleId))
-        return;
+    const CardEntry& entry = m_catalog.at(index);
+    const AppEntry& app = entry.app;
     auto& i18n = nxui::I18n::instance();
     const std::string title = app.title;
-    // Plain words (OmniLaunch-Mod): what goes, and that the saves stay.
-    std::string body = title + "\n\n" +
-        (app.isGameCard()
-             ? i18n.tr("dialog.delete_card_body",
-                       "It will be removed from the console. The cartridge is not changed and your saves are kept.")
-             : i18n.tr("dialog.delete_game_body", "The game will be deleted from the console. Your saves are kept."));
-    if (!switchu::titles::sdFootprint(titleId, title).empty())
-        body += "\n" + i18n.tr("dialog.delete_game_mods", "Its mods on the SD card are deleted too.");
+    // One plain line (OmniLaunch-Mod): the saves stay.
+    const std::string body =
+        title + "\n\n" + i18n.tr("dialog.delete_keeps_saves", "Your saved games stay on the console.");
+    if (entry.isRom) {
+        // A ROM: its file (and the box art next to it) leave the SD card;
+        // RetroArch keeps its saves in its own folder.
+        const std::string rom = entry.romPath;
+        m_audio.playSfx(Sfx::ModalShow);
+        std::vector<OverlayDialog::ButtonDef> romOptions;
+        romOptions.push_back({i18n.tr("button.cancel", "Cancel"), []() {}, true});
+        romOptions.push_back({i18n.tr("button.delete", "Delete"), [this, rom, title]() {
+             std::error_code ec;
+             const bool ok = std::filesystem::remove(rom, ec) && !ec;
+             const std::filesystem::path p(rom);
+             for (const char* ext : {".png", ".jpg"})
+                 std::filesystem::remove(p.parent_path() / "covers" / (p.stem().string() + ext), ec);
+             switchu::commitSdCard("cards rom delete");
+             auto& t = nxui::I18n::instance();
+             if (!ok) {
+                 showToast(t.tr("cards.rom_delete_failed", "The ROM could not be deleted"));
+                 return;
+             }
+             m_catalog.forgetRom(rom);
+             m_catalog.setPage(m_page, m_core.config());
+             m_selected = std::clamp(m_selected, 0, std::max(0, m_catalog.count() - 1));
+             m_scroll = static_cast<float>(m_selected);
+             showToast(t.tr("cards.hb_deleted", "Deleted") + ": " + title);
+         }, true});
+        m_userSelect->show(i18n.tr("dialog.delete_game", "Delete game?"), body, std::move(romOptions), 0, {});
+        focusManager().setFocus(m_userSelect.get());
+        return;
+    }
+    if (m_core.launcher().isAppSuspended(titleId) || switchu::titles::isProtectedTitleId(titleId))
+        return;
     m_audio.playSfx(Sfx::ModalShow);
     // Cancel is the default button: an accidental A does not delete.
     std::vector<OverlayDialog::ButtonDef> deleteOptions;
@@ -1905,9 +1957,8 @@ void CardsHomeActivity::pollDeleteSoftware() {
         }
         m_audio.playSfx(Sfx::ConfirmPositive);
         const bool isPt = i18n.activeLanguageTag().rfind("pt", 0) == 0;
-        const std::string toastMsg = !m_deleteRemoveSd
-            ? (isPt ? "O atalho foi removido da tela inicial." : "The shortcut was removed from the HOME menu.")
-            : i18n.tr("dialog.delete_software_done", "The software was deleted.");
+        (void)isPt;
+        const std::string toastMsg = i18n.tr("dialog.delete_software_done", "The software was deleted.");
         showToast(toastMsg);
         m_refreshQueued = true;
         m_refreshDelayFrames = 3;
@@ -3830,6 +3881,7 @@ void CardsHomeActivity::applyPickerCandidate(const SteamGridDbManager::BrowseRes
     }
 
     showToast(tr.tr("cards.art_downloading", "Downloading artwork..."));
+    m_applyTitleId = browse.titleId;
     auto promise = std::make_shared<std::promise<bool>>();
     m_applyFuture = promise->get_future();
     auto cancel = artCancelToken();
@@ -3970,8 +4022,8 @@ void CardsHomeActivity::pollArtJobs() {
         }
         m_art.invalidate();
         // A ROM's card picture is its icon: decode it again.
-        if (ok && m_selected >= 0 && m_selected < m_catalog.count() && m_catalog.at(m_selected).isRom) {
-            m_catalog.dropIcon(m_catalog.at(m_selected).app.titleId);
+        if (ok && m_applyTitleId != 0) {
+            m_catalog.dropIcon(m_applyTitleId);
             m_catalog.rebuild(m_core.config());
         }
         showToast(ok ? tr.tr("cards.art_downloaded", "Artwork updated")

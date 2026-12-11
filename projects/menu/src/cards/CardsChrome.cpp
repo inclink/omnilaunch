@@ -14,6 +14,7 @@ using namespace layout;
 const nxui::Color CardsChrome::kWhite{1.f, 1.f, 1.f, 1.f};
 const nxui::Color CardsChrome::kGlassEdge{1.f, 1.f, 1.f, 0.20f};
 const nxui::Color CardsChrome::kGreen{0.204f, 0.78f, 0.349f, 1.f};
+const nxui::Color CardsChrome::kInstallInk{0.36f, 0.78f, 1.f, 1.f};
 
 nxui::Color CardsChrome::chargeColor() {
     // A calmer green than kGreen (less saturated), or white.
@@ -403,21 +404,25 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
                               bool musicFocus, float pulse) {
     const float dt = std::clamp(time - m_islandTime, 0.f, 0.05f);
     m_islandTime = time;
-    enum { kReceive = 0, kMusic = 1, kUsb = 2 };
-    const bool want[3] = {st.receiveProgress >= 0.f || st.receiveListening, !st.localSong.empty(), st.usbConnected};
+    enum { kReceive = 0, kMusic = 1, kUsb = 2, kInstall = 3 };
+    const bool want[4] = {st.receiveProgress >= 0.f || st.receiveListening, !st.localSong.empty(), st.usbConnected,
+                          st.installProgress >= 0.f};
     const bool receiving = st.receiveProgress >= 0.f;
     constexpr float kBadge = 40.f, kGap = 10.f;
-    // Right to left from the clock: USB (small, fixed), the transfer, then
-    // the song, which gives up width first (its title is cut) so nothing is
-    // ever pushed over the page tabs.
-    static const int kOrder[3] = {kUsb, kReceive, kMusic};
-    static const float kFull[3] = {150.f, 280.f, 108.f};
+    // Right to left from the clock: USB (small, fixed), a game card being
+    // installed, the transfer, then the song, which gives up width first (its
+    // title is cut) so nothing is ever pushed over the page tabs.
+    static const int kOrder[4] = {kUsb, kInstall, kReceive, kMusic};
+    // The install capsule is as wide as its text needs (never cut).
+    const float installFull = st.installProgress >= 0.f
+        ? std::clamp(m_pill.measure(st.installLabel + " 100%").x * 0.8f + 72.f, 170.f, 300.f) : 0.f;
+    const float kFull[4] = {150.f, 280.f, 108.f, installFull};
     const float room = std::max(0.f, right - m_islandsLeft);
-    float target[3] = {0.f, 0.f, 0.f};
+    float target[4] = {0.f, 0.f, 0.f, 0.f};
     {
         int shown = 0;
         float fixed = 0.f;
-        for (int i : {kUsb, kReceive})
+        for (int i : {kUsb, kInstall, kReceive})
             if (want[i]) {
                 // Receive files only listening: just its round icon.
                 const float full = (i == kReceive && !receiving) ? kBadge : kFull[i];
@@ -432,7 +437,7 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
             // transfer and USB give their width up (round badges) before it does.
             constexpr float kMusicMin = 210.f;
             if (room - fixed - gaps < kMusicMin)
-                for (int i : {kReceive, kUsb})
+                for (int i : {kReceive, kUsb, kInstall})
                     if (want[i] && target[i] > kBadge) {
                         fixed -= target[i] - kBadge;
                         target[i] = kBadge;
@@ -441,8 +446,8 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
         }
         // Still too wide: the transfer and USB become round badges.
         float total = gaps;
-        for (int i = 0; i < 3; ++i) total += target[i];
-        for (int i : {kReceive, kUsb}) {
+        for (int i = 0; i < 4; ++i) total += target[i];
+        for (int i : {kReceive, kUsb, kInstall}) {
             if (total <= room || !want[i]) continue;
             total -= target[i] - kBadge;
             target[i] = kBadge;
@@ -452,7 +457,7 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
     }
     // Each width follows a soft spring with a little overshoot: a new island
     // pops out of a dot and settles, a leaving one shrinks back into it.
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         constexpr float kK = 220.f, kD = 22.f;
         const float acc = (target[i] - m_islandW[i]) * kK - m_islandV[i] * kD;
         m_islandV[i] += acc * dt;
@@ -536,6 +541,34 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
                 r.drawRoundedRect({bar.x, bar.y, bar.width * p, 3.f}, chargeColor().withAlpha(a), 1.5f);
             } else if (receiving) {
                 r.drawRoundedRect({cap.x + 6.f, cap.bottom() - 6.f, (w - 12.f) * p, 3.f}, chargeColor().withAlpha(a), 1.5f);
+            }
+        } else if (i == kInstall) {
+            // A game card sliding into the console (OmniLaunch-Mod): the card
+            // drops in over and over while the copy runs, the progress beside.
+            const float p = std::clamp(st.installProgress, 0.f, 1.f);
+            const nxui::Color c = kWhite.withAlpha(a);
+            const float slide = std::fmod(time * 0.9f, 1.f);
+            const float k = slide < 0.7f ? slide / 0.7f : 1.f;
+            const float ky = y - 13.f + 9.f * (k * (2.f - k));
+            const float fade = slide < 0.85f ? 1.f : 1.f - (slide - 0.85f) / 0.15f;
+            // The card: a small rounded rectangle with its notch.
+            r.pushClipRect({cap.x, cap.y, 44.f, y + 2.f - cap.y});
+            r.drawRoundedRect({cx - 6.f, ky, 12.f, 14.f}, c.withAlpha(c.a * fade), 2.5f);
+            r.drawRect({cx - 3.f, ky + 3.f, 6.f, 2.f}, nxui::Color(0.f, 0.f, 0.f, 0.55f * a * fade));
+            r.popClipRect();
+            // The slot.
+            r.drawRoundedRect({cx - 10.f, y + 2.f, 20.f, 3.f}, c, 1.5f);
+            r.drawRoundedRect({cx - 12.f, y + 7.f, 24.f, 3.f}, c.withAlpha(c.a * 0.6f), 1.5f);
+            if (w > kBadge + 20.f) {
+                const std::string text = st.installLabel + " " + std::to_string(static_cast<int>(p * 100.f)) + "%";
+                const float ts = 0.8f;
+                const nxui::Vec2 tsz = m_pill.measure(text);
+                r.drawText(text, {cap.x + 44.f, y - 4.f - tsz.y * ts * 0.5f}, &m_pill, kWhite.withAlpha(a), ts);
+                const nxui::Rect bar{cap.x + 44.f, y + 9.f, w - 62.f, 3.f};
+                r.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.25f * a}, 1.5f);
+                r.drawRoundedRect({bar.x, bar.y, bar.width * p, 3.f}, kInstallInk.withAlpha(a), 1.5f);
+            } else {
+                r.drawRoundedRect({cap.x + 6.f, cap.bottom() - 6.f, (w - 12.f) * p, 3.f}, kInstallInk.withAlpha(a), 1.5f);
             }
         } else {
             // The USB trident: a stem with an arrow head, a branch ending in

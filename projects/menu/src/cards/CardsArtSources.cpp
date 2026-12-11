@@ -344,6 +344,7 @@ SteamGridDbManager::BrowseResult CardsArtSources::browseAll(
     // SteamGridDB after them. A SteamGridDB failure no longer hides them.
     SteamGridDbManager::BrowseResult res;
     res.titleId = titleId;
+    res.bindingGeneration = SteamGridDbManager::currentBindingGeneration(titleId);
     res.title = title;
     res.gameName = title;
     res.query = effFallback.empty() ? title : effFallback;
@@ -501,6 +502,12 @@ bool CardsArtSources::applyCandidate(
         destPath = heroDestination(browse.titleId);
     } else if (browse.kind == SteamGridDbManager::ArtworkKind::Logo) {
         destPath = logoDestination(browse.titleId);
+    } else if (browse.kind == SteamGridDbManager::ArtworkKind::Icon) {
+        // The square card picture (OmniLaunch-Mod: was never saved, so
+        // choosing one always ended in "could not download").
+        destPath = SteamGridDbManager::iconPath(browse.titleId);
+        std::error_code ec;
+        std::filesystem::create_directories(std::filesystem::path(destPath).parent_path(), ec);
     }
     if (destPath.empty() || !atomicStageWithBackup(destPath, bytes, pub)) {
         return false;
@@ -508,9 +515,11 @@ bool CardsArtSources::applyCandidate(
 
     const char* idKey = browse.kind == SteamGridDbManager::ArtworkKind::Hero ? "selectedHeroId"
                       : browse.kind == SteamGridDbManager::ArtworkKind::Logo ? "selectedLogoId"
+                      : browse.kind == SteamGridDbManager::ArtworkKind::Icon ? "selectedIconId"
                       : "selectedCoverId";
     const char* flag = browse.kind == SteamGridDbManager::ArtworkKind::Hero ? "hero"
                      : browse.kind == SteamGridDbManager::ArtworkKind::Logo ? "logo"
+                     : browse.kind == SteamGridDbManager::ArtworkKind::Icon ? "icon"
                      : "cover";
 
     const long long effectiveGameId = candidate.gameId > 0 ? candidate.gameId : browse.gameId;

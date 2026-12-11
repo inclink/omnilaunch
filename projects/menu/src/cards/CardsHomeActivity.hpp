@@ -147,6 +147,25 @@ private:
     void confirmDeleteSoftware();
     void startDeleteSoftware(std::uint64_t titleId, const std::string& title, bool removeSdFiles = true);
     void pollDeleteSoftware();
+    // Game card install (OmniLaunch-Mod): the daemon copies it in the
+    // background; the menu asks and shows the progress.
+    struct CartInstall {
+        std::uint64_t id = 0;
+        long long done = 0, total = 0;
+        int state = 0;          // 0 none, 1 copying, 2 done, 3 failed, 4 cancelled
+        bool pending = false;   // asked, the daemon has not answered yet
+        float pendingSince = 0.f;
+        float polledAt = -1.f;
+        std::string title;
+    } m_cartInstall;
+    void askCartInstall(std::uint64_t titleId, const std::string& title);
+    void startCartInstall(std::uint64_t titleId, const std::string& title, int storage);
+    void cancelCartInstall();
+    void pollCartInstall();
+    bool cartInstallActive() const { return m_cartInstall.pending || m_cartInstall.state == 1; }
+    float cartInstallFraction() const {
+        return m_cartInstall.total > 0 ? static_cast<float>(static_cast<double>(m_cartInstall.done) / m_cartInstall.total) : 0.f;
+    }
     bool deleteRunning() const;
 #endif
     void refreshCatalogue();
@@ -441,6 +460,7 @@ private:
         bool full = false;
         int sel = 0;
         std::uint64_t id = 0;
+        bool fromQuick = false;
     } m_cardOptReturn;
     bool m_pickerWasActive = false;
     std::uint64_t m_pickerFromArtSheet = 0; // the picker was opened from the Images sheet
@@ -524,7 +544,11 @@ private:
         bool danger = false;
         bool primary = false;
         bool essential = false; // also in the quick view (OmniLaunch-Mod)
+        int group = 0;          // 0 main, 1 organise, 2 pictures, 3 more, 9 delete (OmniLaunch-Mod)
     };
+    int m_optGroup = 0;
+    bool m_cardOptFromQuick = false; // all options opened from the short menu         // group given to the options being added
+    float m_cardOptScroll = 0.f; // full menu: list scroll (px)
     void addReceiveOptions(std::vector<CardOptionItem>& items);
     bool m_cardOptOpen = false;
     bool m_cardOptFull = true;   // false: the quick info view (+ tapped)
@@ -639,7 +663,12 @@ private:
     std::future<bool> m_applyFuture;
     std::future<int> m_saveAllFuture;
     std::future<CardsArtSources::SingleTitleResult> m_singleArtFuture;
-    std::uint64_t m_singleArtId = 0;   // the card being downloaded (bar under it)
+    std::uint64_t m_singleArtId = 0;
+    std::uint64_t m_applyTitleId = 0;   // the card a chosen picture is for
+    // Game cards with no pictures yet, fetched one after another (OmniLaunch-Mod).
+    std::vector<std::uint64_t> m_autoArtQueue;
+    void queueAutoArt(std::uint64_t id);
+    void pumpAutoArt();   // the card being downloaded (bar under it)
     bool m_singleArtQuiet = false;     // automatic: no "failed" toast
     float m_singleArtStart = 0.f;
     std::atomic<int> m_saveAllDone{0};

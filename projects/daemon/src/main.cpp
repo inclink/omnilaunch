@@ -14,6 +14,7 @@
 #include "ecs.hpp"
 #include "update_apply.hpp"
 #include "config_backup.hpp"
+#include "cart_install.hpp"
 #include "self_uninstall.hpp"
 #include "boot_guard_store.hpp"
 #include <switchu/boot_guard.hpp>
@@ -3393,6 +3394,9 @@ int main(int argc, char* argv[]) {
     rc = startEventManager();
     if (R_FAILED(rc))
         switchu::FileLog::log("[daemon] event manager failed: 0x%X (non-fatal)", rc);
+
+    // OmniLaunch-Mod: game card installs, in the background.
+    switchu::daemon::cart_install::start();
 
     {
         using namespace switchu::boot_guard;

@@ -291,9 +291,11 @@ nxui::Rect SteamGridDbPickerScreen::containRect(const nxui::Texture& texture,
 }
 
 std::string SteamGridDbPickerScreen::kindLabel() const {
-    return m_result.kind == SteamGridDbManager::ArtworkKind::Hero ? "Hero"
-         : m_result.kind == SteamGridDbManager::ArtworkKind::Logo ? "Logo"
-         : m_result.kind == SteamGridDbManager::ArtworkKind::Cover ? "Cover" : "Icon";
+    auto& t = nxui::I18n::instance();
+    return m_result.kind == SteamGridDbManager::ArtworkKind::Hero ? t.tr("cards.picker_hero", "Background")
+         : m_result.kind == SteamGridDbManager::ArtworkKind::Logo ? t.tr("cards.picker_logo", "Title")
+         : m_result.kind == SteamGridDbManager::ArtworkKind::Cover ? t.tr("cards.picker_cover", "Cover")
+                                                                   : t.tr("cards.picker_icon", "Card image");
 }
 
 void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
@@ -359,7 +361,7 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
     renderer.liquidGlassSettings() = savedGlass;
 
     if (m_font)
-        renderer.drawText("SteamGridDB - " + kindLabel(), {108.f, 68.f}, m_font,
+        renderer.drawText(nxui::I18n::instance().tr("cards.picker_title", "Choose a picture") + " - " + kindLabel(), {108.f, 68.f}, m_font,
                           m_theme->textPrimary, 1.f);
     if (m_smallFont) {
         renderer.drawText(m_result.title, {108.f, 110.f}, m_smallFont,

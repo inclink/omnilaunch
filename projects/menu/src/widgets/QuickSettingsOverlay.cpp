@@ -1306,7 +1306,7 @@ void QuickSettingsOverlay::renderExtended(nxui::Renderer& ren, const nxui::Rect&
         }
         const nxui::Color badge = maxT > 70.f ? nxui::Color(0.95f, 0.35f, 0.25f, alpha)
                                 : maxT > 55.f ? nxui::Color(0.95f, 0.75f, 0.20f, alpha)
-                                              : nxui::Color(0.30f, 0.88f, 0.55f, alpha);
+                                              : soft; // OmniLaunch-Mod: colour only as a warning
         std::string detail = maxT > 70.f ? i18n.tr("quicksettings.temp_hot", "Hot")
                            : maxT > 55.f ? i18n.tr("quicksettings.temp_warm", "Warm")
                                          : i18n.tr("quicksettings.temp_optimal", "Normal");
@@ -1319,7 +1319,9 @@ void QuickSettingsOverlay::renderExtended(nxui::Renderer& ren, const nxui::Rect&
         textMid(ellipsize(detail, kSmall * 0.95f, rw - 14.f), rx + 14.f, st.bottom() - 10.f, badge, kSmall * 0.95f);
     }
 
-    // Selection ring under the rows.
+    // Selection ring under the rows: a quiet white line (OmniLaunch-Mod).
+    m_cursor.setColor(nxui::Color(1.f, 1.f, 1.f, 0.8f));
+    m_cursor.setBorderWidth(2.f);
     m_cursor.render(ren);
 
     // Mini player.
@@ -1365,13 +1367,14 @@ void QuickSettingsOverlay::renderExtended(nxui::Renderer& ren, const nxui::Rect&
         const float fw = std::clamp(track.width * value, 10.f, track.width);
         ren.drawRoundedRect({track.x, track.y, fw, track.height}, tint.withAlpha(alpha), 5.f);
         ren.drawCircle({track.x + fw, track.y + track.height * 0.5f}, 9.f, white, 20);
+        ren.drawCircle({track.x + fw, track.y + track.height * 0.5f}, 3.f, nxui::Color(0.f, 0.f, 0.f, 0.35f * alpha), 12);
     };
     slider(ItemIndex::Brightness, i18n.tr("quicksettings.brightness_plain", "Brightness"), m_brightness,
-           nxui::Color(0.30f, 0.72f, 1.f, 1.f));
+           nxui::Color(0.94f, 0.95f, 0.97f, 1.f));
     slider(ItemIndex::BgmVolume, i18n.tr("quicksettings.music_plain", "Music"), m_bgmVolume,
-           nxui::Color(0.70f, 0.50f, 0.98f, 1.f));
+           nxui::Color(0.94f, 0.95f, 0.97f, 1.f));
     slider(ItemIndex::SfxVolume, i18n.tr("quicksettings.sfx_plain", "Sound effects"), m_sfxVolume,
-           nxui::Color(0.30f, 0.85f, 0.60f, 1.f));
+           nxui::Color(0.94f, 0.95f, 0.97f, 1.f));
 
     // Switch rows.
     auto toggle = [&](ItemIndex idx, const std::string& label, bool on) {
@@ -1380,9 +1383,11 @@ void QuickSettingsOverlay::renderExtended(nxui::Renderer& ren, const nxui::Rect&
         textMid(ellipsize(label, kLabel, card.width - 100.f), card.x + 16.f, card.y + card.height * 0.5f, white, kLabel);
         const float pw = 50.f, ph = 26.f;
         const nxui::Rect pill{card.right() - pw - 14.f, card.y + (card.height - ph) * 0.5f, pw, ph};
-        ren.drawRoundedRect(pill, on ? nxui::Color(0.25f, 0.82f, 0.48f, 0.95f * alpha)
-                                     : nxui::Color(1.f, 1.f, 1.f, 0.22f * alpha), ph * 0.5f);
-        ren.drawCircle({on ? pill.right() - ph * 0.5f : pill.x + ph * 0.5f, pill.y + ph * 0.5f}, ph * 0.38f, white, 20);
+        // Monochrome switch (OmniLaunch-Mod): white when on, a dark knob.
+        ren.drawRoundedRect(pill, on ? nxui::Color(0.94f, 0.95f, 0.97f, 0.95f * alpha)
+                                     : nxui::Color(1.f, 1.f, 1.f, 0.18f * alpha), ph * 0.5f);
+        ren.drawCircle({on ? pill.right() - ph * 0.5f : pill.x + ph * 0.5f, pill.y + ph * 0.5f}, ph * 0.38f,
+                       on ? nxui::Color(0.08f, 0.09f, 0.11f, alpha) : white, 20);
     };
     toggle(ItemIndex::Wifi, i18n.tr("quicksettings.wifi", "Wi-Fi"), m_wifiEnabled);
     toggle(ItemIndex::AirplaneMode, i18n.tr("quicksettings.airplane_plain", "Airplane mode"), m_airplaneMode);
@@ -1416,11 +1421,12 @@ void QuickSettingsOverlay::renderExtended(nxui::Renderer& ren, const nxui::Rect&
     auto powerTile = [&](PowerAction pa, const std::string& label, const nxui::Color& tint) {
         const nxui::Rect b = computePowerButtonRect(pa);
         const bool focused = m_selectedItem == ItemIndex::PowerActions && m_selectedPower == pa;
-        ren.drawRoundedRect(b, focused ? tint.withAlpha(0.28f * alpha) : cardBg, 16.f);
+        (void)tint; // OmniLaunch-Mod: no colours, just line icons
+        ren.drawRoundedRect(b, focused ? nxui::Color(1.f, 1.f, 1.f, 0.16f * alpha) : cardBg, 16.f);
         if (focused)
-            ren.drawRoundedRectOutline(b, tint.withAlpha(alpha), 16.f, 2.f);
+            ren.drawRoundedRectOutline(b, nxui::Color(1.f, 1.f, 1.f, 0.7f * alpha), 16.f, 1.5f);
         const nxui::Vec2 ic{b.x + b.width * 0.5f, b.y + 22.f};
-        ren.drawCircle(ic, 15.f, tint.withAlpha((focused ? 1.f : 0.85f) * alpha), 28);
+        ren.drawCircle(ic, 15.f, nxui::Color(1.f, 1.f, 1.f, (focused ? 0.18f : 0.10f) * alpha), 28);
         const nxui::Color ink{1.f, 1.f, 1.f, alpha};
         constexpr float kPi = 3.14159265f;
         if (pa == PowerAction::Sleep) {

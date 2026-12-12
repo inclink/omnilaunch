@@ -395,7 +395,7 @@ void CardsHomeActivity::activateTop() {
     switch (static_cast<TopButton>(m_topIndex)) {
     case TopButton::Menu: openDotsMenu(); return;
     case TopButton::Sort: openSortSheet(); return;
-    case TopButton::User: openUsersSheet(); return;
+    case TopButton::User: return; // decorative now: who is using the console (OmniLaunch-Mod)
     case TopButton::Bell: openNotificationsSheet(); return;
     case TopButton::Settings: openSettingsSheet(); return;
     case TopButton::Power:
@@ -2567,33 +2567,24 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
     using Row = CardsSheet::Row;
     std::map<std::string, CardsSheet::Section> all;
 
-    { // Home: pages (C-PG-5), sort, ask user, HOME style.
-        CardsSheet::Section s{i18n.tr("cards.set_home", "Home"), {}, "home", nxui::Color(0.23f, 0.51f, 0.96f)};
+    { // Tabs (OmniLaunch-Mod): their order and which ones show. Games is
+      // always first; the rest move with Left / Right.
+        CardsSheet::Section s{i18n.tr("cards.set_tabs", "Tabs"), {}, "grid", nxui::Color(0.5f, 0.5f, 0.5f)};
         {
-            Row note;
-            note.label = i18n.tr("cards.set_pages", "Pages (ZL / ZR)");
-            note.detail = i18n.tr("cards.set_pages_desc", "The pages of HOME, in order. Left / Right move the selected one; A shows or hides it.");
-            note.enabled = false;
-            s.rows.push_back(std::move(note));
+            Row games;
+            games.label = retro::pageName(AppConfig::CardsPrefs::kGames);
+            games.detail = i18n.tr("cards.set_tabs_games", "Always first");
+            games.enabled = false;
+            s.rows.push_back(std::move(games));
         }
-        const int pageCount = static_cast<int>(m_core.config().cards.pageOrder.size());
-        int pagePos = 0;
         for (int page : m_core.config().cards.pageOrder) {
+            if (page == AppConfig::CardsPrefs::kGames)
+                continue;
             Row r;
-            ++pagePos;
-            // OmniLaunch-Mod: the place in the order is shown, and the focus
-            // follows the page when it moves (it used to stay put, so the
-            // names seemed to swap under it).
-            r.label = std::to_string(pagePos) + ".  " + retro::pageName(page);
+            r.label = retro::pageName(page);
             if (retro::isRetroPage(page) && !retro::available(page))
                 r.label += "  " + i18n.tr("cards.page_empty", "(no games yet)");
-            r.detail = i18n.tr("cards.page_pos", "Place {n} of {total}  ·  ‹ › move it  ·  A show / hide");
-            for (auto [key, val] : {std::pair<const char*, int>{"{n}", pagePos}, {"{total}", pageCount}}) {
-                const auto at = r.detail.find(key);
-                if (at != std::string::npos)
-                    r.detail.replace(at, std::strlen(key), std::to_string(val));
-            }
-            r.value = [this, page]() { return onOff(!m_core.config().cards.pageHidden(page)); };
+            r.detail = i18n.tr("cards.set_tabs_row", "\u2039 \u203A move  \u00B7  A show / hide");
             r.toggle = [this, page]() { return !m_core.config().cards.pageHidden(page); };
             r.onA = [this, page, reopen]() {
                 if (!pages::togglePage(m_core.config().cards, page)) {
@@ -2614,6 +2605,77 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
                 }
             };
             s.rows.push_back(std::move(r));
+        }
+        all["tabs"] = std::move(s);
+    }
+    { // Home: sort, ask user, HOME behaviour.
+        CardsSheet::Section s{i18n.tr("cards.set_home", "Home"), {}, "home", nxui::Color(0.5f, 0.5f, 0.5f)};
+        {
+            // The top bar's user icon (OmniLaunch-Mod): decorative, chosen here.
+            Row user;
+            user.label = i18n.tr("cards.set_user_icon", "User icon");
+            user.value = [this]() {
+                auto& t = nxui::I18n::instance();
+                const int v = m_core.config().cards.topUser;
+                if (v == 100) return t.tr("cards.user_icon_sd", "My picture (micro SD)");
+                if (v < 0) return t.tr("cards.user_icon_last", "Last player");
+#ifdef SWITCHU_MENU
+                AccountUid uids[8]{};
+                s32 n = 0;
+                if (R_SUCCEEDED(accountListAllUsers(uids, 8, &n)) && v < n) {
+                    AccountProfile prof{};
+                    if (R_SUCCEEDED(accountGetProfile(&prof, uids[v]))) {
+                        AccountProfileBase base{};
+                        std::string name;
+                        if (R_SUCCEEDED(accountProfileGet(&prof, nullptr, &base))) name = base.nickname;
+                        accountProfileClose(&prof);
+                        if (!name.empty()) return name;
+                    }
+                }
+#endif
+                return t.tr("cards.user_icon_last", "Last player");
+            };
+            user.detail = i18n.tr("cards.set_user_icon_desc", "Your picture: config/OmniLaunch/user_icon.png");
+            user.onChange = [this](int d) {
+                int count = 0;
+#ifdef SWITCHU_MENU
+                AccountUid uids[8]{};
+                s32 n = 0;
+                if (R_SUCCEEDED(accountListAllUsers(uids, 8, &n))) count = n;
+#endif
+                std::vector<int> steps = {-1};
+                for (int i = 0; i < count; ++i) steps.push_back(i);
+                steps.push_back(100);
+                int& v = m_core.config().cards.topUser;
+                int at = 0;
+                for (std::size_t i = 0; i < steps.size(); ++i) if (steps[i] == v) at = static_cast<int>(i);
+                at = (at + (d < 0 ? static_cast<int>(steps.size()) - 1 : 1)) % static_cast<int>(steps.size());
+                v = steps[static_cast<std::size_t>(at)];
+                saveConfig("cards top user");
+                m_avatar.reset();
+                loadAvatar();
+            };
+            s.rows.push_back(std::move(user));
+        }
+        {
+            // Music screen (OmniLaunch-Mod): with music and no input for a
+            // while, the menu steps aside for the wave.
+            Row idle;
+            idle.label = i18n.tr("cards.set_music_screen", "Music screen");
+            idle.value = [this]() {
+                auto& t = nxui::I18n::instance();
+                const int v = m_core.config().cards.musicScreen;
+                return v == 0 ? t.tr("cards.off", "Off")
+                     : v == 1 ? t.tr("cards.music_screen_art", "Wave with covers")
+                              : t.tr("cards.music_screen_black", "Wave on black");
+            };
+            idle.detail = i18n.tr("cards.set_music_screen_desc", "After 30 seconds without touching anything while music plays");
+            idle.onChange = [this](int d) {
+                int& v = m_core.config().cards.musicScreen;
+                v = (v + (d < 0 ? 2 : 1)) % 3;
+                saveConfig("cards music screen");
+            };
+            s.rows.push_back(std::move(idle));
         }
         Row sort;
         sort.label = i18n.tr("cards.sort_library", "Game library order");
@@ -3518,12 +3580,10 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         all["updates"] = std::move(s);
     }
     // Saved order: unknown keys dropped, new keys appended.
-    static const char* kKeys[] = {"home", "look", "sound", "internet", "bluetooth", "console", "images", "updates", "about"};
+    // One fixed, tidy order (OmniLaunch-Mod), as a phone's settings.
+    static const char* kKeys[] = {"tabs", "home", "look", "sound", "images", "internet", "bluetooth", "console", "updates", "about"};
     auto& order = m_core.config().cards.settingsOrder;
     std::vector<std::string> fixed;
-    for (const auto& k : order)
-        if (all.count(k) && std::find(fixed.begin(), fixed.end(), k) == fixed.end())
-            fixed.push_back(k);
     for (const char* k : kKeys)
         if (all.count(k) && std::find(fixed.begin(), fixed.end(), std::string(k)) == fixed.end())
             fixed.push_back(k);

@@ -147,8 +147,8 @@ void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
             m_miniV = 0.f;
         }
     }
-    if (m_miniK <= 0.f)
-        return;
+    if (m_miniK <= 0.f && m_musicIdleT <= 0.f)
+        return; // the music screen uses the song's cover too
     const float k = m_miniK;               // may overshoot a little past 1
     const float a = std::clamp(k, 0.f, 1.f); // fades
 
@@ -190,6 +190,8 @@ void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
         }
         m_miniCoverImg.reset();
     }
+    if (m_miniK <= 0.f)
+        return;
 
     // Dim the HOME behind a little, so the player reads as on top.
     ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.34f * a});
@@ -309,6 +311,66 @@ void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
         ren.drawRect({cx, rowY - 9.f, 2.5f, 14.f}, ink);
         ren.drawTriangle({cx + 2.5f, rowY - 9.f}, {cx + 9.f, rowY - 5.f}, {cx + 2.5f, rowY - 3.f}, ink);
     }
+}
+
+} // namespace cards
+
+namespace cards {
+
+// Music screen (OmniLaunch-Mod): with music playing and nothing touched for
+// a while, the menu steps aside. The wave fills the bottom; behind it the
+// covers of the games drift slowly by, or the screen is plain black. The
+// song's cover and name sit on the left.
+void CardsHomeActivity::drawMusicScreen(nxui::Renderer& ren) {
+    const float t = m_musicIdleT;
+    const float a = t * t * (3.f - 2.f * t);
+    const int mode = m_core.config().cards.musicScreen;
+    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, (mode == 2 ? 1.f : 0.9f) * a});
+    if (mode == 1) {
+        // Two rows of covers, drifting in opposite directions.
+        std::vector<const nxui::Texture*> covers;
+        for (int i = 0; i < m_catalog.count() && covers.size() < 24; ++i) {
+            const nxui::Texture* c = m_art.cover(m_catalog.at(i).app.titleId);
+            if (c && c->valid())
+                covers.push_back(c);
+        }
+        if (!covers.empty()) {
+            constexpr float kS = 220.f, kGap = 24.f;
+            const float span = (kS + kGap) * static_cast<float>(covers.size());
+            for (int row = 0; row < 2; ++row) {
+                const float y = row == 0 ? 70.f : 70.f + kS + kGap;
+                const float dir = row == 0 ? -1.f : 1.f;
+                float off = std::fmod(m_time * 14.f * dir + (row ? span * 0.5f : 0.f), span);
+                if (off > 0.f) off -= span;
+                const int n = static_cast<int>(covers.size());
+                for (float x = off; x < 1280.f; x += span)
+                    for (int i = 0; i < n; ++i) {
+                        const float cx = x + static_cast<float>(i) * (kS + kGap);
+                        if (cx + kS < 0.f || cx > 1280.f) continue;
+                        CardsChrome::drawCover(ren, covers[static_cast<std::size_t>((i + row * 3) % n)],
+                                               {cx, y, kS, kS}, 18.f, {1.f, 1.f, 1.f, 0.22f * a});
+                    }
+            }
+        }
+        // Fade the covers into the wave at the bottom.
+        for (int k = 0; k < 8; ++k)
+            ren.drawRect({0.f, 420.f + 30.f * static_cast<float>(k), 1280.f, 30.f},
+                         {0.f, 0.f, 0.f, 0.11f * static_cast<float>(k + 1) * a});
+    }
+    if (m_waveVis > 0.f)
+        CardsChrome::drawWave(ren, m_wave, m_wavePeak, AudioManager::kBands,
+                              std::max(160.f, static_cast<float>(m_core.config().waveHeight) * 1.6f),
+                              waveColor(), m_core.config().waveStyle, m_waveVis * a);
+    // The song: cover and name, bottom left.
+    const nxui::Color white{1.f, 1.f, 1.f, a};
+    const float x = 64.f, y = 560.f;
+    float tx = x;
+    if (m_miniCover && m_miniCover->valid()) {
+        CardsChrome::drawCover(ren, m_miniCover.get(), {x, y, 96.f, 96.f}, 14.f, white);
+        tx += 116.f;
+    }
+    if (!m_status.localSong.empty())
+        m_chrome.textMarquee(ren, m_chrome.titleFont(), m_status.localSong, tx, y + 48.f, 1280.f - tx - 64.f, white);
 }
 
 } // namespace cards

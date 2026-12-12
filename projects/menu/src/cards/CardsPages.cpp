@@ -36,6 +36,12 @@ bool movePage(Prefs& prefs, int page, int dir) {
     if (it == order.end())
         return false;
     const auto pos = static_cast<std::size_t>(it - order.begin());
+    // Games stays first (OmniLaunch-Mod): it does not move, and nothing moves
+    // in front of it.
+    if (page == Prefs::kGames)
+        return false;
+    if (dir < 0 && pos > 0 && order[pos - 1] == Prefs::kGames)
+        return false;
     if (dir < 0 && pos > 0) {
         std::swap(order[pos], order[pos - 1]);
         return true;

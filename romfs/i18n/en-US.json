@@ -2262,7 +2262,18 @@
     "info_dlc": "DLC",
     "info_extras": "Extras",
     "info_none": "None",
-    "install_no_keys": "prod.keys is missing: make it on this console with Lockpick_RCM and put it in the switch folder of the micro SD card."
+    "install_no_keys": "prod.keys is missing: make it on this console with Lockpick_RCM and put it in the switch folder of the micro SD card.",
+    "set_tabs": "Tabs",
+    "set_tabs_games": "Always first",
+    "set_tabs_row": "‹ › move  ·  A show / hide",
+    "set_user_icon": "User icon",
+    "user_icon_sd": "My picture (micro SD)",
+    "user_icon_last": "Last player",
+    "set_user_icon_desc": "Your picture: config/OmniLaunch/user_icon.png",
+    "set_music_screen": "Music screen",
+    "music_screen_art": "Wave with covers",
+    "music_screen_black": "Wave on black",
+    "set_music_screen_desc": "After 30 seconds without touching anything while music plays"
   },
   "news": {
     "empty_title": "No news",

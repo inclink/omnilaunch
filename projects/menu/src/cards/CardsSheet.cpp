@@ -411,53 +411,56 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
     auto& sf = chrome.smallFont();
 
     if (twoCols) {
-        // Two-column layout (HomeNX Settings)
-        chrome.icon(ren, "gear", p.x + kSideX + 22.f, p.y + 52.f, 38.f, white);
-        chrome.textMarquee(ren, tf, m_title, p.x + kSideX + 56.f, p.y + 52.f, 400.f, white);
+        // Two-column layout (OmniLaunch-Mod): a calm, phone-like Settings.
+        // Monochrome line icons, a plain sidebar, and the rows of a section
+        // in one inset card with hairline separators.
+        chrome.textMarquee(ren, tf, m_title, p.x + kSideX + 12.f, p.y + 52.f, 400.f, white);
 
-        // Left sidebar tabs
         const float secW = kSideW;
         const float secX = p.x + kSideX;
         const float secY = p.y + kSideTop;
-        const float secH = std::min(56.f, (p.height - kSideTop - 40.f) / static_cast<float>(m_sections.size()));
+        const float secH = std::min(52.f, (p.height - kSideTop - 40.f) / static_cast<float>(m_sections.size()));
+        const nxui::Color soft{0.86f, 0.88f, 0.92f, 0.82f * a};
 
         for (std::size_t s = 0; s < m_sections.size(); ++s) {
             const auto& sec = m_sections[s];
             const nxui::Rect secR{secX, secY + static_cast<float>(s) * (secH + 4.f), secW, secH};
             const bool selected = (static_cast<int>(s) == m_section);
             const bool focused = selected && !m_focusInContent;
-
-            if (selected) {
-                ren.drawRoundedRect(secR, {1.f, 1.f, 1.f, 0.14f * a}, secH * 0.5f);
-            }
-            if (focused) {
-                ren.drawRoundedRectOutline(secR, CardsChrome::accent(a), secH * 0.5f, 2.f);
-            }
-
-            if (!sec.icon.empty()) {
-                // OmniLaunch-Mod: bigger section icons (they read small).
-                const float ir = std::min(22.f, secH * 0.5f - 4.f);
-                ren.drawCircle({secR.x + 30.f, secR.y + secH * 0.5f}, ir, sec.iconColor.withAlpha(0.9f * a), 32);
-                chrome.icon(ren, sec.icon.c_str(), secR.x + 30.f, secR.y + secH * 0.5f, ir * 1.3f, white);
-            }
-            const float tx = sec.icon.empty() ? secR.x + 18.f : secR.x + 64.f;
-            chrome.textMarquee(ren, lf, sec.title, tx, secR.y + secH * 0.5f, secW - (tx - secR.x) - 10.f, white);
+            if (focused)
+                ren.drawRoundedRect(secR, {1.f, 1.f, 1.f, 0.16f * a}, 12.f);
+            else if (selected)
+                ren.drawRoundedRect(secR, {1.f, 1.f, 1.f, 0.07f * a}, 12.f);
+            if (focused) // a slim accent mark, not a ring
+                ren.drawRoundedRect({secR.x + 3.f, secR.y + secH * 0.25f, 3.f, secH * 0.5f}, CardsChrome::accent(a), 1.5f);
+            if (!sec.icon.empty())
+                chrome.icon(ren, sec.icon.c_str(), secR.x + 30.f, secR.y + secH * 0.5f, 24.f,
+                            selected ? white : soft);
+            const float tx = sec.icon.empty() ? secR.x + 18.f : secR.x + 58.f;
+            chrome.textMarquee(ren, lf, sec.title, tx, secR.y + secH * 0.5f, secW - (tx - secR.x) - 10.f,
+                               selected ? white : soft);
         }
+        // Hairline between the sidebar and the content.
+        ren.drawRect({p.x + kContentX - 18.f, p.y + kSideTop, 1.f, p.height - kSideTop - kContentBottomPad},
+                     {1.f, 1.f, 1.f, 0.08f * a});
 
-        // Right content card
         const nxui::Rect contentR{p.x + kContentX, p.y + kContentTop, 1280.f - kContentX - 36.f,
                                   p.height - kContentTop - kContentBottomPad};
-        ren.drawRoundedRect(contentR, {0.f, 0.f, 0.f, 0.18f * a}, 22.f);
-        // Section title over its rows.
         {
             const auto& sec = m_sections[static_cast<std::size_t>(m_section)];
-            chrome.textMid(ren, lf, sec.title, contentR.x + 6.f, contentR.y - 24.f, dim);
+            chrome.textMid(ren, lf, sec.title, contentR.x + 4.f, contentR.y - 26.f, white);
         }
 
         const auto& rows = m_sections[static_cast<std::size_t>(m_section)].rows;
         if (!rows.empty()) {
             m_detailLines.resize(rows.size(), 1);
             const int last = lastVisibleFrom(m_scroll);
+            // The inset card wraps the rows shown (it used to fill the screen).
+            float used = 0.f;
+            for (int i = m_scroll; i < last; ++i) used += rowHeight(i);
+            const nxui::Rect card{contentR.x, contentR.y, contentR.width,
+                                  std::min(contentR.height, used + 16.f)};
+            ren.drawRoundedRect(card, {1.f, 1.f, 1.f, 0.06f * a}, 18.f);
             float ry = contentR.y + 10.f;
             for (int i = m_scroll; i < last; ++i) {
                 const auto& row = rows[static_cast<std::size_t>(i)];
@@ -469,32 +472,37 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                 const std::vector<std::string> detail = row.progress || row.detail.empty()
                     ? std::vector<std::string>{} : chrome.wrap(sf, row.detail, textW, kMaxDetailLines);
                 m_detailLines[static_cast<std::size_t>(i)] = std::max(1, static_cast<int>(detail.size()));
-                const nxui::Rect r{contentR.x + 14.f, ry, contentR.width - 28.f, rowHeight(i) - 4.f};
+                const nxui::Rect r{contentR.x + 8.f, ry, contentR.width - 16.f, rowHeight(i) - 4.f};
                 const bool focus = (m_focusInContent && i == m_row);
                 if (focus) {
-                    ren.drawRoundedRect(r, {1.f, 1.f, 1.f, 0.14f * a}, 14.f);
-                    ren.drawRoundedRectOutline(r, CardsChrome::accent(0.9f * a), 14.f, 2.f);
+                    ren.drawRoundedRect(r, {1.f, 1.f, 1.f, 0.13f * a}, 12.f);
+                    ren.drawRoundedRectOutline(r, CardsChrome::accent(0.75f * a), 12.f, 1.5f);
+                } else if (i + 1 < last && !(m_focusInContent && i + 1 == m_row)) {
+                    // Hairline under the row, from the text in (as on a phone).
+                    ren.drawRect({r.x + 20.f, ry + rowHeight(i) - 2.5f, r.width - 20.f, 1.f},
+                                 {1.f, 1.f, 1.f, 0.08f * a});
                 }
-                const nxui::Color ink = row.enabled ? white : dim.withAlpha(0.5f * a);
+                const nxui::Color ink = row.enabled ? white : dim.withAlpha(0.55f * a);
+                const nxui::Color valInk = row.enabled ? soft : dim.withAlpha(0.5f * a);
                 const bool twoLines = !row.detail.empty() || static_cast<bool>(row.progress);
                 const float labelY = twoLines ? r.y + 18.f : r.y + r.height * 0.5f;
                 if (row.toggle) drawToggle(ren, r.right() - 70.f, r.y + r.height * 0.5f, row.toggle(), a);
                 if (row.slider) drawSlider(ren, r.right() - 14.f - vw - 16.f - kSliderW, r.y + r.height * 0.5f,
                                            row.slider(), focus, a);
-                chrome.textMarquee(ren, lf, row.label, r.x + 14.f, labelY, textW, ink);
+                chrome.textMarquee(ren, lf, row.label, r.x + 20.f, labelY, textW, ink);
                 if (!value.empty())
-                    chrome.textMid(ren, sf, value, r.right() - 14.f - vw, r.y + r.height * 0.5f, ink);
+                    chrome.textMid(ren, sf, value, r.right() - 16.f - vw, r.y + r.height * 0.5f, valInk);
                 if (row.progress) {
                     const float f = std::clamp(row.progress(), 0.f, 1.f);
-                    const nxui::Rect bar{r.x + 14.f, r.y + 40.f, std::min(300.f, r.width * 0.5f), 6.f};
+                    const nxui::Rect bar{r.x + 20.f, r.y + 40.f, std::min(300.f, r.width * 0.5f), 6.f};
                     ren.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.18f * a}, 3.f);
                     if (f > 0.f)
                         ren.drawRoundedRect({bar.x, bar.y, bar.width * f, bar.height},
                                             (f >= 1.f ? CardsChrome::kGreen : CardsChrome::accent(1.f)).withAlpha(a), 3.f);
                 } else {
                     for (std::size_t l = 0; l < detail.size(); ++l)
-                        chrome.textMid(ren, sf, detail[l], r.x + 14.f,
-                                       r.y + 43.f + kDetailLineH * static_cast<float>(l), dim);
+                        chrome.textMid(ren, sf, detail[l], r.x + 20.f,
+                                       r.y + 43.f + kDetailLineH * static_cast<float>(l), dim.withAlpha(0.75f * a));
                 }
                 ry += rowHeight(i);
             }

@@ -120,6 +120,11 @@ private:
     float m_wave[AudioManager::kBands]{};
     float m_wavePeak[AudioManager::kBands]{}; // falling caps (block styles)
     float m_waveVis = 0.f;                     // whole wave fades in / out (no flicker in silence)
+    // Music screen (OmniLaunch-Mod): idle with music, the menu steps aside.
+    float m_lastInputAt = 0.f;
+    bool m_musicIdle = false;
+    float m_musicIdleT = 0.f;                  // 0..1 fade of the music screen
+    void drawMusicScreen(nxui::Renderer& ren);
     std::unique_ptr<nxui::Texture> m_defaultBgTex;
     void loadDefaultBackground();
     void openDefaultBgPicker();

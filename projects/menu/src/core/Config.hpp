@@ -135,6 +135,8 @@ struct AppConfig {
         std::vector<std::uint64_t> mediaTitles; // moved to Media by hand
         std::vector<std::string> settingsOrder; // settings section keys
         bool tutorialDone = false;
+        int musicScreen = 1; // OmniLaunch-Mod: music idle screen: 0 off, 1 wave over game art, 2 wave on black
+        int topUser = -1; // OmniLaunch-Mod: top bar icon: -1 last player, 0..7 an account, 100 your picture
         bool panelButtonEnabled = true; // right panel button enabled (default News, or pinned app)
         std::uint64_t panelTitleId = 0; // right panel shortcut, 0 = News default, >0 = pinned title
         // OmniLaunch-Mod: up to 3 shortcuts next to Play (panelTitleId = the first),

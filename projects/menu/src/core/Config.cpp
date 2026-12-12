@@ -208,6 +208,8 @@ bool AppConfig::load() {
         readJsonOpt(c, "hiddenPages", cards.hiddenPages);
         readJsonOpt(c, "settingsOrder", cards.settingsOrder);
         readJsonOpt(c, "tutorialDone", cards.tutorialDone);
+        readJsonOpt(c, "topUser", cards.topUser);
+        readJsonOpt(c, "musicScreen", cards.musicScreen);
         readJsonOpt(c, "accent", cards.accent);
         readJsonOpt(c, "glass", cards.glass);
         readJsonOpt(c, "haze", cards.haze);
@@ -559,6 +561,8 @@ bool AppConfig::save() const {
         c["shuffleWall"] = cards.shuffleWall;
         c["settingsOrder"] = cards.settingsOrder;
         c["tutorialDone"] = cards.tutorialDone;
+        c["topUser"] = cards.topUser;
+        c["musicScreen"] = cards.musicScreen;
         c["accent"] = cards.accent;
         c["glass"] = cards.glass;
         c["haze"] = cards.haze;
@@ -726,6 +730,9 @@ void AppConfig::CardsPrefs::normalize() {
     for (int k : kListed)
         if (std::find(order.begin(), order.end(), k) == order.end())
             order.push_back(k);
+    // Games is always the first page (OmniLaunch-Mod).
+    order.erase(std::remove(order.begin(), order.end(), static_cast<int>(kGames)), order.end());
+    order.insert(order.begin(), kGames);
     pageOrder = std::move(order);
 
     std::vector<int> hidden;

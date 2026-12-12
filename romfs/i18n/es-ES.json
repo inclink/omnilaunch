@@ -2237,7 +2237,18 @@
     "info_dlc": "DLC",
     "info_extras": "Extras",
     "info_none": "Ninguno",
-    "install_no_keys": "Falta prod.keys: créalo en esta consola con Lockpick_RCM y ponlo en la carpeta switch de la micro SD."
+    "install_no_keys": "Falta prod.keys: créalo en esta consola con Lockpick_RCM y ponlo en la carpeta switch de la micro SD.",
+    "set_tabs": "Pestañas",
+    "set_tabs_games": "Siempre primero",
+    "set_tabs_row": "‹ › mover  ·  A mostrar / ocultar",
+    "set_user_icon": "Icono de usuario",
+    "user_icon_sd": "Mi imagen (micro SD)",
+    "user_icon_last": "Último jugador",
+    "set_user_icon_desc": "Tu imagen: config/OmniLaunch/user_icon.png",
+    "set_music_screen": "Pantalla de música",
+    "music_screen_art": "Ola con portadas",
+    "music_screen_black": "Ola sobre negro",
+    "set_music_screen_desc": "Tras 30 segundos sin tocar nada mientras suena música"
   },
   "news": {
     "empty_title": "Sin noticias",

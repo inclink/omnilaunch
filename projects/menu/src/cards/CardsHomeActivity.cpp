@@ -1381,6 +1381,12 @@ void CardsHomeActivity::onUpdate(float dt) {
         m_waveVis += (want - m_waveVis) * std::min(1.f, dt * rate);
         if (m_waveVis < 0.002f) m_waveVis = 0.f;
     }
+    {
+        const float want = m_musicIdle ? 1.f : 0.f;
+        const float rate = m_musicIdle ? 0.9f : 5.f; // slow in, quick out
+        m_musicIdleT += (want - m_musicIdleT) * std::min(1.f, dt * rate);
+        if (std::abs(want - m_musicIdleT) < 0.002f) m_musicIdleT = want;
+    }
     if (m_audioStarted && !m_leaving && !m_launching) {
         // Two volumes (OmniLaunch-Mod): the menu music keeps its own, the
         // player has another; whichever is playing gets its volume. Not while
@@ -1520,7 +1526,31 @@ void CardsHomeActivity::onUpdate(float dt) {
         auto& gin = app().input();
         const bool lrCombo = (gin.isDown(nxui::Button::L) && gin.isHeld(nxui::Button::R)) ||
                              (gin.isDown(nxui::Button::R) && gin.isHeld(nxui::Button::L));
-        if (m_switchFade >= 0.f || m_leaving) {
+        // Music screen (OmniLaunch-Mod): after 30 s untouched with the
+        // owner's music playing on the plain row, the menu steps aside for
+        // the wave; any button or touch brings it back (and does nothing else).
+        bool wokeMusic = false;
+        {
+            const bool anyIn = home::anyInputHeld(gin) || gin.isTouching();
+            if (anyIn) m_lastInputAt = m_time;
+            const bool playerSong = m_status.musicPlaying &&
+                                    m_core.audioServices().queue != home::HomeAudio::Queue::Home;
+            const bool calm = !m_framing && !m_mini && !m_powerOpen && !m_dotsOpen && !m_installDlgOpen &&
+                              !m_cardOptOpen && !m_sheet.isOpen() && !m_musicSheet.isOpen() &&
+                              !m_newsSheet.isOpen() && !m_receiveOpen && !m_moving && !m_libraryOpen &&
+                              !overlayActive() && !m_launching && !m_leaving && m_switchFade < 0.f;
+            if (m_musicIdle) {
+                if (anyIn || !playerSong || !calm) {
+                    m_musicIdle = false;
+                    m_lastInputAt = m_time;
+                    if (anyIn) { wokeMusic = true; m_waitRelease = true; }
+                }
+            } else if (m_core.config().cards.musicScreen > 0 && playerSong && calm &&
+                       m_time - m_lastInputAt > 30.f) {
+                m_musicIdle = true;
+            }
+        }
+        if (m_switchFade >= 0.f || m_leaving || m_musicIdle || wokeMusic) {
             // no input
         } else if (m_framing) {
             if (m_waitRelease) {
@@ -2015,8 +2045,26 @@ void CardsHomeActivity::updateStatus(float dt) {
 
 void CardsHomeActivity::loadAvatar() {
 #ifdef SWITCHU_MENU
+    // The icon chosen in Settings (OmniLaunch-Mod): your own picture, one of
+    // the accounts, or (by default) the last one that played.
+    const int pick = m_core.config().cards.topUser;
+    if (pick == 100) {
+        for (const char* p : {"sdmc:/config/OmniLaunch/user_icon.png", "sdmc:/config/OmniLaunch/user_icon.jpg"}) {
+            auto tex = std::make_unique<nxui::Texture>();
+            if (tex->loadFromFile(app().gpu(), app().renderer(), p, 128)) {
+                m_avatar = std::move(tex);
+                return;
+            }
+        }
+    }
     AccountUid uid{};
-    if (R_FAILED(accountGetLastOpenedUser(&uid)) || !accountUidIsValid(&uid)) {
+    if (pick >= 0 && pick < 8) {
+        AccountUid uids[8]{};
+        s32 count = 0;
+        if (R_SUCCEEDED(accountListAllUsers(uids, 8, &count)) && pick < count && accountUidIsValid(&uids[pick]))
+            uid = uids[pick];
+    }
+    if (!accountUidIsValid(&uid) && (R_FAILED(accountGetLastOpenedUser(&uid)) || !accountUidIsValid(&uid))) {
         // Nothing has been opened yet on a cold boot: show the first account.
         AccountUid uids[8]{};
         s32 count = 0;
@@ -2404,10 +2452,13 @@ void CardsHomeActivity::handleInput() {
             const auto b = static_cast<TopButton>(i);
             return b == TopButton::Menu || b == TopButton::Sort || b == TopButton::Bell ||
                    b == TopButton::Power || b == TopButton::Settings || // next to Play now
+                   b == TopButton::User ||                               // decorative now
                    (b == TopButton::Music && !miniPlayer);
         };
-        if (hidden(m_topIndex))
-            m_topIndex = static_cast<int>(TopButton::User);
+        if (hidden(m_topIndex)) {
+            if (!miniPlayer) { m_topZone = false; return; } // nothing up there to choose
+            m_topIndex = static_cast<int>(TopButton::Music);
+        }
         // Left / right follow what is on screen, left to right: the song
         // island, your user, power, settings (OmniLaunch-Mod).
         static const TopButton kScreenOrder[] = {TopButton::Music, TopButton::User, TopButton::Power,
@@ -2463,9 +2514,13 @@ void CardsHomeActivity::handleInput() {
         return;
     }
     if (in.isDown(B::DUp) || (in.isDown(B::LStickU) || in.isDown(B::RStickU))) {
-        m_topZone = true;
-        m_topIndex = static_cast<int>(TopButton::User);
-        m_audio.playSfx(Sfx::Navigate);
+        // Up reaches the top bar only when there is something to choose
+        // there: the song island (the user icon is decorative now).
+        if (!m_status.localSong.empty()) {
+            m_topZone = true;
+            m_topIndex = static_cast<int>(TopButton::Music);
+            m_audio.playSfx(Sfx::Navigate);
+        }
         return;
     }
     if (in.isDown(B::DDown) || (in.isDown(B::LStickD) || in.isDown(B::RStickD))) {
@@ -3924,8 +3979,8 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
         const std::string optLabel = i18n.tr("cards.options_btn", "Options");
         m_chrome.textMarquee(ren, lf, optLabel, ob.x + 52.f, cy, ob.width - 66.f, CardsChrome::kWhite);
     }
-    m_chrome.glassCircle(ren, layout::kGearCx, cy, layout::kBtnD, m_panelZone && m_panelIndex == 2, "gear", 28.f, m_time);
-    m_chrome.glassCircle(ren, layout::kPowerCx, cy, layout::kBtnD, m_panelZone && m_panelIndex == 3, "power", 26.f, m_time);
+    m_chrome.glassCircle(ren, layout::kGearCx, cy, layout::kBtnD, m_panelZone && m_panelIndex == 2, "gear", 36.f, m_time);
+    m_chrome.glassCircle(ren, layout::kPowerCx, cy, layout::kBtnD, m_panelZone && m_panelIndex == 3, "power", 34.f, m_time);
     if (suspended) {
         const std::string hint = i18n.tr("cards.hint_close", "X  Close software");
         const float hx = layout::kPowerCx + layout::kBtnD * 0.5f + 22.f;
@@ -4213,6 +4268,8 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     if (m_fetchProgress && m_fetchProgress->isActive())
         m_fetchProgress->render(ren);
     drawMiniPlayer(ren); // on top of sheets and the library
+    if (m_musicIdleT > 0.f)
+        drawMusicScreen(ren);
     // D2 switch: fade to black on the way out, from black on the way in.
     float black = m_fadeIn;
     if (m_switchFade >= 0.f)

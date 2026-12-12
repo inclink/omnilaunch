@@ -4,12 +4,14 @@
 // top) and tells how it ended.
 
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/CardsMotion.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
 #include "widgets/OverlayDialog.hpp"
 #include <nxui/core/I18n.hpp>
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <system_error>
 #ifdef SWITCHU_MENU
@@ -120,10 +122,9 @@ bool CardsHomeActivity::handleInstallDialogInput(nxui::Input& in) {
 }
 
 void CardsHomeActivity::drawInstallDialog(nxui::Renderer& ren) {
-    if (!m_installDlgOpen)
+    const float a = motion::step(m_installDlgIn, m_installDlgOpen);
+    if (a <= 0.f)
         return;
-    m_installDlgIn = std::min(1.f, m_installDlgIn + 1.f / 10.f);
-    const float a = 1.f - (1.f - m_installDlgIn) * (1.f - m_installDlgIn);
     auto& i18n = nxui::I18n::instance();
     auto& tf = m_chrome.titleFont();
     auto& lf = m_chrome.labelFont();
@@ -251,6 +252,13 @@ void CardsHomeActivity::cancelCartInstall() {
     m_audio.playSfx(Sfx::ToggleOff);
 }
 
+std::string CardsHomeActivity::installStatusText() const {
+    auto& i18n = nxui::I18n::instance();
+    const int pct = static_cast<int>(std::clamp(cartInstallFraction(), 0.f, 1.f) * 100.f);
+    return (m_cartInstall.paused ? i18n.tr("cards.install_paused", "Paused") : i18n.tr("cards.installing", "Installing")) +
+           " " + std::to_string(pct) + "%";
+}
+
 void CardsHomeActivity::pollCartInstall() {
     // Twice a second while a copy runs; at start, once, to pick one up that
     // was already running when the menu opened.
@@ -279,6 +287,7 @@ void CardsHomeActivity::pollCartInstall() {
             m_cartInstall.total = total;
             m_cartInstall.state = state;
             m_cartInstall.pending = false;
+            m_cartInstall.paused = n >= 5 && std::strcmp(reason, "paused") == 0;
             if (m_cartInstall.title.empty()) {
                 const int at = m_catalog.indexOf(id);
                 if (at >= 0) m_cartInstall.title = m_catalog.at(at).app.title;
@@ -340,7 +349,8 @@ void CardsHomeActivity::pollCartInstall() {
                                             "The install did not start. Restart the console and try again."));
     }
     m_status.installProgress = cartInstallActive() ? cartInstallFraction() : -1.f;
-    m_status.installLabel = nxui::I18n::instance().tr("cards.installing", "Installing");
+    m_status.installLabel = m_cartInstall.paused ? nxui::I18n::instance().tr("cards.install_paused", "Paused")
+                                                 : nxui::I18n::instance().tr("cards.installing", "Installing");
     // Wide with its percentage just after it starts and after a page change.
     m_status.installExpanded = m_cartInstall.pending || m_time - m_cartInstall.pendingSince < 4.f ||
                                m_time - m_pageChangedAt < 4.f;

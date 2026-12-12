@@ -43,6 +43,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace home { class HomeCore; }
@@ -160,11 +161,13 @@ private:
         long long done = 0, total = 0;
         int state = 0;          // 0 none, 1 copying, 2 done, 3 failed, 4 cancelled
         bool pending = false;   // asked, the daemon has not answered yet
+        bool paused = false;    // waiting while a game is in front
         float pendingSince = 0.f;
         float polledAt = -1.f;
         std::string title;
     } m_cartInstall;
     void askCartInstall(std::uint64_t titleId, const std::string& title);
+    std::string installStatusText() const; // "Installing 45%" / "Paused 45%"
     // The install window (OmniLaunch-Mod): the game's cover, one short line,
     // then where to put it (with the free space of each) or, with a default
     // place set in Settings, just Install / Cancel.
@@ -197,6 +200,10 @@ private:
     void refreshCatalogue();
     void ensureVisibleIcons();
     void drawCard(nxui::Renderer& ren, int index, const nxui::Rect& r, float chosen);
+    float iconFade(const void* tex);                       // 0..1, a new icon fades in
+    std::unordered_map<const void*, float> m_iconShownAt;
+    bool libraryReturnRect(int index, nxui::Rect& r) const;
+    float m_libraryClosedAt = -10.f;
     void drawPanel(nxui::Renderer& ren);
     void updateStatus(float dt);
     void loadAvatar();
@@ -499,6 +506,7 @@ private:
     float m_unlockEnterAt = -100.f; // the HOME row rises in after an unlock
     bool m_receiveOpen = false;
     float m_receiveIn = 0.f;
+    float m_receiveK = 0.f; // motion::step
     unsigned m_receiveSerial = 0;
     int m_receivePhase = -1;
     std::unique_ptr<localsend::Server> m_receiver;

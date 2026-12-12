@@ -2248,7 +2248,14 @@
     "set_music_screen": "Pantalla de música",
     "music_screen_art": "Ola con portadas",
     "music_screen_black": "Ola sobre negro",
-    "set_music_screen_desc": "Tras 30 segundos sin tocar nada mientras suena música"
+    "set_music_screen_desc": "Tras 30 segundos sin tocar nada mientras suena música",
+    "set_music_section": "Música",
+    "set_display": "Pantalla",
+    "set_games_section": "Juegos",
+    "set_controllers_bt": "Controles y Bluetooth",
+    "set_sound_section": "Sonidos y vibración",
+    "install_paused": "En pausa",
+    "music_lists": "Listas"
   },
   "news": {
     "empty_title": "Sin noticias",

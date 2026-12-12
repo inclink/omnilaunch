@@ -107,6 +107,7 @@ void CardsHomeActivity::closeLibrary() {
     if (!m_libraryOpen)
         return;
     m_libraryOpen = false;
+    m_libraryClosedAt = m_time; // the row springs back in
     m_catalog.setLibraryMode(false);
     m_catalog.setPage(AppConfig::CardsPrefs::kGames, m_core.config());
     const int lib = m_catalog.indexOf(pages::libraryId());
@@ -292,7 +293,22 @@ void CardsHomeActivity::drawLibrary(nxui::Renderer& ren) {
         nxui::Rect r;
         if (!libraryCellRect(i, r))
             continue;
-        r.y += 18.f * (1.f - in);
+        // Cascade in (OmniLaunch-Mod): tiles pop up row by row, left to
+        // right, with a little overshoot.
+        {
+            const int vr = i / layout::kLibCols - static_cast<int>(std::floor(m_libraryScroll));
+            const int vc = i % layout::kLibCols;
+            const float d = 0.04f * static_cast<float>(std::max(0, vr) * 2 + vc);
+            const float t = std::clamp((m_time - m_libraryIn - d) / 0.36f, 0.f, 1.f);
+            if (t <= 0.f)
+                continue;
+            if (t < 1.f) {
+                const float k = 0.6f + 0.4f * nxui::Easing::outBack(t);
+                const float cx = r.x + r.width * 0.5f, cy = r.y + r.height * 0.5f;
+                r = {cx - r.width * k * 0.5f, cy - r.height * k * 0.5f + 34.f * (1.f - nxui::Easing::outCubic(t)),
+                     r.width * k, r.height * k};
+            }
+        }
         const bool focused = i == m_selected;
         drawCard(ren, i, r, focused ? 1.f : 0.5f);
     }

@@ -6,6 +6,7 @@
 #include "cards/CardsAchievements.hpp"
 #include "cards/CardsArtSources.hpp"
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/CardsMotion.hpp"
 #include "localsend/LocalSendServer.hpp"
 #include "cards/CardsLayout.hpp"
 #include "cards/CardsPages.hpp"
@@ -36,6 +37,7 @@
 #include <nxui/core/Renderer.hpp>
 #include <nxui/core/ThreadPool.hpp>
 #include <algorithm>
+#include <optional>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -327,10 +329,9 @@ void CardsHomeActivity::drawGlassCard(nxui::Renderer& ren, const nxui::Rect& car
 }
 
 void CardsHomeActivity::drawPower(nxui::Renderer& ren) {
-    if (!m_powerOpen)
+    const float a = motion::step(m_powerIn, m_powerOpen);
+    if (a <= 0.f)
         return;
-    m_powerIn = std::min(1.f, m_powerIn + 1.f / 10.f);
-    const float a = 1.f - (1.f - m_powerIn) * (1.f - m_powerIn);
     auto& tf = m_chrome.titleFont();
     auto& lf = m_chrome.labelFont();
     auto& sf = m_chrome.smallFont();
@@ -587,10 +588,9 @@ bool CardsHomeActivity::handleDotsInput(nxui::Input& in) {
 }
 
 void CardsHomeActivity::drawDots(nxui::Renderer& ren) {
-    if (!m_dotsOpen)
+    const float a = motion::step(m_dotsIn, m_dotsOpen);
+    if (a <= 0.f)
         return;
-    m_dotsIn = std::min(1.f, m_dotsIn + 1.f / 12.f);
-    const float a = 1.f - (1.f - m_dotsIn) * (1.f - m_dotsIn);
     auto& i18n = nxui::I18n::instance();
     const nxui::Color white = CardsChrome::kWhite.withAlpha(a);
     ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.30f * a});
@@ -671,8 +671,18 @@ void CardsHomeActivity::goToPage(int page, int dir) {
     m_pageDir = dir > 0 ? 1 : -1;
     m_pageIn = 0.f;
     m_panelZone = false;
-    m_bgPrevId = m_bgId;
+    // The art on screen fades out from where it is (OmniLaunch-Mod).
+    if (m_lastBgAlpha >= 0.05f && m_lastBgAlpha >= m_lastPrevAlpha) {
+        m_bgPrevId = m_bgId;
+        m_bgPrevStart = m_lastBgAlpha;
+    } else if (m_lastPrevAlpha >= 0.05f) {
+        m_bgPrevStart = m_lastPrevAlpha;
+    } else {
+        m_bgPrevId = 0;
+        m_bgPrevStart = 0.f;
+    }
     m_bgId = 0;
+    m_bgChangedAt = m_time;
     m_detailChangedAt = m_time;
     m_pageChangedAt = m_time; // the install island shows its percentage for a while
     m_audio.playSfx(Sfx::SpaceChange);
@@ -1630,9 +1640,8 @@ bool CardsHomeActivity::handleCardOptionsInput(nxui::Input& in) {
 }
 
 void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
-    if (!m_cardOptOpen) return;
-    m_cardOptIn = std::min(1.f, m_cardOptIn + 1.f / 10.f);
-    const float a = 1.f - (1.f - m_cardOptIn) * (1.f - m_cardOptIn);
+    const float a = motion::step(m_cardOptIn, m_cardOptOpen);
+    if (a <= 0.f) return;
 
     const nxui::Rect card = kOptCard;
     drawGlassCard(ren, card, 32.f, a);
@@ -2938,19 +2947,6 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         };
         s.rows.push_back(std::move(mot));
 
-        Row r;
-        r.label = i18n.tr("cards.launch_anim", "Launch animation");
-        r.value = [this]() {
-            auto& t = nxui::I18n::instance();
-            return m_core.config().cardsLaunchStyle == 1 ? t.tr("cards.launch_zoom", "Card zoom")
-                                                         : t.tr("cards.launch_ps5", "PS5 style");
-        };
-        r.onChange = [this](int) {
-            auto& c = m_core.config();
-            c.cardsLaunchStyle = (c.cardsLaunchStyle + 1) % AppConfig::kCardsLaunchStyleCount;
-            saveConfig("cards launch style");
-        };
-        s.rows.push_back(std::move(r));
         Row clock;
         clock.label = i18n.tr("cards.set_clock24", "24-hour clock");
         clock.value = [this]() { return onOff(!m_core.config().clockUse12Hour); };
@@ -3579,9 +3575,71 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         s.rows.push_back(std::move(hb));
         all["updates"] = std::move(s);
     }
-    // Saved order: unknown keys dropped, new keys appended.
+    // Settings, sorted (OmniLaunch-Mod): every row where one would look for
+    // it. Rows move by their label; duplicates of whole sections go.
+    {
+        auto take = [&](const char* from, const std::string& label) {
+            auto it = all.find(from);
+            if (it == all.end()) return std::optional<Row>{};
+            auto& rows = it->second.rows;
+            for (auto r = rows.begin(); r != rows.end(); ++r)
+                if (r->label == label) {
+                    Row moved = std::move(*r);
+                    rows.erase(r);
+                    return std::optional<Row>{std::move(moved)};
+                }
+            return std::optional<Row>{};
+        };
+        auto move = [&](const char* from, const std::string& label, const char* to) {
+            if (auto r = take(from, label)) all[to].rows.push_back(std::move(*r));
+        };
+        auto drop = [&](const char* from, const std::string& label) { (void)take(from, label); };
+        auto section = [&](const char* key, const std::string& title, const char* icon) {
+            all[key] = CardsSheet::Section{title, {}, icon, nxui::Color(0.5f, 0.5f, 0.5f)};
+        };
+        section("music", i18n.tr("cards.set_music_section", "Music"), "music");
+        section("display", i18n.tr("cards.set_display", "Screen"), "moon");
+        section("games", i18n.tr("cards.set_games_section", "Games"), "pad");
+        // Music: what plays, how, and the wave.
+        move("sound", i18n.tr("cards.set_music", "Music"), "music");
+        move("sound", i18n.tr("cards.set_shuffle", "Shuffle"), "music");
+        move("sound", i18n.tr("cards.set_repeat", "Repeat song"), "music");
+        move("home", i18n.tr("cards.set_music_screen", "Music screen"), "music");
+        move("look", i18n.tr("cards.set_wave", "Music wave"), "music");
+        move("look", i18n.tr("cards.set_wave_style", "Wave style"), "music");
+        move("look", i18n.tr("cards.set_wave_opacity", "Wave opacity"), "music");
+        move("look", i18n.tr("cards.set_wave_height", "Wave height"), "music");
+        move("look", i18n.tr("cards.set_wave_color", "Wave colour"), "music");
+        // Screen: picture on the TV and the panel.
+        move("console", i18n.tr("settings.audio.tv_resolution", "TV Resolution"), "display");
+        move("console", i18n.tr("settings.omnilaunch.docked_1080p", "1080p on the TV"), "display");
+        move("console", i18n.tr("cards.set_auto_brightness", "Automatic brightness"), "display");
+        move("look", i18n.tr("cards.set_lock_dim", "Darken the lock screen"), "display");
+        // Games: installing, playing, the library.
+        move("home", i18n.tr("cards.set_install_target", "Install game cards on"), "games");
+        move("home", i18n.tr("cards.ask_user", "Ask who's playing"), "games");
+        move("home", i18n.tr("cards.set_hb_close", "Close homebrew when going back to HOME"), "games");
+        move("home", i18n.tr("cards.sort_library", "Game library order"), "games");
+        move("look", i18n.tr("cards.set_run_color", "Game in progress glow"), "games");
+        move("home", i18n.tr("cards.set_scan", "Look for new software"), "games");
+        // Controllers live with Bluetooth; the console's shortcuts to Internet
+        // and Controllers repeated whole sections.
+        move("console", i18n.tr("settings.controllers.test", "Test Input Devices"), "bluetooth");
+        move("console", i18n.tr("settings.controllers.vibration", "Vibration"), "bluetooth");
+        drop("console", i18n.tr("cards.tile_internet", "Internet"));
+        drop("console", i18n.tr("cards.tile_controllers", "Controllers"));
+        all["bluetooth"].title = i18n.tr("cards.set_controllers_bt", "Controllers and Bluetooth");
+        all["bluetooth"].icon = "bluetooth";
+        all["console"].icon = "gear";
+        all["look"].icon = "sun";
+        all["sound"].title = i18n.tr("cards.set_sound_section", "Sounds and vibration");
+        all["sound"].icon = "speaker";
+        for (auto it = all.begin(); it != all.end();)
+            it = it->second.rows.empty() ? all.erase(it) : std::next(it);
+    }
     // One fixed, tidy order (OmniLaunch-Mod), as a phone's settings.
-    static const char* kKeys[] = {"tabs", "home", "look", "sound", "images", "internet", "bluetooth", "console", "updates", "about"};
+    static const char* kKeys[] = {"tabs", "home", "look", "display", "music", "sound", "games", "images", "internet",
+                                  "bluetooth", "console", "updates", "about"};
     auto& order = m_core.config().cards.settingsOrder;
     std::vector<std::string> fixed;
     for (const char* k : kKeys)

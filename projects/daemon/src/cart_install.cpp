@@ -4,6 +4,7 @@
 #include <switch.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -54,6 +55,23 @@ alignas(0x1000) u8 g_stack[0x20000];
 bool exists(const char* path) {
     struct stat st{};
     return stat(path, &st) == 0;
+}
+
+void writeProgress(u64 id, s64 done, s64 total, int state, const char* reason);
+
+// A game in front (OmniLaunch-Mod): the install waits. Reading the card for
+// both slows the game, and the game's record must not change while it runs.
+std::atomic<bool> g_gameInFront{false};
+
+void waitWhileGameInFront(u64 id, s64 done, s64 total) {
+    if (!g_gameInFront.load())
+        return;
+    dlog("game in front: install paused");
+    writeProgress(id, done, total, Copying, "paused");
+    while (g_gameInFront.load() && !exists(kCancel))
+        svcSleepThread(500'000'000ULL);
+    dlog("install resumed");
+    writeProgress(id, done, total, Copying, nullptr);
 }
 
 void writeProgress(u64 id, s64 done, s64 total, int state, const char* reason) {
@@ -231,6 +249,7 @@ const char* copyContent(NcmContentStorage& src, NcmContentStorage& dst, const Nc
     dlog("copy content %02X%02X%02X%02X... %lld bytes", info.content_id.c[0], info.content_id.c[1],
          info.content_id.c[2], info.content_id.c[3], static_cast<long long>(size));
     for (s64 off = 0; off < size;) {
+        waitWhileGameInFront(appId, done, total);
         if (exists(kCancel)) {
             cancelled = true;
             ncmContentStorageDeletePlaceHolder(&dst, &ph);
@@ -570,6 +589,11 @@ void install(u64 appId, NcmStorageId storage) {
             const int t = importCardTickets();
             dlog("tickets imported: %d", t);
         }
+        waitWhileGameInFront(appId, done, total);
+        if (exists(kCancel)) {
+            finish(Cancelled, "cancel", done, total);
+            break;
+        }
         dlog("contents copied; recording the game");
         for (const auto& job : jobs) {
             const Result rc = ncmContentMetaDatabaseSet(&dstDb, &job.key, job.meta.data(), job.meta.size());
@@ -683,5 +707,7 @@ void start() {
     }
     threadStart(&g_thread);
 }
+
+void setGameInFront(bool inFront) { g_gameInFront.store(inFront); }
 
 } // namespace switchu::daemon::cart_install

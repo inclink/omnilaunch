@@ -400,7 +400,7 @@ bool AppConfig::load() {
     sidebarScalePercent = std::clamp(sidebarScalePercent, 80, 130);
     if (sortMode < 0 || sortMode >= kSortModeCount) sortMode = 0;
     if (cardsSort < 0 || cardsSort >= kCardsSortCount) cardsSort = 0;
-    if (cardsLaunchStyle < 0 || cardsLaunchStyle >= kCardsLaunchStyleCount) cardsLaunchStyle = 0;
+    cardsLaunchStyle = 0; // OmniLaunch-Mod: the PS5-style launch is fixed (no option)
     if (actionHintStyle != "panel" && actionHintStyle != "capsules")
         actionHintStyle = "capsules";
     if (uiLanguageOverride.empty()) uiLanguageOverride = "auto";

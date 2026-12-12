@@ -287,7 +287,7 @@ void CardsChrome::drawDefaultBackground(nxui::Renderer& r, float time, bool moti
 // Music wave along the bottom of the HOME (OmniLaunch-Mod): one rounded bar
 // per band, rising with the music, fading upward, with a soft base glow.
 void CardsChrome::drawWave(nxui::Renderer& r, const float* bands, const float* peaks, int count, float maxH,
-                           const nxui::Color& color, int style, float vis) {
+                           const nxui::Color& color, int style, float vis, bool glow) {
     if (count <= 0 || vis <= 0.003f)
         return;
     const float step = 1280.f / static_cast<float>(count);
@@ -299,8 +299,9 @@ void CardsChrome::drawWave(nxui::Renderer& r, const float* bands, const float* p
         return lv < 0.03f ? 0.f : (lv - 0.03f) / 0.97f;
     };
     // A soft floor glow under every style.
-    r.drawGradientRect({0.f, 720.f - maxH * 0.45f, 1280.f, maxH * 0.45f}, color.withAlpha(0.f),
-                       color.withAlpha(0.14f * opacity));
+    if (glow)
+        r.drawGradientRect({0.f, 720.f - maxH * 0.45f, 1280.f, maxH * 0.45f}, color.withAlpha(0.f),
+                           color.withAlpha(0.14f * opacity));
     auto hsv = [](float h, float sat, float val) {
         h = h - std::floor(h);
         const float k = h * 6.f;
@@ -675,11 +676,13 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
     // left out to keep the bar clean.
     // OmniLaunch-Mod: everything a size up (it read small on the handheld).
     const float face = 40.f, gap = 16.f;
-    const float wifiW = 36.f; // Wi-Fi mark between the avatar and the clock
+    const float wifiW = 34.f; // Wi-Fi mark between the avatar and the clock
     // Battery (OmniLaunch-Mod): an icon with the percentage inside, as on the
     // lock screen; green while charging (bolt beside it), red when low.
-    const float bw = 56.f, bh = 27.f;
-    constexpr float kClockScale = 1.22f;
+    // One height for the three (OmniLaunch-Mod): Wi-Fi, clock and battery
+    // all read about 22 px tall, all white.
+    const float bw = 54.f, bh = 25.f;
+    constexpr float kClockScale = 1.36f;
     const nxui::Vec2 clockSz = m_pill.measure(st.clock);
     const float wClock = clockSz.x * kClockScale;
     const float bolt = st.charging ? 17.f : 0.f;
@@ -703,7 +706,7 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
         const int bars = st.wifiBars >= 4 ? 3 : st.wifiBars;
         const char* name = st.wifiBars == -1 ? "wifi_off" : st.wifiBars <= -2 ? "wifi0"
                          : bars == 3 ? "wifi3" : bars == 2 ? "wifi2" : bars == 1 ? "wifi1" : "wifi0";
-        icon(r, name, x + wifiW * 0.5f, y - 1.f, wifiW,
+        icon(r, name, x + wifiW * 0.5f, y - 2.f, wifiW,
              st.wifiBars < 0 ? kWhite.withAlpha(0.6f) : kWhite);
         x += wifiW + 8.f;
     }
@@ -729,10 +732,14 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
             r.popClipRect();
         }
         const std::string pct = std::to_string(st.batteryPercent);
-        const float ts = 0.86f;
+        // Bigger and heavier digits (OmniLaunch-Mod): drawn twice, a hair
+        // apart, so the thin font reads bold inside the small battery.
+        const float ts = 1.0f;
         const nxui::Vec2 sz = m_pill.measure(pct);
-        r.drawText(pct, {body.x + (bw - sz.x * ts) * 0.5f, y - sz.y * ts * 0.5f}, &m_pill,
-                   {0.06f, 0.07f, 0.10f, 0.92f}, ts);
+        const nxui::Vec2 at{body.x + (bw - sz.x * ts) * 0.5f - 0.4f, y - sz.y * ts * 0.5f};
+        const nxui::Color ink{0.04f, 0.05f, 0.07f, 0.95f};
+        r.drawText(pct, at, &m_pill, ink, ts);
+        r.drawText(pct, {at.x + 0.8f, at.y}, &m_pill, ink, ts);
     }
     r.drawRoundedRect({body.right() + 2.f, y - 5.f, 3.5f, 10.f}, {1.f, 1.f, 1.f, 0.45f}, 1.75f);
 

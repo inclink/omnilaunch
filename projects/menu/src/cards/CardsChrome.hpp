@@ -67,7 +67,7 @@ public:
     /// red, falling peak caps), 2 rainbow blocks, 3 rounded pills, 4 dots.
     /// `peaks` (may be null) are the caps; `vis` (0..1) fades the whole wave.
     static void drawWave(nxui::Renderer& r, const float* bands, const float* peaks, int count, float maxH,
-                         const nxui::Color& color, int style, float vis);
+                         const nxui::Color& color, int style, float vis, bool glow = true);
     void drawBackground(nxui::Renderer& r, const nxui::Texture* current, float currentAlpha,
                         const nxui::Texture* previous, float time, int hazePercent = 45, bool bgMotion = true,
                         const nxui::Texture* currentBlur = nullptr, const nxui::Texture* previousBlur = nullptr,

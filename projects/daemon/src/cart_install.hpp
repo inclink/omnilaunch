@@ -15,5 +15,8 @@
 namespace switchu::daemon::cart_install {
 
 void start();
+// The daemon's main loop says whether a game is in front; the copy waits then.
+void setGameInFront(bool inFront);
+//   progress reason "paused" while it waits.
 
 } // namespace switchu::daemon::cart_install

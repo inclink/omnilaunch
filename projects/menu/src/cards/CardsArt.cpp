@@ -301,10 +301,11 @@ void CardsArt::pump(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::ThreadPool&
         if (victim->second.tex) --resident;
         m_covers.erase(victim);
     }
-    // Once the focused title's background has finished fading in (0.6 s), the
-    // previous ones are no longer drawn.
+    // Once the focused title's background has finished fading in, the
+    // previous ones are no longer drawn. The fade is 0.9 s (OmniLaunch-Mod);
+    // freeing the old art at 0.6 s made it vanish under the new one = a blink.
     const bool focusedSettled = focused != 0 && background(focused) &&
-                                backgroundAge(focused, now) > 0.6f;
+                                backgroundAge(focused, now) > 1.1f;
     for (auto it = m_backgrounds.begin(); it != m_backgrounds.end();) {
         if (it->first != focused &&
             (focusedSettled || (!it->second.tex && !it->second.requested))) {

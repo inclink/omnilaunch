@@ -3442,6 +3442,7 @@ int main(int argc, char* argv[]) {
         }
         ensureWallClock();
         mainLoop();
+        switchu::daemon::cart_install::setGameInFront(switchu::daemon::app::hasForeground());
         // The daemon never closes its log, so drain the write buffer on a timer.
         switchu::FileLog::flushIfStale();
         svcSleepThread(10'000'000ULL);

@@ -444,7 +444,21 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
         ren.drawRect({p.x + kContentX - 18.f, p.y + kSideTop, 1.f, p.height - kSideTop - kContentBottomPad},
                      {1.f, 1.f, 1.f, 0.08f * a});
 
-        const nxui::Rect contentR{p.x + kContentX, p.y + kContentTop, 1280.f - kContentX - 36.f,
+        // A new section eases in (OmniLaunch-Mod): its content fades and
+        // slides a little from the right.
+        if (m_secShown != m_section) {
+            m_secShown = m_section;
+            m_secK = 0.f;
+        }
+        m_secK = std::min(1.f, m_secK + 1.f / 12.f);
+        const float secEase = 1.f - (1.f - m_secK) * (1.f - m_secK);
+        const float outerA = a;
+        {
+        const float a = outerA * secEase;
+        const nxui::Color white = CardsChrome::kWhite.withAlpha(a);
+        const nxui::Color dim{0.78f, 0.80f, 0.88f, a};
+        const nxui::Color soft{0.86f, 0.88f, 0.92f, 0.82f * a};
+        const nxui::Rect contentR{p.x + kContentX + 28.f * (1.f - secEase), p.y + kContentTop, 1280.f - kContentX - 36.f,
                                   p.height - kContentTop - kContentBottomPad};
         {
             const auto& sec = m_sections[static_cast<std::size_t>(m_section)];
@@ -467,7 +481,11 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                 std::string value = (row.value && !row.toggle) ? row.value() : std::string();
                 if (row.onChange && !value.empty() && !row.slider)
                     value = "\u2039  " + value + "  \u203A";
-                const float vw = row.toggle ? 60.f : (value.empty() ? 0.f : sf.measure(value).x);
+                const float valueW = value.empty() ? 0.f : sf.measure(value).x;
+                // Sliders keep one width for their value ("100%" the widest):
+                // the bar no longer jumps left at 100 (OmniLaunch-Mod).
+                const float vw = row.toggle ? 60.f
+                               : row.slider ? std::max(valueW, sf.measure("100%").x) : valueW;
                 const float textW = contentR.width - 28.f - vw - 36.f - (row.slider ? kSliderW + 16.f : 0.f);
                 const std::vector<std::string> detail = row.progress || row.detail.empty()
                     ? std::vector<std::string>{} : chrome.wrap(sf, row.detail, textW, kMaxDetailLines);
@@ -491,7 +509,7 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                                            row.slider(), focus, a);
                 chrome.textMarquee(ren, lf, row.label, r.x + 20.f, labelY, textW, ink);
                 if (!value.empty())
-                    chrome.textMid(ren, sf, value, r.right() - 16.f - vw, r.y + r.height * 0.5f, valInk);
+                    chrome.textMid(ren, sf, value, r.right() - 16.f - valueW, r.y + r.height * 0.5f, valInk);
                 if (row.progress) {
                     const float f = std::clamp(row.progress(), 0.f, 1.f);
                     const nxui::Rect bar{r.x + 20.f, r.y + 40.f, std::min(300.f, r.width * 0.5f), 6.f};
@@ -527,6 +545,9 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
             }
         }
 
+        } // the section's content
+        (void)soft;
+
         // Action hint capsules
         auto& i18n = nxui::I18n::instance();
         std::vector<ui::glyph::ActionHint> hints;
@@ -556,7 +577,11 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                 std::string value = (row.value && !row.toggle) ? row.value() : std::string();
                 if (row.onChange && !value.empty() && !row.slider)
                     value = "\u2039  " + value + "  \u203A";
-                const float vw = row.toggle ? 60.f : (value.empty() ? 0.f : sf.measure(value).x);
+                const float valueW = value.empty() ? 0.f : sf.measure(value).x;
+                // Sliders keep one width for their value ("100%" the widest):
+                // the bar no longer jumps left at 100 (OmniLaunch-Mod).
+                const float vw = row.toggle ? 60.f
+                               : row.slider ? std::max(valueW, sf.measure("100%").x) : valueW;
                 const float textW = kW - 48.f - vw - 48.f - (row.slider ? kSliderW + 16.f : 0.f);
                 const std::vector<std::string> detail = row.progress || row.detail.empty()
                     ? std::vector<std::string>{} : chrome.wrap(sf, row.detail, textW, kMaxDetailLines);
@@ -575,7 +600,7 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                                            row.slider(), focus, a);
                 chrome.textMarquee(ren, lf, row.label, r.x + 16.f, labelY, textW, ink);
                 if (!value.empty())
-                    chrome.textMid(ren, sf, value, r.right() - 16.f - vw, r.y + r.height * 0.5f, ink);
+                    chrome.textMid(ren, sf, value, r.right() - 16.f - valueW, r.y + r.height * 0.5f, ink);
                 if (row.progress) {
                     const float f = std::clamp(row.progress(), 0.f, 1.f);
                     const nxui::Rect bar{r.x + 16.f, r.y + 40.f, std::min(300.f, r.width * 0.5f), 6.f};

@@ -4,6 +4,7 @@
 // its folder (music, homebrew, pictures, downloads). See localsend/.
 
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/CardsMotion.hpp"
 #include "cards/CardsLayout.hpp"
 #include "core/ButtonGlyph.hpp"
 #include "core/DebugLog.hpp"
@@ -49,6 +50,7 @@ void CardsHomeActivity::openReceive() {
         m_receiver = std::make_unique<localsend::Server>();
     m_receiveOpen = true;
     m_receiveIn = m_time;
+    m_receiveK = 0.f;
     m_topZone = false;
     m_panelZone = false;
     m_receiveSerial = 0;
@@ -253,12 +255,12 @@ void CardsHomeActivity::handleReceiveInput() {
 }
 
 void CardsHomeActivity::drawReceive(nxui::Renderer& ren) {
-    if (!m_receiveOpen || !m_receiver)
+    const float in = motion::step(m_receiveK, m_receiveOpen && m_receiver);
+    if (in <= 0.f || !m_receiver)
         return;
     auto& tr = nxui::I18n::instance();
     using P = localsend::Status::Phase;
     const auto st = m_receiver->snapshot();
-    const float in = nxui::Easing::outCubic(std::clamp((m_time - m_receiveIn) / 0.25f, 0.f, 1.f));
     const nxui::Color white = CardsChrome::kWhite.withAlpha(in);
     const nxui::Color dim{1.f, 1.f, 1.f, 0.66f * in};
     auto& tf = m_chrome.titleFont();

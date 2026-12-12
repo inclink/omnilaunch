@@ -38,7 +38,8 @@ class CardsMusicSheet {
 public:
     // `pool` scans the installed themes' music when the second list is opened.
     void open(home::HomeAudio& service, AppConfig& config, nxui::ThreadPool* pool);
-    void close();
+    void close();      // at once (no animation)
+    void beginClose(); // fades out, then closes
     bool isOpen() const { return m_open; }
 
     bool handleInput(const nxui::Input& in, home::HomeAudio& service, AppConfig& config);
@@ -94,7 +95,10 @@ private:
     float m_spin = 0.f;
     float m_bass = 0.f;
     float m_viz[AudioManager::kBands]{}; // eased bars
-    int m_zone = 0;   // 0 controls, 1 volume, 2 list
+    int m_zone = 0;   // 0 controls, 1 volume, 2 list (panel open), 3 list buttons
+    bool m_listOpen = false; // the songs panel over the player
+    float m_listK = 0.f;     // its rise, 0..1
+    bool m_closing = false;
     int m_col = 2;    // default Play/Pause
     int m_row = 0;    // list row
     float m_listScroll = 0.f; // pixels, eased toward the chosen row

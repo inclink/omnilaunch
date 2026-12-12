@@ -81,6 +81,8 @@ private:
     bool m_open = false;
     bool m_focusInContent = false;
     float m_in = 0.f;          // 0 -> 1 open animation
+    mutable int m_secShown = -1;  // the section whose content is easing in
+    mutable float m_secK = 1.f;
     mutable bool m_backdropCacheValid = false; // C-PF-3 cached backdrop
     mutable std::vector<int> m_detailLines;    // per row of the current section
     float m_repeatTimer = 0.f;

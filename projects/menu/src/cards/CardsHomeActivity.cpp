@@ -1441,7 +1441,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     pumpBluetoothAudioSheet();
     switchu::menu::frame_probe::mark("cards-overlays");
     if (m_pageIn < 1.f)
-        m_pageIn = std::min(1.f, m_pageIn + dt / 0.22f);
+        m_pageIn = std::min(1.f, m_pageIn + dt / 0.42f); // OmniLaunch-Mod: a softer, staggered page change
     if (m_tutorialCard > 0)
         m_tutorialIn = std::min(1.f, m_tutorialIn + dt / 0.2f);
     if (m_lock.isLocked() && m_text)
@@ -1949,8 +1949,10 @@ void CardsHomeActivity::ensureVisibleIcons() {
     int last = static_cast<int>(std::ceil(m_scroll)) + layout::kVisibleAhead;
     if (m_libraryOpen) {
         // Library grid: the rows on screen plus one row each side.
-        first = (static_cast<int>(std::floor(m_libraryScroll)) - 1) * layout::kLibCols;
-        last = (static_cast<int>(std::floor(m_libraryScroll)) + layout::kLibRowsVisible + 1) * layout::kLibCols - 1;
+        // Two rows each side (OmniLaunch-Mod): ready before they scroll in.
+        first = (static_cast<int>(std::floor(m_libraryScroll)) - 2) * layout::kLibCols;
+        last = (static_cast<int>(std::floor(m_libraryScroll)) + layout::kLibRowsVisible + 2) * layout::kLibCols - 1;
+        first = std::max(0, first);
     }
     // The landing window is decoded and saved too, on pages whose images all
     // stay resident anyway (no extra eviction pressure).
@@ -1965,7 +1967,7 @@ void CardsHomeActivity::ensureVisibleIcons() {
     if (!m_core.config().safeMode())
         pumpPageSnapshot(first, last, landFirst, landLast); // saved images show first
     switchu::menu::frame_probe::mark("cards-snapshot");
-    m_catalog.pumpIcons(app().gpu(), app().renderer(), m_core.threadPool(), first, last, 4, 2);
+    m_catalog.pumpIcons(app().gpu(), app().renderer(), m_core.threadPool(), first, last, 4, m_libraryOpen ? 3 : 2);
     if (m_core.config().safeMode()) {
         switchu::menu::frame_probe::mark("cards-icon-upload");
         return; // essential visible icons above; no optional artwork or snapshots
@@ -3215,6 +3217,36 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
 }
 #endif
 
+// Back from the library (OmniLaunch-Mod): the row's cards spring back in,
+// from the focused one outwards. False = not shown yet.
+bool CardsHomeActivity::libraryReturnRect(int index, nxui::Rect& r) const {
+    const float since = m_time - m_libraryClosedAt;
+    if (since >= 0.8f)
+        return true;
+    const float d = 0.045f * std::min(6.f, std::abs(static_cast<float>(index - m_selected)));
+    const float t = std::clamp((since - d) / 0.34f, 0.f, 1.f);
+    if (t <= 0.f)
+        return false;
+    const float k = 0.7f + 0.3f * nxui::Easing::outBack(t);
+    const float cx = r.x + r.width * 0.5f, cy = r.y + r.height * 0.5f;
+    r = {cx - r.width * k * 0.5f, cy - r.height * k * 0.5f + 26.f * (1.f - nxui::Easing::outCubic(t)), r.width * k,
+         r.height * k};
+    return true;
+}
+
+float CardsHomeActivity::iconFade(const void* tex) {
+    if (m_iconShownAt.size() > 600)
+        m_iconShownAt.clear();
+    auto it = m_iconShownAt.find(tex);
+    if (it == m_iconShownAt.end()) {
+        // The very first frame of a page shows its icons at once; later ones fade.
+        const bool fresh = m_time - m_pageChangedAt > 0.05f || m_libraryOpen;
+        it = m_iconShownAt.emplace(tex, fresh ? m_time : -10.f).first;
+    }
+    const float t = std::clamp((m_time - it->second) / 0.22f, 0.f, 1.f);
+    return t * t * (3.f - 2.f * t);
+}
+
 void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rect& card, float chosen) {
     // PS5-style square tile: the installed icon fills the tile edge to edge.
     // System tiles, downloads and titles without an icon get a glass tile.
@@ -3243,7 +3275,12 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
         m_chrome.textMid(ren, f, name, card.x + (card.width - w) * 0.5f, card.bottom() - card.height * 0.16f,
                          CardsChrome::kWhite.withAlpha(0.6f + 0.4f * scale));
     } else if (hasIcon && (!entry.system || entry.customIcon) && !entry.needsDownload) {
-        ren.drawTextureRounded(entry.icon.get(), card, layout::kCardRadius, CardsChrome::kWhite);
+        // A freshly loaded icon fades in over the glass tile (OmniLaunch-Mod):
+        // no pop while scrolling the library.
+        const float fade = iconFade(entry.icon.get());
+        if (fade < 1.f)
+            ren.drawRoundedRect(card, {0.20f, 0.23f, 0.31f, 0.88f}, layout::kCardRadius);
+        ren.drawTextureRounded(entry.icon.get(), card, layout::kCardRadius, CardsChrome::kWhite.withAlpha(fade));
     } else {
         ren.drawRoundedRect(card, {0.20f, 0.23f, 0.31f, 0.88f}, layout::kCardRadius);
         ren.drawRoundedRectOutline(card, {1.f, 1.f, 1.f, 0.12f}, layout::kCardRadius, 1.f);
@@ -3320,13 +3357,21 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
         } else if (p > 0.f) {
             ren.drawRoundedRect({bar.x, bar.y, std::max(bh, bar.width * p), bh}, CardsChrome::kInstallInk, bh * 0.5f);
         }
+        // One text at a time (OmniLaunch-Mod): with the game open, its
+        // "Now playing" capsule above the logo says how the install goes.
+#ifdef SWITCHU_MENU
+        const bool runningHere = isRunningCard(id);
+#else
+        const bool runningHere = false;
+#endif
         auto& sf = m_chrome.smallFont();
-        const std::string text = nxui::I18n::instance().tr("cards.installing", "Installing") + " " +
-                                 std::to_string(static_cast<int>(p * 100.f)) + "%";
-        const std::string fitText = m_chrome.fit(sf, text, card.width + 40.f);
-        const float tw = sf.measure(fitText).x;
-        m_chrome.textMid(ren, sf, fitText, card.x + (card.width - tw) * 0.5f, bar.bottom() + 16.f,
-                         CardsChrome::kWhite.withAlpha(0.9f));
+        const std::string text = runningHere ? std::string() : installStatusText();
+        if (!text.empty()) {
+            const std::string fitText = m_chrome.fit(sf, text, card.width + 40.f);
+            const float tw = sf.measure(fitText).x;
+            m_chrome.textMid(ren, sf, fitText, card.x + (card.width - tw) * 0.5f, bar.bottom() + 16.f,
+                             CardsChrome::kWhite.withAlpha(0.9f));
+        }
     } else if (singleArtRunningFor(id)) {
         // Downloading this card's pictures: a thin bar under the tile with a
         // sliding light (the download has no known size).
@@ -3867,7 +3912,9 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
     if (suspended) {
         // "Now playing" pill above the logo (OmniLaunch-Mod).
         auto& sf = m_chrome.smallFont();
-        const std::string tag = i18n.tr("cards.now_playing", "Now playing");
+        std::string tag = i18n.tr("cards.now_playing", "Now playing");
+        if (cartInstallActive() && m_cartInstall.id == id)
+            tag += "  \u00B7  " + installStatusText(); // OmniLaunch-Mod: one capsule, no overlap
         const float tw = sf.measure(tag).x;
         // A light glass capsule: noticeable, but quieter than the art.
         const nxui::Rect pill{x0 + dx, layout::kLogoTop - 40.f, tw + 46.f, 32.f};
@@ -4187,7 +4234,15 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     // Neighbours first, focused card last so its outline sits on top.
     const bool zoomLeaving = m_leaving && m_core.config().cardsLaunchStyle == 1;
     // Page change (E1): the new row slides in from the side it came from.
-    const float slide = (1.f - m_pageIn) * (1.f - m_pageIn) * 160.f * static_cast<float>(m_pageDir);
+    // OmniLaunch-Mod: each card follows the focused one a moment later, so
+    // the row glides in as a wave instead of jumping as a block.
+    auto pageSlide = [&](int i) {
+        if (m_pageIn >= 1.f) return 0.f;
+        const float d = 0.07f * std::min(5.f, std::abs(static_cast<float>(i - m_selected)));
+        const float t = std::clamp((m_pageIn - d) / 0.65f, 0.f, 1.f);
+        return (1.f - nxui::Easing::outCubic(t)) * 140.f * static_cast<float>(m_pageDir);
+    };
+    const float slide = pageSlide(m_selected);
     // After an unlock the row rises into place while the lock screen lifts
     // away (OmniLaunch-Mod), instead of simply being there underneath.
     const float unlockT = std::clamp((m_time - m_unlockEnterAt) / 0.7f, 0.f, 1.f);
@@ -4200,10 +4255,12 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
         nxui::Rect r;
         float chosen = 0.f;
         if (layout::cardRect(i, m_scroll, r, chosen)) {
-            r.x += slide;
+            r.x += pageSlide(i);
             applyReflow(i, r);
             // Neighbours trail the focused card a little.
             r.y += unlockRise * (1.f + 0.12f * std::min(4.f, std::abs(static_cast<float>(i - m_selected))));
+            if (!libraryReturnRect(i, r))
+                continue;
             drawCard(ren, i, r, chosen);
         }
     }
@@ -4219,7 +4276,8 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
                 r.y += unlockRise;
                 if (m_moving)
                     r.y += 10.f; // the carried card drops below the row (C-IN-5)
-                drawCard(ren, m_selected, r, chosen);
+                if (libraryReturnRect(m_selected, r))
+                    drawCard(ren, m_selected, r, chosen);
                 if (m_moving)
                     ren.drawRoundedRectOutline({r.x - 6.f, r.y - 6.f, r.width + 12.f, r.height + 12.f},
                                                CardsChrome::accent(0.95f), layout::kCardRadius + 6.f, 4.f);

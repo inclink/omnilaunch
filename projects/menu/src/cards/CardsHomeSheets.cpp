@@ -674,6 +674,7 @@ void CardsHomeActivity::goToPage(int page, int dir) {
     m_bgPrevId = m_bgId;
     m_bgId = 0;
     m_detailChangedAt = m_time;
+    m_pageChangedAt = m_time; // the install island shows its percentage for a while
     m_audio.playSfx(Sfx::SpaceChange);
     DebugLog::log("[cards] page %d (%d cards)", page, m_catalog.count());
 }
@@ -1112,7 +1113,8 @@ void CardsHomeActivity::reopenCardOptions() {
 void CardsHomeActivity::closeCardOptions() {
     m_cardOptOpen = false;
     m_waitRelease = true;
-    m_audio.playSfx(Sfx::ModalHide);
+    if (!m_cardOptSwitching)
+        m_audio.playSfx(Sfx::ModalHide);
 }
 
 void CardsHomeActivity::openHomebrewOptions() {
@@ -1534,6 +1536,7 @@ void CardsHomeActivity::finishCardOptions(bool full, const std::string& playLabe
         more.group = 3;
         more.run = [this]() {
             m_cardOptReturn.valid = false;
+            m_cardOptSwitching = true; // same window: only the list changes
             openCardOptions(true);
             m_cardOptFromQuick = true; // B comes back to the short menu
         };
@@ -1544,6 +1547,15 @@ void CardsHomeActivity::finishCardOptions(bool full, const std::string& playLabe
     }
     m_cardOptSel = 0;
     m_cardOptScroll = 0.f;
+    m_cardOptListIn = 0.f;
+    if (m_cardOptSwitching) {
+        // Short menu <-> all options (OmniLaunch-Mod): the window stays put
+        // (no new backdrop, no fade); only the list slides in softly.
+        m_cardOptSwitching = false;
+        m_cardOptOpen = true;
+        m_audio.playSfx(Sfx::Navigate);
+        return;
+    }
     m_cardOptIn = 0.f;
     m_popupBackdropValid = false;
     m_cardOptOpen = true;
@@ -1593,6 +1605,7 @@ bool CardsHomeActivity::handleCardOptionsInput(nxui::Input& in) {
         // All options came from the short menu: one step back to it, on
         // "More options".
         m_cardOptFromQuick = false;
+        m_cardOptSwitching = true;
         openCardOptions(false);
         for (std::size_t i = 0; i < m_cardOptItems.size(); ++i)
             if (m_cardOptItems[i].group == 3 && std::string(m_cardOptItems[i].icon ? m_cardOptItems[i].icon : "") == "dots")
@@ -1768,10 +1781,15 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
         longest = std::max(longest, lf.measure(item.label).x);
     const float btnW = std::clamp(longest + (rowH - 14.f) + 22.f + 30.f, 240.f, colW);
     m_cardOptQuickRects.assign(m_cardOptItems.size(), nxui::Rect());
+    m_cardOptListIn = std::min(1.f, m_cardOptListIn + 1.f / 12.f);
+    const float listK = 1.f - (1.f - m_cardOptListIn) * (1.f - m_cardOptListIn);
+    const float listDy = (1.f - listK) * 18.f;
     ren.pushClipRect({tx - 8.f, listTop - 6.f, colW + 16.f, viewH + 12.f});
+    const float aBase = a;
     for (std::size_t i = 0; i < m_cardOptItems.size(); ++i) {
+        const float a = aBase * listK; // the list fades in with its slide
         const auto& item = m_cardOptItems[i];
-        const float ry = listTop + placed[i].y - m_cardOptScroll;
+        const float ry = listTop + placed[i].y - m_cardOptScroll + listDy;
         if (placed[i].head)
             m_chrome.textMid(ren, sf, heading(item.group), tx + 6.f, ry - headH * 0.5f + 2.f,
                              CardsChrome::kWhite.withAlpha(0.55f * a));

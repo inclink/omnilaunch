@@ -34,6 +34,7 @@ struct StatusSnapshot {
     bool usbConnected = false;    // SD shared with a computer (MTP)
     float installProgress = -1.f; // OmniLaunch-Mod: a game card being installed (0..1), < 0 none
     std::string installLabel;     // "Installing" (localised), shown with the percentage
+    bool installExpanded = false; // show the percentage (for a while after a page change)
     int wifiBars = -2;            // OmniLaunch-Mod: 0..3 Wi-Fi signal, 4 wired, -1 not connected, -2 not known yet
 };
 

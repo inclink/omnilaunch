@@ -2229,7 +2229,7 @@
     "set_install_target_desc": "Si eliges uno, + > Instalar en la consola ya no pregunta dónde",
     "options_btn": "Opciones",
     "install_done_title": "Instalación terminada",
-    "install_done_body": "Ya está instalado en la consola: puedes jugarlo sin el cartucho.",
+    "install_done_body": "Ya está instalado en la consola. Puedes retirar el cartucho.",
     "install_failed_title": "No se instaló el juego",
     "power_hekate_short": "Hekate",
     "info_size": "Tamaño",

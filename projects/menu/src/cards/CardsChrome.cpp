@@ -439,8 +439,11 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
     // title is cut) so nothing is ever pushed over the page tabs.
     static const int kOrder[4] = {kUsb, kInstall, kReceive, kMusic};
     // The install capsule is as wide as its text needs (never cut).
-    const float installFull = st.installProgress >= 0.f
-        ? std::clamp(m_pill.measure(st.installLabel + " 100%").x * 0.8f + 72.f, 170.f, 300.f) : 0.f;
+    // Wide (percentage and bar) only for a while after a page change; the
+    // rest of the time a small badge with the console filling up.
+    const float installFull = st.installProgress < 0.f ? 0.f
+        : st.installExpanded ? std::clamp(m_pill.measure(st.installLabel + " 100%").x * 0.8f + 72.f, 170.f, 300.f)
+                             : kBadge;
     // USB: just wide enough for its trident and "PC" (OmniLaunch-Mod).
     const float usbFull = 40.f + m_pill.measure("PC").x + 18.f;
     const float kFull[4] = {150.f, 280.f, usbFull, installFull};
@@ -570,43 +573,47 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
                 r.drawRoundedRect({cap.x + 6.f, cap.bottom() - 6.f, (w - 12.f) * p, 3.f}, chargeColor().withAlpha(a), 1.5f);
             }
         } else if (i == kInstall) {
-            // A game card going into the console (OmniLaunch-Mod): a small
-            // console seen from the front, its screen filling with the
-            // progress; above it a game card drops in, eases into the slot
-            // with a little settle, fades, and comes again.
+            // A game card going into a Switch (OmniLaunch-Mod), drawn small
+            // and flat after the real thing: the tablet (black bezel, dark
+            // screen that fills with the progress) between the two Joy-Con,
+            // all the same height; the card (red label at the top, a small
+            // arrow at the bottom) drops in bottom first through the top slot.
             const float p = std::clamp(st.installProgress, 0.f, 1.f);
-            const nxui::Color c = kWhite.withAlpha(a);
-            // The console: the tablet with the blue / red Joy-Con on its
-            // sides, all the same height; a black screen that fills with the
-            // progress.
-            const nxui::Rect body{cx - 12.f, y - 3.f, 24.f, 15.f};
-            r.drawRoundedRect({body.x - 6.f, body.y, 7.f, body.height}, {0.f, 0.74f, 0.89f, a}, 3.f);
-            r.drawRoundedRect({body.right() - 1.f, body.y, 7.f, body.height}, {1.f, 0.30f, 0.31f, a}, 3.f);
-            r.drawRect(body, {0.16f, 0.17f, 0.20f, a});
-            const nxui::Rect screen{body.x + 2.f, body.y + 2.f, body.width - 4.f, body.height - 4.f};
-            r.drawRect(screen, {0.f, 0.f, 0.f, a});
+            const float H = 14.f, jw = 6.f, bw = 22.f;
+            const float x0 = cx - (bw + jw * 2.f) * 0.5f, y0 = y - 1.f;
+            const nxui::Rect body{x0 + jw, y0, bw, H};
+            r.drawRoundedRect({x0, y0, jw + 3.f, H}, {0.f, 0.74f, 0.89f, a}, 3.5f);
+            r.drawRoundedRect({body.right() - 3.f, y0, jw + 3.f, H}, {1.f, 0.36f, 0.33f, a}, 3.5f);
+            r.drawCircle({x0 + 3.2f, y0 + 4.5f}, 1.5f, {0.f, 0.f, 0.f, 0.6f * a}, 10);         // left stick
+            r.drawCircle({body.right() + 2.8f, y0 + H - 4.5f}, 1.5f, {0.f, 0.f, 0.f, 0.6f * a}, 10); // right stick
+            r.drawRect(body, {0.27f, 0.28f, 0.31f, a});                                          // frame
+            r.drawRect({body.x + 1.f, body.y + 1.f, body.width - 2.f, body.height - 2.f}, {0.02f, 0.02f, 0.03f, a});
+            const nxui::Rect screen{body.x + 3.f, body.y + 2.5f, body.width - 6.f, body.height - 5.f};
+            r.drawRect(screen, {0.13f, 0.14f, 0.16f, a});
             r.drawRect({screen.x, screen.y, screen.width * p, screen.height}, kInstallInk.withAlpha(0.9f * a));
-            // The card: chamfered top-left corner and a label, dropping in.
-            const float cycle = 1.6f;
+            // The card, dropping in with a soft settle, then fading.
+            const float cycle = 1.7f;
             const float t = std::fmod(time, cycle) / cycle;
             float k = std::clamp(t / 0.55f, 0.f, 1.f);
-            const float c1 = 1.70158f, c3 = c1 + 1.f; // ease out back: a soft settle
+            const float c1 = 1.4f, c3 = c1 + 1.f; // ease out back
             k = 1.f + c3 * std::pow(k - 1.f, 3.f) + c1 * std::pow(k - 1.f, 2.f);
             const float fade = t < 0.75f ? 1.f : std::max(0.f, 1.f - (t - 0.75f) / 0.2f);
-            const float top = y - 20.f, h = 13.f, w = 11.f;
-            const float cy0 = top + (body.y - h + 4.f - top) * k; // ends tucked into the top edge
-            r.pushClipRect({cap.x, cap.y, 44.f, body.y + 1.f - cap.y});
-            const nxui::Color cc = c.withAlpha(c.a * fade);
-            const float x0 = cx - w * 0.5f;
-            r.drawRect({x0 + 2.f, cy0, w - 2.f, h}, cc);
-            r.drawRect({x0, cy0 + 2.f, 2.f, h - 2.f}, cc);
-            r.drawTriangle({x0, cy0 + 2.f}, {x0 + 2.f, cy0}, {x0 + 2.f, cy0 + 2.f}, cc);
-            r.drawRect({x0 + 2.f, cy0 + 2.5f, w - 4.f, 4.f}, kInstallInk.withAlpha(a * fade));
+            const float cw = 9.f, ch = 12.f;
+            const float startY = y - 20.f, endY = body.y - ch + 5.f; // its bottom ends inside the slot
+            const float cy0 = startY + (endY - startY) * k;
+            const float cx0 = cx - cw * 0.5f;
+            r.pushClipRect({cap.x, cap.y, std::max(44.f, w), body.y - cap.y});
+            const float fa = a * fade;
+            r.drawRoundedRect({cx0, cy0, cw, ch}, {0.20f, 0.21f, 0.23f, fa}, 1.5f);              // shell
+            r.drawRect({cx0 + 1.f, cy0 + 1.f, cw - 2.f, 3.f}, {0.90f, 0.10f, 0.12f, fa});       // red label
+            r.drawRect({cx0 + 1.f, cy0 + 4.f, cw - 2.f, 5.f}, {1.f, 1.f, 1.f, fa});              // white label
+            r.drawTriangle({cx - 1.6f, cy0 + ch - 2.2f}, {cx + 1.6f, cy0 + ch - 2.2f}, {cx, cy0 + ch - 0.6f},
+                           {0.f, 0.f, 0.f, 0.7f * fa});                                         // arrow
             r.popClipRect();
-            // A short glow on the slot as the card goes in.
-            const float glow = t > 0.45f && t < 0.75f ? std::sin((t - 0.45f) / 0.3f * 3.14159f) : 0.f;
+            // A short glow along the slot as it goes in.
+            const float glow = t > 0.42f && t < 0.75f ? std::sin((t - 0.42f) / 0.33f * 3.14159f) : 0.f;
             if (glow > 0.f)
-                r.drawRoundedRect({body.x + 3.f, body.y - 2.f, body.width - 6.f, 2.f}, kInstallInk.withAlpha(a * glow), 1.f);
+                r.drawRoundedRect({body.x + 3.f, body.y - 1.5f, body.width - 6.f, 1.5f}, kInstallInk.withAlpha(a * glow), 0.75f);
             if (w > 0.f && m_islandW[kInstall] > kBadge + 20.f) {
                 const std::string text = st.installLabel + " " + std::to_string(static_cast<int>(p * 100.f)) + "%";
                 const float ts = 0.8f;

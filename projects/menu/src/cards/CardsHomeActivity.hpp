@@ -170,6 +170,7 @@ private:
         const char* icon = nullptr;
     };
     bool m_installDlgOpen = false;
+    float m_pageChangedAt = -100.f;
     std::uint64_t m_installDlgId = 0;
     std::string m_installDlgTitle;
     std::vector<InstallChoice> m_installDlgChoices;
@@ -566,7 +567,9 @@ private:
         int group = 0;          // 0 main, 1 organise, 2 pictures, 3 more, 9 delete (OmniLaunch-Mod)
     };
     int m_optGroup = 0;
-    bool m_cardOptFromQuick = false; // all options opened from the short menu         // group given to the options being added
+    bool m_cardOptFromQuick = false; // all options opened from the short menu
+    bool m_cardOptSwitching = false; // short <-> all options: same window
+    float m_cardOptListIn = 1.f;     // the list's soft entrance         // group given to the options being added
     float m_cardOptScroll = 0.f; // full menu: list scroll (px)
     void addReceiveOptions(std::vector<CardOptionItem>& items);
     bool m_cardOptOpen = false;

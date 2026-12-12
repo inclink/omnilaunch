@@ -257,6 +257,8 @@ void CardsHomeActivity::pollCartInstall() {
     const bool watching = cartInstallActive() || m_cartInstall.polledAt < 0.f;
     if (!watching || m_time - m_cartInstall.polledAt < 0.5f) {
         m_status.installProgress = cartInstallActive() ? cartInstallFraction() : -1.f;
+        m_status.installExpanded = m_cartInstall.pending || m_time - m_cartInstall.pendingSince < 4.f ||
+                                   m_time - m_pageChangedAt < 4.f;
         return;
     }
     const bool first = m_cartInstall.polledAt < 0.f;
@@ -339,6 +341,9 @@ void CardsHomeActivity::pollCartInstall() {
     }
     m_status.installProgress = cartInstallActive() ? cartInstallFraction() : -1.f;
     m_status.installLabel = nxui::I18n::instance().tr("cards.installing", "Installing");
+    // Wide with its percentage just after it starts and after a page change.
+    m_status.installExpanded = m_cartInstall.pending || m_time - m_cartInstall.pendingSince < 4.f ||
+                               m_time - m_pageChangedAt < 4.f;
 }
 
 } // namespace cards

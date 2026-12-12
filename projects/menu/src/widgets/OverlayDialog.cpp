@@ -234,11 +234,18 @@ void OverlayDialog::buildWidgetTree() {
     }
 
     float btnW    = m_stackButtons ? contentW : ((contentW - kButtonGap * (btnCount - 1)) / (float)btnCount);
+    // A single button (an "OK") is a short centred capsule, not the whole
+    // width of the window (OmniLaunch-Mod).
+    const bool singleShort = !m_stackButtons && btnCount == 1;
+    if (singleShort)
+        btnW = std::min(btnW, 240.f);
 
     m_buttonRow = std::make_shared<nxui::Box>(m_stackButtons ? nxui::Axis::COLUMN : nxui::Axis::ROW);
     m_buttonRow->setRect({0, 0, contentW, buttonStackH});
     m_buttonRow->setGap(kButtonGap);
     m_buttonRow->setAlignItems(nxui::AlignItems::STRETCH);
+    if (singleShort)
+        m_buttonRow->setJustifyContent(nxui::JustifyContent::CENTER);
     m_buttonRow->setWireframeEnabled(false);
 
     for (int i = 0; i < btnCount; ++i) {

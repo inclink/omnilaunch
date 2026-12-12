@@ -2602,7 +2602,7 @@ void CardsHomeActivity::launchRom(const CardEntry& card) {
     const retro::System* sys = retro::byPage(card.romPage);
     if (!sys)
         return;
-    const std::string core = retro::coreFor(*sys);
+    const std::string core = retro::coreFor(*sys, card.romPath);
     auto& t = nxui::I18n::instance();
     if (core.empty()) {
         if (!m_userSelect)
@@ -3147,8 +3147,12 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             goToLastGame();
             break;
         }
-        if (m_core.launcher().suspendedTitleId() != 0)
+        if (m_core.launcher().suspendedTitleId() != 0) {
             resumeSuspended();
+        } else {
+            m_homeEmphasisAt = m_time; // already on it: show it
+            m_audio.playSfx(Sfx::Navigate);
+        }
         break;
     default:
         break;
@@ -3286,6 +3290,14 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
         const float pulse = 0.75f + 0.25f * std::sin(m_time * 4.f);
         const float a = std::clamp((chosen - 0.5f) * 2.f, 0.f, 1.f);
         ren.drawRoundedRectOutline(card.expanded(4.f), {1.f, 1.f, 1.f, pulse * a}, layout::kCardRadius + 4.f, 3.f);
+        // HOME pressed while already here (OmniLaunch-Mod): a ring that
+        // spreads out from the card says "this is it".
+        const float since = m_time - m_homeEmphasisAt;
+        if (since >= 0.f && since < 0.6f) {
+            const float k = since / 0.6f;
+            ren.drawRoundedRectOutline(card.expanded(4.f + 18.f * k), {1.f, 1.f, 1.f, (1.f - k) * 0.9f * a},
+                                       layout::kCardRadius + 4.f + 18.f * k, 3.f);
+        }
     }
 }
 
@@ -3526,8 +3538,9 @@ bool CardsHomeActivity::atLastGame() const {
         return !m_topZone && !m_panelZone && m_selected >= 0 && m_selected < m_catalog.count() &&
                m_catalog.at(m_selected).app.titleId == rid;
 #endif
-    return !m_libraryOpen && m_page == AppConfig::CardsPrefs::kGames && m_selected == 0 && !m_topZone &&
-           !m_panelZone;
+    // Nothing open: "there" is the first card of the page you are on (the
+    // last one used there).
+    return !m_libraryOpen && m_selected == 0 && !m_topZone && !m_panelZone;
 }
 
 void CardsHomeActivity::goToLastGame() {
@@ -3576,10 +3589,10 @@ void CardsHomeActivity::goToLastGame() {
         return;
     }
 #endif
+    // Nothing open: the first card of this page (OmniLaunch-Mod: the page
+    // stays; before, HOME always went back to the Games page).
     if (m_libraryOpen)
         closeLibrary();
-    if (m_page != AppConfig::CardsPrefs::kGames && !m_core.config().cards.pageHidden(AppConfig::CardsPrefs::kGames))
-        goToPage(AppConfig::CardsPrefs::kGames, -1);
     m_topZone = false;
     m_panelZone = false;
     if (m_catalog.count() > 0 && m_selected != 0) {
@@ -4041,7 +4054,10 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     // after it (no second fade-in = no "refresh" flash). (OmniLaunch-Mod)
     if (bg && leaveSplashActive())
         m_splashBgId = m_bgId;
-    const float bgIn = wall ? 1.f : bg ? (m_bgId == m_splashBgId ? 1.f : std::min(1.f, std::min(m_art.backgroundAge(m_bgId, m_time), m_time - m_bgChangedAt) / 0.6f)) : 0.f;
+    // Soft in and out between the default background and a game's art
+    // (OmniLaunch-Mod): longer, eased at both ends.
+    auto smooth = [](float t) { t = std::clamp(t, 0.f, 1.f); return t * t * (3.f - 2.f * t); };
+    const float bgIn = wall ? 1.f : bg ? (m_bgId == m_splashBgId ? 1.f : smooth(std::min(m_art.backgroundAge(m_bgId, m_time), m_time - m_bgChangedAt) / 0.9f)) : 0.f;
     const nxui::Texture* prev = !wall && !plain && m_bgPrevId ? m_art.background(m_bgPrevId) : nullptr;
     // A title with no background art (OmniLaunch-Mod): the previous art fades
     // out to the default background.
@@ -4055,7 +4071,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
         const float since = m_time - m_bgChangedAt;
         const bool nothingComing = noArt || !m_bgId || sysPlain;
         const float t0 = nothingComing ? 0.f : 1.0f;
-        prevAlpha *= 1.f - std::clamp((since - t0) / 0.5f, 0.f, 1.f);
+        prevAlpha *= 1.f - smooth((since - t0) / 0.9f);
     }
     m_lastBgAlpha = bg && !wall ? bgIn : 0.f;
     m_lastPrevAlpha = prev ? prevAlpha * (1.f - m_lastBgAlpha) : 0.f;

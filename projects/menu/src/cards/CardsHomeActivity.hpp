@@ -171,6 +171,7 @@ private:
     };
     bool m_installDlgOpen = false;
     float m_pageChangedAt = -100.f;
+    float m_homeEmphasisAt = -100.f;
     std::uint64_t m_installDlgId = 0;
     std::string m_installDlgTitle;
     std::vector<InstallChoice> m_installDlgChoices;

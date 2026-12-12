@@ -118,6 +118,19 @@ std::string coreFor(const System& sys) {
     return {};
 }
 
+std::string coreFor(const System& sys, const std::string& romPath) {
+    // Arcade sets only open with the emulator they were made for
+    // (OmniLaunch-Mod): a MAME folder gets MAME 2003-Plus, the rest FBNeo.
+    const std::string low = lower(romPath);
+    if (sys.page == 10 && low.find("/roms/mame/") != std::string::npos) {
+        for (const char* c : {"mame2003_plus", "mame2003", "mame2010", "mame2000"}) {
+            const std::string p = std::string("sdmc:/retroarch/cores/") + c + "_libretro_libnx.nro";
+            if (isFile(p)) return p;
+        }
+    }
+    return coreFor(sys);
+}
+
 int portPage(const std::string& nroPath) {
     const std::string name = lower(std::filesystem::path(nroPath).stem().string());
     for (const auto& s : systems())

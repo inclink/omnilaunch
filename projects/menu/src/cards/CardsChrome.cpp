@@ -442,8 +442,8 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
     // Wide (percentage and bar) only for a while after a page change; the
     // rest of the time a small badge with the console filling up.
     const float installFull = st.installProgress < 0.f ? 0.f
-        : st.installExpanded ? std::clamp(m_pill.measure(st.installLabel + " 100%").x * 0.8f + 72.f, 170.f, 300.f)
-                             : kBadge;
+        : st.installExpanded ? std::clamp(m_pill.measure(st.installLabel + " 100%").x * 0.8f + 84.f, 180.f, 310.f)
+                             : 56.f; // compact: room for the console
     // USB: just wide enough for its trident and "PC" (OmniLaunch-Mod).
     const float usbFull = 40.f + m_pill.measure("PC").x + 18.f;
     const float kFull[4] = {150.f, 280.f, usbFull, installFull};
@@ -579,8 +579,10 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
             // all the same height; the card (red label at the top, a small
             // arrow at the bottom) drops in bottom first through the top slot.
             const float p = std::clamp(st.installProgress, 0.f, 1.f);
-            const float H = 14.f, jw = 6.f, bw = 22.f;
-            const float x0 = cx - (bw + jw * 2.f) * 0.5f, y0 = y - 1.f;
+            // A little bigger than the other badges (OmniLaunch-Mod).
+            const float H = 17.f, jw = 7.f, bw = 27.f;
+            const float icx = cap.x + std::min(w, 56.f) * 0.5f;
+            const float x0 = icx - (bw + jw * 2.f) * 0.5f, y0 = y - 1.f;
             const nxui::Rect body{x0 + jw, y0, bw, H};
             r.drawRoundedRect({x0, y0, jw + 3.f, H}, {0.f, 0.74f, 0.89f, a}, 3.5f);
             r.drawRoundedRect({body.right() - 3.f, y0, jw + 3.f, H}, {1.f, 0.36f, 0.33f, a}, 3.5f);
@@ -598,29 +600,29 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
             const float c1 = 1.4f, c3 = c1 + 1.f; // ease out back
             k = 1.f + c3 * std::pow(k - 1.f, 3.f) + c1 * std::pow(k - 1.f, 2.f);
             const float fade = t < 0.75f ? 1.f : std::max(0.f, 1.f - (t - 0.75f) / 0.2f);
-            const float cw = 9.f, ch = 12.f;
-            const float startY = y - 20.f, endY = body.y - ch + 5.f; // its bottom ends inside the slot
+            const float cw = 11.f, ch = 14.f;
+            const float startY = y - 22.f, endY = body.y - ch + 5.f; // its bottom ends inside the slot
             const float cy0 = startY + (endY - startY) * k;
-            const float cx0 = cx - cw * 0.5f;
+            const float cx0 = icx - cw * 0.5f;
             r.pushClipRect({cap.x, cap.y, std::max(44.f, w), body.y - cap.y});
             const float fa = a * fade;
             r.drawRoundedRect({cx0, cy0, cw, ch}, {0.20f, 0.21f, 0.23f, fa}, 1.5f);              // shell
             r.drawRect({cx0 + 1.f, cy0 + 1.f, cw - 2.f, 3.f}, {0.90f, 0.10f, 0.12f, fa});       // red label
             r.drawRect({cx0 + 1.f, cy0 + 4.f, cw - 2.f, 5.f}, {1.f, 1.f, 1.f, fa});              // white label
-            r.drawTriangle({cx - 1.6f, cy0 + ch - 2.2f}, {cx + 1.6f, cy0 + ch - 2.2f}, {cx, cy0 + ch - 0.6f},
+            r.drawTriangle({icx - 1.6f, cy0 + ch - 2.2f}, {icx + 1.6f, cy0 + ch - 2.2f}, {icx, cy0 + ch - 0.6f},
                            {0.f, 0.f, 0.f, 0.7f * fa});                                         // arrow
             r.popClipRect();
             // A short glow along the slot as it goes in.
             const float glow = t > 0.42f && t < 0.75f ? std::sin((t - 0.42f) / 0.33f * 3.14159f) : 0.f;
             if (glow > 0.f)
                 r.drawRoundedRect({body.x + 3.f, body.y - 1.5f, body.width - 6.f, 1.5f}, kInstallInk.withAlpha(a * glow), 0.75f);
-            if (w > 0.f && m_islandW[kInstall] > kBadge + 20.f) {
+            if (w > 0.f && m_islandW[kInstall] > 56.f + 20.f) {
                 const std::string text = st.installLabel + " " + std::to_string(static_cast<int>(p * 100.f)) + "%";
                 const float ts = 0.8f;
                 const nxui::Vec2 tsz = m_pill.measure(text);
-                r.drawText(text, {cap.x + 46.f, y - 4.f - tsz.y * ts * 0.5f}, &m_pill, kWhite.withAlpha(a), ts);
+                r.drawText(text, {cap.x + 58.f, y - 4.f - tsz.y * ts * 0.5f}, &m_pill, kWhite.withAlpha(a), ts);
                 const float iw = m_islandW[kInstall];
-                const nxui::Rect bar{cap.x + 46.f, y + 9.f, iw - 64.f, 3.f};
+                const nxui::Rect bar{cap.x + 58.f, y + 9.f, iw - 76.f, 3.f};
                 r.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.25f * a}, 1.5f);
                 r.drawRoundedRect({bar.x, bar.y, std::max(3.f, bar.width * p), 3.f}, kInstallInk.withAlpha(a), 1.5f);
             }

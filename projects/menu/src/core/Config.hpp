@@ -488,6 +488,17 @@ struct AppConfig {
         return 0;
     }
     void noteOpened(std::uint64_t titleId, std::uint64_t when) {
+        // OmniLaunch-Mod: on every page the one just used goes first, even
+        // where cards were moved by hand (the others shift along). Switch
+        // games keep the library's own "my order".
+        auto lead = [titleId](std::vector<std::uint64_t>& order) {
+            if (order.empty()) return;
+            order.erase(std::remove(order.begin(), order.end(), titleId), order.end());
+            order.insert(order.begin(), titleId);
+        };
+        if ((titleId >> 56) != 0x01)
+            lead(cards.gamesOrder);
+        lead(cards.mediaOrder);
         for (auto& e : lastOpened) {
             if (e.first == titleId) { e.second = when; return; }
         }

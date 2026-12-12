@@ -35,6 +35,8 @@ struct Rom {
 std::vector<Rom> scan(const System& sys);
 /// The first core of the system that is on the SD card, or "".
 std::string coreFor(const System& sys);
+/// The core for one ROM: its folder can ask for one (roms/mame -> MAME 2003-Plus).
+std::string coreFor(const System& sys, const std::string& romPath);
 /// Card id of a ROM (top byte 0xFD, never a real title id).
 std::uint64_t romId(const std::string& path);
 inline bool isRomId(std::uint64_t id) { return (id & 0xFF00000000000000ULL) == 0xFD00000000000000ULL; }

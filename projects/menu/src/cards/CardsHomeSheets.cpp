@@ -1642,22 +1642,20 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
     // of actions, grouped, Delete last (OmniLaunch-Mod).
     // Left column: the cover, then the facts under it, one per line.
     constexpr float kLeftW = 270.f;
-    const nxui::Rect art{card.x + 40.f + (kLeftW - 180.f) * 0.5f, card.y + 40.f, 180.f, 252.f};
+    // Games show their box art; apps, homebrew, system tiles and everything
+    // off the Games page show their square tile, as in the row (OmniLaunch-Mod).
+    const bool squareTile = m_cardOptSystem || m_page != AppConfig::CardsPrefs::kGames || !m_art.cover(id);
+    const nxui::Rect art = squareTile
+        ? nxui::Rect{card.x + 40.f + (kLeftW - 200.f) * 0.5f, card.y + 40.f, 200.f, 200.f}
+        : nxui::Rect{card.x + 40.f + (kLeftW - 180.f) * 0.5f, card.y + 40.f, 180.f, 252.f};
     ren.drawRoundedRect({art.x - 3.f, art.y + 8.f, art.width + 6.f, art.height + 6.f},
                         {0.f, 0.f, 0.f, 0.32f * a}, 27.f);
-    const nxui::Texture* cover = (m_cardOptSystem) ? nullptr : m_art.cover(id);
-    if (cover) {
-        CardsChrome::drawCover(ren, cover, art, 24.f, CardsChrome::kWhite.withAlpha(a));
+    if (!squareTile) {
+        CardsChrome::drawCover(ren, m_art.cover(id), art, 24.f, CardsChrome::kWhite.withAlpha(a));
+    } else if (m_cardOptIndex >= 0 && m_cardOptIndex < m_catalog.count()) {
+        drawCard(ren, m_cardOptIndex, art, 0.f); // the very tile of the row
     } else {
         ren.drawRoundedRect(art, {0.28f, 0.31f, 0.40f, 0.88f * a}, 24.f);
-        if (m_cardOptIndex >= 0 && m_cardOptIndex < m_catalog.count()) {
-            const auto& c = m_catalog.at(m_cardOptIndex);
-            if (c.icon && c.icon->valid()) {
-                const float side = 170.f;
-                const nxui::Rect ic{art.x + (art.width - side) * 0.5f, art.y + (art.height - side) * 0.42f, side, side};
-                ren.drawTextureRounded(c.icon.get(), ic, 24.f, CardsChrome::kWhite.withAlpha(a));
-            }
-        }
     }
 
     auto& tf = m_chrome.titleFont();
@@ -1777,9 +1775,14 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
     // Every button the same width: as wide as the longest label needs, no
     // wider (OmniLaunch-Mod).
     float longest = 0.f;
-    for (const auto& item : m_cardOptItems)
-        longest = std::max(longest, lf.measure(item.label).x);
-    const float btnW = std::clamp(longest + (rowH - 14.f) + 22.f + 30.f, 240.f, colW);
+    for (const auto& item : m_cardOptItems) {
+        const auto colon = item.label.find(": ");
+        const float w = colon == std::string::npos
+            ? lf.measure(item.label).x
+            : lf.measure(item.label.substr(0, colon)).x + 14.f + sf.measure(item.label.substr(colon + 2)).x;
+        longest = std::max(longest, w);
+    }
+    const float btnW = std::clamp(longest + (rowH - 14.f) + 22.f + 30.f, 240.f, std::min(colW, 380.f));
     m_cardOptQuickRects.assign(m_cardOptItems.size(), nxui::Rect());
     m_cardOptListIn = std::min(1.f, m_cardOptListIn + 1.f / 12.f);
     const float listK = 1.f - (1.f - m_cardOptListIn) * (1.f - m_cardOptListIn);
@@ -1818,8 +1821,20 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
             m_chrome.icon(ren, item.icon, r.x + 8.f + d * 0.5f, cy, d * 0.55f, CardsChrome::kWhite.withAlpha(a));
         const nxui::Color ink = item.primary ? nxui::Color(0.f, 0.f, 0.f, a)
                               : item.danger ? nxui::Color(1.f, 0.62f, 0.58f, a) : CardsChrome::kWhite.withAlpha(a);
-        const float room = btnW - d - 40.f;
-        const float full = lf.measure(item.label).x;
+        // "Name: value" settings show the value on the right, dimmer.
+        std::string label = item.label, value;
+        if (const auto colon = label.find(": "); colon != std::string::npos) {
+            value = label.substr(colon + 2);
+            label = label.substr(0, colon);
+        }
+        float room = btnW - d - 40.f;
+        if (!value.empty()) {
+            const float vw = std::min(sf.measure(value).x, room * 0.4f);
+            m_chrome.textMarquee(ren, sf, value, r.right() - 20.f - vw, cy, vw,
+                                 (item.primary ? nxui::Color(0.f, 0.f, 0.f, 0.6f * a) : CardsChrome::kWhite.withAlpha(0.6f * a)));
+            room -= vw + 14.f;
+        }
+        const float full = lf.measure(label).x;
         if (chosen && full > room) {
             // Too long: the chosen one glides so it can be read whole.
             const float over = full - room + 12.f;

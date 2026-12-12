@@ -238,6 +238,17 @@ const char* copyContent(NcmContentStorage& src, NcmContentStorage& dst, const Nc
         }
         const std::size_t n = static_cast<std::size_t>(std::min<s64>(static_cast<s64>(g_chunk), size - off));
         rc = ncmContentStorageReadContentIdFile(&src, buf, n, &info.content_id, off);
+        // After the console sleeps the game card comes back with a new
+        // handle: reopen it and go on from the same place (OmniLaunch-Mod).
+        // Up to half a minute; a card taken out ends the install.
+        for (int retry = 0; R_FAILED(rc) && retry < 30 && !exists(kCancel); ++retry) {
+            if (retry == 0)
+                dlog("read rc=0x%X at %lld: waiting for the game card", rc, static_cast<long long>(off));
+            svcSleepThread(1'000'000'000ULL);
+            ncmContentStorageClose(&src);
+            if (R_SUCCEEDED(ncmOpenContentStorage(&src, NcmStorageId_GameCard)))
+                rc = ncmContentStorageReadContentIdFile(&src, buf, n, &info.content_id, off);
+        }
         if (R_FAILED(rc)) {
             g_lastRc = rc;
             dlog("read rc=0x%X at %lld", rc, static_cast<long long>(off));

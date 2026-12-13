@@ -2581,19 +2581,20 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         CardsSheet::Section s{i18n.tr("cards.set_tabs", "Tabs"), {}, "grid", nxui::Color(0.5f, 0.5f, 0.5f)};
         {
             Row games;
-            games.label = retro::pageName(AppConfig::CardsPrefs::kGames);
+            games.label = "1   " + retro::pageName(AppConfig::CardsPrefs::kGames);
             games.detail = i18n.tr("cards.set_tabs_games", "Always first");
             games.enabled = false;
             s.rows.push_back(std::move(games));
         }
+        int pos = 1;
         for (int page : m_core.config().cards.pageOrder) {
             if (page == AppConfig::CardsPrefs::kGames)
                 continue;
+            ++pos;
             Row r;
-            r.label = retro::pageName(page);
+            r.label = std::to_string(pos) + "   " + retro::pageName(page);
             if (retro::isRetroPage(page) && !retro::available(page))
                 r.label += "  " + i18n.tr("cards.page_empty", "(no games yet)");
-            r.detail = i18n.tr("cards.set_tabs_row", "\u2039 \u203A move  \u00B7  A show / hide");
             r.toggle = [this, page]() { return !m_core.config().cards.pageHidden(page); };
             r.onA = [this, page, reopen]() {
                 if (!pages::togglePage(m_core.config().cards, page)) {
@@ -2605,16 +2606,20 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
                     goToPage(pages::first(m_core.config().cards), 0);
                 reopen();
             };
-            r.onChange = [this, page](int d) {
-                if (pages::movePage(m_core.config().cards, page, d)) {
-                    saveConfig("cards page order");
-                    const int sec = m_sheet.section(), row = m_sheet.row() + (d > 0 ? 1 : -1);
-                    m_sheet.open(m_sheet.title(), settingsSections(), sec, row);
-                    m_sheet.onReorderSection([this](int dd) { reorderSettingsSection(dd); });
-                }
+            // Y picks it up, Up / Down carry it (OmniLaunch-Mod).
+            r.onMove = [this, page](int d) {
+                if (!pages::movePage(m_core.config().cards, page, d))
+                    return false;
+                saveConfig("cards page order");
+                const int sec = m_sheet.section(), row = m_sheet.row() + (d > 0 ? 1 : -1);
+                m_sheet.open(m_sheet.title(), settingsSections(), sec, row);
+                m_sheet.onReorderSection([this](int dd) { reorderSettingsSection(dd); });
+                return true;
             };
             s.rows.push_back(std::move(r));
         }
+        if (!s.rows.empty()) // how to use it, once, under the list
+            s.rows.back().detail = i18n.tr("cards.set_tabs_how", "A: show or hide  \u00B7  Y: pick up, then \u2191 \u2193 to move");
         all["tabs"] = std::move(s);
     }
     { // Home: sort, ask user, HOME behaviour.
@@ -3599,9 +3604,7 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         };
         section("music", i18n.tr("cards.set_music_section", "Music"), "music");
         section("display", i18n.tr("cards.set_display", "Screen"), "moon");
-        section("games", i18n.tr("cards.set_games_section", "Games"), "pad");
         // Music: what plays, how, and the wave.
-        move("sound", i18n.tr("cards.set_music", "Music"), "music");
         move("sound", i18n.tr("cards.set_shuffle", "Shuffle"), "music");
         move("sound", i18n.tr("cards.set_repeat", "Repeat song"), "music");
         move("home", i18n.tr("cards.set_music_screen", "Music screen"), "music");
@@ -3615,13 +3618,9 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         move("console", i18n.tr("settings.omnilaunch.docked_1080p", "1080p on the TV"), "display");
         move("console", i18n.tr("cards.set_auto_brightness", "Automatic brightness"), "display");
         move("look", i18n.tr("cards.set_lock_dim", "Darken the lock screen"), "display");
-        // Games: installing, playing, the library.
-        move("home", i18n.tr("cards.set_install_target", "Install game cards on"), "games");
-        move("home", i18n.tr("cards.ask_user", "Ask who's playing"), "games");
-        move("home", i18n.tr("cards.set_hb_close", "Close homebrew when going back to HOME"), "games");
-        move("home", i18n.tr("cards.sort_library", "Game library order"), "games");
-        move("look", i18n.tr("cards.set_run_color", "Game in progress glow"), "games");
-        move("home", i18n.tr("cards.set_scan", "Look for new software"), "games");
+        // Home: the HOME screen and the games on it (who plays, the
+        // library, game cards, homebrew), all in one place.
+        move("look", i18n.tr("cards.set_run_color", "Game in progress glow"), "home");
         // Controllers live with Bluetooth; the console's shortcuts to Internet
         // and Controllers repeated whole sections.
         move("console", i18n.tr("settings.controllers.test", "Test Input Devices"), "bluetooth");
@@ -3632,13 +3631,13 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         all["bluetooth"].icon = "bluetooth";
         all["console"].icon = "gear";
         all["look"].icon = "sun";
-        all["sound"].title = i18n.tr("cards.set_sound_section", "Sounds and vibration");
+        all["sound"].title = i18n.tr("cards.set_sound_section", "Sounds and vibration"); // menu music, sounds, rumble
         all["sound"].icon = "speaker";
         for (auto it = all.begin(); it != all.end();)
             it = it->second.rows.empty() ? all.erase(it) : std::next(it);
     }
     // One fixed, tidy order (OmniLaunch-Mod), as a phone's settings.
-    static const char* kKeys[] = {"tabs", "home", "look", "display", "music", "sound", "games", "images", "internet",
+    static const char* kKeys[] = {"tabs", "home", "look", "display", "music", "sound", "images", "internet",
                                   "bluetooth", "console", "updates", "about"};
     auto& order = m_core.config().cards.settingsOrder;
     std::vector<std::string> fixed;

@@ -286,6 +286,39 @@ void CardsChrome::drawDefaultBackground(nxui::Renderer& r, float time, bool moti
 
 // Music wave along the bottom of the HOME (OmniLaunch-Mod): one rounded bar
 // per band, rising with the music, fading upward, with a soft base glow.
+void CardsChrome::drawConsoleIcon(nxui::Renderer& r, float cx, float cy, float h, float fill, float a) {
+    const float k = h / 17.f;
+    const float jw = 7.f * k, bw = 27.f * k, rr = 3.5f * k;
+    const float x0 = cx - (bw + jw * 2.f) * 0.5f, y0 = cy - h * 0.5f;
+    const nxui::Rect body{x0 + jw, y0, bw, h};
+    r.drawRoundedRect({x0, y0, jw + 3.f * k, h}, {0.f, 0.74f, 0.89f, a}, rr);
+    r.drawRoundedRect({body.right() - 3.f * k, y0, jw + 3.f * k, h}, {1.f, 0.36f, 0.33f, a}, rr);
+    r.drawCircle({x0 + 3.2f * k, y0 + 4.5f * k}, 1.5f * k, {0.f, 0.f, 0.f, 0.6f * a}, 10);
+    r.drawCircle({body.right() + 2.8f * k, y0 + h - 4.5f * k}, 1.5f * k, {0.f, 0.f, 0.f, 0.6f * a}, 10);
+    r.drawRect(body, {0.27f, 0.28f, 0.31f, a});
+    r.drawRect({body.x + k, body.y + k, body.width - 2.f * k, body.height - 2.f * k}, {0.02f, 0.02f, 0.03f, a});
+    const nxui::Rect screen{body.x + 3.f * k, body.y + 2.5f * k, body.width - 6.f * k, body.height - 5.f * k};
+    r.drawRect(screen, {0.13f, 0.14f, 0.16f, a});
+    if (fill > 0.f)
+        r.drawRect({screen.x, screen.y, screen.width * std::min(1.f, fill), screen.height}, kInstallInk.withAlpha(0.9f * a));
+}
+
+void CardsChrome::drawMicroSdIcon(nxui::Renderer& r, float cx, float cy, float h, float a) {
+    // A micro SD card: the step on the right side, gold contacts at the top.
+    const float w = h * 0.74f;
+    const float x = cx - w * 0.5f, y = cy - h * 0.5f;
+    const nxui::Color body{0.92f, 0.93f, 0.95f, a};
+    const float rr = h * 0.08f;
+    r.drawRoundedRect({x, y, w * 0.80f, h * 0.48f}, body, rr);              // top, narrower
+    r.drawRoundedRect({x, y + h * 0.40f, w, h * 0.60f}, body, rr);          // bottom, full width
+    r.drawTriangle({x + w * 0.80f - 1.f, y + h * 0.30f}, {x + w * 0.80f - 1.f, y + h * 0.41f},
+                   {x + w, y + h * 0.41f}, body);                           // the slant of the step
+    for (int i = 0; i < 4; ++i)                                             // contacts
+        r.drawRoundedRect({x + w * (0.10f + 0.17f * i), y + h * 0.06f, w * 0.11f, h * 0.22f},
+                          {0.85f, 0.67f, 0.25f, a}, 1.f);
+    r.drawRoundedRect({x + w * 0.18f, y + h * 0.62f, w * 0.64f, h * 0.22f}, {0.f, 0.f, 0.f, 0.18f * a}, 2.f); // label
+}
+
 void CardsChrome::drawWave(nxui::Renderer& r, const float* bands, const float* peaks, int count, float maxH,
                            const nxui::Color& color, int style, float vis, bool glow) {
     if (count <= 0 || vis <= 0.003f)
@@ -416,10 +449,15 @@ void CardsChrome::drawBackground(nxui::Renderer& r, const nxui::Texture* current
     // OmniLaunch-Mod: "Darken background" (0..90 %) is a real dimming now, so
     // the icons stand out from bright art.
     const float haze = std::clamp(hazePercent, 0, 90) * 0.01f;
-    if (haze > 0.001f && (current || previous))
-        r.drawRect(screen, {0.01f, 0.015f, 0.03f, haze});
+    // The dimming follows the art in and out (it switched on and off at
+    // once = a jump at the start and the end of a fade). OmniLaunch-Mod.
+    const float artK = std::max(current ? currentAlpha : 0.f, (previous && currentAlpha < 1.f) ? previousAlpha : 0.f);
+    if (haze > 0.001f && artK > 0.f)
+        r.drawRect(screen, {0.01f, 0.015f, 0.03f, haze * std::min(1.f, artK)});
     r.drawGradientRect({0.f, 0.f, 1280.f, 120.f}, {0.02f, 0.03f, 0.06f, 0.55f}, {0.02f, 0.03f, 0.06f, 0.f});
-    r.drawGradientRect({0.f, 280.f, 1280.f, 440.f}, {0.02f, 0.03f, 0.06f, 0.f}, {0.02f, 0.03f, 0.06f, 0.82f});
+    // The lower shade keeps the title, the info and Play readable; lighter
+    // and lower than before.
+    r.drawGradientRect({0.f, 340.f, 1280.f, 380.f}, {0.02f, 0.03f, 0.06f, 0.f}, {0.02f, 0.03f, 0.06f, 0.66f});
 }
 
 // Status capsules left of the clock (OmniLaunch-Mod), "Dynamic Island"
@@ -581,9 +619,10 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
             // arrow at the bottom) drops in bottom first through the top slot.
             const float p = std::clamp(st.installProgress, 0.f, 1.f);
             // A little bigger than the other badges (OmniLaunch-Mod).
-            const float H = 17.f, jw = 7.f, bw = 27.f;
+            // Centred in the badge (it sat low), a size up (OmniLaunch-Mod).
+            const float H = 19.f, jw = 7.8f, bw = 30.f;
             const float icx = cap.x + std::min(w, 56.f) * 0.5f;
-            const float x0 = icx - (bw + jw * 2.f) * 0.5f, y0 = y - 1.f;
+            const float x0 = icx - (bw + jw * 2.f) * 0.5f, y0 = y - H * 0.5f + 3.f;
             const nxui::Rect body{x0 + jw, y0, bw, H};
             r.drawRoundedRect({x0, y0, jw + 3.f, H}, {0.f, 0.74f, 0.89f, a}, 3.5f);
             r.drawRoundedRect({body.right() - 3.f, y0, jw + 3.f, H}, {1.f, 0.36f, 0.33f, a}, 3.5f);
@@ -602,7 +641,7 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
             k = 1.f + c3 * std::pow(k - 1.f, 3.f) + c1 * std::pow(k - 1.f, 2.f);
             const float fade = t < 0.75f ? 1.f : std::max(0.f, 1.f - (t - 0.75f) / 0.2f);
             const float cw = 11.f, ch = 14.f;
-            const float startY = y - 22.f, endY = body.y - ch + 5.f; // its bottom ends inside the slot
+            const float startY = y - 26.f, endY = body.y - ch + 5.f; // its bottom ends inside the slot
             const float cy0 = startY + (endY - startY) * k;
             const float cx0 = icx - cw * 0.5f;
             r.pushClipRect({cap.x, cap.y, std::max(44.f, w), body.y - cap.y});

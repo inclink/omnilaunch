@@ -99,6 +99,8 @@ private:
     bool m_listOpen = false; // the songs panel over the player
     float m_listK = 0.f;     // its rise, 0..1
     bool m_closing = false;
+    float m_touchY0 = 0.f, m_touchScroll0 = 0.f;
+    bool m_touchDragged = false, m_scrollHeld = false;
     int m_col = 2;    // default Play/Pause
     int m_row = 0;    // list row
     float m_listScroll = 0.f; // pixels, eased toward the chosen row

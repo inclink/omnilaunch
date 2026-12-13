@@ -28,6 +28,9 @@ public:
         bool enabled = true;
         std::function<bool()> toggle;         // set: drawn as an on/off switch (HomeNX), not a value
         std::function<float()> slider;        // set (0..1): drawn as a slider, Left/Right move it
+        // Set: Y picks the row up, Up / Down carry it (dir -1 / +1, returns
+        // false at an end), A / B / Y put it down (OmniLaunch-Mod).
+        std::function<bool(int)> onMove;
     };
     struct Section {
         std::string title;
@@ -94,6 +97,19 @@ private:
     bool m_closing = false;
     void beginClose();
     void changeRow(const Row& row, int dir);
+    // Touch, as on a phone (OmniLaunch-Mod): a tap acts at once, a drag
+    // scrolls the rows, a slider follows the finger. Hit areas come from the
+    // last frame drawn.
+    bool handleTouch(nxui::Input& in);
+    void dragSlider(int row, float x);
+    struct Hit { int row; nxui::Rect rect; nxui::Rect slider; nxui::Rect value; };
+    mutable std::vector<Hit> m_hits;
+    mutable std::vector<nxui::Rect> m_secHits;
+    bool m_touching = false, m_dragged = false;
+    float m_touchX0 = 0.f, m_touchY0 = 0.f;
+    int m_scroll0 = 0;
+    int m_touchSlider = -1;
+    bool m_grab = false; // a row picked up to move (Row::onMove)
 };
 
 } // namespace cards

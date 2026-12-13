@@ -1441,7 +1441,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     pumpBluetoothAudioSheet();
     switchu::menu::frame_probe::mark("cards-overlays");
     if (m_pageIn < 1.f)
-        m_pageIn = std::min(1.f, m_pageIn + dt / 0.42f); // OmniLaunch-Mod: a softer, staggered page change
+        m_pageIn = std::min(1.f, m_pageIn + dt / 0.36f); // OmniLaunch-Mod: a softer, staggered page change
     if (m_tutorialCard > 0)
         m_tutorialIn = std::min(1.f, m_tutorialIn + dt / 0.2f);
     if (m_lock.isLocked() && m_text)
@@ -1548,6 +1548,7 @@ void CardsHomeActivity::onUpdate(float dt) {
             } else if (m_core.config().cards.musicScreen > 0 && playerSong && calm &&
                        m_time - m_lastInputAt > 30.f) {
                 m_musicIdle = true;
+                m_idleIds.clear(); // a new random set each time
             }
         }
         if (m_switchFade >= 0.f || m_leaving || m_musicIdle || wokeMusic) {
@@ -2283,9 +2284,16 @@ void CardsHomeActivity::updateDetails(float dt) {
     });
 }
 
-void CardsHomeActivity::showToast(const std::string& text) {
+void CardsHomeActivity::showToast(const std::string& text, const char* icon) {
+    // A notice already showing changes its text in place (the island
+    // reshapes); a new one comes down from the top.
+    if (m_time >= m_toastUntil)
+        m_toastAt = m_time;
+    m_toastFromW = m_toastW;
+    m_toastChangedAt = m_time;
     m_toast = text;
-    m_toastUntil = m_time + 2.5f;
+    m_toastIcon = icon ? icon : "";
+    m_toastUntil = m_time + std::clamp(1.8f + 0.03f * static_cast<float>(text.size()), 2.2f, 4.5f);
 }
 
 void CardsHomeActivity::moveSelection(int delta) {
@@ -2717,6 +2725,14 @@ void CardsHomeActivity::launchTitle(const CardEntry& card) {
         launchRom(card);
         return;
     }
+    if (cartInstallActive() && m_cartInstall.id == card.app.titleId) {
+        // Not while it is being copied from the game card (OmniLaunch-Mod):
+        // both would read the card at once, and the game's record changes
+        // at the end of the copy.
+        showToast(nxui::I18n::instance().tr("cards.install_wait",
+                                            "It is being installed: you can play it when it finishes"));
+        return;
+    }
     if (card.needsDownload) {
         // Media app not on the SD card (TikTok, BrowseNX, as CardsNX).
         startAppFetch(card);
@@ -3061,6 +3077,9 @@ void CardsHomeActivity::pollDaemonNotifications() {
             if (m_batteryKnown && !wasCharging && m_status.charging) {
                 m_chargeAnimAt = m_time;
                 m_audio.playSfx(Sfx::ThemeToggle); // toggle_on
+                // The notice comes down from the top, as the other notices.
+                showToast(nxui::I18n::instance().tr("cards.charging", "Charging") + "  " +
+                          std::to_string(m_status.batteryPercent) + "%", "bolt");
                 if (m_lock.isLocked()) {
                     // A dark lock screen lights up to show it, as on a phone.
                     m_lock.showAfterSystemWake();
@@ -3221,7 +3240,7 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
 // from the focused one outwards. False = not shown yet.
 bool CardsHomeActivity::libraryReturnRect(int index, nxui::Rect& r) const {
     const float since = m_time - m_libraryClosedAt;
-    if (since >= 0.8f)
+    if (since >= 0.8f || true) // OmniLaunch-Mod: no cascade (the owner preferred it plain)
         return true;
     const float d = 0.045f * std::min(6.f, std::abs(static_cast<float>(index - m_selected)));
     const float t = std::clamp((since - d) / 0.34f, 0.f, 1.f);
@@ -3912,9 +3931,7 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
     if (suspended) {
         // "Now playing" pill above the logo (OmniLaunch-Mod).
         auto& sf = m_chrome.smallFont();
-        std::string tag = i18n.tr("cards.now_playing", "Now playing");
-        if (cartInstallActive() && m_cartInstall.id == id)
-            tag += "  \u00B7  " + installStatusText(); // OmniLaunch-Mod: one capsule, no overlap
+        const std::string tag = i18n.tr("cards.now_playing", "Now playing");
         const float tw = sf.measure(tag).x;
         // A light glass capsule: noticeable, but quieter than the art.
         const nxui::Rect pill{x0 + dx, layout::kLogoTop - 40.f, tw + 46.f, 32.f};
@@ -4170,10 +4187,18 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     // Fade the old art out once it is known nothing replaces it, or after a
     // second of waiting for a slow decode (a fast one cross-fades directly).
     if (!bg && prev) {
-        const float since = m_time - m_bgChangedAt;
+        // The fade starts when it is known nothing comes (or after a second
+        // of waiting), and runs from there: it never jumps part-way in when
+        // that becomes known later (OmniLaunch-Mod).
         const bool nothingComing = noArt || !m_bgId || sysPlain;
-        const float t0 = nothingComing ? 0.f : 1.0f;
-        prevAlpha *= 1.f - smooth((since - t0) / 0.9f);
+        if (m_bgGoneFor != m_bgChangedAt) {
+            m_bgGoneFor = m_bgChangedAt;
+            m_bgGoneAt = -1.f;
+        }
+        if (nothingComing && m_bgGoneAt < 0.f)
+            m_bgGoneAt = m_time;
+        const float start = m_bgGoneAt >= 0.f ? std::min(m_bgGoneAt, m_bgChangedAt + 1.f) : m_bgChangedAt + 1.f;
+        prevAlpha *= 1.f - smooth((m_time - start) / 0.9f);
     }
     m_lastBgAlpha = bg && !wall ? bgIn : 0.f;
     m_lastPrevAlpha = prev ? prevAlpha * (1.f - m_lastBgAlpha) : 0.f;
@@ -4204,8 +4229,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
                                   m_core.config().waveStyle, m_waveVis);
     }
     if (!m_libraryOpen) {
-        m_chrome.hideBatteryFill = m_status.batteryPercent >= 0 && m_time - m_chargeAnimAt >= 0.f &&
-                                   m_time - m_chargeAnimAt <= 2.6f;
+        m_chrome.hideBatteryFill = false; // OmniLaunch-Mod: the battery keeps its level (no fill animation)
         m_chrome.drawTopBar(ren, m_status, static_cast<TopButton>(m_topIndex), m_topZone, m_time);
     }
     auto& tr = nxui::I18n::instance();
@@ -4237,10 +4261,9 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     // OmniLaunch-Mod: each card follows the focused one a moment later, so
     // the row glides in as a wave instead of jumping as a block.
     auto pageSlide = [&](int i) {
+        (void)i; // the whole row together: smooth, no cascade
         if (m_pageIn >= 1.f) return 0.f;
-        const float d = 0.07f * std::min(5.f, std::abs(static_cast<float>(i - m_selected)));
-        const float t = std::clamp((m_pageIn - d) / 0.65f, 0.f, 1.f);
-        return (1.f - nxui::Easing::outCubic(t)) * 140.f * static_cast<float>(m_pageDir);
+        return (1.f - nxui::Easing::outCubic(m_pageIn)) * 140.f * static_cast<float>(m_pageDir);
     };
     const float slide = pageSlide(m_selected);
     // After an unlock the row rises into place while the lock screen lifts
@@ -4292,14 +4315,6 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     drawReceive(ren);
     drawLaunch(ren);
 
-    const std::string banner = m_time < m_toastUntil ? m_toast : std::string();
-    if (!banner.empty()) {
-        auto& f = m_chrome.labelFont();
-        const float w = f.measure(banner).x + 48.f;
-        const nxui::Rect box{640.f - w * 0.5f, 272.f, w, 40.f};
-        ren.drawRoundedRect(box, {0.08f, 0.09f, 0.12f, 0.82f}, 20.f);
-        m_chrome.textMid(ren, f, banner, box.x + 24.f, box.y + 20.f, CardsChrome::kWhite);
-    }
     drawMoveHint(ren);
     drawDots(ren);
     drawPower(ren);
@@ -4328,6 +4343,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     drawMiniPlayer(ren); // on top of sheets and the library
     if (m_musicIdleT > 0.f)
         drawMusicScreen(ren);
+    drawToast(ren); // notices drop from the top, over everything
     // D2 switch: fade to black on the way out, from black on the way in.
     float black = m_fadeIn;
     if (m_switchFade >= 0.f)
@@ -4356,8 +4372,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
         if (e < 1.f)
             ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, kReturnStartDim * (1.f - e) * alpha));
     }
-    m_lock.setHideBatteryFill(m_status.batteryPercent >= 0 && m_time - m_chargeAnimAt >= 0.f &&
-                              m_time - m_chargeAnimAt <= 2.6f);
+    m_lock.setHideBatteryFill(false);
     m_lock.render(ren);
     drawChargeAnim(ren);
 }
@@ -4493,10 +4508,67 @@ std::uint64_t CardsHomeActivity::lockArtId() const {
 #endif
 }
 
+// Notices (OmniLaunch-Mod): a black island drops from the top centre, grows
+// to fit its text (one or two lines), and draws back up when it is done.
+void CardsHomeActivity::drawToast(nxui::Renderer& ren) {
+    const float out = m_toastUntil + 0.38f;
+    if (m_toast.empty() || m_time > out)
+        return;
+    auto& f = m_chrome.labelFont();
+    const bool hasIcon = !m_toastIcon.empty();
+    const float maxText = 720.f;
+    const auto lines = m_chrome.wrap(f, m_toast, maxText, 2);
+    float textW = 0.f;
+    for (const auto& l : lines) textW = std::max(textW, f.measure(l).x);
+    const float lineH = 28.f;
+    const float fullW = std::clamp(textW + 56.f + (hasIcon ? 34.f : 0.f), 180.f, 900.f);
+    const float fullH = 28.f + lineH * static_cast<float>(std::max<std::size_t>(1, lines.size()));
+    // Width follows the text with a spring-like ease (a changed text reshapes).
+    const float ch = std::clamp((m_time - m_toastChangedAt) / 0.35f, 0.f, 1.f);
+    const float fromW = m_toastFromW > 0.f ? m_toastFromW : 120.f;
+    const float w = fromW + (fullW - fromW) * nxui::Easing::outBack(ch);
+    m_toastW = w;
+    // Down, rest, back up.
+    const float tin = std::clamp((m_time - m_toastAt) / 0.42f, 0.f, 1.f);
+    const float tout = std::clamp((m_time - m_toastUntil) / 0.38f, 0.f, 1.f);
+    const float drop = nxui::Easing::outBack(tin) * (1.f - nxui::Easing::inCubic(tout));
+    const float grow = nxui::Easing::outCubic(tin) * (1.f - tout); // from a small pill to full size
+    const float cw = 120.f + (w - 120.f) * grow, chh = 36.f + (fullH - 36.f) * grow;
+    const nxui::Rect box{640.f - cw * 0.5f, -chh - 10.f + (chh + 10.f + 12.f) * drop, cw, chh};
+    if (box.bottom() <= 0.f) {
+        if (m_time > out) m_toastW = 0.f;
+        return;
+    }
+    ren.drawRoundedRect({box.x, box.y + 6.f, box.width, box.height}, {0.f, 0.f, 0.f, 0.30f}, std::min(chh, 44.f) * 0.5f);
+    ren.drawRoundedRect(box, {0.f, 0.f, 0.f, 0.96f}, std::min(chh, 44.f) * 0.5f);
+    const float ta = std::clamp((grow - 0.6f) / 0.4f, 0.f, 1.f) * std::clamp((ch - 0.3f) / 0.5f, 0.f, 1.f);
+    if (ta <= 0.f)
+        return;
+    float x = box.x + 28.f;
+    if (hasIcon) {
+        if (m_toastIcon == "bolt") {
+            const nxui::Color g = CardsChrome::chargeColor().withAlpha(ta);
+            const float bx = x + 8.f, by = box.y + box.height * 0.5f;
+            ren.drawTriangle({bx + 3.f, by - 11.f}, {bx - 5.f, by + 2.f}, {bx + 1.f, by + 1.f}, g);
+            ren.drawTriangle({bx - 1.f, by - 1.f}, {bx + 5.f, by - 2.f}, {bx - 3.f, by + 11.f}, g);
+        } else {
+            m_chrome.icon(ren, m_toastIcon.c_str(), x + 10.f, box.y + box.height * 0.5f, 22.f, CardsChrome::kWhite.withAlpha(ta));
+        }
+        x += 34.f;
+    }
+    float y = box.y + 14.f + lineH * 0.5f;
+    for (const auto& l : lines) {
+        // Centred in what is left of the island.
+        const float lw = f.measure(l).x;
+        const float lx = x + std::max(0.f, (box.right() - 28.f - x - lw) * 0.5f);
+        m_chrome.textMid(ren, f, l, lx, y, CardsChrome::kWhite.withAlpha(ta));
+        y += lineH;
+    }
+}
+
 void CardsHomeActivity::drawChargeAnim(nxui::Renderer& ren) {
-    // OmniLaunch-Mod: the charger animation. The battery itself ripples and
-    // fills like liquid; the "Charging" tag rises out of the charging port at
-    // the bottom of the screen, where the cable goes in.
+    // OmniLaunch-Mod: the charger animation: light rings grow out of the
+    // battery's edges and a soft glow; the notice comes down from the top.
     const float t = m_time - m_chargeAnimAt;
     constexpr float kTotal = 2.6f;
     if (t < 0.f || t > kTotal || m_status.batteryPercent < 0)
@@ -4511,22 +4583,6 @@ void CardsHomeActivity::drawChargeAnim(nxui::Renderer& ren) {
     const bool hasBody = body.width > 0.f;
     const nxui::Vec2 c{body.x + body.width * 0.5f, body.y + body.height * 0.5f};
     const float out = std::min(1.f, (kTotal - t) / 0.45f);
-
-    // 0) The charging port (bottom edge, centre): a soft light pulses where
-    //    the cable went in, then fades.
-    {
-        const float pa = std::min(1.f, t / 0.15f) * std::max(0.f, 1.f - t / 1.4f);
-        if (pa > 0.f) {
-            const float e = nxui::Easing::outCubic(std::min(1.f, t / 0.9f));
-            for (int i = 0; i < 5; ++i) {
-                const float r = (18.f + 70.f * e) * (1.f - i * 0.16f);
-                ren.drawCircle({640.f, 722.f}, r, green.withAlpha(0.07f * pa), 40);
-            }
-            // The port itself: a small rounded slot lit green.
-            ren.drawRoundedRect({640.f - 22.f, 712.f, 44.f, 10.f}, green.withAlpha(0.85f * pa), 5.f);
-            ren.drawRoundedRect({640.f - 14.f, 715.f, 28.f, 4.f}, nxui::Color(1.f, 1.f, 1.f, 0.8f * pa), 2.f);
-        }
-    }
 
     if (hasBody) {
     // 1) Ripples: three rounded rings grow out of the battery and fade.
@@ -4546,55 +4602,6 @@ void CardsHomeActivity::drawChargeAnim(nxui::Renderer& ren) {
                              body.height + 8.f + i * 6.f},
                             green.withAlpha(0.05f * glow), 14.f + i * 3.f);
 
-    // 2) Liquid fill: rises to the level, its edge waves; settles at the end.
-    // The body keeps its rounded corners: the full part is a rounded shape,
-    // and only the moving edge is drawn row by row, inside the corners.
-    const float lvl = std::clamp(m_status.batteryPercent / 100.f, 0.f, 1.f);
-    const float rise = nxui::Easing::outCubic(std::clamp((t - 0.1f) / 1.3f, 0.f, 1.f));
-    const float calm = 1.f - std::clamp((t - 1.6f) / 0.8f, 0.f, 1.f); // wave dies down
-    const float fillW = body.width * lvl * rise;
-    const float kR = onLock ? 8.f : 7.f; // the battery's corner radius (lock / top bar)
-    auto inset = [&](float yy) { // how far the rounded corners cut in at this row
-        const float d = std::min(yy - body.y, body.bottom() - yy);
-        if (d >= kR) return 0.f;
-        const float k = kR - std::max(0.f, d);
-        return kR - std::sqrt(std::max(0.f, kR * kR - k * k));
-    };
-    constexpr float kEdge = 5.f; // width of the moving edge band
-    const float solid = std::max(0.f, fillW - kEdge);
-    if (solid > 0.f) {
-        ren.pushClipRect({body.x, body.y, solid, body.height});
-        ren.drawRoundedRect(body, green, kR);
-        ren.popClipRect();
-    }
-    if (fillW > 0.5f) {
-        for (float yy = body.y; yy < body.bottom(); yy += 1.5f) {
-            const float wave = (2.6f * std::sin(m_time * 9.f + yy * 0.42f) +
-                                1.4f * std::sin(m_time * 5.3f - yy * 0.21f)) * calm;
-            const float cut = inset(yy + 0.75f);
-            const float x0 = std::max(body.x + solid, body.x + cut);
-            const float x1 = std::min(body.x + fillW + (fillW > 4.f ? wave : 0.f), body.right() - cut);
-            if (x1 > x0)
-                ren.drawRect({x0, yy, x1 - x0, 1.6f}, green);
-        }
-    }
-    // A light sheen sweeps once across the filled part, inside the corners.
-    const float sweep = std::clamp((t - 0.5f) / 0.9f, 0.f, 1.f);
-    if (sweep > 0.f && sweep < 1.f && fillW > kR) {
-        ren.pushClipRect({body.x + 3.f, body.y + 3.f, std::min(fillW, body.width - 3.f) - 3.f, body.height - 6.f});
-        const float sx = body.x - 16.f + (body.width + 32.f) * sweep;
-        ren.drawRect({sx - 6.f, body.y, 12.f, body.height}, nxui::Color(1.f, 1.f, 1.f, 0.35f * std::sin(sweep * 3.14159f)));
-        ren.popClipRect();
-    }
-    {
-        auto& pf = m_chrome.pillFont();
-        const std::string pct = std::to_string(m_status.batteryPercent);
-        const float ts = 0.86f;
-        const nxui::Vec2 sz = pf.measure(pct);
-        ren.drawText(pct, {body.x + (body.width - sz.x * ts) * 0.5f, c.y - sz.y * ts * 0.5f}, &pf,
-                     nxui::Color(0.06f, 0.07f, 0.10f, 0.92f), ts);
-    }
-
     // 3) Bolt pop (left of the battery, where the static bolt sits).
     const float pop = std::clamp(t / 0.35f, 0.f, 1.f);
     const float ps = 1.f + 0.6f * std::sin(pop * 3.14159f);
@@ -4605,37 +4612,5 @@ void CardsHomeActivity::drawChargeAnim(nxui::Renderer& ren) {
 
     }
 
-    // 4) "Charging 82%" rises out of the charging port (bottom centre),
-    //    rests a moment and sinks back into it.
-    {
-        const float rise = std::clamp((t - 0.15f) / 0.5f, 0.f, 1.f);
-        const float back = 1.f - std::clamp((t - (kTotal - 0.5f)) / 0.5f, 0.f, 1.f);
-        // A little overshoot on the way up (out-back).
-        auto outBack = [](float x) {
-            const float c1 = 1.4f, c3 = c1 + 1.f;
-            return 1.f + c3 * std::pow(x - 1.f, 3.f) + c1 * std::pow(x - 1.f, 2.f);
-        };
-        const float up = rise >= 1.f ? 1.f : outBack(rise);
-        const float k = std::min(up, nxui::Easing::outCubic(back));
-        if (k > 0.f) {
-            auto& sf = m_chrome.smallFont();
-            const std::string label = nxui::I18n::instance().tr("cards.charging", "Charging") + "  " +
-                                      std::to_string(m_status.batteryPercent) + "%";
-            const float tw = sf.measure(label).x;
-            const float pw = tw + 58.f, ph = 38.f;
-            const float restY = 720.f - 30.f - ph;
-            const float y = 720.f + (restY - 720.f) * k;
-            const float a = std::clamp(k * 1.4f, 0.f, 1.f);
-            const nxui::Rect pill{640.f - pw * 0.5f, y, pw, ph};
-            ren.pushClipRect({0.f, 0.f, 1280.f, 714.f}); // it comes out of the port, not over it
-            ren.drawRoundedRect(pill, nxui::Color(0.05f, 0.07f, 0.10f, 0.86f * a), ph * 0.5f);
-            ren.drawRoundedRectOutline(pill, green.withAlpha(0.7f * a), ph * 0.5f, 2.6f);
-            const float bx = pill.x + 22.f, by = pill.y + ph * 0.5f; // bolt
-            ren.drawTriangle({bx + 3.f, by - 10.f}, {bx - 5.f, by + 2.f}, {bx + 1.f, by + 1.f}, green.withAlpha(a));
-            ren.drawTriangle({bx - 1.f, by - 1.f}, {bx + 5.f, by - 2.f}, {bx - 3.f, by + 10.f}, green.withAlpha(a));
-            m_chrome.textMid(ren, sf, label, pill.x + 40.f, by, CardsChrome::kWhite.withAlpha(a));
-            ren.popClipRect();
-        }
-    }
 }
 } // namespace cards

@@ -2255,7 +2255,10 @@
     "set_controllers_bt": "Controles y Bluetooth",
     "set_sound_section": "Sonidos y vibración",
     "install_paused": "En pausa",
-    "music_lists": "Listas"
+    "music_lists": "Listas",
+    "install_wait": "Se está instalando: podrás jugarlo cuando termine",
+    "install_close_first": "Cierra el juego primero y luego instálalo",
+    "set_tabs_how": "A: mostrar u ocultar  ·  Y: tomar, luego ↑ ↓ para mover"
   },
   "news": {
     "empty_title": "Sin noticias",

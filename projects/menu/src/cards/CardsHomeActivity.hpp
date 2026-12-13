@@ -126,6 +126,7 @@ private:
     bool m_musicIdle = false;
     float m_musicIdleT = 0.f;                  // 0..1 fade of the music screen
     void drawMusicScreen(nxui::Renderer& ren);
+    std::vector<std::uint64_t> m_idleIds; // the covers behind it, shuffled each time
     std::unique_ptr<nxui::Texture> m_defaultBgTex;
     void loadDefaultBackground();
     void openDefaultBgPicker();
@@ -204,6 +205,7 @@ private:
     std::unordered_map<const void*, float> m_iconShownAt;
     bool libraryReturnRect(int index, nxui::Rect& r) const;
     float m_libraryClosedAt = -10.f;
+    float m_bgGoneAt = -1.f, m_bgGoneFor = -1.f; // when the art was known to go (its fade start)
     void drawPanel(nxui::Renderer& ren);
     void updateStatus(float dt);
     void loadAvatar();
@@ -224,7 +226,10 @@ private:
     void ensureClockFont();
     void updateFrontendSwitch(float dt);
     std::string lastPlayedText(std::uint64_t at) const;
-    void showToast(const std::string& text);
+    void showToast(const std::string& text, const char* icon = nullptr);
+    void drawToast(nxui::Renderer& ren);
+    float m_toastAt = -10.f, m_toastChangedAt = -10.f, m_toastFromW = 0.f, m_toastW = 0.f;
+    std::string m_toastIcon;
     void persistLastFocus();
     void finishAudioLoad();
     void pollPlaytime();

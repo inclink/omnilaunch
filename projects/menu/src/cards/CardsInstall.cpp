@@ -39,6 +39,12 @@ void CardsHomeActivity::askCartInstall(std::uint64_t titleId, const std::string&
         showToast(i18n.tr("cards.install_busy", "A game is already being installed"));
         return;
     }
+#ifdef SWITCHU_MENU
+    if (isRunningCard(titleId)) { // it reads the card the game plays from
+        showToast(i18n.tr("cards.install_close_first", "Close the game first, then install it"));
+        return;
+    }
+#endif
     m_installDlgChoices.clear();
     auto storageChoice = [&](int storage) {
         InstallChoice c;
@@ -193,16 +199,11 @@ void CardsHomeActivity::drawInstallDialog(nxui::Renderer& ren) {
             // Icon: a micro SD card or the console.
             const float ix = r.x + 34.f, iy = r.y + h * 0.5f;
             const nxui::Color ink = CardsChrome::kWhite.withAlpha(a);
-            if (c.storage == 5) {
-                ren.drawRoundedRect({ix - 10.f, iy - 14.f, 20.f, 26.f}, ink, 3.f);
-                for (int k = 0; k < 4; ++k)
-                    ren.drawRect({ix - 6.f + k * 4.f, iy - 11.f, 2.f, 6.f}, {0.f, 0.f, 0.f, 0.6f * a});
-            } else {
-                ren.drawRoundedRect({ix - 17.f, iy - 11.f, 34.f, 22.f}, ink, 5.f);
-                ren.drawRoundedRect({ix - 11.f, iy - 8.f, 22.f, 16.f}, {0.f, 0.f, 0.f, 0.65f * a}, 2.f);
-                ren.drawRoundedRect({ix - 22.f, iy - 11.f, 6.f, 22.f}, {0.f, 0.74f, 0.89f, a}, 3.f);
-                ren.drawRoundedRect({ix + 16.f, iy - 11.f, 6.f, 22.f}, {1.f, 0.3f, 0.31f, a}, 3.f);
-            }
+            (void)ink; // the same drawings as the install island (OmniLaunch-Mod)
+            if (c.storage == 5)
+                CardsChrome::drawMicroSdIcon(ren, ix, iy, 34.f, a);
+            else
+                CardsChrome::drawConsoleIcon(ren, ix, iy, 24.f, -1.f, a);
             const float lx = r.x + 72.f, room = r.width - 90.f;
             m_chrome.textMarquee(ren, lf, c.label, lx, r.y + (c.detail.empty() ? h * 0.5f : 24.f), room,
                                  CardsChrome::kWhite.withAlpha(a));

@@ -78,6 +78,7 @@ void CardsSheet::open(std::string title, std::vector<Section> sections, int sect
         m_detailLines.clear(); // a refresh keeps the measured heights (no jump)
     m_reorderSection = {};
     if (!refreshing) {
+        m_grab = false;
         m_focusInContent = m_sections.size() == 1 || m_sections.front().icon.empty();
         m_in = 0.f;
         m_backdropCacheValid = false;
@@ -143,9 +144,14 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
     if (m_closing)
         return true;
     using B = nxui::Button;
+    if (m_grab && !(in.isDown(B::DUp) || in.isDown(B::LStickU) || in.isDown(B::DDown) || in.isDown(B::LStickD) ||
+                    in.isDown(B::A) || in.isDown(B::B) || in.isDown(B::Y)))
+        return true; // carrying a row: nothing else
+    if (m_grab)
+        goto carry;
 
     if (m_sections.size() > 1) {
-        if (m_reorderSection && (in.isDown(B::X) || in.isDown(B::Y))) {
+        if (m_reorderSection && !m_focusInContent && (in.isDown(B::X) || in.isDown(B::Y))) {
             auto cb = m_reorderSection;
             cb(in.isDown(B::X) ? -1 : 1);
             return true;
@@ -210,7 +216,7 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
                 if (m_act) m_act();
                 return true;
             }
-            if (!in.touchDown()) return true;
+            if (!in.isTouching() && !in.touchUp() && !m_touching) return true;
         }
     } else {
         if (in.isDown(B::B)) {
@@ -219,56 +225,28 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
         }
     }
 
-    if (in.touchDown()) {
-        const float x = in.touchX(), y = in.touchY();
-        const bool twoCols = (m_sections.size() > 1 && !m_sections.front().icon.empty());
-        const float kW = twoCols ? kMultiW : kSingleW;
-        const float kH = twoCols ? kMultiH : kSingleH;
-        const float kX = (1280.f - kW) * 0.5f;
-        const float kY = (720.f - kH) * 0.5f;
-        const float py = kY + 18.f * (1.f - m_in) * (1.f - m_in);
+    if (handleTouch(in))
+        return true;
 
-        // Sidebar tap in twoCols
-        if (twoCols && x >= kSideX && x <= kSideX + kSideW && y >= py + kSideTop) {
-            const float secH = std::min(56.f, (kH - kSideTop - 40.f) / static_cast<float>(m_sections.size()));
-            const int s = static_cast<int>((y - (py + kSideTop)) / (secH + 4.f));
-            if (s >= 0 && s < static_cast<int>(m_sections.size())) {
-                m_section = s;
-                m_focusInContent = false;
-                m_row = 0;
-                m_scroll = 0;
-                m_detailLines.clear();
-                clampFocus();
+carry:
+    if (m_grab) {
+        // Carrying a row: Up / Down move it, A / B / Y put it down.
+        auto& list = m_sections[static_cast<std::size_t>(m_section)].rows;
+        const bool u = in.isDown(B::DUp) || in.isDown(B::LStickU);
+        const bool d = in.isDown(B::DDown) || in.isDown(B::LStickD);
+        if ((u || d) && m_row < static_cast<int>(list.size()) && list[static_cast<std::size_t>(m_row)].onMove) {
+            const auto mv = list[static_cast<std::size_t>(m_row)].onMove;
+            if (mv(u ? -1 : 1)) { // the owner reopened the sheet with the row moved
+                m_grab = true;
                 if (m_nav) m_nav();
-                return true;
             }
         }
-
-        const float top = twoCols ? py + kContentTop + 10.f : py + 78.f + (m_sections.size() > 1 ? 52.f : 0.f);
-        const float rowLeft = twoCols ? (kContentX + 14.f) : (kX + 24.f);
-        const float rowRight = twoCols ? (1280.f - 48.f) : (kX + kW - 24.f);
-        if (x >= rowLeft && x <= rowRight && y >= top && y < top + rowsAreaHeight()) {
-            const int last = lastVisibleFrom(m_scroll);
-            int i = m_scroll;
-            for (float rowBottom = top; i < last; ++i) {
-                rowBottom += rowHeight(i);
-                if (y < rowBottom) break;
-            }
-            const auto& list = m_sections[static_cast<std::size_t>(m_section)].rows;
-            if (i < last && i < static_cast<int>(list.size())) {
-                const bool activate = i == m_row;
-                m_focusInContent = true;
-                m_row = i;
-                const Row row = list[static_cast<std::size_t>(i)];
-                if (activate && row.enabled) {
-                    if (row.onA) { if (m_act) m_act(); row.onA(); }
-                    else if (row.onChange) changeRow(row, 1);
-                } else if (m_nav) m_nav();
-                return true;
-            }
+        if (in.isDown(B::A) || in.isDown(B::B) || in.isDown(B::Y)) {
+            m_grab = false;
+            if (m_act) m_act();
         }
+        return true;
     }
-
     auto& rows = m_sections[static_cast<std::size_t>(m_section)].rows;
     const bool up = in.isHeld(B::DUp) || in.isHeld(B::LStickU);
     const bool down = in.isHeld(B::DDown) || in.isHeld(B::LStickD);
@@ -304,6 +282,11 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
         changeRow(row, l ? -1 : 1);
         return true;
     }
+    if (in.isDown(B::Y) && row.onMove) {
+        m_grab = true;
+        if (m_act) m_act();
+        return true;
+    }
     if (in.isDown(B::A)) {
         if (row.onA) {
             if (m_act) m_act();
@@ -313,6 +296,122 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
         }
     }
     return true;
+}
+
+bool CardsSheet::handleTouch(nxui::Input& in) {
+    const float x = in.touchX(), y = in.touchY();
+    auto& list = m_sections[static_cast<std::size_t>(m_section)].rows;
+    if (in.touchDown()) {
+        m_touching = true;
+        m_dragged = false;
+        m_touchX0 = x;
+        m_touchY0 = y;
+        m_scroll0 = m_scroll;
+        m_touchSlider = -1;
+        for (const auto& h : m_hits)
+            if (h.slider.width > 0.f && h.slider.expanded(14.f).contains(x, y)) {
+                m_touchSlider = h.row;
+                m_focusInContent = true;
+                m_row = h.row;
+                dragSlider(h.row, x);
+            }
+        return true;
+    }
+    if (!m_touching)
+        return false;
+    if (in.isTouching()) {
+        if (m_touchSlider >= 0) {
+            dragSlider(m_touchSlider, x);
+            return true;
+        }
+        const float dy = y - m_touchY0;
+        if (!m_dragged && (std::abs(dy) > 14.f || std::abs(x - m_touchX0) > 14.f))
+            m_dragged = true;
+        if (m_dragged && !list.empty()) {
+            // Drag the rows like a list on a phone.
+            const int n = static_cast<int>(list.size());
+            const int step = static_cast<int>(std::lround(-dy / 64.f));
+            int first = std::clamp(m_scroll0 + step, 0, std::max(0, n - 1));
+            while (first > 0 && lastVisibleFrom(first - 1) >= n) --first; // no empty space under the last row
+            m_scroll = first;
+            if (m_row < m_scroll) m_row = m_scroll;
+            if (m_row >= lastVisibleFrom(m_scroll)) m_row = std::max(m_scroll, lastVisibleFrom(m_scroll) - 1);
+        }
+        return true;
+    }
+    // Released.
+    m_touching = false;
+    if (!in.touchUp())
+        return true;
+    if (m_touchSlider >= 0 || m_dragged) {
+        m_touchSlider = -1;
+        return true;
+    }
+    for (std::size_t s = 0; s < m_secHits.size(); ++s)
+        if (m_secHits[s].contains(x, y)) {
+            if (static_cast<int>(s) != m_section) {
+                m_section = static_cast<int>(s);
+                m_row = 0;
+                m_scroll = 0;
+                m_detailLines.clear();
+            }
+            m_focusInContent = false;
+            clampFocus();
+            if (m_nav) m_nav();
+            return true;
+        }
+    for (const auto& h : m_hits) {
+        if (!h.rect.contains(x, y) || h.row >= static_cast<int>(list.size()))
+            continue;
+        m_focusInContent = true;
+        m_row = h.row;
+        const Row row = list[static_cast<std::size_t>(h.row)];
+        if (!row.enabled) {
+            if (m_nav) m_nav();
+            return true;
+        }
+        // One tap does it, as on a phone: a switch flips, a value steps (the
+        // left half of it back, the right half on), a button acts.
+        if (row.onA) {
+            if (m_act) m_act();
+            row.onA();
+        } else if (row.onChange && !row.slider) {
+            const int dir = (h.value.width > 0.f && x < h.value.x + h.value.width * 0.5f) ? -1 : 1;
+            changeRow(row, dir);
+        } else if (m_nav) {
+            m_nav();
+        }
+        return true;
+    }
+    return true;
+}
+
+void CardsSheet::dragSlider(int rowIndex, float x) {
+    auto& list = m_sections[static_cast<std::size_t>(m_section)].rows;
+    if (rowIndex < 0 || rowIndex >= static_cast<int>(list.size()))
+        return;
+    const Row row = list[static_cast<std::size_t>(rowIndex)];
+    if (!row.slider || !row.onChange)
+        return;
+    nxui::Rect track;
+    for (const auto& h : m_hits)
+        if (h.row == rowIndex) track = h.slider;
+    if (track.width <= 0.f)
+        return;
+    const float target = std::clamp((x - track.x) / track.width, 0.f, 1.f);
+    // Step toward the finger with the row's own steps (any step size).
+    for (int guard = 0; guard < 60; ++guard) {
+        const float v = row.slider();
+        const int dir = target > v ? 1 : -1;
+        row.onChange(dir);
+        const float nv = row.slider();
+        if (nv == v || (dir > 0 ? nv >= target : nv <= target)) {
+            // Keep the closer of the last two.
+            if (std::abs(nv - target) > std::abs(v - target) && nv != v)
+                row.onChange(-dir);
+            break;
+        }
+    }
 }
 
 void CardsSheet::update(float dt) {
@@ -359,6 +458,8 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
         return;
     const float a = 1.f - (1.f - m_in) * (1.f - m_in);
 
+    m_hits.clear();
+    m_secHits.clear();
     const bool twoCols = (m_sections.size() > 1 && !m_sections.front().icon.empty());
     const float kW = twoCols ? kMultiW : kSingleW;
     const float kH = twoCols ? kMultiH : kSingleH;
@@ -392,7 +493,7 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
     const nxui::Rect back = twoCols ? nxui::Rect{0.f, 0.f, 1280.f, 720.f} : p;
     if (twoCols) {
         // Full screen: one flat shade edge to edge (no rounded glass panel).
-        const float full = glass == 0 ? 0.62f : glass == 2 ? 0.94f : 0.80f;
+        const float full = glass == 0 ? 0.86f : glass == 2 ? 0.98f : 0.94f; // more opaque (OmniLaunch-Mod)
         ren.drawRect(back, {0.02f, 0.03f, 0.06f, full * a});
     } else if (!drawnGlass) {
         if (!twoCols)
@@ -425,6 +526,7 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
         for (std::size_t s = 0; s < m_sections.size(); ++s) {
             const auto& sec = m_sections[s];
             const nxui::Rect secR{secX, secY + static_cast<float>(s) * (secH + 4.f), secW, secH};
+            m_secHits.push_back(secR);
             const bool selected = (static_cast<int>(s) == m_section);
             const bool focused = selected && !m_focusInContent;
             if (focused)
@@ -491,8 +593,19 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                     ? std::vector<std::string>{} : chrome.wrap(sf, row.detail, textW, kMaxDetailLines);
                 m_detailLines[static_cast<std::size_t>(i)] = std::max(1, static_cast<int>(detail.size()));
                 const nxui::Rect r{contentR.x + 8.f, ry, contentR.width - 16.f, rowHeight(i) - 4.f};
+                {
+                    Hit h{i, r, {}, {}};
+                    if (row.slider) h.slider = {r.right() - 14.f - vw - 16.f - kSliderW, r.y + r.height * 0.5f - 3.f, kSliderW, 6.f};
+                    if (!value.empty()) h.value = {r.right() - 16.f - valueW, r.y, valueW, r.height};
+                    m_hits.push_back(h);
+                }
                 const bool focus = (m_focusInContent && i == m_row);
-                if (focus) {
+                if (focus && m_grab) {
+                    // Picked up: lifted, with a stronger edge.
+                    ren.drawRoundedRect({r.x, r.y + 5.f, r.width, r.height}, {0.f, 0.f, 0.f, 0.35f * a}, 12.f);
+                    ren.drawRoundedRect(r, {0.22f, 0.24f, 0.30f, a}, 12.f);
+                    ren.drawRoundedRectOutline(r, CardsChrome::accent(a), 12.f, 2.5f);
+                } else if (focus) {
                     ren.drawRoundedRect(r, {1.f, 1.f, 1.f, 0.13f * a}, 12.f);
                     ren.drawRoundedRectOutline(r, CardsChrome::accent(0.75f * a), 12.f, 1.5f);
                 } else if (i + 1 < last && !(m_focusInContent && i + 1 == m_row)) {
@@ -504,6 +617,10 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                 const nxui::Color valInk = row.enabled ? soft : dim.withAlpha(0.5f * a);
                 const bool twoLines = !row.detail.empty() || static_cast<bool>(row.progress);
                 const float labelY = twoLines ? r.y + 18.f : r.y + r.height * 0.5f;
+                if (row.onMove) // a reorder handle, as on a phone
+                    for (int k = -1; k <= 1; ++k)
+                        ren.drawRoundedRect({r.right() - 118.f, r.y + r.height * 0.5f + 7.f * k - 1.5f, 22.f, 3.f},
+                                            {1.f, 1.f, 1.f, (focus ? 0.9f : 0.45f) * a}, 1.5f);
                 if (row.toggle) drawToggle(ren, r.right() - 70.f, r.y + r.height * 0.5f, row.toggle(), a);
                 if (row.slider) drawSlider(ren, r.right() - 14.f - vw - 16.f - kSliderW, r.y + r.height * 0.5f,
                                            row.slider(), focus, a);
@@ -587,6 +704,12 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                     ? std::vector<std::string>{} : chrome.wrap(sf, row.detail, textW, kMaxDetailLines);
                 m_detailLines[static_cast<std::size_t>(i)] = std::max(1, static_cast<int>(detail.size()));
                 const nxui::Rect r{p.x + 24.f, y, kW - 48.f, rowHeight(i) - 6.f};
+                {
+                    Hit h{i, r, {}, {}};
+                    if (row.slider) h.slider = {r.right() - 16.f - vw - 16.f - kSliderW, r.y + r.height * 0.5f - 3.f, kSliderW, 6.f};
+                    if (!value.empty()) h.value = {r.right() - 16.f - valueW, r.y, valueW, r.height};
+                    m_hits.push_back(h);
+                }
                 const bool focus = i == m_row;
                 if (focus) {
                     ren.drawRoundedRect(r, {1.f, 1.f, 1.f, 0.14f * a}, 16.f);

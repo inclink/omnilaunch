@@ -19,19 +19,21 @@ namespace cards {
 namespace {
 // Layout of the CardsNX Music screen (HomeNX projects/cards/src/CardsActivity.cpp
 // drawMusic/updateMusic @ 0448cd4, GPL-3.0, ad3333m), adapted to AudioManager.
-// OmniLaunch-Mod: a full-screen player. The cover and the controls lead,
-// centred; under them a row of buttons opens the song lists (All,
-// Favourites, Most played, Albums) in a panel that rises over the player.
+// OmniLaunch-Mod: the player as on an iPad held sideways. Playing: the
+// cover big on the left; title, progress, controls, volume and the lists'
+// buttons on the right. With a list open, the cover and the controls move to
+// a column on the left and the songs fill the right.
 const nxui::Rect kCard{0.f, 0.f, 1280.f, 720.f};
-constexpr float kCoverS = 260.f, kCoverY = 58.f;
-constexpr float kTitleY = 368.f, kSubY = 402.f;
-const nxui::Rect kProgress{340.f, 438.f, 600.f, 6.f};
-constexpr float kButtonsY = 516.f;
-// The list panel and its rows.
-const nxui::Rect kPanel{150.f, 84.f, 980.f, 636.f};
-constexpr float kListX = 186.f, kListW = 908.f;
-constexpr float kRowH = 52.f, kListTop = 156.f, kListBottom = 700.f;
+// Songs (list open).
+constexpr float kListX = 560.f, kListW = 650.f;
+constexpr float kRowH = 54.f, kListTop = 132.f, kListBottom = 704.f;
+const nxui::Rect kPanel{530.f, 0.f, 750.f, 720.f};
 
+// Where things sit, playing (k = 0) and with the list open (k = 1).
+inline float mixf(float x, float y, float k) { return x + (y - x) * k; }
+nxui::Rect coverRect(float k) {
+    return {mixf(96.f, 110.f, k), mixf(150.f, 58.f, k), mixf(420.f, 300.f, k), mixf(420.f, 300.f, k)};
+}
 #ifdef SWITCHU_HOMEBREW
 constexpr const char* kAssets = "romfs:";
 #else
@@ -54,17 +56,20 @@ std::string replaceAll(std::string s, const std::string& key, const std::string&
     return s;
 }
 
-nxui::Vec2 buttonPos(int col, float dy) { // shuffle, previous, play / pause, next, repeat
-    return {640.f + 100.f * static_cast<float>(col - 2), kButtonsY + dy};
+// Controls: right column when playing, under the cover with the list open.
+nxui::Vec2 buttonPos(int col, float dy, bool list = false) {
+    return list ? nxui::Vec2{260.f + 62.f * static_cast<float>(col - 2), 560.f + dy}
+                : nxui::Vec2{885.f + 104.f * static_cast<float>(col - 2), 452.f + dy};
 }
-nxui::Rect volumeBar(float dy) {
-    return {640.f - 140.f, 590.f + dy, 280.f, 6.f};
+nxui::Rect volumeBar(float dy, bool list = false) {
+    return list ? nxui::Rect{160.f, 632.f + dy, 200.f, 5.f} : nxui::Rect{705.f, 540.f + dy, 360.f, 6.f};
 }
-// The list buttons along the bottom.
-nxui::Rect tabRect(int i, float dy) {
-    constexpr float w = 176.f, gap = 14.f;
-    const float x0 = 640.f - (w * 4.f + gap * 3.f) * 0.5f;
-    return {x0 + static_cast<float>(i) * (w + gap), 644.f + dy, w, 46.f};
+// The four lists as one segmented control: right column when playing, over
+// the songs with the list open.
+nxui::Rect tabRect(int i, float dy, bool list = false) {
+    const float x0 = list ? kListX : 605.f, w = list ? kListW : 560.f;
+    const float sw = w / 4.f;
+    return {x0 + sw * static_cast<float>(i), (list ? 62.f : 616.f) + dy, sw, 40.f};
 }
 float easeOut(float t) { t = std::clamp(t, 0.f, 1.f); return 1.f - (1.f - t) * (1.f - t) * (1.f - t); }
 
@@ -100,6 +105,7 @@ void CardsMusicSheet::open(home::HomeAudio& service, AppConfig& config, nxui::Th
     m_closing = false;
     m_listOpen = false;
     m_listK = 0.f;
+    m_scrollHeld = false;
     m_in = 0.f;
     m_backdropCacheValid = false;
     m_zone = 0;
@@ -516,11 +522,35 @@ bool CardsMusicSheet::handleInput(const nxui::Input& in, home::HomeAudio& servic
             sfx(Sfx::PageChange);
             return true;
         }
+        // The controls under the cover stay in reach: Left from the songs.
+        if (m_zone == 0) {
+            if (left && m_col > 0) --m_col;
+            else if (right && m_col < 4) ++m_col;
+            else if (right) m_zone = 2;
+            else if (down) m_zone = 1;
+            if (in.isDown(B::A)) controlAction(m_col, service, config);
+            if (in.isDown(B::X)) controlAction(2, service, config);
+            return true;
+        }
+        if (m_zone == 1) {
+            if (up) m_zone = 0;
+            const int st = (left || (repeatH && dir < 0)) ? -1 : (right || (repeatH && dir > 0)) ? 1 : 0;
+            if (st != 0) {
+                const float v = std::clamp(config.playerVolume + 0.05f * static_cast<float>(st), 0.f, 1.f);
+                config.playerVolume = v;
+                m_dirty = true;
+                if (service.queue != home::HomeAudio::Queue::Home)
+                    service.audio.setVolume(v);
+            }
+            return true;
+        }
         const auto tracks = listTracks(service);
         const int songs = static_cast<int>(tracks.size());
         const int step = (up || (repeatV && vdir < 0)) ? -1 : (down || (repeatV && vdir > 0)) ? 1 : 0;
+        if (step != 0) m_scrollHeld = false; // the list follows the chosen row again
         if (step < 0 && m_row > 0) --m_row;
         else if (step > 0 && m_row + 1 < songs) ++m_row;
+        if (left) { m_zone = 0; m_col = 4; return true; }
         if (in.isDown(B::A) && m_row >= 0 && m_row < songs)
             playRow(m_row, service, config);
         const bool albumRow = m_row >= 0 && m_row < songs && isAlbumRow(tracks[static_cast<std::size_t>(m_row)]);
@@ -575,44 +605,47 @@ bool CardsMusicSheet::handleInput(const nxui::Input& in, home::HomeAudio& servic
     return true;
 }
 
-// Touch: drag the volume, tap a button, a list button or a song.
+// Touch, as on an iPad: drag the volume, tap a control, a list or a song;
+// drag the songs to scroll them.
 bool CardsMusicSheet::handleTouch(const nxui::Input& in, home::HomeAudio& service, AppConfig& config) {
     const float x = in.touchX(), y = in.touchY();
-    const nxui::Rect vol = volumeBar(0.f);
-    if (!m_listOpen && in.isTouching() &&
-        (m_volDrag || (x >= vol.x - 10.f && x <= vol.x + vol.width + 10.f && std::abs(y - vol.y - 3.f) < 22.f))) {
-        m_volDrag = true;
-        m_zone = 1;
-        const float v = std::clamp((x - vol.x) / vol.width, 0.f, 1.f);
-        config.playerVolume = v;
-        m_dirty = true;
-        if (service.queue != home::HomeAudio::Queue::Home)
-            service.audio.setVolume(v);
-        return true;
+    const bool list = m_listOpen;
+    const nxui::Rect vol = volumeBar(0.f, list);
+    if (in.touchDown()) {
+        m_touchY0 = y;
+        m_touchScroll0 = m_listScroll;
+        m_touchDragged = false;
+        m_volDrag = x >= vol.x - 14.f && x <= vol.right() + 14.f && std::abs(y - vol.y - 3.f) < 24.f;
     }
-    if (!in.touchUp())
-        return in.isTouching();
-    if (m_volDrag) {
-        m_volDrag = false;
-        return true;
-    }
-    if (m_listOpen) {
-        const int songs = static_cast<int>(listTracks(service).size());
-        if (x >= kListX && x <= kListX + kListW && y >= kListTop && y <= kListBottom) {
-            const int row = static_cast<int>((y - kListTop + m_listScroll) / kRowH);
-            if (row >= 0 && row < songs) {
-                m_row = row;
-                playRow(row, service, config);
-            }
-        } else if (!kPanel.contains(x, y)) {
-            m_listOpen = false; // a tap above the panel: back to the player
-            m_zone = 3;
+    if (in.isTouching()) {
+        if (m_volDrag) {
+            m_zone = 1;
+            const float v = std::clamp((x - vol.x) / vol.width, 0.f, 1.f);
+            config.playerVolume = v;
+            m_dirty = true;
+            if (service.queue != home::HomeAudio::Queue::Home)
+                service.audio.setVolume(v);
+            return true;
+        }
+        if (list && x >= kListX - 10.f && std::abs(y - m_touchY0) > 12.f) {
+            m_touchDragged = true;
+            const int songs = static_cast<int>(listTracks(service).size());
+            const float maxScroll = std::max(0.f, songs * kRowH - (kListBottom - kListTop));
+            m_listScroll = std::clamp(m_touchScroll0 - (y - m_touchY0), 0.f, maxScroll);
+            m_scrollHeld = true;
         }
         return true;
     }
+    if (!in.touchUp())
+        return false;
+    if (m_volDrag || m_touchDragged) {
+        m_volDrag = false;
+        m_touchDragged = false;
+        return true;
+    }
     for (int i = 0; i < 5; ++i) {
-        const nxui::Vec2 c = buttonPos(i, 0.f);
-        if (std::hypot(x - c.x, y - c.y) < (i == 2 ? 44.f : 32.f)) {
+        const nxui::Vec2 c = buttonPos(i, 0.f, list);
+        if (std::hypot(x - c.x, y - c.y) < (list ? 28.f : (i == 2 ? 46.f : 34.f))) {
             m_zone = 0;
             m_col = i;
             controlAction(i, service, config);
@@ -620,13 +653,34 @@ bool CardsMusicSheet::handleTouch(const nxui::Input& in, home::HomeAudio& servic
         }
     }
     for (int i = 0; i < 4; ++i) {
-        if (tabRect(i, 0.f).contains(x, y)) {
+        if (tabRect(i, 0.f, list).contains(x, y)) {
             setList(static_cast<List>(i));
+            if (!m_listOpen) sfx(Sfx::ModalShow);
             m_listOpen = true;
             m_zone = 2;
             m_listScroll = -1.f;
             return true;
         }
+    }
+    if (list) {
+        const int songs = static_cast<int>(listTracks(service).size());
+        if (x >= kListX && x <= kListX + kListW && y >= kListTop && y <= kListBottom) {
+            const int row = static_cast<int>((y - kListTop + m_listScroll) / kRowH);
+            if (row >= 0 && row < songs) {
+                m_zone = 2;
+                m_row = row;
+                playRow(row, service, config);
+            }
+            return true;
+        }
+        if (coverRect(1.f).contains(x, y)) { // the cover: back to the player
+            m_listOpen = false;
+            m_zone = 3;
+            return true;
+        }
+    } else if (coverRect(0.f).contains(x, y)) {
+        controlAction(2, service, config); // tap the cover: play / pause
+        return true;
     }
     return true;
 }
@@ -706,7 +760,8 @@ void CardsMusicSheet::update(float dt, home::HomeAudio& service) {
     const float want = std::clamp(m_row * kRowH - span * 0.5f + kRowH * 0.5f, 0.f,
                                   std::max(0.f, songs * kRowH - span));
     if (m_listScroll < 0.f) m_listScroll = want;
-    m_listScroll += (want - m_listScroll) * std::min(1.f, dt * 15.f);
+    if (!m_scrollHeld && m_zone == 2) // the finger's scroll stays where it was left
+        m_listScroll += (want - m_listScroll) * std::min(1.f, dt * 15.f);
 }
 
 void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const home::HomeAudio& service) const {
@@ -766,22 +821,28 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
         CardsChrome::drawCover(ren, m_cover.get(), kCard, 0.f, white.withAlpha(0.22f * inK * a));
     ren.drawGradientRect({0.f, 300.f, 1280.f, 420.f}, {0.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 0.55f * a});
 
-    // The cover, still and centred (OmniLaunch-Mod: no pulse, no turning
-    // record). Without one, a quiet tile with a note.
-    const nxui::Rect cv{640.f - kCoverS * 0.5f, kCoverY + dy, kCoverS, kCoverS};
-    ren.drawRoundedRect({cv.x - 4.f, cv.y + 10.f, cv.width + 8.f, cv.height + 8.f}, {0.f, 0.f, 0.f, 0.35f * a}, 24.f);
+    const float k = m_listK;            // 0 playing, 1 list open
+    const float pk = 1.f - k;           // the right column's player part
+    const float lk = k;                 // the left column's compact player and the songs
+
+    // The cover: big on the left; smaller at the top of the left column
+    // with a list open. Still: no pulse, no turning record.
+    const nxui::Rect cvBase = coverRect(k);
+    const nxui::Rect cv{cvBase.x, cvBase.y + dy, cvBase.width, cvBase.height};
+    ren.drawRoundedRect({cv.x - 6.f, cv.y + 14.f, cv.width + 12.f, cv.height + 10.f}, {0.f, 0.f, 0.f, 0.38f * a}, 26.f);
     const bool coverComing = m_coverOld && m_coverPending && !m_coverUploaded;
     const float tileK = 1.f - (coverComing ? 1.f : std::max(inK, outK));
     if (tileK > 0.f) {
         ren.drawRoundedRect(cv, {0.16f, 0.18f, 0.24f, tileK * a}, 20.f);
-        chrome.icon(ren, "music", cv.x + cv.width * 0.5f, cv.y + cv.height * 0.5f, 72.f, white.withAlpha(0.5f * tileK * a));
+        chrome.icon(ren, "music", cv.x + cv.width * 0.5f, cv.y + cv.height * 0.5f, cv.width * 0.25f,
+                    white.withAlpha(0.5f * tileK * a));
     }
     if (m_coverOld && outK > 0.f)
         CardsChrome::drawCover(ren, m_coverOld.get(), cv, 20.f, white.withAlpha(a * outK));
     if (m_cover && inK > 0.f)
         CardsChrome::drawCover(ren, m_cover.get(), cv, 20.f, white.withAlpha(a * inK));
 
-    // The song, centred under it.
+    // What plays.
     const auto queueTracks = audio.tracks();
     const int now = audio.currentTrackIndex();
     const std::string song = (!local || audio.currentTrackTitle().empty())
@@ -789,10 +850,6 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
     if (song != m_titleShown) {
         m_titleShown = song;
         m_titleSince = m_time;
-    }
-    {
-        const float tw = std::min(760.f, tf.measure(song).x);
-        drawMarquee(ren, tf, song, 640.f - tw * 0.5f, kTitleY + dy, 760.f, white.withAlpha(a), m_time - m_titleSince);
     }
     std::string sub = !local ? i18n.tr("cards.music_local_hint", "Pick a song: the menu music pauses while yours plays.")
         : service.queue == home::HomeAudio::Queue::Themes ? i18n.tr("cards.music_theme_source", "Theme music")
@@ -802,128 +859,125 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
         of = replaceAll(replaceAll(of, "{n}", std::to_string(now + 1)), "{total}", std::to_string(queueTracks.size()));
         sub += "  ·  " + of;
     }
-    {
-        const std::string fitSub = chrome.fit(sf, sub, 760.f);
-        chrome.textMid(ren, sf, fitSub, 640.f - sf.measure(fitSub).x * 0.5f, kSubY + dy, muted.withAlpha(a));
-    }
-
-    // Progress.
     const double at = local ? audio.trackPositionSeconds() : 0.0;
     const double length = local ? audio.trackDurationSeconds() : 0.0;
     const float done = length > 0.0 ? std::clamp(static_cast<float>(at / length), 0.f, 1.f) : 0.f;
-    const nxui::Rect bar{kProgress.x, kProgress.y + dy, kProgress.width, kProgress.height};
-    ren.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.18f * a}, 3.f);
-    if (length > 0.0) {
-        ren.drawRoundedRect({bar.x, bar.y, std::max(6.f, bar.width * done), bar.height}, white.withAlpha(0.92f * a), 3.f);
-    } else if (playing) {
-        const float sweep = std::fmod(m_time * 0.25f, 1.f);
-        ren.drawRoundedRect({bar.x + (bar.width - 60.f) * sweep, bar.y, 60.f, bar.height}, white.withAlpha(0.6f * a), 3.f);
-    }
-    chrome.textMid(ren, sf, fmtTime(at), bar.x, bar.y + 24.f, muted.withAlpha(a));
     const std::string total = length > 0.0 ? fmtTime(length) : std::string("-:--");
-    chrome.textMid(ren, sf, total, bar.right() - sf.measure(total).x, bar.y + 24.f, muted.withAlpha(a));
 
-    // The controls: big, centred.
+    auto progressBar = [&](const nxui::Rect& bar, float al) {
+        ren.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.2f * al}, bar.height * 0.5f);
+        if (length > 0.0)
+            ren.drawRoundedRect({bar.x, bar.y, std::max(bar.height, bar.width * done), bar.height},
+                                white.withAlpha(0.92f * al), bar.height * 0.5f);
+        else if (playing) {
+            const float sweep = std::fmod(m_time * 0.25f, 1.f);
+            ren.drawRoundedRect({bar.x + (bar.width - 60.f) * sweep, bar.y, 60.f, bar.height}, white.withAlpha(0.6f * al),
+                                bar.height * 0.5f);
+        }
+        chrome.textMid(ren, sf, fmtTime(at), bar.x, bar.y + 22.f, muted.withAlpha(al));
+        chrome.textMid(ren, sf, total, bar.right() - sf.measure(total).x, bar.y + 22.f, muted.withAlpha(al));
+    };
     const char* glyphs[5] = {"shuffle", "prev", playing ? "pause" : "play", "next", "repeat"};
-    for (int i = 0; i < 5; ++i) {
-        const nxui::Vec2 b = buttonPos(i, dy);
-        const bool on = (i == 0 && audio.isShuffle()) || (i == 4 && (audio.isRepeat() || audio.isRepeatAll()));
-        const float d = i == 2 ? 82.f : (i == 1 || i == 3) ? 60.f : 50.f;
-        if (i == 2)
-            ren.drawCircle(b, d * 0.5f, white.withAlpha(0.95f * a), 48);
-        else if (on)
-            ren.drawCircle(b, d * 0.5f, {1.f, 1.f, 1.f, 0.16f * a}, 40);
-        if (!m_listOpen && m_zone == 0 && m_col == i)
-            ren.drawRoundedRectOutline({b.x - d * 0.5f - 6.f, b.y - d * 0.5f - 6.f, d + 12.f, d + 12.f},
-                                       CardsChrome::accent(ring * a), d * 0.5f + 6.f, 2.5f);
-        if (i == 2 && playing)
-            ren.drawRoundedRect({b.x - 13.f, b.y - 13.f, 26.f, 26.f}, nxui::Color{0.f, 0.f, 0.f, a}, 5.f);
-        else
-            chrome.icon(ren, glyphs[i], b.x, b.y, i == 2 ? 36.f : (i == 1 || i == 3) ? 30.f : 24.f,
-                        i == 2 ? nxui::Color{0.f, 0.f, 0.f, a}
-                               : ((i == 1 || i == 3) && !local ? white.withAlpha(0.35f * a)
-                                  : white.withAlpha((on || i == 1 || i == 3 ? 1.f : 0.7f) * a)));
-        if (i == 4 && audio.isRepeat()) {
-            const nxui::Vec2 c{b.x + 16.f, b.y - 16.f};
-            ren.drawCircle(c, 9.f, white.withAlpha(a), 20);
-            chrome.textMid(ren, sf, "1", c.x - sf.measure("1").x * 0.5f, c.y, nxui::Color{0.f, 0.f, 0.f, a});
+    auto controls = [&](bool list, float al) {
+        const float sc = list ? 0.7f : 1.f;
+        for (int i = 0; i < 5; ++i) {
+            const nxui::Vec2 b = buttonPos(i, dy, list);
+            const bool on = (i == 0 && audio.isShuffle()) || (i == 4 && (audio.isRepeat() || audio.isRepeatAll()));
+            const float d = (i == 2 ? 84.f : (i == 1 || i == 3) ? 62.f : 50.f) * sc;
+            if (i == 2)
+                ren.drawCircle(b, d * 0.5f, white.withAlpha(0.95f * al), 48);
+            else if (on)
+                ren.drawCircle(b, d * 0.5f, {1.f, 1.f, 1.f, 0.16f * al}, 40);
+            if (m_zone == 0 && m_col == i && list == m_listOpen)
+                ren.drawRoundedRectOutline({b.x - d * 0.5f - 6.f, b.y - d * 0.5f - 6.f, d + 12.f, d + 12.f},
+                                           CardsChrome::accent(ring * al), d * 0.5f + 6.f, 2.5f);
+            if (i == 2 && playing)
+                ren.drawRoundedRect({b.x - 13.f * sc, b.y - 13.f * sc, 26.f * sc, 26.f * sc}, nxui::Color{0.f, 0.f, 0.f, al}, 5.f * sc);
+            else
+                chrome.icon(ren, glyphs[i], b.x, b.y, (i == 2 ? 36.f : (i == 1 || i == 3) ? 30.f : 24.f) * sc,
+                            i == 2 ? nxui::Color{0.f, 0.f, 0.f, al}
+                                   : ((i == 1 || i == 3) && !local ? white.withAlpha(0.35f * al)
+                                      : white.withAlpha((on || i == 1 || i == 3 ? 1.f : 0.7f) * al)));
+            if (i == 4 && audio.isRepeat()) {
+                const nxui::Vec2 c{b.x + 16.f * sc, b.y - 16.f * sc};
+                ren.drawCircle(c, 9.f, white.withAlpha(al), 20);
+                chrome.textMid(ren, sf, "1", c.x - sf.measure("1").x * 0.5f, c.y, nxui::Color{0.f, 0.f, 0.f, al});
+            }
         }
-    }
-
-    // Volume: a slim bar with the speaker and its value.
-    {
-        const nxui::Rect vol = volumeBar(dy);
+    };
+    auto volume = [&](bool list, float al) {
+        const nxui::Rect vol = volumeBar(dy, list);
         const float v = std::clamp(m_cfg ? m_cfg->playerVolume : audio.volume(), 0.f, 1.f);
-        if (!m_listOpen && m_zone == 1) {
-            const nxui::Rect all{vol.x - 52.f, vol.y - 21.f, vol.width + 120.f, 48.f};
-            ren.drawRoundedRect(all, {1.f, 1.f, 1.f, 0.08f * a}, 24.f);
-            ren.drawRoundedRectOutline(all, CardsChrome::accent(ring * a), 24.f, 2.f);
+        if (m_zone == 1 && list == m_listOpen) {
+            const nxui::Rect all{vol.x - 44.f, vol.y - 20.f, vol.width + 88.f, 46.f};
+            ren.drawRoundedRect(all, {1.f, 1.f, 1.f, 0.08f * al}, 23.f);
+            ren.drawRoundedRectOutline(all, CardsChrome::accent(ring * al), 23.f, 2.f);
         }
-        chrome.icon(ren, "speaker", vol.x - 26.f, vol.y + 3.f, 22.f, white.withAlpha(0.85f * a));
-        ren.drawRoundedRect(vol, {1.f, 1.f, 1.f, 0.18f * a}, 3.f);
-        ren.drawRoundedRect({vol.x, vol.y, std::max(6.f, vol.width * v), vol.height}, white.withAlpha(0.9f * a), 3.f);
-        ren.drawCircle({vol.x + vol.width * v, vol.y + 3.f}, m_zone == 1 ? 10.f : 8.f, white.withAlpha(a), 24);
-        chrome.textMid(ren, sf, std::to_string(static_cast<int>(std::lround(v * 100.f))) + "%", vol.right() + 16.f,
-                       vol.y + 3.f, muted.withAlpha(a));
-    }
-
-    // The list buttons.
+        // iPad style: a quiet speaker at each end, the bar between.
+        chrome.icon(ren, "speaker", vol.x - 22.f, vol.y + 3.f, 16.f, white.withAlpha(0.55f * al));
+        chrome.icon(ren, "speaker", vol.right() + 24.f, vol.y + 3.f, 24.f, white.withAlpha(0.8f * al));
+        ren.drawRoundedRect(vol, {1.f, 1.f, 1.f, 0.2f * al}, vol.height * 0.5f);
+        ren.drawRoundedRect({vol.x, vol.y, std::max(vol.height, vol.width * v), vol.height}, white.withAlpha(0.9f * al),
+                            vol.height * 0.5f);
+        if (m_zone == 1 && list == m_listOpen)
+            ren.drawCircle({vol.x + vol.width * v, vol.y + vol.height * 0.5f}, 9.f, white.withAlpha(al), 24);
+    };
     const std::string tabNames[4] = {
         i18n.tr("cards.music_all", "All"),
         i18n.tr("cards.music_favs", "Favourites"),
         i18n.tr("cards.music_top", "Most played"),
         i18n.tr("cards.music_albums", "Albums"),
     };
-    for (int i = 0; i < 4; ++i) {
-        const nxui::Rect t = tabRect(i, dy);
-        const bool focus = !m_listOpen && m_zone == 3 && m_col == i;
-        ren.drawRoundedRect(t, {1.f, 1.f, 1.f, (focus ? 0.20f : 0.08f) * a}, t.height * 0.5f);
-        if (focus)
-            ren.drawRoundedRectOutline(t, CardsChrome::accent(ring * a), t.height * 0.5f, 2.f);
-        const std::string label = chrome.fit(sf, tabNames[i], t.width - 20.f);
-        chrome.textMid(ren, sf, label, t.x + (t.width - sf.measure(label).x) * 0.5f, t.y + t.height * 0.5f,
-                       white.withAlpha((focus ? 1.f : 0.8f) * a));
-    }
-
-    // Button hints, top right.
-    {
-        std::vector<ui::glyph::ActionHint> hints;
-        if (m_listOpen) {
-            hints.push_back({ui::glyph::button(nxui::Button::A),
-                             m_list == List::Albums && m_album.empty() ? i18n.tr("cards.music_hint_open", "Open")
-                                                                       : i18n.tr("hint.select", "Select")});
-            hints.push_back({ui::glyph::button(nxui::Button::X), i18n.tr("cards.music_hint_fav", "Favourite")});
-            hints.push_back({ui::glyph::button(nxui::Button::Y), i18n.tr("cards.music_hint_menu", "Menu music")});
-        } else {
-            hints.push_back({ui::glyph::button(nxui::Button::A), i18n.tr("hint.select", "Select")});
-            hints.push_back({ui::glyph::button(nxui::Button::X), i18n.tr("media.hint_play_pause", "Play/Pause")});
+    auto segmented = [&](bool list, float al) {
+        // One capsule, the chosen list lit inside it (iOS segmented control).
+        const nxui::Rect r0 = tabRect(0, dy, list), r3 = tabRect(3, dy, list);
+        const nxui::Rect whole{r0.x, r0.y, r3.right() - r0.x, r0.height};
+        ren.drawRoundedRect(whole, {1.f, 1.f, 1.f, 0.10f * al}, whole.height * 0.5f);
+        for (int i = 0; i < 4; ++i) {
+            const nxui::Rect t = tabRect(i, dy, list);
+            const bool sel = list && i == static_cast<int>(m_list);
+            const bool focus = !list && !m_listOpen && m_zone == 3 && m_col == i;
+            if (sel)
+                ren.drawRoundedRect(t.shrunk(3.f), {1.f, 1.f, 1.f, 0.85f * al}, (t.height - 6.f) * 0.5f);
+            if (focus)
+                ren.drawRoundedRectOutline(t.shrunk(2.f), CardsChrome::accent(ring * al), (t.height - 4.f) * 0.5f, 2.f);
+            const std::string label = chrome.fit(sf, tabNames[i], t.width - 16.f);
+            chrome.textMid(ren, sf, label, t.x + (t.width - sf.measure(label).x) * 0.5f, t.y + t.height * 0.5f,
+                           sel ? nxui::Color{0.f, 0.f, 0.f, al} : white.withAlpha(0.85f * al));
         }
-        hints.push_back({ui::glyph::button(nxui::Button::B), i18n.tr("hint.back", "Back")});
-        ui::glyph::drawHintBar(ren, chrome.iconFont(), sf, hints, 1244.f, 36.f, 0.8f * a);
-    }
+    };
 
-    // The songs panel, rising over the player.
-    if (m_listK > 0.002f) {
-        const float k = m_listK;
-        const float rise = (1.f - k) * (720.f - kPanel.y);
-        const float pa = a * std::min(1.f, k * 1.6f);
-        ren.drawRect(kCard, {0.f, 0.f, 0.f, 0.45f * k * a});
-        const nxui::Rect panel{kPanel.x, kPanel.y + rise, kPanel.width, kPanel.height + 40.f};
-        ren.drawRoundedRect(panel, {0.07f, 0.08f, 0.11f, 0.97f * a}, 28.f);
-        ren.drawRoundedRectOutline(panel, {1.f, 1.f, 1.f, 0.10f * a}, 28.f, 1.f);
-        ren.drawRoundedRect({640.f - 30.f, panel.y + 10.f, 60.f, 5.f}, {1.f, 1.f, 1.f, 0.25f * pa}, 2.5f);
-        // Header: the list's name, L / R for the others.
-        const std::string head = m_list == List::Albums && !m_album.empty() ? m_album : tabNames[static_cast<int>(m_list)];
-        chrome.textMarquee(ren, tf, head, kListX, panel.y + 42.f, 600.f, white.withAlpha(pa));
-        {
-            const std::string lr = ui::glyph::button(nxui::Button::L) + " " + ui::glyph::button(nxui::Button::R);
-            std::vector<ui::glyph::ActionHint> h = {{lr, i18n.tr("cards.music_lists", "Lists")}};
-            ui::glyph::drawHintBar(ren, chrome.iconFont(), sf, h, kListX + kListW, panel.y + 42.f, 0.8f * pa);
-        }
-        const float top = kListTop + rise;
+    // Playing: the right column.
+    if (pk > 0.01f) {
+        const float al = a * pk;
+        const float cx = 605.f + 30.f * k;
+        drawMarquee(ren, tf, song, cx, 232.f + dy, 560.f, white.withAlpha(al), m_time - m_titleSince);
+        chrome.textMarquee(ren, lf, sub, cx, 272.f + dy, 560.f, muted.withAlpha(al));
+        progressBar({cx, 330.f + dy, 560.f, 6.f}, al);
+        controls(false, al);
+        volume(false, al);
+        segmented(false, al);
+    }
+    // List open: the compact player under the cover, the songs on the right.
+    if (lk > 0.01f) {
+        const float al = a * lk;
+        const float colX = 110.f, colW = 300.f;
+        const float tw = std::min(colW, lf.measure(song).x);
+        drawMarquee(ren, lf, song, colX + (colW - tw) * 0.5f, 392.f + dy, colW, white.withAlpha(al), m_time - m_titleSince);
+        const std::string fitSub = chrome.fit(sf, sub, colW);
+        chrome.textMid(ren, sf, fitSub, colX + (colW - sf.measure(fitSub).x) * 0.5f, 424.f + dy, muted.withAlpha(al));
+        progressBar({colX, 462.f + dy, colW, 5.f}, al);
+        controls(true, al);
+        volume(true, al);
+
+        const float slide = 60.f * (1.f - k);
+        ren.drawRect({kPanel.x - 2.f + slide, 0.f, 1.f, 720.f}, {1.f, 1.f, 1.f, 0.08f * al});
+        segmented(true, al);
         const auto& tracks = listTracks(service);
         const int songs = static_cast<int>(tracks.size());
         const int current = playingRow(service);
+        if (m_list == List::Albums && !m_album.empty())
+            chrome.textMarquee(ren, lf, "‹  " + m_album, kListX + slide, 116.f, kListW, white.withAlpha(al));
         if (songs == 0) {
             const std::string msg = m_list == List::Favorites
                 ? i18n.tr("cards.music_favs_empty", "No favourites yet: X on a song adds it.")
@@ -933,65 +987,80 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
                 ? i18n.tr("cards.music_albums_empty", "Put your songs in folders inside the music folder: each folder is an album.")
                 : i18n.tr("cards.music_empty_hint",
                           "Copy MP3 files to the music folder of the SD card, or send them with Receive files.");
-            float ly = top + 30.f;
-            for (const auto& line : chrome.wrap(sf, msg, kListW - 20.f, 3)) {
-                chrome.textMid(ren, sf, line, kListX + 10.f, ly, muted.withAlpha(pa));
+            float ly = kListTop + 40.f;
+            for (const auto& line : chrome.wrap(sf, msg, kListW - 40.f, 3)) {
+                chrome.textMid(ren, sf, line, kListX + 20.f + slide, ly, muted.withAlpha(al));
                 ly += 26.f;
             }
         }
-        ren.pushClipRect({kListX - 8.f, top - 4.f, kListW + 16.f, kListBottom - kListTop + 4.f});
-        // A fixed column on the right for the marks: they never move with
-        // the title or the playing bars (OmniLaunch-Mod).
-        constexpr float kMarksW = 112.f;
+        const float top = kListTop + (m_list == List::Albums && !m_album.empty() ? 20.f : 0.f);
+        ren.pushClipRect({kListX - 8.f, top - 4.f, kListW + 16.f, kListBottom - top + 4.f});
+        constexpr float kMarksW = 112.f; // a fixed column for the marks (they never move)
         for (int i = 0; i < songs; ++i) {
-            const nxui::Rect row{kListX, top + i * kRowH - m_listScroll, kListW, kRowH - 6.f};
-            if (row.y + row.height < top || row.y > kListBottom + rise) continue;
+            const nxui::Rect row{kListX + slide, top + i * kRowH - m_listScroll, kListW, kRowH - 4.f};
+            if (row.y + row.height < top || row.y > kListBottom) continue;
             const auto& t = tracks[static_cast<std::size_t>(i)];
-            const bool isCurrent = i == current, chosen = m_row == i;
-            if (isCurrent || chosen)
-                ren.drawRoundedRect(row, {1.f, 1.f, 1.f, (chosen ? 0.12f : 0.06f) * pa}, 14.f);
+            const bool isCurrent = i == current, chosen = m_zone == 2 && m_row == i;
             if (chosen)
-                ren.drawRoundedRectOutline(row, m_confirmDelete ? nxui::Color{1.f, 0.4f, 0.35f, ring * pa}
-                                                                : CardsChrome::accent(ring * pa), 14.f, 2.f);
+                ren.drawRoundedRect(row, {1.f, 1.f, 1.f, 0.12f * al}, 12.f);
+            if (chosen)
+                ren.drawRoundedRectOutline(row, m_confirmDelete ? nxui::Color{1.f, 0.4f, 0.35f, ring * al}
+                                                                : CardsChrome::accent(ring * al), 12.f, 2.f);
+            else if (i + 1 < songs) // hairline between rows
+                ren.drawRect({row.x + 56.f, row.bottom() + 1.5f, row.width - 56.f, 1.f}, {1.f, 1.f, 1.f, 0.07f * al});
             const float cy = row.y + row.height * 0.5f;
-            chrome.textMid(ren, sf, std::to_string(i + 1), row.x + 16.f, cy, muted.withAlpha(0.7f * pa));
-            const float titleX = row.x + 58.f, titleW = row.width - 58.f - kMarksW - 12.f;
-            const nxui::Color titleColor = white.withAlpha(pa);
+            if (isCurrent) // playing bars where the number was
+                for (int b = 0; b < 3; ++b) {
+                    const float h = 5.f + 13.f * (playing ? m_viz[4 + b * 9] : 0.15f);
+                    ren.drawRoundedRect({row.x + 14.f + b * 7.f, cy + 8.f - h, 4.5f, h}, white.withAlpha(al), 2.f);
+                }
+            else
+                chrome.textMid(ren, sf, std::to_string(i + 1), row.x + 16.f, cy, muted.withAlpha(0.7f * al));
+            const float titleX = row.x + 56.f, titleW = row.width - 56.f - kMarksW - 10.f;
+            const nxui::Color titleColor = isCurrent ? white.withAlpha(al) : white.withAlpha(0.92f * al);
             if (chosen || isCurrent)
-                drawMarquee(ren, pf, t.title, titleX, cy, titleW, titleColor,
-                            m_time - (chosen ? m_rowSince : m_titleSince));
+                drawMarquee(ren, pf, t.title, titleX, cy, titleW, titleColor, m_time - (chosen ? m_rowSince : m_titleSince));
             else
                 chrome.textMarquee(ren, pf, t.title, titleX, cy, titleW, titleColor);
             const float mx0 = row.right() - kMarksW;
             if (isAlbumRow(t)) {
                 auto it = m_albumCounts.find(t.title);
                 const std::string cnt = std::to_string(it != m_albumCounts.end() ? it->second : 0);
-                const float rx = row.right() - 30.f;
-                chrome.textMid(ren, sf, cnt, rx - sf.measure(cnt).x - 6.f, cy, muted.withAlpha(pa));
-                ren.drawTriangle({rx + 4.f, cy - 6.f}, {rx + 4.f, cy + 6.f}, {rx + 11.f, cy}, muted.withAlpha(pa));
+                const float rx = row.right() - 26.f;
+                chrome.textMid(ren, sf, cnt, rx - sf.measure(cnt).x - 8.f, cy, muted.withAlpha(al));
+                ren.drawTriangle({rx + 4.f, cy - 6.f}, {rx + 4.f, cy + 6.f}, {rx + 11.f, cy}, muted.withAlpha(al));
                 continue;
             }
-            // Marks, each in its own slot: playing bars, menu music, favourite, plays.
-            if (isCurrent)
-                for (int b = 0; b < 3; ++b) {
-                    const float h = 6.f + 14.f * (playing ? m_viz[4 + b * 9] : 0.15f);
-                    ren.drawRoundedRect({mx0 + 6.f + b * 8.f, cy + 9.f - h, 5.f, h}, white.withAlpha(pa), 2.f);
-                }
             if (isMenuTrack(t.path))
-                chrome.icon(ren, "home", mx0 + 50.f, cy, 18.f, white.withAlpha(0.85f * pa));
+                chrome.icon(ren, "home", mx0 + 22.f, cy, 18.f, white.withAlpha(0.85f * al));
             if (isFavorite(t.path)) {
-                const float hx = mx0 + 70.f;
-                const nxui::Color hc{1.f, 0.38f, 0.48f, pa};
+                const float hx = mx0 + 46.f;
+                const nxui::Color hc{1.f, 0.38f, 0.48f, al};
                 ren.drawCircle({hx + 4.5f, cy - 2.f}, 4.5f, hc, 16);
                 ren.drawCircle({hx + 11.5f, cy - 2.f}, 4.5f, hc, 16);
                 ren.drawTriangle({hx, cy}, {hx + 16.f, cy}, {hx + 8.f, cy + 8.f}, hc);
             }
             if (m_list == List::Top) {
                 const std::string n = std::to_string(playsOf(t.path)) + "x";
-                chrome.textMid(ren, sf, n, row.right() - 14.f - sf.measure(n).x, cy, muted.withAlpha(pa));
+                chrome.textMid(ren, sf, n, row.right() - 14.f - sf.measure(n).x, cy, muted.withAlpha(al));
             }
         }
         ren.popClipRect();
+    }
+
+    // Button hints, along the bottom right.
+    {
+        std::vector<ui::glyph::ActionHint> hints;
+        if (m_listOpen && m_zone == 2) {
+            hints.push_back({ui::glyph::button(nxui::Button::X), i18n.tr("cards.music_hint_fav", "Favourite")});
+            hints.push_back({ui::glyph::button(nxui::Button::Y), i18n.tr("cards.music_hint_menu", "Menu music")});
+            hints.push_back({ui::glyph::button(nxui::Button::L) + " " + ui::glyph::button(nxui::Button::R),
+                             i18n.tr("cards.music_lists", "Lists")});
+        } else {
+            hints.push_back({ui::glyph::button(nxui::Button::X), i18n.tr("media.hint_play_pause", "Play/Pause")});
+        }
+        hints.push_back({ui::glyph::button(nxui::Button::B), i18n.tr("hint.back", "Back")});
+        ui::glyph::drawHintBar(ren, chrome.iconFont(), sf, hints, 1250.f, m_listOpen ? 30.f : 690.f, 0.75f * a);
     }
 
     // A short message (favourite, delete confirmation, …).

@@ -66,6 +66,11 @@ public:
     /// Music wave. style: 0 bars, 1 classic equaliser blocks (green / yellow /
     /// red, falling peak caps), 2 rainbow blocks, 3 rounded pills, 4 dots.
     /// `peaks` (may be null) are the caps; `vis` (0..1) fades the whole wave.
+    /// OmniLaunch-Mod: the console (tablet between two Joy-Con) for "system
+    /// memory", its screen filled to `fill` (0..1, <0 = plain); and a micro
+    /// SD card. Centred on (cx, cy); h is the height.
+    static void drawConsoleIcon(nxui::Renderer& r, float cx, float cy, float h, float fill, float a);
+    static void drawMicroSdIcon(nxui::Renderer& r, float cx, float cy, float h, float a);
     static void drawWave(nxui::Renderer& r, const float* bands, const float* peaks, int count, float maxH,
                          const nxui::Color& color, int style, float vis, bool glow = true);
     void drawBackground(nxui::Renderer& r, const nxui::Texture* current, float currentAlpha,

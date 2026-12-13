@@ -375,17 +375,23 @@ void CardsHomeActivity::drawMusicScreen(nxui::Renderer& ren) {
             }
             std::mt19937 rng(static_cast<unsigned>(m_time * 1000.f) ^ 0x5eedu);
             std::shuffle(pool.begin(), pool.end(), rng);
+            // Just as many as fill both rows with no gap and no repeat on
+            // screen: 9 a row (tiles 202 px apart, the screen 1280). Chosen
+            // once; only these icons are loaded while it is up.
+            if (pool.size() > 18) pool.resize(18);
             m_idleTex = std::move(pool);
         }
         std::vector<const nxui::Texture*> rows[2];
         {
+            // Each game keeps its place (row and slot) from the start: one
+            // still loading leaves its slot empty and fades in there, so
+            // nothing jumps from row to row as the icons arrive.
             std::size_t k = 0;
             for (const auto& [id, kind] : m_idleTex) {
                 (void)kind;
                 const int at = m_catalog.indexOf(id);
                 const nxui::Texture* t = at >= 0 && m_catalog.at(at).icon ? m_catalog.at(at).icon.get() : nullptr;
-                if (t && t->valid())
-                    rows[k++ % 2].push_back(t);
+                rows[k++ % 2].push_back(t && t->valid() ? t : nullptr);
             }
         }
         // Each picture whole, at its own shape (box art tall, tiles square):
@@ -395,7 +401,7 @@ void CardsHomeActivity::drawMusicScreen(nxui::Renderer& ren) {
             std::vector<std::pair<const nxui::Texture*, float>> pics; // picture, width
             float span = 0.f;
             for (const auto* t : rows[row]) {
-                const float aspect = static_cast<float>(t->width()) / std::max(1.f, static_cast<float>(t->height()));
+                const float aspect = t ? static_cast<float>(t->width()) / std::max(1.f, static_cast<float>(t->height())) : 1.f;
                 if (aspect > 1.25f) continue;
                 const float w = kS * std::clamp(aspect, 0.55f, 1.f);
                 pics.push_back({t, w});
@@ -412,7 +418,7 @@ void CardsHomeActivity::drawMusicScreen(nxui::Renderer& ren) {
             for (float x = off; x < 1280.f; x += span) {
                 float cx = x;
                 for (const auto& [tex, w] : pics) {
-                    if (cx + w >= 0.f && cx <= 1280.f)
+                    if (tex && cx + w >= 0.f && cx <= 1280.f)
                         CardsChrome::drawCover(ren, tex, {cx, y, w, kS}, 16.f, {1.f, 1.f, 1.f, 0.28f * a});
                     cx += w + kGap;
                 }

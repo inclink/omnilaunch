@@ -121,7 +121,7 @@ public:
     /// finished ones (main thread, at most `uploadBudget` per call). Textures
     /// outside [first - keep, last + keep] are released.
     void pumpIcons(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::ThreadPool& pool,
-                   int first, int last, int keep, int uploadBudget);
+                   int first, int last, int keep, int uploadBudget, const std::vector<int>* only = nullptr);
 
     /// Shows a snapshot icon on its card until the fresh decode replaces it.
     /// Returns -1 while the title is not on the current page, 1 when a texture

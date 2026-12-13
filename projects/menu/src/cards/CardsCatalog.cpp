@@ -601,7 +601,7 @@ void CardsCatalog::updateViewFlags(std::uint64_t titleId, std::uint32_t flags) {
 }
 
 void CardsCatalog::pumpIcons(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::ThreadPool& pool,
-                             int first, int last, int keep, int uploadBudget) {
+                             int first, int last, int keep, int uploadBudget, const std::vector<int>* only) {
     // Upload finished decodes.
     for (auto it = m_pending.begin(); it != m_pending.end();) {
         if (!it->future.valid() ||
@@ -645,9 +645,12 @@ void CardsCatalog::pumpIcons(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::Th
     first = std::max(0, first);
     last = std::min(count() - 1, last);
 
+    // OmniLaunch-Mod: `only` = exactly these cards (the music screen's set):
+    // their icons are kept and loaded, the rest may go.
+    auto inSet = [only](int i) { return only && std::find(only->begin(), only->end(), i) != only->end(); };
     // Release textures far from the focus.
     for (int i = 0; i < count(); ++i) {
-        if (count() <= 48 || (i >= first - keep && i <= last + keep))
+        if (count() <= 48 || (only ? inSet(i) : (i >= first - keep && i <= last + keep)))
             continue;
         auto& card = m_entries[static_cast<std::size_t>(i)];
         if (card.icon) {
@@ -664,7 +667,15 @@ void CardsCatalog::pumpIcons(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::Th
 
     // Queue decodes for the visible window. A snapshot icon is still decoded
     // again from its source, and replaced.
-    for (int i = first; i <= last && m_pending.size() < 16; ++i) {
+    std::vector<int> order;
+    if (only) {
+        for (int i : *only)
+            if (i >= 0 && i < count()) order.push_back(i);
+    } else {
+        for (int i = first; i <= last; ++i) order.push_back(i);
+    }
+    for (int i : order) {
+        if (m_pending.size() >= 16) break;
         auto& card = m_entries[static_cast<std::size_t>(i)];
         if ((card.icon && card.iconFresh) || card.iconRequested || card.iconFailed)
             continue;

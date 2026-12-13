@@ -39,10 +39,10 @@ jobs:
         run: |
           if command -v sudo >/dev/null 2>&1; then
             sudo apt-get update
-            sudo apt-get -y install gcc g++ zip zstd
+            sudo apt-get -y install gcc g++ zip zstd ccache
           else
             apt-get update
-            apt-get -y install gcc g++ zip zstd
+            apt-get -y install gcc g++ zip zstd ccache
           fi
 
       - name: Set xmake env
@@ -64,6 +64,17 @@ jobs:
         with:
           path: lib/Atmosphere-libs/libstratosphere/lib
           key: stratosphere-${{ steps.strat.outputs.sha }}-${{ matrix.mode }}
+
+      # OmniLaunch-Mod: ccache keeps every compiled file by the hash of its
+      # source, flags and headers, so a run only compiles what changed. A file
+      # whose content changed never matches an old entry: no stale objects.
+      - name: Cache compiled objects (ccache)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.workspace }}/ccache
+          key: ccache-${{ matrix.variant }}-${{ matrix.mode }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ matrix.variant }}-${{ matrix.mode }}-
 
       - name: Setup xmake
         uses: xmake-io/github-action-setup-xmake@v1
@@ -101,8 +112,13 @@ jobs:
         env:
           SWITCHU_CLIENT_KEY: ${{ secrets.SWITCHU_CLIENT_KEY }}
         run: |
+          export CCACHE_DIR="${{ runner.workspace }}/ccache"
+          export CCACHE_MAXSIZE=2G
+          export CCACHE_COMPILERCHECK=content
+          ccache -z || true
           mkdir -p build/maps
           xmake -vD --root
+          ccache -s || true
 
       - name: Package install layout
         run: xmake install -o "dist/${{ matrix.variant }}/${{ matrix.mode }}" --root

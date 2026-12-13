@@ -1,4 +1,6 @@
 set_project("OmniLaunch")
+-- OmniLaunch-Mod: compile through ccache when it is there (CI keeps its cache).
+set_policy("build.ccache", true)
 
 add_repositories("switchu-repo local-repo")
 add_repositories("switch-repo https://github.com/PoloNX/switch-repo.git")

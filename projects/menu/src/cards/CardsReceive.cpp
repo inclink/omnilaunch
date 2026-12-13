@@ -93,10 +93,15 @@ void CardsHomeActivity::startBackgroundReceive() {
 // transfer is asked for or comes in, three flashes when it arrives; off as
 // soon as the service stops.
 void CardsHomeActivity::updateHomeLed() {
-    m_status.receiveListening = m_receiver && m_receiver->running();
+    // Started only to find devices for sending captures (OmniLaunch-Mod):
+    // not "Receive on", so no badge in the top bar and no light (the badge
+    // came and went and pushed the song's text around).
+    const bool onlyForShare = m_shareStartedServer;
+    m_status.receiveListening = m_receiver && m_receiver->running() && !onlyForShare;
     using M = homeled::Mode;
     M want = M::Off;
-    if (m_core.config().receiveLed && m_receiver && m_receiver->running() && !m_leaving && !m_launching) {
+    if (m_core.config().receiveLed && m_receiver && m_receiver->running() && !onlyForShare && !m_leaving &&
+        !m_launching) {
         using P = localsend::Status::Phase;
         const auto phase = m_receiver->snapshot().phase;
         want = (phase == P::Asking || phase == P::Receiving) ? M::Busy

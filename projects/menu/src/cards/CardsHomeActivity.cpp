@@ -1976,11 +1976,6 @@ void CardsHomeActivity::pumpPageSnapshot(int first, int last, int landFirst, int
 void CardsHomeActivity::ensureVisibleIcons() {
     int first = static_cast<int>(std::floor(m_scroll)) - 1;
     int last = static_cast<int>(std::ceil(m_scroll)) + layout::kVisibleAhead;
-    if (m_musicIdle && !m_libraryOpen) {
-        // The music screen shows the page's game icons: a wider window.
-        first = std::max(0, m_selected - 16);
-        last = m_selected + 16;
-    }
     if (m_libraryOpen) {
         // Library grid: the rows on screen plus one row each side.
         // Two rows each side (OmniLaunch-Mod): ready before they scroll in.
@@ -2001,6 +1996,23 @@ void CardsHomeActivity::ensureVisibleIcons() {
     if (!m_core.config().safeMode())
         pumpPageSnapshot(first, last, landFirst, landLast); // saved images show first
     switchu::menu::frame_probe::mark("cards-snapshot");
+    // The music screen (OmniLaunch-Mod): exactly the games it shows, chosen
+    // once; nothing else is loaded or looked for while it is up.
+    std::vector<int> idleSet;
+    if (m_musicIdle && !m_libraryOpen)
+        for (const auto& [id, kind] : m_idleTex) {
+            (void)kind;
+            const int at = m_catalog.indexOf(id);
+            if (at >= 0) idleSet.push_back(at);
+        }
+    if (!idleSet.empty()) {
+        // The row under it keeps its icons too: nothing to reload on waking.
+        for (int i = std::max(0, first); i <= last && i < m_catalog.count(); ++i)
+            if (std::find(idleSet.begin(), idleSet.end(), i) == idleSet.end()) idleSet.push_back(i);
+        m_catalog.pumpIcons(app().gpu(), app().renderer(), m_core.threadPool(), 0, 0, 0, 2, &idleSet);
+        switchu::menu::frame_probe::mark("cards-icon-upload");
+        return;
+    }
     m_catalog.pumpIcons(app().gpu(), app().renderer(), m_core.threadPool(), first, last, 4, m_libraryOpen ? 3 : 2);
     if (m_core.config().safeMode()) {
         switchu::menu::frame_probe::mark("cards-icon-upload");

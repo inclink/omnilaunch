@@ -2285,12 +2285,17 @@ void CardsHomeActivity::updateDetails(float dt) {
 }
 
 void CardsHomeActivity::showToast(const std::string& text, const char* icon) {
-    // A notice already showing changes its text in place (the island
-    // reshapes); a new one comes down from the top.
-    if (m_time >= m_toastUntil)
+    const bool showing = m_time < m_toastUntil;
+    if (showing && text == m_toast) {
+        // The same notice again: the island bounces to say so (it blinked).
+        m_toastBumpAt = m_time;
+        m_toastUntil = std::max(m_toastUntil, m_time + 2.f);
+        return;
+    }
+    if (!showing)
         m_toastAt = m_time;
     m_toastFromW = m_toastW;
-    m_toastChangedAt = m_time;
+    m_toastChangedAt = showing ? m_time : -10.f;
     m_toast = text;
     m_toastIcon = icon ? icon : "";
     m_toastUntil = m_time + std::clamp(1.8f + 0.03f * static_cast<float>(text.size()), 2.2f, 4.5f);
@@ -3253,15 +3258,25 @@ bool CardsHomeActivity::libraryReturnRect(int index, nxui::Rect& r) const {
     return true;
 }
 
-float CardsHomeActivity::iconFade(const void* tex) {
-    if (m_iconShownAt.size() > 600)
+// A card's icon fades in only when it arrives on a card that was showing
+// the empty glass tile (OmniLaunch-Mod). An icon that replaces another (a
+// saved snapshot, then the decoded one; a page switch) shows at once: the
+// fade there was a blink.
+float CardsHomeActivity::iconFade(std::uint64_t id, bool hasIcon) {
+    if (m_iconShownAt.size() > 1500)
         m_iconShownAt.clear();
-    auto it = m_iconShownAt.find(tex);
-    if (it == m_iconShownAt.end()) {
-        // The very first frame of a page shows its icons at once; later ones fade.
-        const bool fresh = m_time - m_pageChangedAt > 0.05f || m_libraryOpen;
-        it = m_iconShownAt.emplace(tex, fresh ? m_time : -10.f).first;
+    auto it = m_iconShownAt.find(id);
+    if (!hasIcon) {
+        if (it == m_iconShownAt.end()) m_iconShownAt.emplace(id, -1.f); // seen empty
+        else if (it->second >= 0.f && m_time - it->second > 0.3f) it->second = -1.f;
+        return 0.f;
     }
+    if (it == m_iconShownAt.end()) {
+        m_iconShownAt.emplace(id, -10.f); // first seen with its icon: no fade
+        return 1.f;
+    }
+    if (it->second == -1.f)
+        it->second = m_time; // it was empty: fade in from now
     const float t = std::clamp((m_time - it->second) / 0.22f, 0.f, 1.f);
     return t * t * (3.f - 2.f * t);
 }
@@ -3296,7 +3311,7 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
     } else if (hasIcon && (!entry.system || entry.customIcon) && !entry.needsDownload) {
         // A freshly loaded icon fades in over the glass tile (OmniLaunch-Mod):
         // no pop while scrolling the library.
-        const float fade = iconFade(entry.icon.get());
+        const float fade = iconFade(id, true);
         if (fade < 1.f)
             ren.drawRoundedRect(card, {0.20f, 0.23f, 0.31f, 0.88f}, layout::kCardRadius);
         ren.drawTextureRounded(entry.icon.get(), card, layout::kCardRadius, CardsChrome::kWhite.withAlpha(fade));
@@ -3309,6 +3324,8 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
             const nxui::Rect art{card.x + (card.width - side) * 0.5f, top, side, side};
             ren.drawTextureRounded(entry.icon.get(), art, 12.f, CardsChrome::kWhite);
         }
+        if (!hasIcon && !entry.system && !entry.needsDownload)
+            (void)iconFade(id, false); // waiting for its icon
         if (!hasIcon || entry.needsDownload) {
             auto& f = m_chrome.smallFont();
             const std::string name = m_chrome.fit(f, entry.app.title, card.width - 16.f);
@@ -4512,58 +4529,69 @@ std::uint64_t CardsHomeActivity::lockArtId() const {
 // to fit its text (one or two lines), and draws back up when it is done.
 void CardsHomeActivity::drawToast(nxui::Renderer& ren) {
     const float out = m_toastUntil + 0.38f;
-    if (m_toast.empty() || m_time > out)
+    if (m_toast.empty() || m_time > out) {
+        m_toastW = 0.f;
         return;
+    }
     auto& f = m_chrome.labelFont();
     const bool hasIcon = !m_toastIcon.empty();
-    const float maxText = 720.f;
-    const auto lines = m_chrome.wrap(f, m_toast, maxText, 2);
+    const auto lines = m_chrome.wrap(f, m_toast, 720.f, 2);
     float textW = 0.f;
     for (const auto& l : lines) textW = std::max(textW, f.measure(l).x);
     const float lineH = 28.f;
     const float fullW = std::clamp(textW + 56.f + (hasIcon ? 34.f : 0.f), 180.f, 900.f);
     const float fullH = 28.f + lineH * static_cast<float>(std::max<std::size_t>(1, lines.size()));
-    // Width follows the text with a spring-like ease (a changed text reshapes).
+    // A changed text: the island reshapes to it.
     const float ch = std::clamp((m_time - m_toastChangedAt) / 0.35f, 0.f, 1.f);
-    const float fromW = m_toastFromW > 0.f ? m_toastFromW : 120.f;
-    const float w = fromW + (fullW - fromW) * nxui::Easing::outBack(ch);
+    const float w = m_toastFromW > 0.f && ch < 1.f ? m_toastFromW + (fullW - m_toastFromW) * nxui::Easing::outBack(ch) : fullW;
     m_toastW = w;
-    // Down, rest, back up.
-    const float tin = std::clamp((m_time - m_toastAt) / 0.42f, 0.f, 1.f);
+    // It drops in as a small pill and opens; at the end it closes and goes
+    // back up. The text is inside it: shown as the island opens, never on
+    // its own path.
+    const float tin = std::clamp((m_time - m_toastAt) / 0.45f, 0.f, 1.f);
     const float tout = std::clamp((m_time - m_toastUntil) / 0.38f, 0.f, 1.f);
-    const float drop = nxui::Easing::outBack(tin) * (1.f - nxui::Easing::inCubic(tout));
-    const float grow = nxui::Easing::outCubic(tin) * (1.f - tout); // from a small pill to full size
-    const float cw = 120.f + (w - 120.f) * grow, chh = 36.f + (fullH - 36.f) * grow;
-    const nxui::Rect box{640.f - cw * 0.5f, -chh - 10.f + (chh + 10.f + 12.f) * drop, cw, chh};
-    if (box.bottom() <= 0.f) {
-        if (m_time > out) m_toastW = 0.f;
+    const float drop = nxui::Easing::outCubic(std::min(1.f, tin * 1.6f)) * (1.f - nxui::Easing::inCubic(std::clamp(tout * 1.6f - 0.6f, 0.f, 1.f)));
+    const float open = nxui::Easing::outBack(std::clamp(tin * 1.4f - 0.3f, 0.f, 1.f)) * (1.f - nxui::Easing::outCubic(std::min(1.f, tout * 1.6f)));
+    // Bounce when asked again.
+    const float bt = m_time - m_toastBumpAt;
+    const float bump = bt >= 0.f && bt < 0.5f ? std::sin(bt / 0.5f * 3.14159f * 2.f) * (1.f - bt / 0.5f) : 0.f;
+    const float pillW = 110.f, pillH = 34.f;
+    const float cw = pillW + (w - pillW) * open + 26.f * bump;
+    const float chh = pillH + (fullH - pillH) * std::clamp(open, 0.f, 1.f) + 6.f * bump;
+    const nxui::Rect box{640.f - cw * 0.5f, -chh - 8.f + (chh + 8.f + 12.f) * drop, cw, chh};
+    if (box.bottom() <= 0.f)
         return;
-    }
-    ren.drawRoundedRect({box.x, box.y + 6.f, box.width, box.height}, {0.f, 0.f, 0.f, 0.30f}, std::min(chh, 44.f) * 0.5f);
-    ren.drawRoundedRect(box, {0.f, 0.f, 0.f, 0.96f}, std::min(chh, 44.f) * 0.5f);
-    const float ta = std::clamp((grow - 0.6f) / 0.4f, 0.f, 1.f) * std::clamp((ch - 0.3f) / 0.5f, 0.f, 1.f);
+    const float rad = std::min(chh, 46.f) * 0.5f;
+    ren.drawRoundedRect({box.x, box.y + 6.f, box.width, box.height}, {0.f, 0.f, 0.f, 0.30f}, rad);
+    ren.drawRoundedRect(box, {0.f, 0.f, 0.f, 0.97f}, rad);
+    const float ta = std::clamp((open - 0.5f) / 0.5f, 0.f, 1.f);
     if (ta <= 0.f)
         return;
-    float x = box.x + 28.f;
+    // Laid out for the open island, clipped by the island as it is.
+    const float fx = 640.f - fullW * 0.5f;
+    const float fy = box.y + (chh - fullH) * 0.5f;
+    ren.pushClipRect(box.shrunk(4.f));
+    float x = fx + 28.f;
     if (hasIcon) {
+        const float iy = fy + fullH * 0.5f;
         if (m_toastIcon == "bolt") {
             const nxui::Color g = CardsChrome::chargeColor().withAlpha(ta);
-            const float bx = x + 8.f, by = box.y + box.height * 0.5f;
-            ren.drawTriangle({bx + 3.f, by - 11.f}, {bx - 5.f, by + 2.f}, {bx + 1.f, by + 1.f}, g);
-            ren.drawTriangle({bx - 1.f, by - 1.f}, {bx + 5.f, by - 2.f}, {bx - 3.f, by + 11.f}, g);
+            const float bx = x + 8.f;
+            ren.drawTriangle({bx + 3.f, iy - 11.f}, {bx - 5.f, iy + 2.f}, {bx + 1.f, iy + 1.f}, g);
+            ren.drawTriangle({bx - 1.f, iy - 1.f}, {bx + 5.f, iy - 2.f}, {bx - 3.f, iy + 11.f}, g);
         } else {
-            m_chrome.icon(ren, m_toastIcon.c_str(), x + 10.f, box.y + box.height * 0.5f, 22.f, CardsChrome::kWhite.withAlpha(ta));
+            m_chrome.icon(ren, m_toastIcon.c_str(), x + 10.f, iy, 22.f, CardsChrome::kWhite.withAlpha(ta));
         }
         x += 34.f;
     }
-    float y = box.y + 14.f + lineH * 0.5f;
+    float y = fy + 14.f + lineH * 0.5f;
     for (const auto& l : lines) {
-        // Centred in what is left of the island.
         const float lw = f.measure(l).x;
-        const float lx = x + std::max(0.f, (box.right() - 28.f - x - lw) * 0.5f);
+        const float lx = x + std::max(0.f, (fx + fullW - 28.f - x - lw) * 0.5f);
         m_chrome.textMid(ren, f, l, lx, y, CardsChrome::kWhite.withAlpha(ta));
         y += lineH;
     }
+    ren.popClipRect();
 }
 
 void CardsHomeActivity::drawChargeAnim(nxui::Renderer& ren) {

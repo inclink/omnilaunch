@@ -374,7 +374,9 @@ void CardsHomeActivity::drawMusicScreen(nxui::Renderer& ren) {
                     }
             }
             // The lower row melts into the black before the song.
-            ren.drawGradientRect({0.f, 300.f, 1280.f, 120.f}, {0.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, a});
+            // (Down past the row's bottom edge: it showed as a thin line.)
+            ren.drawGradientRect({0.f, 270.f, 1280.f, 150.f}, {0.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, a});
+            ren.drawRect({0.f, 420.f, 1280.f, 30.f}, {0.f, 0.f, 0.f, a});
         }
     }
     // Only the wave: no glow band behind it.

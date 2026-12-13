@@ -99,6 +99,8 @@ private:
     bool m_listOpen = false; // the songs panel over the player
     float m_listK = 0.f;     // its rise, 0..1
     bool m_closing = false;
+    mutable nxui::Color m_bgTarget{0.16f, 0.18f, 0.24f, 1.f};
+    mutable nxui::Color m_bgColor{0.16f, 0.18f, 0.24f, 1.f};
     float m_touchY0 = 0.f, m_touchScroll0 = 0.f;
     bool m_touchDragged = false, m_scrollHeld = false;
     int m_col = 2;    // default Play/Pause

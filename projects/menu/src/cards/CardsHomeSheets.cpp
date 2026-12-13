@@ -1662,7 +1662,15 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
     if (!squareTile) {
         CardsChrome::drawCover(ren, m_art.cover(id), art, 24.f, CardsChrome::kWhite.withAlpha(a));
     } else if (m_cardOptIndex >= 0 && m_cardOptIndex < m_catalog.count()) {
-        drawCard(ren, m_cardOptIndex, art, 0.f); // the very tile of the row
+        // The very tile of the row; while the window fades, its icon fades
+        // with it (the tile has no alpha and stayed after the window went).
+        const auto& e = m_catalog.at(m_cardOptIndex);
+        if (a >= 0.99f)
+            drawCard(ren, m_cardOptIndex, art, 0.f);
+        else if (e.icon && e.icon->valid() && (!e.system || e.customIcon) && !e.needsDownload)
+            ren.drawTextureRounded(e.icon.get(), art, 24.f, CardsChrome::kWhite.withAlpha(a));
+        else
+            ren.drawRoundedRect(art, {0.20f, 0.23f, 0.31f, 0.88f * a}, 24.f);
     } else {
         ren.drawRoundedRect(art, {0.28f, 0.31f, 0.40f, 0.88f * a}, 24.f);
     }
@@ -2821,6 +2829,8 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             c.cards.haze = std::clamp(c.cards.haze + d * 5, 0, 90);
             saveConfig("cards haze");
         };
+        hz.setSlider = [this](float v) { m_core.config().cards.haze = static_cast<int>(std::lround(v * 90.f)); };
+        hz.sliderDone = [this]() { saveConfig("cards haze"); };
         s.rows.push_back(std::move(hz));
 
         Row lockDim;
@@ -2834,6 +2844,12 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             m_lock.setDim(c.cards.lockDim / 100.f);
             saveConfig("cards lock dim");
         };
+        lockDim.setSlider = [this](float v) {
+            auto& c = m_core.config();
+            c.cards.lockDim = static_cast<int>(std::lround(v * 90.f));
+            m_lock.setDim(c.cards.lockDim / 100.f);
+        };
+        lockDim.sliderDone = [this]() { saveConfig("cards lock dim"); };
         s.rows.push_back(std::move(lockDim));
 
         Row runColor;
@@ -2899,6 +2915,10 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             c.waveOpacity = std::clamp(c.waveOpacity + d * 5, 5, 100);
             saveConfig("cards wave opacity");
         };
+        waveOp.setSlider = [this](float v) {
+            m_core.config().waveOpacity = std::clamp(static_cast<int>(std::lround(v * 100.f)), 5, 100);
+        };
+        waveOp.sliderDone = [this]() { saveConfig("cards wave opacity"); };
         s.rows.push_back(std::move(waveOp));
 
         Row waveH;
@@ -2910,6 +2930,10 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             c.waveHeight = std::clamp(c.waveHeight + d * 10, 30, 220);
             saveConfig("cards wave height");
         };
+        waveH.setSlider = [this](float v) {
+            m_core.config().waveHeight = 30 + static_cast<int>(std::lround(v * 190.f));
+        };
+        waveH.sliderDone = [this]() { saveConfig("cards wave height"); };
         s.rows.push_back(std::move(waveH));
 
         Row waveC;
@@ -3038,6 +3062,16 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
                     m_audio.setVolume(v);
                 saveConfig("cards volume");
             };
+            r.setSlider = [this, sfx](float nv) {
+                auto& c = m_core.config();
+                float& v = sfx ? c.sfxVolume : c.musicVolume;
+                v = std::clamp(std::round(nv * 100.f) / 100.f, 0.f, 1.f);
+                if (sfx)
+                    m_audio.setSfxVolume(c.cards.sounds ? v : 0.f);
+                else
+                    m_audio.setVolume(v);
+            };
+            r.sliderDone = [this]() { saveConfig("cards volume"); };
             s.rows.push_back(std::move(r));
         }
         Row shuffle;

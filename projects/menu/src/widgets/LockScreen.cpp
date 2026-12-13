@@ -629,9 +629,10 @@ void LockScreen::renderPs5(nxui::Renderer& ren, float w, float h, float ease, fl
             ren.popClipRect();
         }
         ren.drawRoundedRect({body.right() + 2.f, by + 8.5f, 3.5f, 10.f}, nxui::Color(1.f, 1.f, 1.f, 0.45f * ease), 1.75f);
-        const std::string pct = std::to_string(info.batteryPercent);
-        const float ts = 0.62f;
-        const nxui::Vec2 sz = textF->measure(pct);
+        const std::string pct = std::to_string(info.batteryPercent) + "%";
+        const nxui::Vec2 sz0 = textF->measure(pct);
+        const float ts = std::min(0.62f, (bw - 8.f) / std::max(1.f, sz0.x));
+        const nxui::Vec2 sz = sz0;
         ren.drawText(pct, {bx + (bw - sz.x * ts) * 0.5f, by + (bh - sz.y * ts) * 0.5f}, textF,
                      nxui::Color(0.06f, 0.07f, 0.10f, 0.92f * ease), ts);
         }

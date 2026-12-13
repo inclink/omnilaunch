@@ -201,8 +201,8 @@ private:
     void refreshCatalogue();
     void ensureVisibleIcons();
     void drawCard(nxui::Renderer& ren, int index, const nxui::Rect& r, float chosen);
-    float iconFade(const void* tex);                       // 0..1, a new icon fades in
-    std::unordered_map<const void*, float> m_iconShownAt;
+    float iconFade(std::uint64_t id, bool hasIcon);        // 0..1, a new icon fades in
+    std::unordered_map<std::uint64_t, float> m_iconShownAt;
     bool libraryReturnRect(int index, nxui::Rect& r) const;
     float m_libraryClosedAt = -10.f;
     float m_bgGoneAt = -1.f, m_bgGoneFor = -1.f; // when the art was known to go (its fade start)
@@ -228,7 +228,7 @@ private:
     std::string lastPlayedText(std::uint64_t at) const;
     void showToast(const std::string& text, const char* icon = nullptr);
     void drawToast(nxui::Renderer& ren);
-    float m_toastAt = -10.f, m_toastChangedAt = -10.f, m_toastFromW = 0.f, m_toastW = 0.f;
+    float m_toastAt = -10.f, m_toastChangedAt = -10.f, m_toastFromW = 0.f, m_toastW = 0.f, m_toastBumpAt = -10.f;
     std::string m_toastIcon;
     void persistLastFocus();
     void finishAudioLoad();

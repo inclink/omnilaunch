@@ -92,7 +92,7 @@ void CardsChrome::drawCover(nxui::Renderer& r, const nxui::Texture* tex, const n
 }
 
 void CardsChrome::drawArt(nxui::Renderer& r, const nxui::Texture* tex, float alpha, float zoom, float panX,
-                          float panY, const nxui::Texture* blur) {
+                          float panY, const nxui::Texture* blur, float dim) {
     if (!tex || !tex->valid() || alpha <= 0.f)
         return;
     const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
@@ -101,19 +101,19 @@ void CardsChrome::drawArt(nxui::Renderer& r, const nxui::Texture* tex, float alp
     // the whole screen, cropping the sides, like the PS5 and the Steam library
     // do. Heroes are composed for that crop. (OmniLaunch-Mod)
     if (aspect >= 1.3f) {
-        drawCover(r, tex, screen, 0.f, kWhite.withAlpha(alpha), zoom, panX, panY);
+        drawCover(r, tex, screen, 0.f, {dim, dim, dim, alpha}, zoom, panX, panY);
         return;
     }
     // Portrait or square (e.g. a 600x900 cover): a blurred, dimmed copy fills
     // the screen and the art itself sits whole and sharp on the right.
     if (blur && blur->valid())
-        drawCover(r, blur, screen, 0.f, nxui::Color(0.62f, 0.62f, 0.66f, alpha), zoom, 0.f, 0.f);
+        drawCover(r, blur, screen, 0.f, nxui::Color(0.62f * dim, 0.62f * dim, 0.66f * dim, alpha), zoom, 0.f, 0.f);
     else
-        drawCover(r, tex, screen, 0.f, nxui::Color(0.22f, 0.22f, 0.25f, alpha), 1.f, 0.f, 0.f);
+        drawCover(r, tex, screen, 0.f, nxui::Color(0.22f * dim, 0.22f * dim, 0.25f * dim, alpha), 1.f, 0.f, 0.f);
     const float h = 720.f * zoom;
     const float w = h * aspect;
     const nxui::Rect dst{1280.f - w, (720.f - h) * 0.5f, w, h};
-    r.drawTexture(tex, dst, kWhite.withAlpha(alpha));
+    r.drawTexture(tex, dst, {dim, dim, dim, alpha});
     // Soft left edge so the sharp art melts into the blur.
     constexpr int kStrips = 24;
     const float fadeW = std::min(160.f, w * 0.35f);
@@ -432,11 +432,14 @@ void CardsChrome::drawBackground(nxui::Renderer& r, const nxui::Texture* current
     const float panY = bgMotion ? 0.2f * std::cos(time * 0.05f) : 0.f;
     // The owner's framing of a title's art ("Adjust background"): pan
     // -0.5..0.5 and zoom 1..2.5, with the slow drift on top. (OmniLaunch-Mod)
+    // "Darken background" darkens each art itself (OmniLaunch-Mod): a dimming
+    // laid over the blend of two layers made the art brighter mid-fade.
+    const float artDim = 1.f - std::clamp(hazePercent, 0, 90) * 0.01f;
     auto framed = [&](const nxui::Texture* tex, float alpha, const float* f, const nxui::Texture* blur) {
         const float fz = f ? std::clamp(f[2], 1.f, 2.5f) : 1.f;
         const float fx = f ? f[0] : 0.f, fy = f ? f[1] : 0.f;
         drawArt(r, tex, alpha, zoom * fz, std::clamp(fx + panX * 0.1f, -0.5f, 0.5f),
-                std::clamp(fy + panY * 0.1f, -0.5f, 0.5f), blur);
+                std::clamp(fy + panY * 0.1f, -0.5f, 0.5f), blur, artDim);
     };
     if (previous && currentAlpha < 1.f)
         framed(previous, previousAlpha, previousFrame, previousBlur);
@@ -448,12 +451,7 @@ void CardsChrome::drawBackground(nxui::Renderer& r, const nxui::Texture* current
     // where the title, info and Play button sit.
     // OmniLaunch-Mod: "Darken background" (0..90 %) is a real dimming now, so
     // the icons stand out from bright art.
-    const float haze = std::clamp(hazePercent, 0, 90) * 0.01f;
-    // The dimming follows the art in and out (it switched on and off at
-    // once = a jump at the start and the end of a fade). OmniLaunch-Mod.
-    const float artK = std::max(current ? currentAlpha : 0.f, (previous && currentAlpha < 1.f) ? previousAlpha : 0.f);
-    if (haze > 0.001f && artK > 0.f)
-        r.drawRect(screen, {0.01f, 0.015f, 0.03f, haze * std::min(1.f, artK)});
+    // (The dimming is in each art's own colour now, above.)
     r.drawGradientRect({0.f, 0.f, 1280.f, 120.f}, {0.02f, 0.03f, 0.06f, 0.55f}, {0.02f, 0.03f, 0.06f, 0.f});
     // The lower shade keeps the title, the info and Play readable; lighter
     // and lower than before.
@@ -473,6 +471,9 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
                           st.installProgress >= 0.f};
     const bool receiving = st.receiveProgress >= 0.f;
     constexpr float kBadge = 40.f, kGap = 10.f;
+    // The install badge keeps room for its console (it was cut at 40).
+    constexpr float kInstallBadge = 60.f;
+    auto minW = [&](int i) { return i == kInstall ? kInstallBadge : kBadge; };
     // Right to left from the clock: USB (small, fixed), a game card being
     // installed, the transfer, then the song, which gives up width first (its
     // title is cut) so nothing is ever pushed over the page tabs.
@@ -482,7 +483,7 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
     // rest of the time a small badge with the console filling up.
     const float installFull = st.installProgress < 0.f ? 0.f
         : st.installExpanded ? std::clamp(m_pill.measure(st.installLabel + " 100%").x * 0.8f + 84.f, 180.f, 310.f)
-                             : 56.f; // compact: room for the console
+                             : kInstallBadge; // compact: room for the console
     // USB: just wide enough for its trident and "PC" (OmniLaunch-Mod).
     const float usbFull = 40.f + m_pill.measure("PC").x + 18.f;
     const float kFull[4] = {150.f, 280.f, usbFull, installFull};
@@ -506,20 +507,20 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
             // transfer and USB give their width up (round badges) before it does.
             constexpr float kMusicMin = 210.f;
             if (room - fixed - gaps < kMusicMin)
-                for (int i : {kReceive, kUsb, kInstall})
-                    if (want[i] && target[i] > kBadge) {
-                        fixed -= target[i] - kBadge;
-                        target[i] = kBadge;
+                for (int i : {kInstall, kReceive, kUsb}) // the install's text goes first
+                    if (want[i] && target[i] > minW(i)) {
+                        fixed -= target[i] - minW(i);
+                        target[i] = minW(i);
                     }
             target[kMusic] = std::clamp(room - fixed - gaps, kBadge, kFull[kMusic]);
         }
         // Still too wide: the transfer and USB become round badges.
         float total = gaps;
         for (int i = 0; i < 4; ++i) total += target[i];
-        for (int i : {kReceive, kUsb, kInstall}) {
-            if (total <= room || !want[i]) continue;
-            total -= target[i] - kBadge;
-            target[i] = kBadge;
+        for (int i : {kInstall, kReceive, kUsb}) {
+            if (total <= room || !want[i] || target[i] <= minW(i)) continue;
+            total -= target[i] - minW(i);
+            target[i] = minW(i);
         }
         if (want[kMusic] && total > room)
             target[kMusic] = kBadge;
@@ -619,50 +620,45 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
             // arrow at the bottom) drops in bottom first through the top slot.
             const float p = std::clamp(st.installProgress, 0.f, 1.f);
             // A little bigger than the other badges (OmniLaunch-Mod).
-            // Centred in the badge (it sat low), a size up (OmniLaunch-Mod).
-            const float H = 19.f, jw = 7.8f, bw = 30.f;
-            const float icx = cap.x + std::min(w, 56.f) * 0.5f;
-            const float x0 = icx - (bw + jw * 2.f) * 0.5f, y0 = y - H * 0.5f + 3.f;
-            const nxui::Rect body{x0 + jw, y0, bw, H};
-            r.drawRoundedRect({x0, y0, jw + 3.f, H}, {0.f, 0.74f, 0.89f, a}, 3.5f);
-            r.drawRoundedRect({body.right() - 3.f, y0, jw + 3.f, H}, {1.f, 0.36f, 0.33f, a}, 3.5f);
-            r.drawCircle({x0 + 3.2f, y0 + 4.5f}, 1.5f, {0.f, 0.f, 0.f, 0.6f * a}, 10);         // left stick
-            r.drawCircle({body.right() + 2.8f, y0 + H - 4.5f}, 1.5f, {0.f, 0.f, 0.f, 0.6f * a}, 10); // right stick
-            r.drawRect(body, {0.27f, 0.28f, 0.31f, a});                                          // frame
-            r.drawRect({body.x + 1.f, body.y + 1.f, body.width - 2.f, body.height - 2.f}, {0.02f, 0.02f, 0.03f, a});
-            const nxui::Rect screen{body.x + 3.f, body.y + 2.5f, body.width - 6.f, body.height - 5.f};
-            r.drawRect(screen, {0.13f, 0.14f, 0.16f, a});
-            r.drawRect({screen.x, screen.y, screen.width * p, screen.height}, kInstallInk.withAlpha(0.9f * a));
+            // The console, centred in the badge and a size up; drawn smaller
+            // when the badge is squeezed, never cut (OmniLaunch-Mod).
+            const float badgeW = std::min(w, kInstallBadge);
+            const float fit = std::clamp((badgeW - 8.f) / 52.f, 0.3f, 1.f);
+            const float H = 22.f * fit;
+            const float k = H / 17.f;
+            const float icx = cap.x + badgeW * 0.5f;
+            const float iconCy = y + 3.f * fit;
+            drawConsoleIcon(r, icx, iconCy, H, p, a);
+            const nxui::Rect body{icx - 27.f * k * 0.5f, iconCy - H * 0.5f, 27.f * k, H};
             // The card, dropping in with a soft settle, then fading.
             const float cycle = 1.7f;
             const float t = std::fmod(time, cycle) / cycle;
-            float k = std::clamp(t / 0.55f, 0.f, 1.f);
+            float e = std::clamp(t / 0.55f, 0.f, 1.f);
             const float c1 = 1.4f, c3 = c1 + 1.f; // ease out back
-            k = 1.f + c3 * std::pow(k - 1.f, 3.f) + c1 * std::pow(k - 1.f, 2.f);
+            e = 1.f + c3 * std::pow(e - 1.f, 3.f) + c1 * std::pow(e - 1.f, 2.f);
             const float fade = t < 0.75f ? 1.f : std::max(0.f, 1.f - (t - 0.75f) / 0.2f);
-            const float cw = 11.f, ch = 14.f;
-            const float startY = y - 26.f, endY = body.y - ch + 5.f; // its bottom ends inside the slot
-            const float cy0 = startY + (endY - startY) * k;
+            const float cw = 11.f * k, ch = 14.f * k;
+            const float startY = cap.y - ch, endY = body.y - ch + 5.f * k; // its bottom ends inside the slot
+            const float cy0 = startY + (endY - startY) * e;
             const float cx0 = icx - cw * 0.5f;
-            r.pushClipRect({cap.x, cap.y, std::max(44.f, w), body.y - cap.y});
+            r.pushClipRect({cap.x, cap.y, std::max(1.f, badgeW), std::max(0.f, body.y - cap.y)});
             const float fa = a * fade;
-            r.drawRoundedRect({cx0, cy0, cw, ch}, {0.20f, 0.21f, 0.23f, fa}, 1.5f);              // shell
-            r.drawRect({cx0 + 1.f, cy0 + 1.f, cw - 2.f, 3.f}, {0.90f, 0.10f, 0.12f, fa});       // red label
-            r.drawRect({cx0 + 1.f, cy0 + 4.f, cw - 2.f, 5.f}, {1.f, 1.f, 1.f, fa});              // white label
-            r.drawTriangle({icx - 1.6f, cy0 + ch - 2.2f}, {icx + 1.6f, cy0 + ch - 2.2f}, {icx, cy0 + ch - 0.6f},
-                           {0.f, 0.f, 0.f, 0.7f * fa});                                         // arrow
+            r.drawRoundedRect({cx0, cy0, cw, ch}, {0.20f, 0.21f, 0.23f, fa}, 1.5f * k);
+            r.drawRect({cx0 + k, cy0 + k, cw - 2.f * k, 3.f * k}, {0.90f, 0.10f, 0.12f, fa});
+            r.drawRect({cx0 + k, cy0 + 4.f * k, cw - 2.f * k, 5.f * k}, {1.f, 1.f, 1.f, fa});
+            r.drawTriangle({icx - 1.6f * k, cy0 + ch - 2.2f * k}, {icx + 1.6f * k, cy0 + ch - 2.2f * k},
+                           {icx, cy0 + ch - 0.6f * k}, {0.f, 0.f, 0.f, 0.7f * fa});
             r.popClipRect();
-            // A short glow along the slot as it goes in.
             const float glow = t > 0.42f && t < 0.75f ? std::sin((t - 0.42f) / 0.33f * 3.14159f) : 0.f;
             if (glow > 0.f)
-                r.drawRoundedRect({body.x + 3.f, body.y - 1.5f, body.width - 6.f, 1.5f}, kInstallInk.withAlpha(a * glow), 0.75f);
-            if (w > 0.f && m_islandW[kInstall] > 56.f + 20.f) {
+                r.drawRoundedRect({body.x + 3.f * k, body.y - 1.5f, body.width - 6.f * k, 1.5f}, kInstallInk.withAlpha(a * glow), 0.75f);
+            if (w > 0.f && m_islandW[kInstall] > kInstallBadge + 20.f) {
                 const std::string text = st.installLabel + " " + std::to_string(static_cast<int>(p * 100.f)) + "%";
                 const float ts = 0.8f;
                 const nxui::Vec2 tsz = m_pill.measure(text);
-                r.drawText(text, {cap.x + 58.f, y - 4.f - tsz.y * ts * 0.5f}, &m_pill, kWhite.withAlpha(a), ts);
+                r.drawText(text, {cap.x + kInstallBadge, y - 4.f - tsz.y * ts * 0.5f}, &m_pill, kWhite.withAlpha(a), ts);
                 const float iw = m_islandW[kInstall];
-                const nxui::Rect bar{cap.x + 58.f, y + 9.f, iw - 76.f, 3.f};
+                const nxui::Rect bar{cap.x + kInstallBadge, y + 9.f, iw - kInstallBadge - 18.f, 3.f};
                 r.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.25f * a}, 1.5f);
                 r.drawRoundedRect({bar.x, bar.y, std::max(3.f, bar.width * p), 3.f}, kInstallInk.withAlpha(a), 1.5f);
             }
@@ -720,7 +716,7 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
     // lock screen; green while charging (bolt beside it), red when low.
     // One height for the three (OmniLaunch-Mod): Wi-Fi, clock and battery
     // all read about 22 px tall, all white.
-    const float bw = 54.f, bh = 25.f;
+    const float bw = 60.f, bh = 25.f;
     constexpr float kClockScale = 1.36f;
     const nxui::Vec2 clockSz = m_pill.measure(st.clock);
     const float wClock = clockSz.x * kClockScale;
@@ -770,11 +766,11 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
             r.drawRoundedRect(body, fill, 7.f);
             r.popClipRect();
         }
-        const std::string pct = std::to_string(st.batteryPercent);
+        const std::string pct = std::to_string(st.batteryPercent) + "%";
         // Bigger and heavier digits (OmniLaunch-Mod): drawn twice, a hair
         // apart, so the thin font reads bold inside the small battery.
-        const float ts = 1.0f;
         const nxui::Vec2 sz = m_pill.measure(pct);
+        const float ts = std::min(0.95f, (bw - 8.f) / std::max(1.f, sz.x)); // "100%" still fits
         const nxui::Vec2 at{body.x + (bw - sz.x * ts) * 0.5f - 0.4f, y - sz.y * ts * 0.5f};
         const nxui::Color ink{0.04f, 0.05f, 0.07f, 0.95f};
         r.drawText(pct, at, &m_pill, ink, ts);

@@ -787,6 +787,19 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
         m_coverJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         m_coverUploaded = true;
         if (m_coverPending->valid()) {
+            // The cover's colour, for the background (OmniLaunch-Mod): an
+            // average that leans to the vivid pixels, as iOS tints its player.
+            const auto& px = m_coverPending->rgba;
+            double sr = 0, sg = 0, sb = 0, sw = 0;
+            for (std::size_t i = 0; i + 3 < px.size(); i += 4 * 7) {
+                const float r = px[i] / 255.f, g = px[i + 1] / 255.f, b = px[i + 2] / 255.f;
+                const float mx = std::max({r, g, b}), mn = std::min({r, g, b});
+                const float wgt = 0.15f + (mx - mn) * 2.f + mx * 0.3f;
+                sr += r * wgt; sg += g * wgt; sb += b * wgt; sw += wgt;
+            }
+            if (sw > 0.0)
+                m_bgTarget = nxui::Color(static_cast<float>(sr / sw), static_cast<float>(sg / sw),
+                                         static_cast<float>(sb / sw), 1.f);
             auto tex = std::make_unique<nxui::Texture>();
             if (tex->loadFromDecoded(ren.gpu(), ren, *m_coverPending)) {
                 m_cover = std::move(tex);
@@ -798,28 +811,18 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
     const float inK = m_cover && m_cover->valid()
         ? easeOut(std::clamp((m_time - m_coverShownAt) / 0.35f, 0.f, 1.f)) : 0.f;
 
-    // Backdrop: the HOME blurred and darkened, with the cover's colours
-    // washed over it.
-    bool drawnGlass = false;
-#ifdef SWITCHU_MENU
-    if (ren.gpu().offscreenReady()) {
-        if (!m_backdropCacheValid) {
-            ren.captureToOffscreenSharp();
-            ren.applyBlur(3.f, 3);
-            ren.copyOffscreen(nxui::GpuDevice::OFF_SHARP_A, nxui::GpuDevice::OFF_DIALOG);
-            m_backdropCacheValid = true;
-        }
-        ren.drawLiquidGlass(nxui::GpuDevice::OFF_DIALOG, kCard, 0.f, CardsChrome::glassTint(1.f), a, 0.35f);
-        drawnGlass = true;
+    // Backdrop: a deep shade of the song's colour, edge to edge (no blurred
+    // panel, no rounded edge), easing to a new song's colour.
+    {
+        const nxui::Color want = (m_cover && m_cover->valid()) ? m_bgTarget : nxui::Color(0.16f, 0.18f, 0.24f, 1.f);
+        const float e = 0.06f;
+        m_bgColor = nxui::Color(m_bgColor.r + (want.r - m_bgColor.r) * e, m_bgColor.g + (want.g - m_bgColor.g) * e,
+                                m_bgColor.b + (want.b - m_bgColor.b) * e, 1.f);
+        const nxui::Color c = m_bgColor;
+        auto shade = [&](float f, float al) { return nxui::Color(c.r * f + 0.02f, c.g * f + 0.02f, c.b * f + 0.03f, al); };
+        ren.drawGradientRect(kCard, shade(0.62f, a), shade(0.26f, a));
     }
-#endif
-    (void)drawnGlass;
-    ren.drawRect(kCard, {0.03f, 0.035f, 0.05f, 0.78f * a});
-    if (m_coverOld && outK > 0.f)
-        CardsChrome::drawCover(ren, m_coverOld.get(), kCard, 0.f, white.withAlpha(0.22f * outK * a));
-    if (m_cover && inK > 0.f)
-        CardsChrome::drawCover(ren, m_cover.get(), kCard, 0.f, white.withAlpha(0.22f * inK * a));
-    ren.drawGradientRect({0.f, 300.f, 1280.f, 420.f}, {0.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 0.55f * a});
+    (void)outK;
 
     const float k = m_listK;            // 0 playing, 1 list open
     const float pk = 1.f - k;           // the right column's player part
@@ -1048,20 +1051,7 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
         ren.popClipRect();
     }
 
-    // Button hints, along the bottom right.
-    {
-        std::vector<ui::glyph::ActionHint> hints;
-        if (m_listOpen && m_zone == 2) {
-            hints.push_back({ui::glyph::button(nxui::Button::X), i18n.tr("cards.music_hint_fav", "Favourite")});
-            hints.push_back({ui::glyph::button(nxui::Button::Y), i18n.tr("cards.music_hint_menu", "Menu music")});
-            hints.push_back({ui::glyph::button(nxui::Button::L) + " " + ui::glyph::button(nxui::Button::R),
-                             i18n.tr("cards.music_lists", "Lists")});
-        } else {
-            hints.push_back({ui::glyph::button(nxui::Button::X), i18n.tr("media.hint_play_pause", "Play/Pause")});
-        }
-        hints.push_back({ui::glyph::button(nxui::Button::B), i18n.tr("hint.back", "Back")});
-        ui::glyph::drawHintBar(ren, chrome.iconFont(), sf, hints, 1250.f, m_listOpen ? 30.f : 690.f, 0.75f * a);
-    }
+    // (No button hints: the player reads as an iPad's, controls only.)
 
     // A short message (favourite, delete confirmation, …).
     if (!m_toast.empty()) {

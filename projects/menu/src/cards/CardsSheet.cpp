@@ -309,7 +309,7 @@ bool CardsSheet::handleTouch(nxui::Input& in) {
         m_scroll0 = m_scroll;
         m_touchSlider = -1;
         for (const auto& h : m_hits)
-            if (h.slider.width > 0.f && h.slider.expanded(14.f).contains(x, y)) {
+            if (h.slider.width > 0.f && nxui::Rect{h.slider.x - 18.f, h.slider.y - 26.f, h.slider.width + 36.f, h.slider.height + 52.f}.contains(x, y)) {
                 m_touchSlider = h.row;
                 m_focusInContent = true;
                 m_row = h.row;
@@ -344,6 +344,11 @@ bool CardsSheet::handleTouch(nxui::Input& in) {
     if (!in.touchUp())
         return true;
     if (m_touchSlider >= 0 || m_dragged) {
+        if (m_touchSlider >= 0 && m_touchSlider < static_cast<int>(list.size())) {
+            const Row row = list[static_cast<std::size_t>(m_touchSlider)];
+            if (row.sliderDone) row.sliderDone();
+            if (m_act) m_act();
+        }
         m_touchSlider = -1;
         return true;
     }
@@ -399,6 +404,10 @@ void CardsSheet::dragSlider(int rowIndex, float x) {
     if (track.width <= 0.f)
         return;
     const float target = std::clamp((x - track.x) / track.width, 0.f, 1.f);
+    if (row.setSlider) { // exact and smooth: no steps, no saving each move
+        row.setSlider(target);
+        return;
+    }
     // Step toward the finger with the row's own steps (any step size).
     for (int guard = 0; guard < 60; ++guard) {
         const float v = row.slider();

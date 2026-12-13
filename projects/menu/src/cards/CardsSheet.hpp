@@ -31,6 +31,10 @@ public:
         // Set: Y picks the row up, Up / Down carry it (dir -1 / +1, returns
         // false at an end), A / B / Y put it down (OmniLaunch-Mod).
         std::function<bool(int)> onMove;
+        // Touch on a slider (OmniLaunch-Mod): set the value straight from the
+        // finger (0..1) without saving; sliderDone saves once it lets go.
+        std::function<void(float)> setSlider;
+        std::function<void()> sliderDone;
     };
     struct Section {
         std::string title;

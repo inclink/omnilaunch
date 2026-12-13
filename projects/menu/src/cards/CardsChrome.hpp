@@ -55,7 +55,8 @@ public:
     /// (sides cropped); portrait/square art is shown whole on the right over a
     /// blurred copy of itself (`blur`, from CardsArt::backgroundBlur).
     static void drawArt(nxui::Renderer& r, const nxui::Texture* tex, float alpha, float zoom = 1.f,
-                        float panX = 0.f, float panY = 0.f, const nxui::Texture* blur = nullptr);
+                        float panX = 0.f, float panY = 0.f, const nxui::Texture* blur = nullptr,
+                        float dim = 1.f); // dim: the art's own brightness ("Darken background")
     /// Art fill (crop to cover), as upstream drawCover.
     static void drawCover(nxui::Renderer& r, const nxui::Texture* tex, const nxui::Rect& dst, float radius,
                           const nxui::Color& tint, float zoom = 1.f, float panX = 0.f, float panY = 0.f);

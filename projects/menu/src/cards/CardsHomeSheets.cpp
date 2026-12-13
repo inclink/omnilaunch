@@ -2386,7 +2386,7 @@ void CardsHomeActivity::openAchievementsSheet(std::uint64_t titleId) {
             }
             st->ready.store(true);
         });
-    } catch {
+    } catch (...) {
         st->queryFailed.store(true);
         st->ready.store(true);
     }
@@ -2930,9 +2930,9 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         shuffleWall.toggle = [this]() { return m_core.config().cards.shuffleWall; };
         shuffleWall.onChange = [this](int) {
             auto& c = m_core.config();
-            c.shuffleWall = !c.shuffleWall;
+            c.cards.shuffleWall = !c.cards.shuffleWall;
             saveConfig("cards shuffle background");
-            startWallpaper(c.shuffleWall);
+            startWallpaper(c.cards.shuffleWall);
         };
         s.rows.push_back(std::move(shuffleWall));
         Row batt;
@@ -3523,7 +3523,7 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             std::size_t idx = (it != sgdbLangTags.end()) ? static_cast<std::size_t>(std::distance(sgdbLangTags.begin(), it)) : 0;
             return sgdbLangNames[idx];
         };
-        sgdbLang.onChange = [this, reopen](int dir) {
+        sgdbLang.onChange = [this, reopen, sgdbLangTags](int dir) {
             auto& c = m_core.config();
             auto it = std::find(sgdbLangTags.begin(), sgdbLangTags.end(), c.steamGridDbLanguage);
             int idx = (it != sgdbLangTags.end()) ? static_cast<int>(std::distance(sgdbLangTags.begin(), it)) : 0;

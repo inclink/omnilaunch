@@ -4264,3 +4264,5 @@ void CardsHomeActivity::pollArtJobs() {
         }
     }
 }
+
+} // namespace cards

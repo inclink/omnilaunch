@@ -71,7 +71,8 @@ jobs:
       - name: Cache compiled objects (ccache)
         uses: actions/cache@v4
         with:
-          path: ${{ runner.workspace }}/ccache
+          # xmake keeps its own compile cache here (build.ccache policy).
+          path: build/.build_cache
           key: ccache-${{ matrix.variant }}-${{ matrix.mode }}-${{ github.sha }}
           restore-keys: |
             ccache-${{ matrix.variant }}-${{ matrix.mode }}-

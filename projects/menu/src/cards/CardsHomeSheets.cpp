@@ -644,7 +644,6 @@ void CardsHomeActivity::drawDots(nxui::Renderer& ren) {
         {ui::glyph::button(nxui::Button::B), i18n.tr("hint.back", "Back")},
     };
     ui::glyph::drawHintBar(ren, m_fontIcons, sf, hints, p.right() - 16.f, p.bottom() - 12.f, a);
-    (void)lf;
 }
 
 // ── Pages (E1, C-PG-1/3/4/5) ────────────────────────────────────────────────
@@ -1621,7 +1620,7 @@ bool CardsHomeActivity::handleCardOptionsInput(nxui::Input& in) {
         m_cardOptFromQuick = false;
         m_cardOptSwitching = true;
         openCardOptions(false);
-        for (std::size_t i = 0; i < m_cardOptItems.size(); ++i)
+        for (std::size_t i = 0; i < m_cardOptItems.size(); i++)
             if (m_cardOptItems[i].group == 3 && std::string(m_cardOptItems[i].icon ? m_cardOptItems[i].icon : "") == "dots")
                 m_cardOptSel = static_cast<int>(i);
         return true;
@@ -1945,9 +1944,10 @@ void CardsHomeActivity::confirmDeleteSoftware() {
              for (const char* ext : {".png", ".jpg"})
                  std::filesystem::remove(p.parent_path() / "covers" / (p.stem().string() + ext), ec);
              switchu::commitSdCard("cards rom delete");
+             DebugLog::log("[cards] homebrew delete %s: %s", path.c_str(), ok ? "ok" : "failed");
              auto& t = nxui::I18n::instance();
              if (!ok) {
-                 showToast(t.tr("cards.rom_delete_failed", "The ROM could not be deleted"));
+                 showToast(t.tr("cards.hb_delete_failed", "The ROM could not be deleted"));
                  return;
              }
              m_catalog.forgetRom(rom);
@@ -2386,7 +2386,7 @@ void CardsHomeActivity::openAchievementsSheet(std::uint64_t titleId) {
             }
             st->ready.store(true);
         });
-    } catch (...) {
+    } catch {
         st->queryFailed.store(true);
         st->ready.store(true);
     }
@@ -2729,6 +2729,19 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             };
             s.rows.push_back(std::move(idle));
         }
+        {
+            Row fps;
+            fps.label = i18n.tr("cards.set_music_screen_30fps", "30 FPS on music screen");
+            fps.value = [this]() { return onOff(m_core.config().cards.musicScreen30Fps); };
+            fps.toggle = [this]() { return m_core.config().cards.musicScreen30Fps; };
+            fps.detail = i18n.tr("cards.set_music_screen_30fps_desc", "Saves battery while the music screen is shown");
+            fps.onChange = [this](int) {
+                auto& c = m_core.config();
+                c.cards.musicScreen30Fps = !c.cards.musicScreen30Fps;
+                saveConfig("cards music screen 30 fps");
+            };
+            s.rows.push_back(std::move(fps));
+        }
         Row sort;
         sort.label = i18n.tr("cards.sort_library", "Game library order");
         sort.value = [this]() {
@@ -2785,7 +2798,7 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             static const int kSteps[] = {0, 5, 4};
             int& v = m_core.config().cartInstallTarget;
             int i = v == 5 ? 1 : v == 4 ? 2 : 0;
-            i = (i + (d < 0 ? 2 : 1)) % 3;
+            i = (i + (d < 0 ? -1 : 1)) % 3;
             v = kSteps[i];
             saveConfig("cards install target");
         };
@@ -2901,127 +2914,6 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         defBg.label = i18n.tr("cards.set_default_bg", "Default background");
         defBg.detail = i18n.tr("cards.set_default_bg_desc", "For games and apps without art of their own");
         defBg.value = [this]() {
-            const auto& p = m_core.config().defaultBgPicture;
-            return p.empty() ? nxui::I18n::instance().tr("cards.default_bg_blue", "Deep blue (drawn)")
-                             : std::filesystem::path(p).filename().string();
-        };
-        defBg.onA = [this]() { openDefaultBgPicker(); };
-        s.rows.push_back(std::move(defBg));
-
-        Row wave;
-        wave.label = i18n.tr("cards.set_wave", "Music wave");
-        wave.detail = i18n.tr("cards.set_wave_desc", "Bars along the bottom of the HOME that move with the music");
-        wave.value = [this]() { return onOff(m_core.config().waveEnabled); };
-        wave.toggle = [this]() { return m_core.config().waveEnabled; };
-        wave.onChange = [this](int) {
-            m_core.config().waveEnabled = !m_core.config().waveEnabled;
-            saveConfig("cards wave");
-        };
-        s.rows.push_back(std::move(wave));
-
-        Row waveS;
-        waveS.label = i18n.tr("cards.set_wave_style", "Wave style");
-        waveS.detail = i18n.tr("cards.set_wave_style_desc", "Classic and Rainbow use their own colours");
-        waveS.value = [this]() {
-            auto& t = nxui::I18n::instance();
-            static const char* kKeys[] = {"cards.wave_s0", "cards.wave_s1", "cards.wave_s2", "cards.wave_s3", "cards.wave_s4"};
-            static const char* kNames[] = {"Bars", "Classic blocks", "Rainbow", "Rounded", "Dots"};
-            const int i = std::clamp(m_core.config().waveStyle, 0, 4);
-            return t.tr(kKeys[i], kNames[i]);
-        };
-        waveS.onChange = [this](int d) {
-            auto& c = m_core.config();
-            c.waveStyle = (c.waveStyle + d + 5) % 5;
-            saveConfig("cards wave style");
-        };
-        s.rows.push_back(std::move(waveS));
-
-        Row waveOp;
-        waveOp.label = i18n.tr("cards.set_wave_opacity", "Wave opacity");
-        waveOp.value = [this]() { return std::to_string(m_core.config().waveOpacity) + "%"; };
-        waveOp.slider = [this]() { return m_core.config().waveOpacity / 100.f; };
-        waveOp.onChange = [this](int d) {
-            auto& c = m_core.config();
-            c.waveOpacity = std::clamp(c.waveOpacity + d * 5, 5, 100);
-            saveConfig("cards wave opacity");
-        };
-        waveOp.setSlider = [this](float v) {
-            m_core.config().waveOpacity = std::clamp(static_cast<int>(std::lround(v * 100.f)), 5, 100);
-        };
-        waveOp.sliderDone = [this]() { saveConfig("cards wave opacity"); };
-        s.rows.push_back(std::move(waveOp));
-
-        Row waveH;
-        waveH.label = i18n.tr("cards.set_wave_height", "Wave height");
-        waveH.value = [this]() { return std::to_string(m_core.config().waveHeight) + " px"; };
-        waveH.slider = [this]() { return (m_core.config().waveHeight - 30) / 190.f; };
-        waveH.onChange = [this](int d) {
-            auto& c = m_core.config();
-            c.waveHeight = std::clamp(c.waveHeight + d * 10, 30, 220);
-            saveConfig("cards wave height");
-        };
-        waveH.setSlider = [this](float v) {
-            m_core.config().waveHeight = 30 + static_cast<int>(std::lround(v * 190.f));
-        };
-        waveH.sliderDone = [this]() { saveConfig("cards wave height"); };
-        s.rows.push_back(std::move(waveH));
-
-        Row waveC;
-        waveC.label = i18n.tr("cards.set_wave_color", "Wave colour");
-        waveC.value = [this]() {
-            auto& t = nxui::I18n::instance();
-            static const char* kKeys[] = {"cards.wave_c0", "cards.wave_c1", "cards.wave_c2", "cards.wave_c3", "cards.wave_c4", "cards.wave_c5"};
-            static const char* kNames[] = {"Highlight colour", "White", "Green", "Blue", "Pink", "Gold"};
-            const int i = std::clamp(m_core.config().waveColor, 0, 5);
-            return t.tr(kKeys[i], kNames[i]);
-        };
-        waveC.onChange = [this](int d) {
-            auto& c = m_core.config();
-            c.waveColor = (c.waveColor + d + 6) % 6;
-            saveConfig("cards wave colour");
-        };
-        s.rows.push_back(std::move(waveC));
-
-        Row bgm;
-        bgm.label = i18n.tr("cards.set_bg_motion", "Background drift");
-        bgm.value = [this]() { return onOff(m_core.config().cards.bgMotion); };
-        bgm.toggle = [this]() { return m_core.config().cards.bgMotion; };
-        bgm.detail = i18n.tr("cards.set_bg_motion_desc", "The background art slowly zooms and pans");
-        bgm.onChange = [this](int) {
-            auto& c = m_core.config();
-            c.cards.bgMotion = !c.cards.bgMotion;
-            saveConfig("cards bg motion");
-        };
-        s.rows.push_back(std::move(bgm));
-
-        Row mot;
-        mot.label = i18n.tr("cards.set_motion", "Motion");
-        mot.value = [this]() { return onOff(m_core.config().cards.motion); };
-        mot.toggle = [this]() { return m_core.config().cards.motion; };
-        mot.detail = i18n.tr("cards.set_motion_desc", "Smooth sliding animations");
-        mot.onChange = [this](int) {
-            auto& c = m_core.config();
-            c.cards.motion = !c.cards.motion;
-            saveConfig("cards motion");
-        };
-        s.rows.push_back(std::move(mot));
-
-        Row clock;
-        clock.label = i18n.tr("cards.set_clock24", "24-hour clock");
-        clock.value = [this]() { return onOff(!m_core.config().clockUse12Hour); };
-        clock.toggle = [this]() { return !m_core.config().clockUse12Hour; };
-        clock.onChange = [this](int) {
-            auto& c = m_core.config();
-            c.clockUse12Hour = !c.clockUse12Hour;
-            m_lock.setUse12HourClock(c.clockUse12Hour);
-            m_statusTimer = 0.f;
-            saveConfig("cards clock");
-        };
-        s.rows.push_back(std::move(clock));
-        Row wallRow; // HomeNX "Background"
-        wallRow.label = i18n.tr("cards.set_wallpaper", "Background picture");
-        wallRow.detail = i18n.tr("cards.set_wallpaper_desc", "One of your pictures behind everything");
-        wallRow.value = [this]() {
             const auto& c = m_core.config().cards;
             if (c.shuffleWall)
                 return nxui::I18n::instance().tr("cards.set_shuffle_wall", "Shuffle background");
@@ -3029,14 +2921,15 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
                 return nxui::I18n::instance().tr("cards.wall_game_art", "Each game's art");
             return std::filesystem::path(c.wallpaper).filename().string();
         };
-        wallRow.onA = [this]() { openWallpaperSheet(); };
-        s.rows.push_back(std::move(wallRow));
+        defBg.onA = [this]() { openDefaultBgPicker(); };
+        s.rows.push_back(std::move(defBg));
+
         Row shuffleWall; // HomeNX "Shuffle background"
         shuffleWall.label = i18n.tr("cards.set_shuffle_wall", "Shuffle background");
         shuffleWall.detail = i18n.tr("cards.set_shuffle_wall_desc", "Another of your pictures at every start");
         shuffleWall.toggle = [this]() { return m_core.config().cards.shuffleWall; };
         shuffleWall.onChange = [this](int) {
-            auto& c = m_core.config().cards;
+            auto& c = m_core.config();
             c.shuffleWall = !c.shuffleWall;
             saveConfig("cards shuffle background");
             startWallpaper(c.shuffleWall);
@@ -3212,8 +3105,9 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         };
         tvRes.onChange = [](int d) {
             const int n = settings::system_prefs::kTvResolutionCount;
-            const bool ok = settings::system_prefs::setTvResolution((settings::system_prefs::tvResolution() + d + n) % n);
-            DebugLog::log("[settings] tv resolution -> %d ok=%d", settings::system_prefs::tvResolution(), ok ? 1 : 0);
+            const int next = (settings::system_prefs::tvResolution() + d + n) % n;
+            settings::system_prefs::setTvResolution(next);
+            DebugLog::log("[settings] tv resolution -> %d", settings::system_prefs::tvResolution());
         };
         s.rows.push_back(std::move(tvRes));
         Row native;
@@ -3311,7 +3205,9 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         Row zone;
         zone.label = i18n.tr("settings.system.timezone", "Timezone");
         const std::string zoneName = settings::system_prefs::currentTimezone();
-        zone.value = [zoneName]() { return zoneName; };
+        zone.value = [zoneName]() {
+            return zoneName;
+        };
         zone.onA = [this]() { openTimezonePicker(std::string()); };
         s.rows.push_back(std::move(zone));
         for (const bool docked : {false, true}) {
@@ -3627,7 +3523,7 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             std::size_t idx = (it != sgdbLangTags.end()) ? static_cast<std::size_t>(std::distance(sgdbLangTags.begin(), it)) : 0;
             return sgdbLangNames[idx];
         };
-        sgdbLang.onChange = [this, reopen, sgdbLangTags](int dir) {
+        sgdbLang.onChange = [this, reopen](int dir) {
             auto& c = m_core.config();
             auto it = std::find(sgdbLangTags.begin(), sgdbLangTags.end(), c.steamGridDbLanguage);
             int idx = (it != sgdbLangTags.end()) ? static_cast<int>(std::distance(sgdbLangTags.begin(), it)) : 0;
@@ -3711,6 +3607,7 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         move("sound", i18n.tr("cards.set_shuffle", "Shuffle"), "music");
         move("sound", i18n.tr("cards.set_repeat", "Repeat song"), "music");
         move("home", i18n.tr("cards.set_music_screen", "Music screen"), "music");
+        move("home", i18n.tr("cards.set_music_screen_30fps", "30 FPS on music screen"), "music");
         move("look", i18n.tr("cards.set_wave", "Music wave"), "music");
         move("look", i18n.tr("cards.set_wave_style", "Wave style"), "music");
         move("look", i18n.tr("cards.set_wave_opacity", "Wave opacity"), "music");
@@ -3814,7 +3711,7 @@ void CardsHomeActivity::openMoveToTabSheet(std::uint64_t titleId) {
         r.label = retro::pageName(target);
         if (target == current())
             focusRow = static_cast<int>(rows.size());
-        r.value = [current, target]() {
+        r.value = [this, current, target]() {
             return target == current() ? nxui::I18n::instance().tr("cards.tab_current", "Current") : std::string();
         };
         r.onA = [this, titleId, target, natural, nro]() {
@@ -4031,7 +3928,7 @@ void CardsHomeActivity::openSpeedTest() {
             const int v = which == 1 ? st->pingMs.load() : which == 2 ? st->downKbps.load() : st->upKbps.load();
             if (v >= 0) return which == 1 ? std::to_string(v) + " ms" : speedText(v);
             if (stage == which) return "...";
-            if (stage > which && st->online.load()) return tr.tr("cards.speed_failed", "Couldn't test");
+            if ( stage > which && st->online.load()) return tr.tr("cards.speed_failed", "Couldn't test");
             return "-";
         };
     };
@@ -4119,7 +4016,7 @@ void CardsHomeActivity::startSpeedTest() {
                           st->downKbps.load(), st->upKbps.load(), st->signal.load());
             st->stage = 4;
         });
-    } catch (...) {
+    } catch {
         st->stage = 0; // pool shutting down
     }
 }
@@ -4367,5 +4264,3 @@ void CardsHomeActivity::pollArtJobs() {
         }
     }
 }
-
-} // namespace cards

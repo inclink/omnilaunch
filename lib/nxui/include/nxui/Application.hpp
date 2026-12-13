@@ -97,6 +97,10 @@ public:
     void setRenderEnabled(bool e) { m_renderEnabled = e; }
     bool renderEnabled() const    { return m_renderEnabled; }
 
+    /// OmniLaunch-Mod: request a 30 Hz presentation rate. Input and activity
+    /// updates remain active; only endFrame/submission is skipped every other loop.
+    void setPresent30Fps(bool e) { m_present30Fps = e; }
+
     const ApplicationInitializeTrace& initializeTrace() const { return m_initializeTrace; }
     const ApplicationShutdownTrace& shutdownTrace() const { return m_shutdownTrace; }
 
@@ -156,6 +160,7 @@ private:
     std::function<void(const char*)> m_logSink;
     std::function<void()> m_beforeGpuShutdown;
     bool m_renderEnabled = true;
+    bool m_present30Fps = false;
     ApplicationInitializeTrace m_initializeTrace{};
     ApplicationShutdownTrace m_shutdownTrace{};
     std::function<void(std::uint64_t, std::uint64_t)> m_firstFrameCallback;

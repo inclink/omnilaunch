@@ -136,6 +136,7 @@ struct AppConfig {
         std::vector<std::string> settingsOrder; // settings section keys
         bool tutorialDone = false;
         int musicScreen = 1; // OmniLaunch-Mod: music idle screen: 0 off, 1 wave over game art, 2 wave on black
+        bool musicScreen30Fps = true; // OmniLaunch-Mod: present the music idle screen at 30 FPS
         bool noticeLed = true;       // OmniLaunch-Mod: the HOME button light swells with a notice
         bool autoUpdateCheck = true; // OmniLaunch-Mod: look for a Prisma HOME update at start
         int topUser = -1; // OmniLaunch-Mod: top bar icon: -1 last player, 0..7 an account, 100 your picture

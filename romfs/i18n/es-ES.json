@@ -624,7 +624,8 @@
       "music_volume": "Volumen de la música",
       "sfx_volume": "Volumen de efectos",
       "next_track": "Siguiente pista",
-      "track_changed": "Pista cambiada"
+      "track_changed": "Pista cambiada",
+      "set_music_section": "Música"
     },
     "storage": {
       "internal": "Memoria del sistema",
@@ -1340,7 +1341,7 @@
     "update_later": "Más tarde",
     "update_install": "Actualizar",
     "update_downloading": "Descargando actualización...",
-    "update_applying": "Aplicando actualización...",
+       "update_applying": "Aplicando actualización...",
     "update_done": "Actualización descargada. Reinicia la consola para aplicarla. El primer arranque puede tardar cerca de medio minuto.",
     "update_failed": "No se pudo descargar la actualización.",
     "update_up_to_date": "OmniLaunch está actualizado.",
@@ -1436,7 +1437,7 @@
   },
   "platform_picker": {
     "title": "Plataforma original",
-    "subtitle": "Comprobando disponibilidad de metadados",
+    "subtitle": "Comprobando disponibilidad de metadatos",
     "checking": "Comprobando...",
     "available": "Metadatos disponibles",
     "unavailable": "Metadatos no disponibles",
@@ -2249,7 +2250,6 @@
     "music_screen_art": "Ola con portadas",
     "music_screen_black": "Ola sobre negro",
     "set_music_screen_desc": "Tras 30 segundos sin tocar nada mientras suena música",
-    "set_music_section": "Música",
     "set_display": "Pantalla",
     "set_games_section": "Juegos",
     "set_controllers_bt": "Controles y Bluetooth",

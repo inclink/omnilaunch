@@ -280,6 +280,7 @@ void Application::run() {
     uint64_t prevTick = armGetSystemTick();
     float idleSeconds = 0.f;
     bool skipIdleFrame = false;
+    bool skipThirtyFrame = false;
 
     // Ticks this thread has run for, on every core (13.0.0+); 0 if unknown.
     const auto threadCpuTicks = []() -> std::uint64_t {
@@ -374,6 +375,18 @@ void Application::run() {
             }
 
             if (m_renderEnabled) {
+                // OmniLaunch-Mod: the music idle screen can request 30 FPS.
+                // Input and update still run every loop; presentation skips every other loop.
+                if (m_present30Fps) {
+                    skipThirtyFrame = !skipThirtyFrame;
+                    if (skipThirtyFrame) {
+                        svcSleepThread(16'000'000ULL);
+                        continue;
+                    }
+                } else {
+                    skipThirtyFrame = false;
+                }
+
                 // Static menus do not need a full GPU submission at 60 Hz.
                 // Keep input/update responsive, but present every other frame
                 // after the UI has been idle long enough for transitions to

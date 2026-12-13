@@ -1432,7 +1432,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     m_newsSheet.update(dt, app().gpu(), app().renderer(), m_core.threadPool(), m_chrome, m_time);
     if (m_quick)
         m_quick->update(dt);
-    if (m_text)
+    if (m_text && m_text->isActive())
         m_text->update(dt);
     if (m_profiles && m_profiles->isActive()) {
         m_profiles->update(dt);
@@ -1525,8 +1525,7 @@ void CardsHomeActivity::onUpdate(float dt) {
         if (m_fetchProgress)
             m_fetchProgress->update(dt);
         pollDeleteSoftware();
-#endif
-        // D2/D4: input is held off during the switch fade, leaving launch animation,
+#endif        // D2/D4: input is held off during the switch fade, leaving launch animation,
         // and, after arriving by a switch, until the confirming press is released.
         bool rowInput = false; // reached the card row: only then does a finger count
         auto& gin = app().input();
@@ -2085,7 +2084,7 @@ void CardsHomeActivity::updateStatus(float dt) {
     m_status.avatar = m_avatar.get();
     m_status.musicPlaying = m_audio.isPlaying() && !m_audio.isPaused();
     {
-        const bool local = m_core.audioServices().queue != home::HomeAudio::Queue::Home && m_audio.isPlaying();
+        const bool playerSong = m_status.musicPlaying && m_core.audioServices().queue != home::HomeAudio::Queue::Home;
         m_status.localSong = local ? m_audio.currentTrackTitle() : std::string();
         m_status.localPaused = local && m_audio.isPaused();
     }
@@ -2965,7 +2964,7 @@ void CardsHomeActivity::showSuspendedCloseDialog(std::function<void()> then, con
         if (entry.titleId == suspended && !entry.title.empty()) {
             hostName = entry.title;
             break;
-        }
+                             }
     }
     std::string initial = m_core.launcher().runningHomebrew();
     if (initial.empty()) {
@@ -3054,232 +3053,6 @@ void CardsHomeActivity::confirmCloseSuspended() {
         },
         1, {});
     focusManager().setFocus(m_userSelect.get());
-}
-#endif
-
-void CardsHomeActivity::resumeSuspended() {
-#ifdef SWITCHU_MENU
-    if (m_launching || m_leaving)
-        return;
-    const std::uint64_t suspendedId = m_core.launcher().suspendedTitleId();
-    if (suspendedId == 0)
-        return;
-    m_leaving = true;
-    m_leaveIsResume = true;
-    m_leaveT = 0.f;
-    m_leaveIndex = m_selected;
-    m_leaveTitleId = suspendedId;
-    m_leaveUid = {};
-    m_leaveDur = 0.45f;
-    if (m_resumeFromLock) {
-        // From the wake lock: the unlock sound already played, and the lock
-        // must not become the frame shown on the next HOME.
-        m_leaveCapturedEarly = true;
-    } else {
-        m_audio.playSfx(Sfx::LaunchGame);
-        armEarlyLeaveCapture();
-    }
-#endif
-}
-
-void CardsHomeActivity::pollDaemonNotifications() {
-#ifdef SWITCHU_MENU
-    AppletStorage st;
-    while (R_SUCCEEDED(appletPopInteractiveInData(&st))) {
-        switchu::smi::DaemonNotification notif{};
-        s64 size = 0;
-        appletStorageGetSize(&st, &size);
-        if (size >= static_cast<s64>(sizeof(notif)))
-            appletStorageRead(&st, 0, &notif, sizeof(notif));
-        appletStorageClose(&st);
-        if (notif.magic != switchu::smi::kNotifyMagic)
-            continue;
-        DebugLog::log("[cards] notify msg=%u", static_cast<unsigned>(notif.msg));
-        auto& launcher = m_core.launcher();
-        switch (notif.msg) {
-        case switchu::smi::MenuMessage::HomeRequest:
-            m_sysMsg.pushAction(SysAction::HomeDismiss);
-            break;
-        case switchu::smi::MenuMessage::ApplicationExited:
-            launcher.setAppRunning(false);
-            launcher.setAppHasForeground(false);
-            launcher.setSuspendedTitleId(0);
-            m_launching = false;
-            if (m_afterClose)
-                m_afterCloseReady = true; // open what was chosen (OmniLaunch-Mod)
-            m_playtimeQueued = true;
-            break;
-        case switchu::smi::MenuMessage::ApplicationSuspended:
-            launcher.setAppRunning(true);
-            launcher.setAppHasForeground(false);
-            launcher.setSuspendedTitleId(notif.app_id);
-            break;
-        case switchu::smi::MenuMessage::BatteryStatusChanged: {
-            const bool wasCharging = m_status.charging;
-            m_status.batteryPercent =
-                static_cast<int>(switchu::smi::batteryPayloadPercentage(notif.payload));
-            m_status.charging = switchu::smi::batteryPayloadCharging(notif.payload);
-            handleUsbHost(static_cast<int>(switchu::smi::batteryPayloadChargerType(notif.payload)));
-            // Charger just plugged in (not the first report after start).
-            if (m_batteryKnown && !wasCharging && m_status.charging) {
-                m_chargeAnimAt = m_time;
-                m_audio.playSfx(Sfx::ThemeToggle); // toggle_on
-                // The notice comes down from the top, as the other notices.
-                showToast(nxui::I18n::instance().tr("cards.charging", "Charging") + "  " +
-                          std::to_string(m_status.batteryPercent) + "%", "bolt");
-                if (m_lock.isLocked()) {
-                    // A dark lock screen lights up to show it, as on a phone.
-                    m_lock.showAfterSystemWake();
-                    m_lockLowPowerPrimed = false;
-                    app().setRenderEnabled(true);
-                }
-            }
-            m_batteryKnown = true;
-            break;
-        }
-        case switchu::smi::MenuMessage::AppRecordsChanged:
-        case switchu::smi::MenuMessage::GameCardMountFailure:
-            m_refreshQueued = true;
-            m_refreshDelayFrames = 3;
-            break;
-        case switchu::smi::MenuMessage::SleepSequence:
-            m_homeLed.off(); // no light left breathing on a sleeping console
-            m_touch.cancel();
-            m_touchPageIds.clear();
-            // Lock on the way under (OmniLaunch-Mod: always, PS5 style); WakeUp
-            // locks too in case Horizon suspended the applet first.
-            ensureClockFont();
-            m_lock.lockNow();
-            break;
-        case switchu::smi::MenuMessage::WakeUp:
-            m_touch.cancel();
-            m_touchPageIds.clear();
-            ensureClockFont();
-            m_lock.lockNow();
-            // A lock taken by hand still shows itself on wake.
-            if (m_lock.isLocked())
-                m_lock.showAfterSystemWake();
-            m_lock.resetSleepCountdown();
-            m_lockLowPowerPrimed = false;
-            app().setRenderEnabled(true);
-            break;
-        case switchu::smi::MenuMessage::AppViewFlagsUpdate:
-            m_catalog.updateViewFlags(notif.app_id, notif.payload);
-            trackGameCards(false);
-            break;
-        default:
-            break;
-        }
-    }
-    m_sysMsg.pump();
-#endif
-}
-
-#ifdef SWITCHU_MENU
-void CardsHomeActivity::handleSystemAction(SysAction action) {
-    switch (action) {
-    case SysAction::HomeDismiss:
-        // E4: nothing leaves HOME while a delete runs (as Classic's progress
-        // dialog); the result has to land in this frontend's preferences.
-        if (deleteRunning())
-            break;
-        // D2: HOME during a frontend switch cancels it.
-        if (m_switchQueued || m_switchFade >= 0.f) {
-            m_switchQueued = false;
-            m_switchFade = -1.f;
-            DebugLog::log("[cards] frontend switch cancelled by HOME");
-            break;
-        }
-        // HOME is a system-authenticated unlock, as in Classic.
-        if (m_lock.isLocked()) {
-            // A password lock only opens its recovery window on HOME (E9).
-            // Three HOME presses unlock into the HOME menu (not the game).
-            m_homeUnlocking = true;
-            m_lock.homePressed();
-            m_homeUnlocking = false;
-            m_lockLowPowerPrimed = false;
-            app().setRenderEnabled(true);
-            break;
-        }
-        if (m_userSelect && m_userSelect->isActive()) {
-            m_userSelect->hide();
-            m_overlayLatch = true;
-            break;
-        }
-        if (m_text && m_text->isActive()) {
-            m_text->hide(false);
-            m_overlayLatch = true;
-            break;
-        }
-        if (m_profiles && m_profiles->isActive()) {
-            m_profiles->hide();
-            m_overlayLatch = true;
-            break;
-        }
-        if (m_picker && m_picker->isActive()) {
-            m_picker->hide();
-            m_overlayLatch = true;
-            break;
-        }
-        if (m_padTest && m_padTest->isActive()) {
-            m_padTest->hide();
-            m_overlayLatch = true;
-            break;
-        }
-        if (m_quick && m_quick->isActive()) {
-            closeQuickSettings();
-            m_overlayLatch = true;
-            break;
-        }
-        if (m_tutorialCard > 0) {
-            m_tutorialCard = 0;
-            m_core.config().cards.tutorialDone = true;
-            saveConfig("cards tutorial dismissed");
-            m_waitRelease = true;
-            break;
-        }
-        if (m_sheet.isOpen()) {
-            m_sheet.close();
-            m_waitRelease = true;
-            break;
-        }
-        if (m_musicSheet.isOpen()) {
-            m_musicSheet.close();
-            m_waitRelease = true;
-            break;
-        }
-        if (m_newsSheet.isOpen()) {
-            m_newsSheet.close();
-            m_waitRelease = true;
-            break;
-        }
-        if (m_moving) {
-            finishMove(false);
-            m_waitRelease = true;
-            break;
-        }
-        // OmniLaunch-Mod: HOME inside the menu goes back to the last game,
-        // the first card of the Games row (closing the library, Receive
-        // files, the power menu or a card's menu). Pressed again there with a
-        // game open, it goes back into that game.
-        if (m_cardOptOpen) { closeCardOptions(); m_waitRelease = true; }
-        if (m_powerOpen) { closePowerMenu(); m_waitRelease = true; }
-        if (m_dotsOpen) { m_dotsOpen = false; m_waitRelease = true; }
-        if (m_receiveOpen) closeReceive();
-        if (!atLastGame()) {
-            goToLastGame();
-            break;
-        }
-        if (m_core.launcher().suspendedTitleId() != 0) {
-            resumeSuspended();
-        } else {
-            m_homeEmphasisAt = m_time; // already on it: show it
-            m_audio.playSfx(Sfx::Navigate);
-        }
-        break;
-    default:
-        break;
-    }
 }
 #endif
 
@@ -3566,7 +3339,7 @@ const nxui::Texture* CardsHomeActivity::pinIcon(int i) {
             plainTitle = true;
         }
         if (file.empty() && hb.empty() && !plainTitle) {
-            m_pinIcons[id] = nullptr; // nothing to show
+            m_pinIcons[id] = nullptr;
             return nullptr;
         }
         PinJob pj;
@@ -3748,7 +3521,7 @@ void CardsHomeActivity::goToLastGame() {
 #ifdef SWITCHU_MENU
     if (const std::uint64_t rid = runningCardId(); rid != 0) {
         // HOME goes to the card of what is open, on its own page; pressed
-        // again there, it goes back into it.
+        // again there, it goes back into that game.
         const auto& cards = m_core.config().cards;
         int idx = m_catalog.indexOf(rid);
         if (idx < 0) {
@@ -4058,7 +3831,7 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
     }
     // The part read later from the system (last played, version) joins with
     // the same slide and fade as the rest, timed from when it arrived, so it
-    // never pops in on its own. (OmniLaunch-Mod)
+    // never pops in on its own path.
     std::string extra;
     if (!entry.isHomebrew && m_details.titleId == id && m_details.lastPlayed && *m_details.lastPlayed > 0) {
         const std::string ago = lastPlayedText(*m_details.lastPlayed);
@@ -4171,8 +3944,9 @@ void CardsHomeActivity::drawLaunch(nxui::Renderer& ren) {
         // At the end the art melts into black, so the game (or its logo)
         // comes in softly instead of replacing the art at once.
         const float melt = nxui::Easing::inOutCubic(std::clamp((t - 0.72f) / 0.28f, 0.f, 1.f));
-        if (melt > 0.f)
+        if (melt > 0.f) {
             ren.drawRect(screen, nxui::Color(0.f, 0.f, 0.f, melt));
+        }
         return;
     }
 
@@ -4230,7 +4004,7 @@ void CardsHomeActivity::drawHintChips(nxui::Renderer& ren, const std::string& /*
     total -= 26.f;
     const float room = 560.f;
     const float zrW = m_fontIcons.measure(zr).x * gs;
-    // Scroll: keep the current tab inside the room, eased.
+    // Scroll: keep the current tab inside the room, cut off at the ends.
     float want = 0.f;
     if (total > room)
         want = std::clamp(curStart + curW * 0.5f - room * 0.5f, 0.f, total - room);
@@ -4351,6 +4125,7 @@ void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
     CardsChrome::drawBackgroundScrims(ren);
     // For the code that still asks what was on screen.
     m_lastBgAlpha = (!m_bgLayers.empty() && !m_bgLayers.back().plain && m_bgLayers.back().id == m_bgId)
+    m_lastBgAlpha = (!m_bgLayers.empty() && !m_bgLayers.back().plain && m_bgLayers.back().id == m_bgId)
         ? ease(m_bgLayers.back().t) : 0.f;
     m_lastPrevAlpha = 0.f;
 }
@@ -4467,7 +4242,6 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     m_sheet.render(ren, m_chrome);
     m_musicSheet.render(ren, m_chrome, m_core.audioServices());
     m_newsSheet.render(ren, m_chrome, m_time);
-    drawTutorial(ren);
     if (m_quick && m_quick->isActive())
         m_quick->render(ren);
     if (m_picker && m_picker->isActive())

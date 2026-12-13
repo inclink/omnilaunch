@@ -640,7 +640,9 @@
       "music_volume": "Music Volume",
       "sfx_volume": "SFX Volume",
       "next_track": "Next Track",
-      "track_changed": "Track changed"
+      "track_changed": "Track changed",
+      "set_music_screen_30fps_desc": "Saves battery while the music screen is shown",
+      "set_music_section": "Music"
     },
     "storage": {
       "internal": "System Memory",
@@ -2274,7 +2276,8 @@
     "music_screen_art": "Wave with covers",
     "music_screen_black": "Wave on black",
     "set_music_screen_desc": "After 30 seconds without touching anything while music plays",
-    "set_music_section": "Music",
+    "set_music_screen_30fps": "30 FPS on music screen",
+    "set_music_screen_30fps_desc": "Saves battery while the music screen is shown",
     "set_display": "Screen",
     "set_games_section": "Games",
     "set_controllers_bt": "Controllers and Bluetooth",

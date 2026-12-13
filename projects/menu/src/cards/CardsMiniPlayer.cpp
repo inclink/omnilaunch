@@ -401,26 +401,28 @@ void CardsHomeActivity::drawMusicScreen(nxui::Renderer& ren) {
             std::vector<std::pair<const nxui::Texture*, float>> pics; // picture, width
             float span = 0.f;
             for (const auto* t : rows[row]) {
-                const float aspect = t ? static_cast<float>(t->width()) / std::max(1.f, static_cast<float>(t->height())) : 1.f;
+                if (!t || !t->valid()) continue;
+                const float aspect = static_cast<float>(t->width()) / std::max(1.f, static_cast<float>(t->height()));
                 if (aspect > 1.25f) continue;
                 const float w = kS * std::clamp(aspect, 0.55f, 1.f);
                 pics.push_back({t, w});
                 span += w + kGap;
             }
             if (pics.empty()) continue;
-            // A row loops through its own pictures; when there are too few to
-            // fill the width it leaves a gap rather than repeat one on screen.
-            span = std::max(span, 1280.f + kS + kGap);
+            if (!pics.empty())
+                span -= kGap; // no trailing gap in the repeated pattern
             const float y = kTop + static_cast<float>(row) * (kS + kGap);
             const float dir = row == 0 ? -1.f : 1.f;
             float off = std::fmod(m_time * 14.f * dir, span);
             if (off > 0.f) off -= span;
             for (float x = off; x < 1280.f; x += span) {
                 float cx = x;
-                for (const auto& [tex, w] : pics) {
-                    if (tex && cx + w >= 0.f && cx <= 1280.f)
+                for (std::size_t i = 0; i < pics.size(); ++i) {
+                    const auto& [tex, w] = pics[i];
+                    if (cx + w >= 0.f && cx <= 1280.f)
                         CardsChrome::drawCover(ren, tex, {cx, y, w, kS}, 16.f, {1.f, 1.f, 1.f, 0.28f * a});
-                    cx += w + kGap;
+                    cx += w;
+                    if (i + 1 < pics.size()) cx += kGap;
                 }
             }
         }

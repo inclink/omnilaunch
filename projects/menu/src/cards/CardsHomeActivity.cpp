@@ -614,7 +614,10 @@ bool CardsHomeActivity::onCreate() {
             if (const auto* bg = id ? m_art.background(id) : nullptr) {
                 const float in = id == m_splashBgId ? 1.f
                     : std::clamp(m_art.backgroundAge(id, m_time) / 0.45f, 0.f, 1.f);
-                CardsChrome::drawArt(r, bg, alpha * in, 1.f, 0.f, 0.f, m_art.backgroundBlur(id));
+                float frame[3];
+                const bool framed = framedArtFrame(id, frame) > 0.f; // the owner's framing here too
+                CardsChrome::drawFramedArt(r, bg, m_art.backgroundBlur(id), alpha * in, framed ? frame : nullptr, m_time,
+                                           0, m_core.config().cards.bgMotion);
             }
         }
     });
@@ -2296,6 +2299,7 @@ void CardsHomeActivity::showToast(const std::string& text, const char* icon) {
     }
     if (!showing)
         m_toastAt = m_time;
+    m_noticeLedUntil = m_time + 2.2f; // the HOME button light swells with it
     m_toastFromW = m_toastW;
     m_toastChangedAt = showing ? m_time : -10.f;
     m_toast = text;
@@ -2531,13 +2535,9 @@ void CardsHomeActivity::handleInput() {
         return;
     }
     if (in.isDown(B::DUp) || (in.isDown(B::LStickU) || in.isDown(B::RStickU))) {
-        // Up reaches the top bar only when there is something to choose
-        // there: the song island (the user icon is decorative now).
-        if (!m_status.localSong.empty()) {
-            m_topZone = true;
-            m_topIndex = static_cast<int>(TopButton::Music);
-            m_audio.playSfx(Sfx::Navigate);
-        }
+        // Up never leaves the row (OmniLaunch-Mod): the top bar is reached by
+        // touch only (the song island), so a stick nudged up while scrolling
+        // no longer jumps there. L + R opens the player.
         return;
     }
     if (in.isDown(B::DDown) || (in.isDown(B::LStickD) || in.isDown(B::RStickD))) {
@@ -4116,8 +4116,15 @@ void CardsHomeActivity::drawLaunch(nxui::Renderer& ren) {
         const float artIn = nxui::Easing::outQuad(std::clamp((t - 0.03f) / (resume ? 0.45f : 0.35f), 0.f, 1.f));
         const float push = nxui::Easing::inOutCubic(t);
         ren.drawRect(screen, nxui::Color(0.02f, 0.03f, 0.06f, artIn));
-        if (const auto* bg = m_art.background(m_leaveTitleId))
-            CardsChrome::drawArt(ren, bg, artIn, 1.f + 0.06f * push, 0.f, 0.f, m_art.backgroundBlur(m_leaveTitleId));
+        if (const auto* bg = m_art.background(m_leaveTitleId)) {
+            // As it is on the HOME (the owner's framing, the darkening, the
+            // drift), then the push: it no longer jumps when a game starts.
+            float frame[3];
+            const bool framed = framedArtFrame(m_leaveTitleId, frame) > 0.f;
+            CardsChrome::drawFramedArt(ren, bg, m_art.backgroundBlur(m_leaveTitleId), artIn, framed ? frame : nullptr,
+                                       m_time, m_core.config().cards.haze, m_core.config().cards.bgMotion,
+                                       1.f + 0.06f * push);
+        }
         // At the end the art melts into black, so the game (or its logo)
         // comes in softly instead of replacing the art at once.
         const float melt = nxui::Easing::inOutCubic(std::clamp((t - 0.72f) / 0.28f, 0.f, 1.f));
@@ -4203,61 +4210,109 @@ void CardsHomeActivity::drawHintChips(nxui::Renderer& ren, const std::string& /*
     m_chrome.setIslandsLeftLimit(x + zrW + 28.f);
 }
 
+// The HOME background (OmniLaunch-Mod): a stack of layers, each a title's
+// art or the default background, bottom to top. A new one is laid on top
+// at 0 and fades in; once it covers the screen the ones under it go. So the
+// screen is always fully covered by what was there plus what comes: moving
+// on before a fade ends never shows the default background through, and
+// going to a title with no art fades the default background in on top, the
+// same way and at the same speed as one art to another.
+float CardsHomeActivity::framedArtFrame(std::uint64_t id, float out[3]) const {
+    if (m_framing && m_frameId == id) {
+        std::copy(m_frame, m_frame + 3, out);
+        return 1.f;
+    }
+    return m_core.config().cards.artFrame(id, out[0], out[1], out[2]) ? 1.f : 0.f;
+}
+
+void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
+    const auto& cfg = m_core.config();
+    const bool motion = m_framing ? false : cfg.cards.bgMotion;
+    const float dt = std::clamp(m_time - m_bgLayerClock, 0.f, 0.1f);
+    m_bgLayerClock = m_time;
+    if (m_wallTex && m_wallTex->valid()) {
+        // One picture for everything (Settings > Background picture).
+        m_bgLayers.clear();
+        CardsChrome::drawDefaultBackground(ren, m_time, motion);
+        CardsChrome::drawFramedArt(ren, m_wallTex.get(), nullptr, 1.f, nullptr, m_time, cfg.cards.haze, motion);
+        CardsChrome::drawBackgroundScrims(ren);
+        return;
+    }
+    // What should be on top now.
+    const auto& plainTitles = cfg.cards.plainBackgroundTitles;
+    const bool plain = std::find(plainTitles.begin(), plainTitles.end(), m_bgId) != plainTitles.end();
+    const nxui::Texture* art = !plain && m_bgId ? m_art.background(m_bgId) : nullptr;
+    const bool sysPlain = pages::isSystemId(m_bgId) && !tileHasArt(m_bgId);
+    bool wantPlain = false, decided = true;
+    if (art) {
+        wantPlain = false;
+    } else if (!m_bgId || plain || sysPlain || m_art.backgroundSettled(m_bgId)) {
+        wantPlain = true; // no art for it
+    } else if (m_time - m_bgChangedAt > 1.2f) {
+        wantPlain = true; // still not here: do not hold the old one forever
+    } else {
+        decided = false;   // decoding: keep what is shown
+    }
+    if (art && leaveSplashActive())
+        m_splashBgId = m_bgId;
+    if (decided) {
+        const bool topMatches = !m_bgLayers.empty() && m_bgLayers.back().plain == wantPlain &&
+                                (wantPlain || m_bgLayers.back().id == m_bgId);
+        if (!topMatches) {
+            // A new layer from 0 on top of what shows now, even for a title
+            // that is still under it (going back): the screen never jumps.
+            BgLayer layer{wantPlain ? 0 : m_bgId, wantPlain, 0.f};
+            if (m_bgLayers.empty() && !wantPlain && m_bgId == m_splashBgId)
+                layer.t = 1.f; // already up under the return splash: no second fade
+            if (m_bgLayers.empty() && wantPlain)
+                layer.t = 1.f; // nothing was shown: the default background is simply there
+            m_bgLayers.push_back(layer);
+            while (m_bgLayers.size() > 4)
+                m_bgLayers.erase(m_bgLayers.begin());
+        }
+    }
+    if (!m_bgLayers.empty()) {
+        auto& top = m_bgLayers.back();
+        top.t = std::min(1.f, top.t + dt / 0.7f);
+        if (top.t >= 1.f && m_bgLayers.size() > 1)
+            m_bgLayers.erase(m_bgLayers.begin(), m_bgLayers.end() - 1);
+    }
+    // Keep the art of every layer loaded while it is on screen.
+    std::vector<std::uint64_t> pins;
+    for (const auto& l : m_bgLayers)
+        if (!l.plain) pins.push_back(l.id);
+    m_art.setPinnedBackgrounds(pins);
+
+    auto ease = [](float t) { t = std::clamp(t, 0.f, 1.f); return t * t * (3.f - 2.f * t); };
+    // The bottom layer is drawn over the default background when it is not
+    // complete itself (the very first fade).
+    const bool baseCovered = !m_bgLayers.empty() && ease(m_bgLayers.front().t) >= 0.999f;
+    if (!baseCovered)
+        CardsChrome::drawDefaultBackground(ren, m_time, motion);
+    for (const auto& l : m_bgLayers) {
+        const float a = ease(l.t);
+        if (a <= 0.001f) continue;
+        const nxui::Texture* tex = l.plain ? nullptr : m_art.background(l.id);
+        if (!tex) {
+            CardsChrome::drawDefaultBackground(ren, m_time, motion, a);
+            continue;
+        }
+        float frame[3];
+        const bool framed = framedArtFrame(l.id, frame) > 0.f;
+        CardsChrome::drawFramedArt(ren, tex, m_art.backgroundBlur(l.id), a, framed ? frame : nullptr, m_time,
+                                   cfg.cards.haze, motion);
+    }
+    CardsChrome::drawBackgroundScrims(ren);
+    // For the code that still asks what was on screen.
+    m_lastBgAlpha = (!m_bgLayers.empty() && !m_bgLayers.back().plain && m_bgLayers.back().id == m_bgId)
+        ? ease(m_bgLayers.back().t) : 0.f;
+    m_lastPrevAlpha = 0.f;
+}
+
 void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     m_lastRenderedTouchPageIds = m_catalog.pageIds();
     samplePerfFrame();
-    // Background: the focused title's art, cross-faded from the previous one.
-    const auto& plainTitles = m_core.config().cards.plainBackgroundTitles;
-    const bool plain = std::find(plainTitles.begin(), plainTitles.end(), m_bgId) != plainTitles.end();
-    const bool wall = m_wallTex && m_wallTex->valid();
-    const nxui::Texture* bg = wall ? m_wallTex.get() : !plain && m_bgId ? m_art.background(m_bgId) : nullptr;
-    // A background that was already up under the return splash stays fully in
-    // after it (no second fade-in = no "refresh" flash). (OmniLaunch-Mod)
-    if (bg && leaveSplashActive())
-        m_splashBgId = m_bgId;
-    // Soft in and out between the default background and a game's art
-    // (OmniLaunch-Mod): longer, eased at both ends.
-    auto smooth = [](float t) { t = std::clamp(t, 0.f, 1.f); return t * t * (3.f - 2.f * t); };
-    const float bgIn = wall ? 1.f : bg ? (m_bgId == m_splashBgId ? 1.f : smooth(std::min(m_art.backgroundAge(m_bgId, m_time), m_time - m_bgChangedAt) / 0.9f)) : 0.f;
-    const nxui::Texture* prev = !wall && !plain && m_bgPrevId ? m_art.background(m_bgPrevId) : nullptr;
-    // A title with no background art (OmniLaunch-Mod): the previous art fades
-    // out to the default background.
-    const bool sysPlain = pages::isSystemId(m_bgId) && !tileHasArt(m_bgId);
-    const bool noArt = !wall && m_bgId && !sysPlain && !bg &&
-                       (plain || m_art.backgroundSettled(m_bgId));
-    float prevAlpha = prev ? m_bgPrevStart : 0.f;
-    // Fade the old art out once it is known nothing replaces it, or after a
-    // second of waiting for a slow decode (a fast one cross-fades directly).
-    if (!bg && prev) {
-        // The fade starts when it is known nothing comes (or after a second
-        // of waiting), and runs from there: it never jumps part-way in when
-        // that becomes known later (OmniLaunch-Mod).
-        const bool nothingComing = noArt || !m_bgId || sysPlain;
-        if (m_bgGoneFor != m_bgChangedAt) {
-            m_bgGoneFor = m_bgChangedAt;
-            m_bgGoneAt = -1.f;
-        }
-        if (nothingComing && m_bgGoneAt < 0.f)
-            m_bgGoneAt = m_time;
-        const float start = m_bgGoneAt >= 0.f ? std::min(m_bgGoneAt, m_bgChangedAt + 1.f) : m_bgChangedAt + 1.f;
-        prevAlpha *= 1.f - smooth((m_time - start) / 0.9f);
-    }
-    m_lastBgAlpha = bg && !wall ? bgIn : 0.f;
-    m_lastPrevAlpha = prev ? prevAlpha * (1.f - m_lastBgAlpha) : 0.f;
-    // The owner's framing of each title's art (OmniLaunch-Mod); live while
-    // "Adjust background" is open.
-    float curFrame[3], prevFrame[3];
-    const bool hasCurFrame = !wall && bg &&
-        ((m_framing && m_frameId == m_bgId)
-             ? (std::copy(m_frame, m_frame + 3, curFrame), true)
-             : m_core.config().cards.artFrame(m_bgId, curFrame[0], curFrame[1], curFrame[2]));
-    const bool hasPrevFrame = prev && m_core.config().cards.artFrame(m_bgPrevId, prevFrame[0], prevFrame[1], prevFrame[2]);
-    m_chrome.drawBackground(ren, bg, bgIn, prevAlpha > 0.f ? prev : nullptr, m_time,
-                            m_core.config().cards.haze,
-                            m_framing ? false : m_core.config().cards.bgMotion,
-                            (!wall && bg) ? m_art.backgroundBlur(m_bgId) : nullptr,
-                            prev ? m_art.backgroundBlur(m_bgPrevId) : nullptr, prevAlpha,
-                            hasCurFrame ? curFrame : nullptr, hasPrevFrame ? prevFrame : nullptr);
+    drawHomeBackground(ren);
     if (m_framing) {
         // Only the picture and the controls while it is being placed.
         drawFramingHint(ren);

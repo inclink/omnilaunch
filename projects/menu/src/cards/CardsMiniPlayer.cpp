@@ -7,8 +7,10 @@
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsMusicSheet.hpp"
 #include "cards/CardsPages.hpp"
+#include "core/ButtonGlyph.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
+#include "home/HomeFrontend.hpp"
 #include <nxui/Application.hpp>
 #include <nxui/core/I18n.hpp>
 #include <nxui/core/Input.hpp>
@@ -55,14 +57,30 @@ void CardsHomeActivity::handleMiniPlayerInput() {
     auto& service = m_core.audioServices();
     const bool local = service.queue != home::HomeAudio::Queue::Home && m_audio.isPlaying();
     // The buttons that opened it must be let go first.
-    if (m_time - m_miniOpenAt < 0.15f)
+    if (m_time - m_miniOpenAt < 0.15f) {
+        m_miniTouchedAt = m_time;
         return;
+    }
+    // Left alone, it goes away by itself (OmniLaunch-Mod).
+    if (home::anyInputHeld(in) || in.isTouching())
+        m_miniTouchedAt = m_time;
+    else if (m_time - m_miniTouchedAt > 6.f) {
+        closeMiniPlayer();
+        return;
+    }
+    // Y: the Music app (it was a sixth button).
+    if (in.isDown(B::Y)) {
+        m_mini = false;
+        m_audio.playSfx(Sfx::ModalShow);
+        openMusicSheet();
+        return;
+    }
     if (in.isDown(B::B) || in.isDown(B::Plus)) {
         closeMiniPlayer();
         return;
     }
     // Controls (OmniLaunch-Mod): 0 shuffle, 1 previous, 2 play / pause,
-    // 3 next, 4 repeat, 5 the Music app.
+    // 3 next, 4 repeat; Y opens the Music app.
     auto press = [&](int which) {
         m_miniPressed = which;
         m_miniPressAt = m_time;
@@ -111,7 +129,7 @@ void CardsHomeActivity::handleMiniPlayerInput() {
     const bool l = in.isDown(B::DLeft) || in.isDown(B::LStickL);
     const bool r = in.isDown(B::DRight) || in.isDown(B::LStickR);
     if (l || r) {
-        const int next = std::clamp(m_miniFocus + (l ? -1 : 1), 0, 5);
+        const int next = std::clamp(m_miniFocus + (l ? -1 : 1), 0, 4);
         if (next != m_miniFocus) {
             m_miniFocus = next;
             m_audio.playSfx(Sfx::Navigate);
@@ -306,12 +324,14 @@ void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
         }
     }
     {
-        // The Music app: a note in its own circle, set a little apart.
-        const float cx = mid + 196.f;
-        const nxui::Color ink = button(cx, 18.f, 5, true);
-        ren.drawCircle({cx - 4.f, rowY + 5.f}, 5.f, ink, 16);
-        ren.drawRect({cx, rowY - 9.f, 2.5f, 14.f}, ink);
-        ren.drawTriangle({cx + 2.5f, rowY - 9.f}, {cx + 9.f, rowY - 5.f}, {cx + 2.5f, rowY - 3.f}, ink);
+        // Y: the Music app, as a hint at the end of the row.
+        const std::string g = ui::glyph::button(nxui::Button::Y);
+        const std::string label = tr.tr("cards.music_title", "Music");
+        const float gw = m_fontIcons.measure(g).x;
+        const float hx = mid + 176.f;
+        const nxui::Vec2 gm = m_fontIcons.measure(g);
+        ren.drawText(g, {hx, rowY - gm.y * 0.5f}, &m_fontIcons, dim);
+        m_chrome.textMid(ren, sf, label, hx + gw + 6.f, rowY, dim);
     }
 }
 
@@ -368,25 +388,35 @@ void CardsHomeActivity::drawMusicScreen(nxui::Renderer& ren) {
                     rows[k++ % 2].push_back(t);
             }
         }
+        // Each picture whole, at its own shape (box art tall, tiles square):
+        // no square crop, so nothing looks zoomed in. Wide art is left out.
         constexpr float kS = 184.f, kGap = 18.f, kTop = 16.f;
         for (int row = 0; row < 2; ++row) {
-            const auto& pics = rows[row];
-            const int n = static_cast<int>(pics.size());
-            if (n == 0) continue;
+            std::vector<std::pair<const nxui::Texture*, float>> pics; // picture, width
+            float span = 0.f;
+            for (const auto* t : rows[row]) {
+                const float aspect = static_cast<float>(t->width()) / std::max(1.f, static_cast<float>(t->height()));
+                if (aspect > 1.25f) continue;
+                const float w = kS * std::clamp(aspect, 0.55f, 1.f);
+                pics.push_back({t, w});
+                span += w + kGap;
+            }
+            if (pics.empty()) continue;
             // A row loops through its own pictures; when there are too few to
             // fill the width it leaves a gap rather than repeat one on screen.
-            const float span = (kS + kGap) * static_cast<float>(std::max(n, 7));
+            span = std::max(span, 1280.f + kS + kGap);
             const float y = kTop + static_cast<float>(row) * (kS + kGap);
             const float dir = row == 0 ? -1.f : 1.f;
             float off = std::fmod(m_time * 14.f * dir, span);
             if (off > 0.f) off -= span;
-            for (float x = off; x < 1280.f; x += span)
-                for (int i = 0; i < n; ++i) {
-                    const float cx = x + static_cast<float>(i) * (kS + kGap);
-                    if (cx + kS < 0.f || cx > 1280.f) continue;
-                    CardsChrome::drawCover(ren, pics[static_cast<std::size_t>(i)], {cx, y, kS, kS}, 16.f,
-                                           {1.f, 1.f, 1.f, 0.28f * a});
+            for (float x = off; x < 1280.f; x += span) {
+                float cx = x;
+                for (const auto& [tex, w] : pics) {
+                    if (cx + w >= 0.f && cx <= 1280.f)
+                        CardsChrome::drawCover(ren, tex, {cx, y, w, kS}, 16.f, {1.f, 1.f, 1.f, 0.28f * a});
+                    cx += w + kGap;
                 }
+            }
         }
         // A short shade just under the lower row (it barely touches it).
         const float rowsBottom = kTop + 2.f * kS + kGap;

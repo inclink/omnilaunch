@@ -62,6 +62,9 @@ public:
                           const nxui::Color& tint, float zoom = 1.f, float panX = 0.f, float panY = 0.f);
 
     static void drawDefaultBackground(nxui::Renderer& r, float time, bool motion, float alpha = 1.f);
+    static void drawFramedArt(nxui::Renderer& r, const nxui::Texture* tex, const nxui::Texture* blur, float alpha,
+                              const float* frame, float time, int hazePercent, bool bgMotion, float extraZoom = 1.f);
+    static void drawBackgroundScrims(nxui::Renderer& r);
     /// The owner's default background picture (null = the drawn deep blue).
     static void setDefaultPicture(const nxui::Texture* tex);
     /// Music wave. style: 0 bars, 1 classic equaliser blocks (green / yellow /

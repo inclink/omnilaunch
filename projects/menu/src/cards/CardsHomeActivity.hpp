@@ -228,6 +228,12 @@ private:
     bool libraryReturnRect(int index, nxui::Rect& r) const;
     float m_libraryClosedAt = -10.f;
     float m_bgGoneAt = -1.f, m_bgGoneFor = -1.f; // when the art was known to go (its fade start)
+    // The background's layers, bottom to top (OmniLaunch-Mod, drawHomeBackground).
+    struct BgLayer { std::uint64_t id; bool plain; float t; };
+    std::vector<BgLayer> m_bgLayers;
+    float m_bgLayerClock = 0.f;
+    void drawHomeBackground(nxui::Renderer& ren);
+    float framedArtFrame(std::uint64_t id, float out[3]) const;
     void drawPanel(nxui::Renderer& ren);
     void updateStatus(float dt);
     void loadAvatar();
@@ -249,6 +255,9 @@ private:
     void updateFrontendSwitch(float dt);
     std::string lastPlayedText(std::uint64_t at) const;
     void showToast(const std::string& text, const char* icon = nullptr);
+    void toggleReceive();
+    float m_noticeLedUntil = -10.f;
+    float m_miniTouchedAt = 0.f; // the mini player closes after a while untouched
     void drawToast(nxui::Renderer& ren);
     float m_toastAt = -10.f, m_toastChangedAt = -10.f, m_toastFromW = 0.f, m_toastW = 0.f, m_toastBumpAt = -10.f;
     std::string m_toastIcon;

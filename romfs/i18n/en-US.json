@@ -2036,7 +2036,7 @@
     "music_local_source": "Your music",
     "music_empty_hint": "Copy MP3 files to the music folder of the SD card, or send them with Receive files.",
     "lock_music": "Your music",
-    "tile_receive": "Receive files",
+    "tile_receive": "Receive",
     "receive_alias": "Nintendo Switch",
     "receive_no_wifi": "Connect to a Wi-Fi network to receive files.",
     "receive_failed": "Receiving could not start. Try again in a moment.",
@@ -2304,7 +2304,13 @@
     "sysupd_idle": "A to check for updates",
     "sysupd_auto": "Look for updates at start",
     "sysupd_installed": "Installed: build",
-    "sysupd_installed_unknown": "Installed build unknown (installed by hand)"
+    "sysupd_installed_unknown": "Installed build unknown (installed by hand)",
+    "receive_title": "Receive",
+    "receive_for": "Stays on",
+    "receive_on": "Receive on: send from LocalSend to \"",
+    "receive_off": "Receive off",
+    "set_notice_led": "HOME button light for notices",
+    "set_notice_led_desc": "The controller's HOME button lights up when a notice arrives"
   },
   "news": {
     "empty_title": "No news",

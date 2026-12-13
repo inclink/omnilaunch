@@ -102,6 +102,10 @@ void CardsHomeActivity::updateHomeLed() {
         want = (phase == P::Asking || phase == P::Receiving) ? M::Busy
              : m_time - m_receiveDoneAt < 2.2f ? M::Done : M::Breathing;
     }
+    // A notice lights it too (OmniLaunch-Mod): three soft swells.
+    if (m_core.config().cards.noticeLed && m_time < m_noticeLedUntil && want != M::Busy && !m_leaving &&
+        !m_launching)
+        want = M::Done;
     if (want == M::Off)
         m_homeLed.off();
     else

@@ -2011,7 +2011,7 @@
     "music_local_source": "Tu música",
     "music_empty_hint": "Copia tus MP3 a la carpeta music de la micro SD o envíalos con Recibir archivos.",
     "lock_music": "Tu música",
-    "tile_receive": "Recibir archivos",
+    "tile_receive": "Recibir",
     "receive_alias": "Nintendo Switch",
     "receive_no_wifi": "Conéctate a una red Wi-Fi para recibir archivos.",
     "receive_failed": "No se pudo empezar a recibir. Inténtalo de nuevo en un momento.",
@@ -2279,7 +2279,13 @@
     "sysupd_idle": "A para buscar actualizaciones",
     "sysupd_auto": "Buscar actualizaciones al iniciar",
     "sysupd_installed": "Instalada: build",
-    "sysupd_installed_unknown": "Build instalada desconocida (copiada a mano)"
+    "sysupd_installed_unknown": "Build instalada desconocida (copiada a mano)",
+    "receive_title": "Recibir",
+    "receive_for": "Se mantiene",
+    "receive_on": "Recibir activado: envía desde LocalSend a \"",
+    "receive_off": "Recibir desactivado",
+    "set_notice_led": "Luz del botón HOME en avisos",
+    "set_notice_led_desc": "El botón HOME del control se ilumina cuando llega un aviso"
   },
   "news": {
     "empty_title": "Sin noticias",

@@ -417,45 +417,40 @@ void CardsChrome::drawWave(nxui::Renderer& r, const float* bands, const float* p
     }
 }
 
+// One title's art as the background (OmniLaunch-Mod): the slow drift when
+// motion is on, the owner's framing ("Adjust background": pan -0.5..0.5,
+// zoom 1..2.5), "Darken background" in the art's own colour, and an extra
+// zoom for the launch push. Used by the HOME, the lock screen and the launch,
+// so a framed art looks the same in all three.
+void CardsChrome::drawFramedArt(nxui::Renderer& r, const nxui::Texture* tex, const nxui::Texture* blur, float alpha,
+                                const float* frame, float time, int hazePercent, bool bgMotion, float extraZoom) {
+    const float zoom = (bgMotion ? (1.02f + 0.015f * std::sin(time * 0.11f)) : 1.f) * extraZoom;
+    const float panX = bgMotion ? 0.25f * std::sin(time * 0.07f) : 0.f;
+    const float panY = bgMotion ? 0.2f * std::cos(time * 0.05f) : 0.f;
+    const float artDim = 1.f - std::clamp(hazePercent, 0, 90) * 0.01f;
+    const float fz = frame ? std::clamp(frame[2], 1.f, 2.5f) : 1.f;
+    const float fx = frame ? frame[0] : 0.f, fy = frame ? frame[1] : 0.f;
+    drawArt(r, tex, alpha, zoom * fz, std::clamp(fx + panX * 0.1f, -0.5f, 0.5f),
+            std::clamp(fy + panY * 0.1f, -0.5f, 0.5f), blur, artDim);
+}
+
+// The shades that keep the top bar and the lower text readable over any art.
+void CardsChrome::drawBackgroundScrims(nxui::Renderer& r) {
+    r.drawGradientRect({0.f, 0.f, 1280.f, 120.f}, {0.02f, 0.03f, 0.06f, 0.55f}, {0.02f, 0.03f, 0.06f, 0.f});
+    r.drawGradientRect({0.f, 340.f, 1280.f, 380.f}, {0.02f, 0.03f, 0.06f, 0.f}, {0.02f, 0.03f, 0.06f, 0.66f});
+}
+
 void CardsChrome::drawBackground(nxui::Renderer& r, const nxui::Texture* current, float currentAlpha,
                                  const nxui::Texture* previous, float time, int hazePercent, bool bgMotion,
                                  const nxui::Texture* currentBlur, const nxui::Texture* previousBlur,
                                  float previousAlpha, const float* currentFrame, const float* previousFrame) {
-    const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
-    // Under art that already covers the screen it would never be seen.
     if (!(current && current->valid() && currentAlpha >= 0.999f))
         drawDefaultBackground(r, time, bgMotion);
-    // A very slight zoom only when motion is on: any zoom enlarges the art and
-    // softens it (OmniLaunch-Mod).
-    const float zoom = bgMotion ? (1.02f + 0.015f * std::sin(time * 0.11f)) : 1.f;
-    const float panX = bgMotion ? 0.25f * std::sin(time * 0.07f) : 0.f;
-    const float panY = bgMotion ? 0.2f * std::cos(time * 0.05f) : 0.f;
-    // The owner's framing of a title's art ("Adjust background"): pan
-    // -0.5..0.5 and zoom 1..2.5, with the slow drift on top. (OmniLaunch-Mod)
-    // "Darken background" darkens each art itself (OmniLaunch-Mod): a dimming
-    // laid over the blend of two layers made the art brighter mid-fade.
-    const float artDim = 1.f - std::clamp(hazePercent, 0, 90) * 0.01f;
-    auto framed = [&](const nxui::Texture* tex, float alpha, const float* f, const nxui::Texture* blur) {
-        const float fz = f ? std::clamp(f[2], 1.f, 2.5f) : 1.f;
-        const float fx = f ? f[0] : 0.f, fy = f ? f[1] : 0.f;
-        drawArt(r, tex, alpha, zoom * fz, std::clamp(fx + panX * 0.1f, -0.5f, 0.5f),
-                std::clamp(fy + panY * 0.1f, -0.5f, 0.5f), blur, artDim);
-    };
     if (previous && currentAlpha < 1.f)
-        framed(previous, previousAlpha, previousFrame, previousBlur);
+        drawFramedArt(r, previous, previousBlur, previousAlpha, previousFrame, time, hazePercent, bgMotion);
     if (current)
-        framed(current, currentAlpha, currentFrame, currentBlur);
-    // Haze (0..80 %): softened to 40 % of the setting so the art reads
-    // clearly (PS5 look). Legibility comes from the scrims instead: a dark band
-    // behind the top bar and a deep fade over the lower part of the screen,
-    // where the title, info and Play button sit.
-    // OmniLaunch-Mod: "Darken background" (0..90 %) is a real dimming now, so
-    // the icons stand out from bright art.
-    // (The dimming is in each art's own colour now, above.)
-    r.drawGradientRect({0.f, 0.f, 1280.f, 120.f}, {0.02f, 0.03f, 0.06f, 0.55f}, {0.02f, 0.03f, 0.06f, 0.f});
-    // The lower shade keeps the title, the info and Play readable; lighter
-    // and lower than before.
-    r.drawGradientRect({0.f, 340.f, 1280.f, 380.f}, {0.02f, 0.03f, 0.06f, 0.f}, {0.02f, 0.03f, 0.06f, 0.66f});
+        drawFramedArt(r, current, currentBlur, currentAlpha, currentFrame, time, hazePercent, bgMotion);
+    drawBackgroundScrims(r);
 }
 
 // Status capsules left of the clock (OmniLaunch-Mod), "Dynamic Island"

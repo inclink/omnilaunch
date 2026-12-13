@@ -712,7 +712,7 @@ void CardsHomeActivity::openSystemTile(std::uint64_t id) {
     if (tile == T::Music) { openMusicSheet(); return; }
     if (tile == T::Updates) { openHomebrewUpdates(); return; }
     if (tile == T::QuickSettings) { openQuickSettings(); return; }
-    if (tile == T::Receive) { openReceive(); return; }
+    if (tile == T::Receive) { toggleReceive(); return; } // OmniLaunch-Mod: no screen, just on / off
     if (tile == T::LiveTv) { openLiveTv(); return; }
     if (tile == T::Users) {
         openUsersSheet();
@@ -1441,6 +1441,32 @@ void CardsHomeActivity::openCardOptions(bool full) {
     finishCardOptions(full, playLabel);
 }
 
+// Receive on / off (OmniLaunch-Mod): the tile and its menu. On, the
+// console listens for LocalSend in the background; the island and the HOME
+// button light show it, and a request asks wherever you are.
+void CardsHomeActivity::toggleReceive() {
+    auto& cfg = m_core.config();
+    auto& t = nxui::I18n::instance();
+    cfg.receiveInBackground = !cfg.receiveInBackground;
+    cfg.receiveBgUntil = cfg.receiveInBackground && cfg.receiveBgMinutes > 0
+        ? static_cast<std::int64_t>(std::time(nullptr)) + cfg.receiveBgMinutes * 60 : 0;
+    saveConfig("cards receive");
+    if (cfg.receiveInBackground) {
+        startBackgroundReceive();
+        m_audio.playSfx(Sfx::ThemeToggle);
+        showToast(t.tr("cards.receive_on", "Receive on: send from LocalSend to \"") +
+                      t.tr("cards.receive_alias", "Nintendo Switch") + "\"", "download");
+    } else {
+        if (m_receiver) {
+            m_receiver->reject();
+            m_receiver->stop();
+        }
+        m_status.receiveProgress = -1.f;
+        m_audio.playSfx(Sfx::ToggleOff);
+        showToast(t.tr("cards.receive_off", "Receive off"), "download");
+    }
+}
+
 // Receive files options (OmniLaunch-Mod), added to its tile's menu.
 void CardsHomeActivity::addReceiveOptions(std::vector<CardOptionItem>& items) {
     auto& i18n = nxui::I18n::instance();
@@ -1454,52 +1480,27 @@ void CardsHomeActivity::addReceiveOptions(std::vector<CardOptionItem>& items) {
         item.group = 3;
         items.push_back(std::move(item));
     };
-    // Listening in the background: off, for 5 / 15 / 30 minutes, or always.
-    std::string bg = i18n.tr("cards.receive_bg", "Listen in the background") + ": ";
-    if (!c.receiveInBackground)
-        bg += i18n.tr("cards.off", "Off");
-    else if (c.receiveBgMinutes <= 0)
-        bg += i18n.tr("cards.receive_always", "Always");
-    else
-        bg += std::to_string(c.receiveBgMinutes) + " min";
-    add(bg, "download", [this]() {
-        auto& cfg = m_core.config();
-        static const int kSteps[] = {0, 5, 15, 30, -1}; // 0 off, -1 always
-        int cur = !cfg.receiveInBackground ? 0 : cfg.receiveBgMinutes <= 0 ? 4
-                : cfg.receiveBgMinutes == 5 ? 1 : cfg.receiveBgMinutes == 15 ? 2 : 3;
-        const int next = kSteps[(cur + 1) % 5];
-        cfg.receiveInBackground = next != 0;
-        cfg.receiveBgMinutes = next < 0 ? 0 : next;
-        cfg.receiveBgUntil = next > 0 ? static_cast<std::int64_t>(std::time(nullptr)) + next * 60 : 0;
-        saveConfig("cards receive bg");
-        auto& t = nxui::I18n::instance();
-        if (cfg.receiveInBackground) {
-            startBackgroundReceive();
-            m_audio.playSfx(Sfx::ThemeToggle);
-            showToast(next > 0 ? t.tr("cards.receive_bg_for", "Listening in the background for") + " " +
-                                     std::to_string(next) + " min"
-                               : t.tr("cards.receive_bg_started", "Receiving in the background while the HOME is open"));
-        } else {
-            if (m_receiver && !m_receiveOpen) m_receiver->stop();
-            m_audio.playSfx(Sfx::ToggleOff);
-            showToast(t.tr("cards.receive_bg_stopped", "No longer listening in the background"));
-        }
-    });
-    if (m_receiver && m_receiver->running()) {
-        add(i18n.tr("cards.receive_stop", "Stop the service"), "power", [this]() {
+    // Receive (OmniLaunch-Mod): on or off; while on, the console shows up
+    // in LocalSend and files arrive whatever is on screen.
+    add(i18n.tr("cards.receive_title", "Receive") + ": " +
+            (c.receiveInBackground ? i18n.tr("cards.on", "On") : i18n.tr("cards.off", "Off")),
+        "download", [this]() { toggleReceive(); });
+    // And how long it stays on: always, or 5 / 15 / 30 minutes.
+    add(i18n.tr("cards.receive_for", "Stays on") + ": " +
+            (c.receiveBgMinutes <= 0 ? i18n.tr("cards.receive_always", "Always")
+                                     : std::to_string(c.receiveBgMinutes) + " min"),
+        "moon", [this]() {
             auto& cfg = m_core.config();
-            cfg.receiveInBackground = false;
-            cfg.receiveBgUntil = 0;
-            saveConfig("cards receive stop");
-            if (m_receiver) {
-                m_receiver->reject();
-                m_receiver->stop();
-            }
-            m_status.receiveProgress = -1.f;
-            m_audio.playSfx(Sfx::ToggleOff);
-            showToast(nxui::I18n::instance().tr("cards.receive_stopped", "Receive files stopped"));
+            static const int kSteps[] = {0, 5, 15, 30}; // 0 always
+            int cur = 0;
+            for (int i = 0; i < 4; ++i) if (cfg.receiveBgMinutes == kSteps[i]) cur = i;
+            cfg.receiveBgMinutes = kSteps[(cur + 1) % 4];
+            if (cfg.receiveInBackground)
+                cfg.receiveBgUntil = cfg.receiveBgMinutes > 0
+                    ? static_cast<std::int64_t>(std::time(nullptr)) + cfg.receiveBgMinutes * 60 : 0;
+            m_audio.playSfx(Sfx::Navigate);
+            saveConfig("cards receive time");
         });
-    }
     add(i18n.tr("cards.receive_led", "HOME button light") + ": " +
             (c.receiveLed ? i18n.tr("cards.on", "On") : i18n.tr("cards.off", "Off")),
         "sun", [this]() {
@@ -1662,15 +1663,30 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
     if (!squareTile) {
         CardsChrome::drawCover(ren, m_art.cover(id), art, 24.f, CardsChrome::kWhite.withAlpha(a));
     } else if (m_cardOptIndex >= 0 && m_cardOptIndex < m_catalog.count()) {
-        // The very tile of the row; while the window fades, its icon fades
-        // with it (the tile has no alpha and stayed after the window went).
+        // The tile of the row, drawn with the window's own fade from the
+        // first frame to the last, as the cover on the Games page (it used
+        // to switch to the row's tile, with its dimming, once the window
+        // was in, and back as it left: a blink).
         const auto& e = m_catalog.at(m_cardOptIndex);
-        if (a >= 0.99f)
-            drawCard(ren, m_cardOptIndex, art, 0.f);
-        else if (e.icon && e.icon->valid() && (!e.system || e.customIcon) && !e.needsDownload)
-            ren.drawTextureRounded(e.icon.get(), art, 24.f, CardsChrome::kWhite.withAlpha(a));
-        else
+        const nxui::Color w = CardsChrome::kWhite.withAlpha(a);
+        const bool hasIcon = e.icon && e.icon->valid();
+        if (hasIcon && (!e.system || e.customIcon) && !e.needsDownload) {
+            ren.drawTextureRounded(e.icon.get(), art, 24.f, w);
+        } else {
             ren.drawRoundedRect(art, {0.20f, 0.23f, 0.31f, 0.88f * a}, 24.f);
+            ren.drawRoundedRectOutline(art, {1.f, 1.f, 1.f, 0.12f * a}, 24.f, 1.f);
+            if (hasIcon) {
+                const float side = art.width * (e.needsDownload ? 0.46f : 0.58f);
+                const float top = e.needsDownload ? art.y + art.height * 0.14f : art.y + (art.height - side) * 0.5f;
+                ren.drawTextureRounded(e.icon.get(), {art.x + (art.width - side) * 0.5f, top, side, side}, 14.f, w);
+            }
+            if (!hasIcon || e.needsDownload) {
+                auto& f = m_chrome.smallFont();
+                const std::string name = m_chrome.fit(f, e.app.title, art.width - 16.f);
+                m_chrome.textMid(ren, f, name, art.x + (art.width - f.measure(name).x) * 0.5f,
+                                 hasIcon ? art.bottom() - 20.f : art.y + art.height * 0.5f, w);
+            }
+        }
     } else {
         ren.drawRoundedRect(art, {0.28f, 0.31f, 0.40f, 0.88f * a}, 24.f);
     }
@@ -1690,9 +1706,20 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
             // Every other line on a faint band: easy to follow across.
             if (line++ % 2 == 0)
                 ren.drawRoundedRect({colX - 8.f, y - 13.f, colW + 16.f, 26.f}, {1.f, 1.f, 1.f, 0.05f * a}, 8.f);
-            const float lw = std::min(sf.measure(label).x, colW * 0.45f);
-            m_chrome.textMarquee(ren, sf, label, colX, y, colW * 0.45f, CardsChrome::kWhite.withAlpha(0.6f * a));
-            m_chrome.textMarquee(ren, sf, value, colX + lw + 12.f, y, colW - lw - 12.f, CardsChrome::kWhite.withAlpha(a), true);
+            // Still when it fits (it scrolled whenever the name passed 45 %
+            // of the line); only what really does not fit scrolls. Name
+            // bright, value softer (OmniLaunch-Mod).
+            const float labelW = sf.measure(label).x, valueW = sf.measure(value).x;
+            const nxui::Color nameInk = CardsChrome::kWhite.withAlpha(a);
+            const nxui::Color valueInk = CardsChrome::kWhite.withAlpha(0.62f * a);
+            if (labelW + valueW + 14.f <= colW) {
+                m_chrome.textMid(ren, sf, label, colX, y, nameInk);
+                m_chrome.textMid(ren, sf, value, colX + colW - valueW, y, valueInk);
+            } else {
+                const float lw = std::min(labelW, std::max(colW * 0.45f, colW - valueW - 14.f));
+                m_chrome.textMarquee(ren, sf, label, colX, y, lw, nameInk);
+                m_chrome.textMarquee(ren, sf, value, colX + lw + 14.f, y, colW - lw - 14.f, valueInk, true);
+            }
             y += 28.f;
         };
         if (m_cardOptSystem) {
@@ -3123,6 +3150,16 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
                 m_rumble.notify(m_time); // feel it once
         };
         s.rows.push_back(std::move(buzz));
+        Row led; // OmniLaunch-Mod
+        led.label = i18n.tr("cards.set_notice_led", "HOME button light for notices");
+        led.detail = i18n.tr("cards.set_notice_led_desc", "The controller's HOME button lights up when a notice arrives");
+        led.toggle = [this]() { return m_core.config().cards.noticeLed; };
+        led.onChange = [this](int) {
+            auto& c = m_core.config().cards;
+            c.noticeLed = !c.noticeLed;
+            saveConfig("cards notice led");
+        };
+        s.rows.push_back(std::move(led));
         all["sound"] = std::move(s);
     }
     { // Console: the system pages that own network and controllers.

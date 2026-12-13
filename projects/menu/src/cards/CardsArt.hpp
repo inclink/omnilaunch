@@ -27,6 +27,8 @@ public:
     const nxui::Texture* cover(std::uint64_t titleId) const;
     /// Every cover loaded right now, any page (OmniLaunch-Mod: music screen).
     std::vector<std::uint64_t> residentCovers() const;
+    /// Backgrounds on screen (fading layers): never dropped while listed.
+    void setPinnedBackgrounds(std::vector<std::uint64_t> ids) { m_pinnedBg = std::move(ids); }
     /// Wide background (hero, else the cover), or nullptr.
     const nxui::Texture* background(std::uint64_t titleId) const;
     /// Tiny soft copy of the background (OmniLaunch-Mod): stretched over the
@@ -98,6 +100,7 @@ private:
     void request(nxui::ThreadPool& pool, std::uint64_t titleId, int kind);
 
     std::unordered_map<std::uint64_t, Slot> m_covers;
+    std::vector<std::uint64_t> m_pinnedBg;
     std::unordered_map<std::uint64_t, Slot> m_backgrounds;
     std::unordered_map<std::uint64_t, Slot> m_logos;
     const AppConfig* m_config = nullptr;

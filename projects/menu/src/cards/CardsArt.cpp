@@ -315,7 +315,8 @@ void CardsArt::pump(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::ThreadPool&
     const bool focusedSettled = focused != 0 && background(focused) &&
                                 backgroundAge(focused, now) > 1.1f;
     for (auto it = m_backgrounds.begin(); it != m_backgrounds.end();) {
-        if (it->first != focused &&
+        const bool pinned = std::find(m_pinnedBg.begin(), m_pinnedBg.end(), it->first) != m_pinnedBg.end();
+        if (it->first != focused && !(pinned && it->second.tex) &&
             (focusedSettled || (!it->second.tex && !it->second.requested))) {
             it = m_backgrounds.erase(it);
             continue;

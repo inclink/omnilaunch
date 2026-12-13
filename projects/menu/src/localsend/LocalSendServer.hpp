@@ -34,6 +34,18 @@ struct IncomingFile {
     bool failed = false;
 };
 
+/// Another LocalSend device seen on the network (OmniLaunch-Mod: sending).
+struct Peer {
+    std::string alias;
+    std::string ip;
+    std::uint16_t port = 53317;
+    std::string protocol = "https"; // what it serves: "http" or "https"
+    std::string deviceModel;
+    std::string deviceType;
+    std::string fingerprint;
+    std::chrono::steady_clock::time_point seen{};
+};
+
 /// What the UI shows. Copied out under the lock by snapshot().
 struct Status {
     enum class Phase { Off, Waiting, Asking, Receiving, Finished, Error };
@@ -67,6 +79,13 @@ public:
     /// finished are dropped and the sender's uploads are refused.
     void cancelTransfer();
 
+    /// Devices heard from in the last minute, newest first (OmniLaunch-Mod).
+    std::vector<Peer> peers() const;
+    /// Ask the network who is there now (an announce on the next turn).
+    void announceNow() { m_announceNow.store(true); }
+    std::string fingerprint() const;
+    std::string alias() const;
+
     /// Where a file named `name` is stored (extension routing, made unique).
     static std::string destinationFor(const std::string& name);
 
@@ -78,6 +97,10 @@ private:
     void sendAnnounce(int fd, bool announce);
 
     std::atomic<bool> m_running{false};
+    std::atomic<bool> m_announceNow{false};
+    mutable std::mutex m_peersMutex;
+    std::vector<Peer> m_peers;
+    void notePeer(const std::string& json, std::uint32_t ip);
     std::atomic<unsigned> m_abortGen{0}; // bumped when a transfer is given up: uploads in flight stop
     std::thread m_udp, m_tcp;
     // Connection threads. libnx cannot detach threads, so each one is kept

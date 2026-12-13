@@ -2310,7 +2310,22 @@
     "receive_on": "Receive on: send from LocalSend to \"",
     "receive_off": "Receive off",
     "set_notice_led": "HOME button light for notices",
-    "set_notice_led_desc": "The controller's HOME button lights up when a notice arrives"
+    "set_notice_led_desc": "The controller's HOME button lights up when a notice arrives",
+    "share_title": "Send captures",
+    "share_loading": "Looking in the Album...",
+    "share_empty": "No captures in the Album yet",
+    "share_chosen": "chosen",
+    "share_pick": "A: choose  ·  X: send",
+    "share_send": "Send",
+    "share_to": "Send to",
+    "share_none": "Looking for devices... Open LocalSend on your phone or computer, on the same Wi-Fi.",
+    "share_sending_to": "Sending to",
+    "share_wait": "Waiting for it to be accepted on",
+    "share_stop": "B: stop",
+    "share_sent": "Sent to",
+    "share_declined": "declined the files",
+    "share_busy": "is busy with another transfer",
+    "share_failed": "Could not send"
   },
   "news": {
     "empty_title": "No news",

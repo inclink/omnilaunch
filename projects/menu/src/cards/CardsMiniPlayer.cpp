@@ -248,8 +248,21 @@ void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
     auto& sf = m_chrome.smallFont();
     const nxui::Color white = CardsChrome::kWhite.withAlpha(a);
     const nxui::Color dim{0.80f, 0.83f, 0.90f, 0.75f * a};
+    // Y: the Music app, a hint in the top right corner, inside the panel
+    // (it overflowed at the end of the buttons). The title leaves it room.
+    float titleW = tw;
+    {
+        const std::string g = ui::glyph::button(nxui::Button::Y);
+        const std::string label = tr.tr("cards.music_title", "Music");
+        const nxui::Vec2 gm = m_fontIcons.measure(g);
+        const float hintW = gm.x + 6.f + sf.measure(label).x;
+        const float hx = x + W - 24.f - hintW;
+        ren.drawText(g, {hx, y + 36.f - gm.y * 0.5f}, &m_fontIcons, dim);
+        m_chrome.textMid(ren, sf, label, hx + gm.x + 6.f, y + 36.f, dim);
+        titleW = std::max(60.f, hx - 16.f - tx);
+    }
     if (local) {
-        m_chrome.textMarquee(ren, tf, m_audio.currentTrackTitle(), tx, y + 36.f, tw, white);
+        m_chrome.textMarquee(ren, tf, m_audio.currentTrackTitle(), tx, y + 36.f, titleW, white);
         m_chrome.textMid(ren, sf, paused ? tr.tr("cards.mini_paused", "Paused") : tr.tr("cards.mini_playing", "Playing"),
                          tx, y + 64.f, dim);
         // Progress.
@@ -262,7 +275,7 @@ void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
         m_chrome.textMid(ren, sf, l, tx, by + 16.f, dim);
         m_chrome.textMid(ren, sf, r, tx + tw - sf.measure(r).x, by + 16.f, dim);
     } else {
-        m_chrome.textMarquee(ren, tf, tr.tr("cards.mini_none", "Nothing playing"), tx, y + 40.f, tw, white);
+        m_chrome.textMarquee(ren, tf, tr.tr("cards.mini_none", "Nothing playing"), tx, y + 40.f, titleW, white);
         m_chrome.textMarquee(ren, sf, tr.tr("cards.mini_pick", "Play opens your music to choose a song"), tx, y + 70.f, tw, dim);
     }
 
@@ -323,16 +336,6 @@ void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
             m_chrome.textMid(ren, sf, "1", cx + 12.f - sf.measure("1").x * 0.5f, rowY - 12.f, white);
         }
     }
-    {
-        // Y: the Music app, as a hint at the end of the row.
-        const std::string g = ui::glyph::button(nxui::Button::Y);
-        const std::string label = tr.tr("cards.music_title", "Music");
-        const float gw = m_fontIcons.measure(g).x;
-        const float hx = mid + 176.f;
-        const nxui::Vec2 gm = m_fontIcons.measure(g);
-        ren.drawText(g, {hx, rowY - gm.y * 0.5f}, &m_fontIcons, dim);
-        m_chrome.textMid(ren, sf, label, hx + gw + 6.f, rowY, dim);
-    }
 }
 
 } // namespace cards
@@ -358,16 +361,17 @@ void CardsHomeActivity::drawMusicScreen(nxui::Renderer& ren) {
         // The pictures: every game cover loaded (all pages) and the tiles of
         // this page, each one once; dealt at random to the two rows, so no
         // row shows the same picture twice (OmniLaunch-Mod).
-        // Kept as (title, cover or tile) and looked up each frame: a picture
-        // freed meanwhile is just skipped, never drawn from freed memory.
+        // The games' own icons only (OmniLaunch-Mod): no box art, no system
+        // apps, no homebrew. The list of titles is shuffled once; their icons
+        // are looked up each frame, so ones still loading join as they come
+        // and one freed meanwhile is just skipped.
         if (m_idleTex.empty()) {
             std::vector<std::pair<std::uint64_t, int>> pool;
-            for (auto id : m_art.residentCovers())
-                if (!pages::isSystemId(id)) pool.push_back({id, 0});
             for (int i = 0; i < m_catalog.count(); ++i) {
                 const auto& e = m_catalog.at(i);
-                if (e.icon && e.icon->valid() && !e.system && !pages::isSystemId(e.app.titleId))
-                    pool.push_back({e.app.titleId, 1});
+                if (e.system || e.isHomebrew || e.needsDownload || pages::isSystemId(e.app.titleId))
+                    continue;
+                pool.push_back({e.app.titleId, 1});
             }
             std::mt19937 rng(static_cast<unsigned>(m_time * 1000.f) ^ 0x5eedu);
             std::shuffle(pool.begin(), pool.end(), rng);
@@ -377,13 +381,9 @@ void CardsHomeActivity::drawMusicScreen(nxui::Renderer& ren) {
         {
             std::size_t k = 0;
             for (const auto& [id, kind] : m_idleTex) {
-                const nxui::Texture* t = nullptr;
-                if (kind == 0) {
-                    t = m_art.cover(id);
-                } else {
-                    const int at = m_catalog.indexOf(id);
-                    if (at >= 0 && m_catalog.at(at).icon) t = m_catalog.at(at).icon.get();
-                }
+                (void)kind;
+                const int at = m_catalog.indexOf(id);
+                const nxui::Texture* t = at >= 0 && m_catalog.at(at).icon ? m_catalog.at(at).icon.get() : nullptr;
                 if (t && t->valid())
                     rows[k++ % 2].push_back(t);
             }

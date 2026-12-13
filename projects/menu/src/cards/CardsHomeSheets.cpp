@@ -685,7 +685,8 @@ void CardsHomeActivity::goToPage(int page, int dir) {
     m_bgChangedAt = m_time;
     m_detailChangedAt = m_time;
     m_pageChangedAt = m_time; // the install island shows its percentage for a while
-    m_audio.playSfx(Sfx::SpaceChange);
+    if (!m_pageQuiet)
+        m_audio.playSfx(Sfx::SpaceChange);
     DebugLog::log("[cards] page %d (%d cards)", page, m_catalog.count());
 }
 
@@ -1501,6 +1502,8 @@ void CardsHomeActivity::addReceiveOptions(std::vector<CardOptionItem>& items) {
             m_audio.playSfx(Sfx::Navigate);
             saveConfig("cards receive time");
         });
+    // Send captures to a phone or a computer (OmniLaunch-Mod).
+    add(i18n.tr("cards.share_title", "Send captures"), "copy", [this]() { openShare(); });
     add(i18n.tr("cards.receive_led", "HOME button light") + ": " +
             (c.receiveLed ? i18n.tr("cards.on", "On") : i18n.tr("cards.off", "Off")),
         "sun", [this]() {

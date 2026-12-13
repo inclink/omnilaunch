@@ -2285,7 +2285,22 @@
     "receive_on": "Recibir activado: envía desde LocalSend a \"",
     "receive_off": "Recibir desactivado",
     "set_notice_led": "Luz del botón HOME en avisos",
-    "set_notice_led_desc": "El botón HOME del control se ilumina cuando llega un aviso"
+    "set_notice_led_desc": "El botón HOME del control se ilumina cuando llega un aviso",
+    "share_title": "Enviar capturas",
+    "share_loading": "Buscando en el Álbum...",
+    "share_empty": "Aún no hay capturas en el Álbum",
+    "share_chosen": "elegidas",
+    "share_pick": "A: elegir  ·  X: enviar",
+    "share_send": "Enviar",
+    "share_to": "Enviar a",
+    "share_none": "Buscando dispositivos... Abre LocalSend en tu teléfono o PC, en la misma red Wi-Fi.",
+    "share_sending_to": "Enviando a",
+    "share_wait": "Esperando que lo acepten en",
+    "share_stop": "B: detener",
+    "share_sent": "Enviado a",
+    "share_declined": "rechazó los archivos",
+    "share_busy": "está ocupado con otra transferencia",
+    "share_failed": "No se pudo enviar"
   },
   "news": {
     "empty_title": "Sin noticias",

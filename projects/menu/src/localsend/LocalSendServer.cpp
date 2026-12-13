@@ -189,6 +189,59 @@ std::string Server::destinationFor(const std::string& rawName) {
 
 Server::~Server() { stop(); }
 
+// A device that announced itself or answered (OmniLaunch-Mod): kept for
+// sending, by its fingerprint.
+void Server::notePeer(const std::string& json, std::uint32_t ip) {
+    const auto j = nlohmann::json::parse(json, nullptr, false);
+    if (!j.is_object() || !j.contains("alias") || !j["alias"].is_string())
+        return;
+    Peer p;
+    p.alias = j["alias"].get<std::string>();
+    p.fingerprint = j.value("fingerprint", std::string());
+    if (p.fingerprint == m_fingerprint)
+        return;
+    in_addr a{};
+    a.s_addr = ip;
+    p.ip = inet_ntoa(a);
+    if (j.contains("port") && j["port"].is_number_integer())
+        p.port = static_cast<std::uint16_t>(j["port"].get<int>());
+    p.protocol = j.value("protocol", std::string("https"));
+    if (j.contains("deviceModel") && j["deviceModel"].is_string()) p.deviceModel = j["deviceModel"].get<std::string>();
+    if (j.contains("deviceType") && j["deviceType"].is_string()) p.deviceType = j["deviceType"].get<std::string>();
+    p.seen = std::chrono::steady_clock::now();
+    std::lock_guard<std::mutex> lk(m_peersMutex);
+    for (auto& q : m_peers)
+        if ((!p.fingerprint.empty() && q.fingerprint == p.fingerprint) || (q.ip == p.ip && q.port == p.port)) {
+            q = p;
+            return;
+        }
+    if (m_peers.size() < 32)
+        m_peers.push_back(p);
+}
+
+std::vector<Peer> Server::peers() const {
+    const auto now = std::chrono::steady_clock::now();
+    std::vector<Peer> out;
+    {
+        std::lock_guard<std::mutex> lk(m_peersMutex);
+        for (const auto& p : m_peers)
+            if (now - p.seen < std::chrono::seconds(60))
+                out.push_back(p);
+    }
+    std::sort(out.begin(), out.end(), [](const Peer& a, const Peer& b) { return a.alias < b.alias; });
+    return out;
+}
+
+std::string Server::fingerprint() const {
+    std::lock_guard<std::mutex> lk(m_mutex);
+    return m_fingerprint;
+}
+
+std::string Server::alias() const {
+    std::lock_guard<std::mutex> lk(m_mutex);
+    return m_status.alias;
+}
+
 std::string Server::infoJson(bool announce) const {
     nlohmann::json j;
     j["alias"] = m_status.alias;
@@ -387,7 +440,7 @@ void Server::udpLoop() {
     char buf[4096];
     while (m_running.load()) {
         const auto now = std::chrono::steady_clock::now();
-        if (now - lastAnnounce > std::chrono::seconds(4)) {
+        if (now - lastAnnounce > std::chrono::seconds(4) || m_announceNow.exchange(false)) {
             sendAnnounce(m_udpFd, true);
             lastAnnounce = now;
         }
@@ -414,6 +467,7 @@ void Server::udpLoop() {
             }
             if (asks)
                 sendAnnounce(m_udpFd, false);
+            notePeer(std::string(buf, static_cast<std::size_t>(n)), from.sin_addr.s_addr);
         } catch (...) {
         }
     }
@@ -489,7 +543,7 @@ void Server::reapClients(bool all) {
             c.thread.join();
 }
 
-void Server::handleClient(int fd, std::uint32_t /*peerIp*/) {
+void Server::handleClient(int fd, std::uint32_t peerIp) {
     timeval tv{20, 0};
     ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 
@@ -571,6 +625,8 @@ void Server::handleClient(int fd, std::uint32_t /*peerIp*/) {
     if (ep == "register") {
         nlohmann::json j;
         readJson(j);
+        if (j.is_object())
+            notePeer(j.dump(), peerIp);
         std::string info;
         { std::lock_guard<std::mutex> lk(m_mutex); info = infoJson(false); }
         respond(fd, 200, info);

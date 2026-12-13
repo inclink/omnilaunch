@@ -1,0 +1,460 @@
+// Send captures (OmniLaunch-Mod): the console's screenshots and videos from
+// the Album (Nintendo/Album on the micro SD card) to a phone or a computer
+// with LocalSend on the same Wi-Fi.
+//
+// Three steps on one full-screen page: choose the captures (A marks, X
+// sends), choose the device (the ones LocalSend announces on the network),
+// then the transfer, with its progress, until the other side has them.
+// The listing and the thumbnails are made on the pool; the transfer runs on
+// its own worker (localsend::sendFiles).
+
+#include "cards/CardsHomeActivity.hpp"
+#include "cards/CardsMotion.hpp"
+#include "core/ButtonGlyph.hpp"
+#include "core/DebugLog.hpp"
+#include "home/HomeCore.hpp"
+#include "localsend/LocalSendSender.hpp"
+#include "localsend/LocalSendServer.hpp"
+#include <nxui/Application.hpp>
+#include <nxui/core/I18n.hpp>
+#include <nxui/core/Input.hpp>
+#include <nxui/core/ThreadPool.hpp>
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+
+namespace cards {
+
+namespace {
+constexpr const char* kAlbum = "sdmc:/Nintendo/Album";
+constexpr int kCols = 4;
+constexpr float kTileW = 270.f, kTileH = 152.f, kGap = 18.f;
+constexpr float kGridX = (1280.f - (kTileW * kCols + kGap * (kCols - 1))) * 0.5f;
+constexpr float kGridTop = 128.f, kGridBottom = 700.f;
+constexpr int kMaxThumbs = 40;
+const nxui::Rect kSendButton{1280.f - 60.f - 220.f, 40.f, 220.f, 48.f};
+const nxui::Rect kDevicePanel{290.f, 120.f, 700.f, 480.f};
+
+nxui::Rect tileRect(int i, float scroll) {
+    const int row = i / kCols, col = i % kCols;
+    return {kGridX + static_cast<float>(col) * (kTileW + kGap),
+            kGridTop + static_cast<float>(row) * (kTileH + kGap) - scroll, kTileW, kTileH};
+}
+} // namespace
+
+
+void CardsHomeActivity::openShare() {
+    if (m_shareOpen)
+        return;
+    m_shareOpen = true;
+    m_shareStage = 0;
+    m_shareFocus = 0;
+    m_shareScroll = 0.f;
+    m_shareSel.clear();
+    m_shots.clear();
+    m_shareThumbs.clear();
+    m_sharePeerFocus = 0;
+    m_topZone = false;
+    m_panelZone = false;
+    // The list of captures, made on the pool (the Album can hold hundreds).
+    try {
+        m_shotsFound = std::make_shared<std::vector<ShareShot>>();
+        auto found = m_shotsFound;
+        m_shotList = m_core.threadPool().submit([found]() {
+            auto& out = *found;
+            std::error_code ec;
+            for (auto it = std::filesystem::recursive_directory_iterator(kAlbum, ec);
+                 !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+                if (!it->is_regular_file(ec)) continue;
+                std::string ext = it->path().extension().string();
+                for (auto& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                if (ext != ".jpg" && ext != ".mp4") continue;
+                ShareShot s;
+                s.path = it->path().string();
+                s.name = it->path().filename().string();
+                s.video = ext == ".mp4";
+                s.size = static_cast<std::uint64_t>(it->file_size(ec));
+                out.push_back(std::move(s));
+            }
+            // Album names start with the date and time: newest first.
+            std::sort(out.begin(), out.end(), [](const ShareShot& a, const ShareShot& b) { return a.name > b.name; });
+        });
+    } catch (...) {
+    }
+    // Devices are heard by the LocalSend service: start it for now if it
+    // is off (it stops again when this closes).
+    if (!m_receiver)
+        m_receiver = std::make_unique<localsend::Server>();
+    m_shareStartedServer = !m_receiver->running();
+    if (m_shareStartedServer)
+        m_receiver->start(nxui::I18n::instance().tr("cards.receive_alias", "Nintendo Switch"));
+    m_receiver->announceNow();
+    m_audio.playSfx(Sfx::ModalShow);
+    m_waitRelease = true;
+}
+
+void CardsHomeActivity::closeShare() {
+    if (!m_shareOpen)
+        return;
+    if (m_sendJob && !m_sendJob->finished.load())
+        m_sendJob->cancel.store(true);
+    m_shareOpen = false;
+    if (m_shareStartedServer && m_receiver && !m_core.config().receiveInBackground)
+        m_receiver->stop();
+    m_shareStartedServer = false;
+    m_audio.playSfx(Sfx::ModalHide);
+    m_waitRelease = true;
+}
+
+void CardsHomeActivity::startShareSend(int peerIndex) {
+    if (!m_receiver)
+        return;
+    const auto peers = m_receiver->peers();
+    if (peerIndex < 0 || peerIndex >= static_cast<int>(peers.size()))
+        return;
+    std::vector<localsend::SendFile> files;
+    for (std::size_t i = 0; i < m_shots.size(); ++i) {
+        if (i >= m_shareSel.size() || !m_shareSel[i]) continue;
+        const auto& s = m_shots[i];
+        files.push_back({s.path, s.name, s.video ? "video/mp4" : "image/jpeg", s.size});
+    }
+    if (files.empty())
+        return;
+    m_sendJob = std::make_shared<localsend::SendJob>();
+    m_sendPeer = peers[static_cast<std::size_t>(peerIndex)].alias;
+    auto job = m_sendJob;
+    const localsend::Peer peer = peers[static_cast<std::size_t>(peerIndex)];
+    const std::string alias = m_receiver->alias(), fp = m_receiver->fingerprint();
+    try {
+        m_sendFuture = m_core.threadPool().submit([job, peer, files, alias, fp]() {
+            try {
+                localsend::sendFiles(peer, files, alias, fp, *job);
+            } catch (...) {
+                job->state.store(localsend::SendJob::State::Failed);
+            }
+            job->finished.store(true);
+        });
+    } catch (...) {
+        m_sendJob.reset();
+        return;
+    }
+    m_shareStage = 2;
+    m_audio.playSfx(Sfx::ModalShow);
+}
+
+int CardsHomeActivity::shareSelectedCount() const {
+    return static_cast<int>(std::count(m_shareSel.begin(), m_shareSel.end(), 1));
+}
+
+void CardsHomeActivity::pollShare() {
+    if (m_shotList.valid() && m_shotList.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        try { m_shotList.get(); } catch (...) {}
+        m_shots = m_shotsFound ? std::move(*m_shotsFound) : std::vector<ShareShot>{};
+        m_shotsFound.reset();
+        m_shareSel.assign(m_shots.size(), 0);
+        DebugLog::log("[share] %zu captures", m_shots.size());
+    }
+    // The transfer, also after the page closed: a notice when it ends.
+    if (m_sendJob && m_sendJob->finished.load()) {
+        using S = localsend::SendJob::State;
+        auto& t = nxui::I18n::instance();
+        const S st = m_sendJob->state.load();
+        const int n = m_sendJob->files.load();
+        if (st == S::Done) {
+            showToast(t.tr("cards.share_sent", "Sent to") + " " + m_sendPeer + ": " + std::to_string(n) + " " +
+                          (n == 1 ? t.tr("cards.receive_file", "file") : t.tr("cards.receive_files", "files")),
+                      "download");
+            m_audio.playSfx(Sfx::ConfirmPositive);
+        } else if (st == S::Declined) {
+            showToast(m_sendPeer + " " + t.tr("cards.share_declined", "declined the files"));
+        } else if (st == S::Busy) {
+            showToast(m_sendPeer + " " + t.tr("cards.share_busy", "is busy with another transfer"));
+        } else if (st != S::Cancelled) {
+            std::string why;
+            {
+                std::lock_guard<std::mutex> lk(m_sendJob->mutex);
+                why = m_sendJob->error;
+            }
+            showToast(t.tr("cards.share_failed", "Could not send") + (why.empty() ? "" : " (" + why + ")"));
+        }
+        m_sendJob.reset();
+        m_status.receiveProgress = -1.f;
+        if (m_shareOpen && m_shareStage == 2) {
+            if (st == S::Done) {
+                m_shareSel.assign(m_shots.size(), 0);
+                m_shareStage = 0;
+            } else {
+                m_shareStage = 1;
+            }
+        }
+    } else if (m_sendJob) {
+        const auto total = m_sendJob->total.load();
+        m_status.receiveProgress = total > 0 ? static_cast<float>(m_sendJob->done.load()) / static_cast<float>(total) : 0.f;
+    }
+    if (!m_shareOpen)
+        return;
+    // Ask the network again now and then while choosing a device.
+    if (m_shareStage == 1 && m_receiver && m_time - m_shareAnnounceAt > 3.f) {
+        m_shareAnnounceAt = m_time;
+        m_receiver->announceNow();
+    }
+    // Thumbnails: the rows on screen and one more, three decodes at a time.
+    const int firstRow = std::max(0, static_cast<int>(m_shareScroll / (kTileH + kGap)) - 1);
+    const int first = firstRow * kCols;
+    const int last = std::min(static_cast<int>(m_shots.size()) - 1, first + kCols * 6 - 1);
+    int running = 0;
+    for (auto& [i, th] : m_shareThumbs)
+        if (th.job.valid() && th.job.wait_for(std::chrono::seconds(0)) != std::future_status::ready) ++running;
+    for (auto& [i, th] : m_shareThumbs) {
+        if (th.job.valid() && th.job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            th.job.get();
+            if (th.img && th.img->valid()) {
+                auto tex = std::make_unique<nxui::Texture>();
+                if (tex->loadFromDecoded(app().gpu(), app().renderer(), *th.img)) {
+                    th.tex = std::move(tex);
+                    th.at = m_time;
+                } else {
+                    th.failed = true;
+                }
+            } else {
+                th.failed = true;
+            }
+            th.img.reset();
+        }
+    }
+    for (int i = first; i <= last && running < 3; ++i) {
+        if (m_shots[static_cast<std::size_t>(i)].video || m_shareThumbs.count(i)) continue;
+        auto& th = m_shareThumbs[i];
+        th.img = std::make_shared<nxui::DecodedImage>();
+        auto img = th.img;
+        const std::string path = m_shots[static_cast<std::size_t>(i)].path;
+        try {
+            th.job = m_core.threadPool().submit([img, path]() { *img = nxui::Texture::decodeFile(path, 320); });
+            ++running;
+        } catch (...) {
+            th.failed = true;
+        }
+    }
+    // Keep only the thumbnails near the view.
+    if (static_cast<int>(m_shareThumbs.size()) > kMaxThumbs) {
+        for (auto it = m_shareThumbs.begin(); it != m_shareThumbs.end();) {
+            const bool busy = it->second.job.valid() &&
+                              it->second.job.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
+            if (!busy && (it->first < first - kCols * 2 || it->first > last + kCols * 2))
+                it = m_shareThumbs.erase(it);
+            else
+                ++it;
+        }
+    }
+}
+
+void CardsHomeActivity::handleShareInput() {
+    auto& in = app().input();
+    using B = nxui::Button;
+    const int n = static_cast<int>(m_shots.size());
+    auto& t = nxui::I18n::instance();
+    // Touch.
+    if (in.touchUp()) {
+        const float x = in.touchX(), y = in.touchY();
+        if (m_shareStage == 0) {
+            if (kSendButton.contains(x, y)) {
+                if (shareSelectedCount() == 0 && m_shareFocus < n) m_shareSel[static_cast<std::size_t>(m_shareFocus)] = 1;
+                if (shareSelectedCount() > 0) { m_shareStage = 1; m_sharePeerFocus = 0; m_audio.playSfx(Sfx::Navigate); }
+                return;
+            }
+            for (int i = 0; i < n; ++i) {
+                const nxui::Rect r = tileRect(i, m_shareScroll);
+                if (r.y > kGridBottom) break;
+                if (r.bottom() >= kGridTop && r.contains(x, y)) {
+                    m_shareFocus = i;
+                    m_shareSel[static_cast<std::size_t>(i)] ^= 1;
+                    m_audio.playSfx(Sfx::Navigate);
+                    return;
+                }
+            }
+        } else if (m_shareStage == 1 && m_receiver) {
+            const auto peers = m_receiver->peers();
+            for (int i = 0; i < static_cast<int>(peers.size()); ++i) {
+                const nxui::Rect r{kDevicePanel.x + 30.f, kDevicePanel.y + 96.f + 74.f * i, kDevicePanel.width - 60.f, 64.f};
+                if (r.contains(x, y)) { startShareSend(i); return; }
+            }
+            if (!kDevicePanel.contains(x, y)) { m_shareStage = 0; return; }
+        }
+        return;
+    }
+    if (m_shareStage == 2) {
+        if (in.isDown(B::B) && m_sendJob) { // stop sending
+            m_sendJob->cancel.store(true);
+            m_audio.playSfx(Sfx::ModalHide);
+        }
+        return;
+    }
+    if (m_shareStage == 1) {
+        const int peers = m_receiver ? static_cast<int>(m_receiver->peers().size()) : 0;
+        if (in.isDown(B::B)) { m_shareStage = 0; m_audio.playSfx(Sfx::ModalHide); return; }
+        if ((in.isDown(B::DUp) || in.isDown(B::LStickU)) && m_sharePeerFocus > 0) { --m_sharePeerFocus; m_audio.playSfx(Sfx::Navigate); }
+        if ((in.isDown(B::DDown) || in.isDown(B::LStickD)) && m_sharePeerFocus + 1 < peers) { ++m_sharePeerFocus; m_audio.playSfx(Sfx::Navigate); }
+        if (in.isDown(B::A) && peers > 0) startShareSend(std::min(m_sharePeerFocus, peers - 1));
+        return;
+    }
+    // Choosing captures.
+    if (in.isDown(B::B)) { closeShare(); return; }
+    if (n == 0) return;
+    int f = m_shareFocus;
+    if (in.isDown(B::DLeft) || in.isDown(B::LStickL)) f -= 1;
+    if (in.isDown(B::DRight) || in.isDown(B::LStickR)) f += 1;
+    if (in.isDown(B::DUp) || in.isDown(B::LStickU)) f -= kCols;
+    if (in.isDown(B::DDown) || in.isDown(B::LStickD)) f += kCols;
+    f = std::clamp(f, 0, n - 1);
+    if (f != m_shareFocus) { m_shareFocus = f; m_audio.playSfx(Sfx::Navigate); }
+    if (in.isDown(B::A)) {
+        m_shareSel[static_cast<std::size_t>(m_shareFocus)] ^= 1;
+        m_audio.playSfx(m_shareSel[static_cast<std::size_t>(m_shareFocus)] ? Sfx::ThemeToggle : Sfx::ToggleOff);
+    }
+    if (in.isDown(B::X) || in.isDown(B::Plus)) {
+        if (shareSelectedCount() == 0) m_shareSel[static_cast<std::size_t>(m_shareFocus)] = 1; // the focused one
+        m_shareStage = 1;
+        m_sharePeerFocus = 0;
+        m_audio.playSfx(Sfx::ModalShow);
+        if (!m_receiver || !m_receiver->running())
+            showToast(t.tr("cards.receive_no_wifi", "Connect to a Wi-Fi network to receive files."));
+    }
+}
+
+void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
+    const float a = motion::step(m_shareK, m_shareOpen);
+    if (a <= 0.f)
+        return;
+    auto& t = nxui::I18n::instance();
+    auto& tf = m_chrome.titleFont();
+    auto& lf = m_chrome.labelFont();
+    auto& sf = m_chrome.smallFont();
+    const nxui::Color white = CardsChrome::kWhite.withAlpha(a);
+    const nxui::Color dim{1.f, 1.f, 1.f, 0.62f * a};
+    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.02f, 0.03f, 0.05f, 0.97f * a});
+
+    // Header: title, how many, and the Send button.
+    const int n = static_cast<int>(m_shots.size());
+    const int sel = shareSelectedCount();
+    m_chrome.textMid(ren, tf, t.tr("cards.share_title", "Send captures"), 60.f, 64.f, white);
+    {
+        std::string sub = m_shotList.valid() ? t.tr("cards.share_loading", "Looking in the Album...")
+                        : n == 0 ? t.tr("cards.share_empty", "No captures in the Album yet")
+                        : sel > 0 ? std::to_string(sel) + " " + t.tr("cards.share_chosen", "chosen")
+                                  : t.tr("cards.share_pick", "A: choose  ·  X: send");
+        m_chrome.textMid(ren, sf, sub, 62.f + tf.measure(t.tr("cards.share_title", "Send captures")).x + 22.f, 66.f, dim);
+    }
+    {
+        const nxui::Rect b = kSendButton;
+        const bool can = sel > 0 || n > 0;
+        ren.drawRoundedRect(b, can ? CardsChrome::accent(0.9f * a) : nxui::Color{1.f, 1.f, 1.f, 0.10f * a}, b.height * 0.5f);
+        const std::string label = t.tr("cards.share_send", "Send") + (sel > 0 ? " (" + std::to_string(sel) + ")" : "");
+        m_chrome.textMid(ren, lf, label, b.x + (b.width - lf.measure(label).x) * 0.5f, b.y + b.height * 0.5f, white);
+    }
+
+    // The grid, keeping the focused row in view.
+    {
+        const int row = m_shareFocus / kCols;
+        const float rowY = static_cast<float>(row) * (kTileH + kGap);
+        float want = m_shareScroll;
+        if (rowY - want < 0.f) want = rowY;
+        if (rowY + kTileH - want > kGridBottom - kGridTop) want = rowY + kTileH - (kGridBottom - kGridTop);
+        m_shareScroll += (want - m_shareScroll) * 0.25f;
+    }
+    ren.pushClipRect({0.f, kGridTop - 8.f, 1280.f, kGridBottom - kGridTop + 20.f});
+    const float ring = 0.75f + 0.25f * std::sin(m_time * 4.f);
+    for (int i = 0; i < n; ++i) {
+        const nxui::Rect r = tileRect(i, m_shareScroll);
+        if (r.bottom() < kGridTop - 10.f) continue;
+        if (r.y > kGridBottom + 10.f) break;
+        const auto& s = m_shots[static_cast<std::size_t>(i)];
+        ren.drawRoundedRect(r, {0.14f, 0.16f, 0.21f, a}, 12.f);
+        auto it = m_shareThumbs.find(i);
+        if (it != m_shareThumbs.end() && it->second.tex) {
+            const float in = std::clamp((m_time - it->second.at) / 0.2f, 0.f, 1.f);
+            CardsChrome::drawCover(ren, it->second.tex.get(), r, 12.f, CardsChrome::kWhite.withAlpha(a * in));
+        }
+        if (s.video) { // a play mark for videos
+            const nxui::Vec2 c{r.x + r.width * 0.5f, r.y + r.height * 0.5f};
+            ren.drawCircle(c, 24.f, {0.f, 0.f, 0.f, 0.5f * a}, 32);
+            ren.drawTriangle({c.x - 8.f, c.y - 12.f}, {c.x - 8.f, c.y + 12.f}, {c.x + 13.f, c.y}, white);
+        }
+        const bool chosen = i < static_cast<int>(m_shareSel.size()) && m_shareSel[static_cast<std::size_t>(i)];
+        if (chosen) {
+            ren.drawRoundedRect(r, {0.f, 0.f, 0.f, 0.25f * a}, 12.f);
+            ren.drawRoundedRectOutline(r, CardsChrome::accent(a), 12.f, 3.f);
+            const nxui::Vec2 c{r.right() - 22.f, r.y + 22.f};
+            ren.drawCircle(c, 13.f, CardsChrome::accent(a), 24);
+            // A tick.
+            ren.drawTriangle({c.x - 7.f, c.y}, {c.x - 4.f, c.y - 3.f}, {c.x - 1.f, c.y + 5.f}, white);
+            ren.drawTriangle({c.x - 1.f, c.y + 5.f}, {c.x - 3.f, c.y + 1.f}, {c.x + 7.f, c.y - 6.f}, white);
+        }
+        if (i == m_shareFocus && m_shareStage == 0)
+            ren.drawRoundedRectOutline(r.expanded(4.f), CardsChrome::kWhite.withAlpha(ring * a), 15.f, 2.5f);
+    }
+    ren.popClipRect();
+
+    // Choosing the device / sending: a card over the grid.
+    if (m_shareStage >= 1) {
+        ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.55f * a});
+        const nxui::Rect p = kDevicePanel;
+        ren.drawRoundedRect(p, {0.08f, 0.09f, 0.12f, 0.98f * a}, 28.f);
+        ren.drawRoundedRectOutline(p, {1.f, 1.f, 1.f, 0.10f * a}, 28.f, 1.f);
+        if (m_shareStage == 1) {
+            m_chrome.textMid(ren, lf, t.tr("cards.share_to", "Send to"), p.x + 30.f, p.y + 44.f, white);
+            const auto peers = m_receiver ? m_receiver->peers() : std::vector<localsend::Peer>{};
+            if (peers.empty()) {
+                float y = p.y + 130.f;
+                for (const auto& line : m_chrome.wrap(sf, t.tr("cards.share_none",
+                                                                 "Looking for devices... Open LocalSend on your phone or "
+                                                                 "computer, on the same Wi-Fi."), p.width - 60.f, 3)) {
+                    m_chrome.textMid(ren, sf, line, p.x + 30.f, y, dim);
+                    y += 26.f;
+                }
+                // Three dots that pulse while it looks.
+                for (int k = 0; k < 3; ++k) {
+                    const float ph = std::sin(m_time * 4.f - k * 0.8f) * 0.5f + 0.5f;
+                    ren.drawCircle({p.x + p.width * 0.5f - 20.f + 20.f * k, p.y + 300.f}, 5.f + 2.f * ph,
+                                   CardsChrome::kWhite.withAlpha((0.3f + 0.6f * ph) * a), 16);
+                }
+            }
+            for (int i = 0; i < static_cast<int>(peers.size()) && i < 5; ++i) {
+                const nxui::Rect r{p.x + 30.f, p.y + 96.f + 74.f * i, p.width - 60.f, 64.f};
+                const bool focus = i == std::min(m_sharePeerFocus, static_cast<int>(peers.size()) - 1);
+                ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (focus ? 0.14f : 0.06f) * a}, 16.f);
+                if (focus) ren.drawRoundedRectOutline(r, CardsChrome::accent(ring * a), 16.f, 2.f);
+                const auto& pr = peers[static_cast<std::size_t>(i)];
+                m_chrome.icon(ren, pr.deviceType == "mobile" ? "pad" : "browser", r.x + 34.f, r.y + 32.f, 26.f, white);
+                m_chrome.textMarquee(ren, lf, pr.alias, r.x + 66.f, r.y + 24.f, r.width - 90.f, white);
+                m_chrome.textMarquee(ren, sf, pr.deviceModel.empty() ? pr.ip : pr.deviceModel + "  ·  " + pr.ip,
+                                     r.x + 66.f, r.y + 46.f, r.width - 90.f, dim);
+            }
+        } else if (m_sendJob) {
+            using S = localsend::SendJob::State;
+            const S st = m_sendJob->state.load();
+            m_chrome.textMarquee(ren, lf, t.tr("cards.share_sending_to", "Sending to") + " " + m_sendPeer, p.x + 30.f,
+                                 p.y + 44.f, p.width - 60.f, white);
+            const std::string what = st == S::Asking
+                ? t.tr("cards.share_wait", "Waiting for it to be accepted on") + " " + m_sendPeer + "..."
+                : std::to_string(std::min(m_sendJob->file.load() + 1, m_sendJob->files.load())) + " / " +
+                      std::to_string(m_sendJob->files.load());
+            m_chrome.textMarquee(ren, sf, what, p.x + 30.f, p.y + 200.f, p.width - 60.f, dim);
+            const auto total = m_sendJob->total.load();
+            const float f = total > 0 ? std::clamp(static_cast<float>(m_sendJob->done.load()) / static_cast<float>(total), 0.f, 1.f) : 0.f;
+            const nxui::Rect bar{p.x + 30.f, p.y + 240.f, p.width - 60.f, 8.f};
+            ren.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.16f * a}, 4.f);
+            if (st == S::Asking) {
+                const float seg = bar.width * 0.25f, ph = std::fmod(m_time * 0.7f, 1.f);
+                const float x0 = std::max(bar.x, bar.x - seg + (bar.width + seg) * ph);
+                const float x1 = std::min(bar.right(), bar.x + (bar.width + seg) * ph);
+                if (x1 > x0) ren.drawRoundedRect({x0, bar.y, x1 - x0, bar.height}, CardsChrome::accent(a), 4.f);
+            } else if (f > 0.f) {
+                ren.drawRoundedRect({bar.x, bar.y, std::max(8.f, bar.width * f), bar.height}, CardsChrome::accent(a), 4.f);
+            }
+            m_chrome.textMid(ren, sf, t.tr("cards.share_stop", "B: stop"), p.x + 30.f, p.bottom() - 34.f, dim);
+        }
+    }
+    (void)ui::glyph::button(nxui::Button::A);
+}
+
+} // namespace cards

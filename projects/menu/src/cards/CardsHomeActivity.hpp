@@ -50,7 +50,7 @@ namespace home { class HomeCore; }
 class OverlayDialog;
 class ProgressDialog;
 
-namespace localsend { class Server; }
+namespace localsend { class Server; struct SendJob; }
 
 namespace cards {
 
@@ -126,6 +126,8 @@ private:
     bool m_musicIdle = false;
     float m_musicIdleT = 0.f;                  // 0..1 fade of the music screen
     void drawMusicScreen(nxui::Renderer& ren);
+    int m_idlePrevPage = -1; // the page left for the music screen's games
+    bool m_pageQuiet = false;
     std::vector<std::pair<std::uint64_t, int>> m_idleTex; // the pictures behind it (id, 0 cover / 1 tile), shuffled each time
     std::unique_ptr<nxui::Texture> m_defaultBgTex;
     void loadDefaultBackground();
@@ -256,6 +258,36 @@ private:
     std::string lastPlayedText(std::uint64_t at) const;
     void showToast(const std::string& text, const char* icon = nullptr);
     void toggleReceive();
+    // Send captures (OmniLaunch-Mod, CardsShare.cpp).
+    struct ShareShot { std::string path, name; bool video = false; std::uint64_t size = 0; };
+    struct ShareThumb {
+        std::unique_ptr<nxui::Texture> tex;
+        std::shared_ptr<nxui::DecodedImage> img;
+        std::future<void> job;
+        float at = 0.f;
+        bool failed = false;
+    };
+    bool m_shareOpen = false;
+    float m_shareK = 0.f;
+    int m_shareStage = 0; // 0 choose captures, 1 choose device, 2 sending
+    int m_shareFocus = 0, m_sharePeerFocus = 0;
+    float m_shareScroll = 0.f, m_shareAnnounceAt = 0.f;
+    bool m_shareStartedServer = false;
+    std::vector<ShareShot> m_shots;
+    std::vector<char> m_shareSel;
+    std::future<void> m_shotList;
+    std::shared_ptr<std::vector<ShareShot>> m_shotsFound;
+    std::map<int, ShareThumb> m_shareThumbs;
+    std::shared_ptr<localsend::SendJob> m_sendJob;
+    std::future<void> m_sendFuture;
+    std::string m_sendPeer;
+    void openShare();
+    void closeShare();
+    void startShareSend(int peerIndex);
+    int shareSelectedCount() const;
+    void pollShare();
+    void handleShareInput();
+    void drawShare(nxui::Renderer& ren);
     float m_noticeLedUntil = -10.f;
     float m_miniTouchedAt = 0.f; // the mini player closes after a while untouched
     void drawToast(nxui::Renderer& ren);

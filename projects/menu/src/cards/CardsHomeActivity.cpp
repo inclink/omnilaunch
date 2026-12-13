@@ -1320,6 +1320,7 @@ void CardsHomeActivity::onUpdate(float dt) {
         loadDefaultBackground();
     }
     pollReceive();
+    pollShare(); // after: a transfer's progress is shown in the same island
     pollCartInstall();
     if (m_time > 2.f)
         pumpAutoArt();
@@ -1542,18 +1543,38 @@ void CardsHomeActivity::onUpdate(float dt) {
                                     m_core.audioServices().queue != home::HomeAudio::Queue::Home;
             const bool calm = !m_framing && !m_mini && !m_powerOpen && !m_dotsOpen && !m_installDlgOpen &&
                               !m_cardOptOpen && !m_sheet.isOpen() && !m_musicSheet.isOpen() &&
-                              !m_newsSheet.isOpen() && !m_receiveOpen && !m_moving && !m_libraryOpen &&
+                              !m_newsSheet.isOpen() && !m_receiveOpen && !m_shareOpen && !m_moving && !m_libraryOpen &&
                               !overlayActive() && !m_launching && !m_leaving && m_switchFade < 0.f;
             if (m_musicIdle) {
                 if (anyIn || !playerSong || !calm) {
                     m_musicIdle = false;
                     m_lastInputAt = m_time;
+                    if (m_idlePrevPage >= 0) { // back to the page it was on
+                        const int back = m_idlePrevPage;
+                        m_idlePrevPage = -1;
+                        m_pageQuiet = true;
+                        goToPage(back, 0);
+                        m_pageQuiet = false;
+                        m_pageIn = 1.f;
+                        // Its art straight back (no pass through the plain background).
+                        if (m_selected >= 0 && m_selected < m_catalog.count())
+                            m_bgId = m_catalog.at(m_selected).app.titleId;
+                    }
                     if (anyIn) { wokeMusic = true; m_waitRelease = true; }
                 }
             } else if (m_core.config().cards.musicScreen > 0 && playerSong && calm &&
                        m_time - m_lastInputAt > 30.f) {
                 m_musicIdle = true;
                 m_idleTex.clear(); // a new random set each time
+                // Behind it go the games: from a page of apps, homebrew or
+                // media the Games page is taken (quietly) and given back after.
+                if (m_page != AppConfig::CardsPrefs::kGames && !retro::isRetroPage(m_page)) {
+                    m_idlePrevPage = m_page;
+                    m_pageQuiet = true;
+                    goToPage(AppConfig::CardsPrefs::kGames, 0);
+                    m_pageQuiet = false;
+                    m_pageIn = 1.f;
+                }
             }
         }
         if (m_switchFade >= 0.f || m_leaving || m_musicIdle || wokeMusic) {
@@ -1611,6 +1632,8 @@ void CardsHomeActivity::onUpdate(float dt) {
                 m_musicSheet.handleInput(app().input(), m_core.audioServices(), m_core.config());
             } else if (m_newsSheet.isOpen()) {
                 m_newsSheet.handleInput(app().input(), dt, m_chrome, m_audio);
+            } else if (m_shareOpen) {
+                handleShareInput();
             } else if (m_receiveOpen) {
                 handleReceiveInput();
             } else if (m_moving) {
@@ -1953,6 +1976,11 @@ void CardsHomeActivity::pumpPageSnapshot(int first, int last, int landFirst, int
 void CardsHomeActivity::ensureVisibleIcons() {
     int first = static_cast<int>(std::floor(m_scroll)) - 1;
     int last = static_cast<int>(std::ceil(m_scroll)) + layout::kVisibleAhead;
+    if (m_musicIdle && !m_libraryOpen) {
+        // The music screen shows the page's game icons: a wider window.
+        first = std::max(0, m_selected - 16);
+        last = m_selected + 16;
+    }
     if (m_libraryOpen) {
         // Library grid: the rows on screen plus one row each side.
         // Two rows each side (OmniLaunch-Mod): ready before they scroll in.
@@ -4121,9 +4149,12 @@ void CardsHomeActivity::drawLaunch(nxui::Renderer& ren) {
             // drift), then the push: it no longer jumps when a game starts.
             float frame[3];
             const bool framed = framedArtFrame(m_leaveTitleId, frame) > 0.f;
+            // It starts as dark as on the HOME and brightens to the full art
+            // as it pushes in, as the PS5 does.
+            const float lift = nxui::Easing::inOutCubic(std::clamp(t / 0.5f, 0.f, 1.f));
+            const int hazeNow = static_cast<int>(std::lround(static_cast<float>(m_core.config().cards.haze) * (1.f - lift)));
             CardsChrome::drawFramedArt(ren, bg, m_art.backgroundBlur(m_leaveTitleId), artIn, framed ? frame : nullptr,
-                                       m_time, m_core.config().cards.haze, m_core.config().cards.bgMotion,
-                                       1.f + 0.06f * push);
+                                       m_time, hazeNow, m_core.config().cards.bgMotion, 1.f + 0.06f * push);
         }
         // At the end the art melts into black, so the game (or its logo)
         // comes in softly instead of replacing the art at once.
@@ -4244,7 +4275,10 @@ void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
     const nxui::Texture* art = !plain && m_bgId ? m_art.background(m_bgId) : nullptr;
     const bool sysPlain = pages::isSystemId(m_bgId) && !tileHasArt(m_bgId);
     bool wantPlain = false, decided = true;
-    if (art) {
+    const bool splash = leaveSplashActive();
+    if (!art && !m_bgId && splash) {
+        decided = false; // back from a game: the list is still loading under the picture
+    } else if (art) {
         wantPlain = false;
     } else if (!m_bgId || plain || sysPlain || m_art.backgroundSettled(m_bgId)) {
         wantPlain = true; // no art for it
@@ -4262,7 +4296,7 @@ void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
             // A new layer from 0 on top of what shows now, even for a title
             // that is still under it (going back): the screen never jumps.
             BgLayer layer{wantPlain ? 0 : m_bgId, wantPlain, 0.f};
-            if (m_bgLayers.empty() && !wantPlain && m_bgId == m_splashBgId)
+            if (splash || (m_bgLayers.empty() && !wantPlain && m_bgId == m_splashBgId))
                 layer.t = 1.f; // already up under the return splash: no second fade
             if (m_bgLayers.empty() && wantPlain)
                 layer.t = 1.f; // nothing was shown: the default background is simply there
@@ -4410,6 +4444,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
         drawPanel(ren);
     }
     drawReceive(ren);
+    drawShare(ren);
     drawLaunch(ren);
 
     drawMoveHint(ren);

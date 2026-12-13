@@ -4016,7 +4016,7 @@ void CardsHomeActivity::startSpeedTest() {
                           st->downKbps.load(), st->upKbps.load(), st->signal.load());
             st->stage = 4;
         });
-    } catch {
+    } catch (...) {
         st->stage = 0; // pool shutting down
     }
 }

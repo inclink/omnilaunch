@@ -1550,7 +1550,7 @@ void CardsHomeActivity::onUpdate(float dt) {
             } else if (m_core.config().cards.musicScreen > 0 && playerSong && calm &&
                        m_time - m_lastInputAt > 30.f) {
                 m_musicIdle = true;
-                m_idleIds.clear(); // a new random set each time
+                m_idleTex.clear(); // a new random set each time
             }
         }
         if (m_switchFade >= 0.f || m_leaving || m_musicIdle || wokeMusic) {
@@ -3260,26 +3260,39 @@ bool CardsHomeActivity::libraryReturnRect(int index, nxui::Rect& r) const {
     return true;
 }
 
-// A card's icon fades in only when it arrives on a card that was showing
-// the empty glass tile (OmniLaunch-Mod). An icon that replaces another (a
-// saved snapshot, then the decoded one; a page switch) shows at once: the
-// fade there was a blink.
-float CardsHomeActivity::iconFade(std::uint64_t id, bool hasIcon) {
+// Icons that are still loading (OmniLaunch-Mod). Just after a page opens
+// (a tab, the library) a card whose icon is not there yet is not drawn at
+// all, and its icon fades in when it arrives: no grey tiles with names
+// flashing while the page fills. Later, a card still without one shows the
+// glass tile with its name, and its icon fades in over it. An icon that
+// replaces another shows at once.
+bool CardsHomeActivity::pageJustOpened() const {
+    const float since = m_time - std::max(m_pageChangedAt, m_libraryOpen ? m_libraryIn : -100.f);
+    return since < 0.7f || m_time < 1.5f;
+}
+
+float CardsHomeActivity::iconFade(std::uint64_t id, bool hasIcon, bool* underlay) {
     if (m_iconShownAt.size() > 1500)
         m_iconShownAt.clear();
     auto it = m_iconShownAt.find(id);
     if (!hasIcon) {
-        if (it == m_iconShownAt.end()) m_iconShownAt.emplace(id, -1.f); // seen empty
-        else if (it->second >= 0.f && m_time - it->second > 0.3f) it->second = -1.f;
+        const bool hidden = pageJustOpened();
+        if (it == m_iconShownAt.end())
+            m_iconShownAt.emplace(id, IconSeen{-1.f, !hidden});
+        else if (it->second.at < 0.f)
+            it->second.under = it->second.under || !hidden;
+        else if (m_time - it->second.at > 0.3f)
+            it->second = IconSeen{-1.f, !hidden};
         return 0.f;
     }
     if (it == m_iconShownAt.end()) {
-        m_iconShownAt.emplace(id, -10.f); // first seen with its icon: no fade
+        m_iconShownAt.emplace(id, IconSeen{-10.f, false}); // first seen with its icon: no fade
         return 1.f;
     }
-    if (it->second == -1.f)
-        it->second = m_time; // it was empty: fade in from now
-    const float t = std::clamp((m_time - it->second) / 0.22f, 0.f, 1.f);
+    if (it->second.at == -1.f)
+        it->second.at = m_time; // it was empty: fade in from now
+    if (underlay) *underlay = it->second.under;
+    const float t = std::clamp((m_time - it->second.at) / 0.25f, 0.f, 1.f);
     return t * t * (3.f - 2.f * t);
 }
 
@@ -3288,7 +3301,17 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
     // System tiles, downloads and titles without an icon get a glass tile.
     const auto& entry = m_catalog.at(index);
     [[maybe_unused]] const std::uint64_t id = entry.app.titleId;
-    const float shadow = 0.22f + 0.18f * chosen;
+    const bool wantsIcon = !entry.system && !entry.needsDownload && id != pages::libraryId();
+    const bool iconHere = entry.icon && entry.icon->valid();
+    if (wantsIcon && !iconHere && pageJustOpened()) {
+        (void)iconFade(id, false); // still loading: not drawn yet (no grey flash)
+        return;
+    }
+    bool underlay = true;
+    const float arrive = (wantsIcon && iconHere) ? iconFade(id, true, &underlay) : 1.f;
+    // An icon arriving on a card that was not drawn: the whole card fades in.
+    const float cardA = underlay ? 1.f : arrive;
+    const float shadow = (0.22f + 0.18f * chosen) * cardA;
     ren.drawRoundedRect({card.x - 2.f, card.y + 4.f + 4.f * chosen, card.width + 4.f, card.height + 4.f},
                         {0.f, 0.f, 0.f, shadow}, layout::kCardRadius + 2.f);
 
@@ -3313,8 +3336,8 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
     } else if (hasIcon && (!entry.system || entry.customIcon) && !entry.needsDownload) {
         // A freshly loaded icon fades in over the glass tile (OmniLaunch-Mod):
         // no pop while scrolling the library.
-        const float fade = iconFade(id, true);
-        if (fade < 1.f)
+        const float fade = arrive;
+        if (fade < 1.f && underlay)
             ren.drawRoundedRect(card, {0.20f, 0.23f, 0.31f, 0.88f}, layout::kCardRadius);
         ren.drawTextureRounded(entry.icon.get(), card, layout::kCardRadius, CardsChrome::kWhite.withAlpha(fade));
     } else {
@@ -3338,7 +3361,7 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
     }
     // Neighbours dimmed.
     if (chosen < 1.f)
-        ren.drawRoundedRect(card, {0.f, 0.f, 0.f, 0.30f * (1.f - chosen)}, layout::kCardRadius);
+        ren.drawRoundedRect(card, {0.f, 0.f, 0.f, 0.30f * (1.f - chosen) * cardA}, layout::kCardRadius);
 #ifdef SWITCHU_MENU
     if (isRunningCard(id) ||
         (m_leavePreviewSuspendedTitleId != 0 && m_leavePreviewSuspendedTitleId == id)) {

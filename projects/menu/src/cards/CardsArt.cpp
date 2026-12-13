@@ -153,6 +153,14 @@ float CardsArt::coverAge(std::uint64_t titleId, float now) const {
     return it != m_covers.end() && it->second.tex ? now - it->second.shownAt : 0.f;
 }
 
+std::vector<std::uint64_t> CardsArt::residentCovers() const {
+    std::vector<std::uint64_t> out;
+    for (const auto& [id, slot] : m_covers)
+        if (slot.tex && slot.tex->valid())
+            out.push_back(id);
+    return out;
+}
+
 float CardsArt::backgroundAge(std::uint64_t titleId, float now) const {
     auto it = m_backgrounds.find(titleId);
     return it != m_backgrounds.end() && it->second.tex ? now - it->second.shownAt : 0.f;

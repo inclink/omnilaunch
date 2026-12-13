@@ -126,7 +126,7 @@ private:
     bool m_musicIdle = false;
     float m_musicIdleT = 0.f;                  // 0..1 fade of the music screen
     void drawMusicScreen(nxui::Renderer& ren);
-    std::vector<std::uint64_t> m_idleIds; // the covers behind it, shuffled each time
+    std::vector<std::pair<std::uint64_t, int>> m_idleTex; // the pictures behind it (id, 0 cover / 1 tile), shuffled each time
     std::unique_ptr<nxui::Texture> m_defaultBgTex;
     void loadDefaultBackground();
     void openDefaultBgPicker();
@@ -221,8 +221,10 @@ private:
     void refreshCatalogue();
     void ensureVisibleIcons();
     void drawCard(nxui::Renderer& ren, int index, const nxui::Rect& r, float chosen);
-    float iconFade(std::uint64_t id, bool hasIcon);        // 0..1, a new icon fades in
-    std::unordered_map<std::uint64_t, float> m_iconShownAt;
+    float iconFade(std::uint64_t id, bool hasIcon, bool* underlay = nullptr); // 0..1, a new icon fades in
+    bool pageJustOpened() const;
+    struct IconSeen { float at; bool under; }; // when its icon arrived (-1 waiting); glass shown meanwhile
+    std::unordered_map<std::uint64_t, IconSeen> m_iconShownAt;
     bool libraryReturnRect(int index, nxui::Rect& r) const;
     float m_libraryClosedAt = -10.f;
     float m_bgGoneAt = -1.f, m_bgGoneFor = -1.f; // when the art was known to go (its fade start)

@@ -330,54 +330,67 @@ void CardsHomeActivity::drawMusicScreen(nxui::Renderer& ren) {
     // Fully black: nothing of the menu shows through (OmniLaunch-Mod).
     ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, a});
     // The wave sits low; the song sits above it, the covers above that.
-    const float waveH = 140.f;
-    const float songY = 720.f - waveH - 168.f; // cover top (a bigger cover)
+    const float waveH = 130.f;
+    const float songY = 432.f; // under the pictures, above the wave
     if (mode == 1) {
         // Two rows of covers drifting in opposite directions: installed
         // games picked at random, each row its own (OmniLaunch-Mod).
-        if (m_idleIds.empty()) {
+        // The pictures: every game cover loaded (all pages) and the tiles of
+        // this page, each one once; dealt at random to the two rows, so no
+        // row shows the same picture twice (OmniLaunch-Mod).
+        // Kept as (title, cover or tile) and looked up each frame: a picture
+        // freed meanwhile is just skipped, never drawn from freed memory.
+        if (m_idleTex.empty()) {
+            std::vector<std::pair<std::uint64_t, int>> pool;
+            for (auto id : m_art.residentCovers())
+                if (!pages::isSystemId(id)) pool.push_back({id, 0});
             for (int i = 0; i < m_catalog.count(); ++i) {
-                const auto id = m_catalog.at(i).app.titleId;
-                const nxui::Texture* c = m_art.cover(id);
-                if (c && c->valid() && !pages::isSystemId(id))
-                    m_idleIds.push_back(id);
+                const auto& e = m_catalog.at(i);
+                if (e.icon && e.icon->valid() && !e.system && !pages::isSystemId(e.app.titleId))
+                    pool.push_back({e.app.titleId, 1});
             }
-            std::mt19937 rng(static_cast<unsigned>(m_time * 1000.f) ^ 0x5eed);
-            std::shuffle(m_idleIds.begin(), m_idleIds.end(), rng);
+            std::mt19937 rng(static_cast<unsigned>(m_time * 1000.f) ^ 0x5eedu);
+            std::shuffle(pool.begin(), pool.end(), rng);
+            m_idleTex = std::move(pool);
         }
         std::vector<const nxui::Texture*> rows[2];
-        for (std::size_t i = 0; i < m_idleIds.size(); ++i) {
-            const nxui::Texture* c = m_art.cover(m_idleIds[i]);
-            if (c && c->valid())
-                rows[m_idleIds.size() >= 2 ? i % 2 : 0].push_back(c);
-        }
-        if (rows[1].empty())
-            rows[1] = rows[0];
-        if (!rows[0].empty()) {
-            constexpr float kS = 190.f, kGap = 20.f;
-            for (int row = 0; row < 2; ++row) {
-                const auto& covers = rows[row];
-                const int n = static_cast<int>(covers.size());
-                // Enough to fill the width: a short row repeats, but never
-                // shows the same cover twice on screen at once when it can.
-                const float span = (kS + kGap) * static_cast<float>(std::max(n, 7));
-                const float y = 24.f + static_cast<float>(row) * (kS + kGap);
-                const float dir = row == 0 ? -1.f : 1.f;
-                float off = std::fmod(m_time * 14.f * dir, span);
-                if (off > 0.f) off -= span;
-                for (float x = off; x < 1280.f; x += span)
-                    for (int i = 0; i < std::max(n, 7); ++i) {
-                        const float cx = x + static_cast<float>(i) * (kS + kGap);
-                        if (cx + kS < 0.f || cx > 1280.f) continue;
-                        CardsChrome::drawCover(ren, covers[static_cast<std::size_t>(i % n)], {cx, y, kS, kS}, 16.f,
-                                               {1.f, 1.f, 1.f, 0.28f * a});
-                    }
+        {
+            std::size_t k = 0;
+            for (const auto& [id, kind] : m_idleTex) {
+                const nxui::Texture* t = nullptr;
+                if (kind == 0) {
+                    t = m_art.cover(id);
+                } else {
+                    const int at = m_catalog.indexOf(id);
+                    if (at >= 0 && m_catalog.at(at).icon) t = m_catalog.at(at).icon.get();
+                }
+                if (t && t->valid())
+                    rows[k++ % 2].push_back(t);
             }
-            // The lower row melts into the black before the song.
-            // (Down past the row's bottom edge: it showed as a thin line.)
-            ren.drawGradientRect({0.f, 270.f, 1280.f, 150.f}, {0.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, a});
-            ren.drawRect({0.f, 420.f, 1280.f, 30.f}, {0.f, 0.f, 0.f, a});
         }
+        constexpr float kS = 184.f, kGap = 18.f, kTop = 16.f;
+        for (int row = 0; row < 2; ++row) {
+            const auto& pics = rows[row];
+            const int n = static_cast<int>(pics.size());
+            if (n == 0) continue;
+            // A row loops through its own pictures; when there are too few to
+            // fill the width it leaves a gap rather than repeat one on screen.
+            const float span = (kS + kGap) * static_cast<float>(std::max(n, 7));
+            const float y = kTop + static_cast<float>(row) * (kS + kGap);
+            const float dir = row == 0 ? -1.f : 1.f;
+            float off = std::fmod(m_time * 14.f * dir, span);
+            if (off > 0.f) off -= span;
+            for (float x = off; x < 1280.f; x += span)
+                for (int i = 0; i < n; ++i) {
+                    const float cx = x + static_cast<float>(i) * (kS + kGap);
+                    if (cx + kS < 0.f || cx > 1280.f) continue;
+                    CardsChrome::drawCover(ren, pics[static_cast<std::size_t>(i)], {cx, y, kS, kS}, 16.f,
+                                           {1.f, 1.f, 1.f, 0.28f * a});
+                }
+        }
+        // A short shade just under the lower row (it barely touches it).
+        const float rowsBottom = kTop + 2.f * kS + kGap;
+        ren.drawGradientRect({0.f, rowsBottom - 40.f, 1280.f, 56.f}, {0.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, a});
     }
     // Only the wave: no glow band behind it.
     if (m_waveVis > 0.f)
@@ -388,11 +401,11 @@ void CardsHomeActivity::drawMusicScreen(nxui::Renderer& ren) {
     const float x = 64.f;
     float tx = x;
     if (m_miniCover && m_miniCover->valid()) {
-        CardsChrome::drawCover(ren, m_miniCover.get(), {x, songY, 148.f, 148.f}, 18.f, white);
-        tx += 172.f;
+        CardsChrome::drawCover(ren, m_miniCover.get(), {x, songY, 140.f, 140.f}, 18.f, white);
+        tx += 164.f;
     }
     if (!m_status.localSong.empty())
-        m_chrome.textMarquee(ren, m_chrome.titleFont(), m_status.localSong, tx, songY + 74.f, 1280.f - tx - 64.f, white);
+        m_chrome.textMarquee(ren, m_chrome.titleFont(), m_status.localSong, tx, songY + 70.f, 1280.f - tx - 64.f, white);
 }
 
 } // namespace cards

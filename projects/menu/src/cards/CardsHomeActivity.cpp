@@ -2084,9 +2084,10 @@ void CardsHomeActivity::updateStatus(float dt) {
     m_status.avatar = m_avatar.get();
     m_status.musicPlaying = m_audio.isPlaying() && !m_audio.isPaused();
     {
-        const bool playerSong = m_status.musicPlaying && m_core.audioServices().queue != home::HomeAudio::Queue::Home;
-        m_status.localSong = local ? m_audio.currentTrackTitle() : std::string();
-        m_status.localPaused = local && m_audio.isPaused();
+        const bool playerSong = m_audio.isPlaying() &&
+                                m_core.audioServices().queue != home::HomeAudio::Queue::Home;
+        m_status.localSong = playerSong ? m_audio.currentTrackTitle() : std::string();
+        m_status.localPaused = playerSong && m_audio.isPaused();
     }
 }
 
@@ -4124,7 +4125,6 @@ void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
     }
     CardsChrome::drawBackgroundScrims(ren);
     // For the code that still asks what was on screen.
-    m_lastBgAlpha = (!m_bgLayers.empty() && !m_bgLayers.back().plain && m_bgLayers.back().id == m_bgId)
     m_lastBgAlpha = (!m_bgLayers.empty() && !m_bgLayers.back().plain && m_bgLayers.back().id == m_bgId)
         ? ease(m_bgLayers.back().t) : 0.f;
     m_lastPrevAlpha = 0.f;

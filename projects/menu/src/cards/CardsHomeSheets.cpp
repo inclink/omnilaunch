@@ -1944,7 +1944,7 @@ void CardsHomeActivity::confirmDeleteSoftware() {
              for (const char* ext : {".png", ".jpg"})
                  std::filesystem::remove(p.parent_path() / "covers" / (p.stem().string() + ext), ec);
              switchu::commitSdCard("cards rom delete");
-             DebugLog::log("[cards] homebrew delete %s: %s", path.c_str(), ok ? "ok" : "failed");
+             DebugLog::log("[cards] homebrew delete %s: %s", p.c_str(), ok ? "ok" : "failed");
              auto& t = nxui::I18n::instance();
              if (!ok) {
                  showToast(t.tr("cards.hb_delete_failed", "The ROM could not be deleted"));
@@ -4016,7 +4016,7 @@ void CardsHomeActivity::startSpeedTest() {
                           st->downKbps.load(), st->upKbps.load(), st->signal.load());
             st->stage = 4;
         });
-    } catch {
+    } catch (...) {
         st->stage = 0; // pool shutting down
     }
 }

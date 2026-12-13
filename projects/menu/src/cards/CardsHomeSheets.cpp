@@ -3603,6 +3603,35 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
     }
     {
         CardsSheet::Section s{i18n.tr("cards.set_updates", "Updates"), {}, "arrows", nxui::Color(0.98f, 0.45f, 0.09f)};
+        {
+            // Prisma HOME itself (OmniLaunch-Mod): check, download, restart.
+            Row sys;
+            sys.label = "Prisma HOME";
+            sys.value = [this]() { return sysUpdateStatusText(); }; // live: checking, 45 %, ...
+            {
+                const int b = localBuild();
+                sys.detail = b > 0 ? i18n.tr("cards.sysupd_installed", "Installed: build") + " " + std::to_string(b)
+                                   : i18n.tr("cards.sysupd_installed_unknown", "Installed build unknown (installed by hand)");
+            }
+            sys.onA = [this, reopen]() {
+                const auto st = sysUpdateState();
+                if (st == SysUpdateState::Checked && sysUpdateLatest() > localBuild())
+                    startSystemUpdate();
+                else if (st != SysUpdateState::Downloading && st != SysUpdateState::Ready)
+                    checkSystemUpdate(true);
+                reopen();
+            };
+            s.rows.push_back(std::move(sys));
+            Row autoChk;
+            autoChk.label = i18n.tr("cards.sysupd_auto", "Look for updates at start");
+            autoChk.toggle = [this]() { return m_core.config().cards.autoUpdateCheck; };
+            autoChk.onChange = [this](int) {
+                auto& c = m_core.config().cards;
+                c.autoUpdateCheck = !c.autoUpdateCheck;
+                saveConfig("cards auto update");
+            };
+            s.rows.push_back(std::move(autoChk));
+        }
         Row hb;
         hb.label = i18n.tr("cards.hb_title", "Homebrew updates");
         hb.value = [this]() {

@@ -1,0 +1,399 @@
+// OmniLaunch-Mod: Prisma HOME updates itself from the mod's GitHub releases.
+//
+// Every build of the mod's master branch is published as a release tagged
+// "b<build number>" with the install ZIP (atmosphere/ + switch/). The menu
+// asks GitHub for the latest one, compares its number with the build it
+// runs (switch/OmniLaunch/build.txt, written into each ZIP by the build), and
+// offers it. The download goes to config/OmniLaunch/update/update.zip; when
+// it is complete and verified the menu writes the "ready" marker and the
+// console restarts. The daemon puts the files in place at boot, before the
+// menu runs, with its rollback journal (update_apply.cpp), and restarts once
+// more so the new daemon is the one running. Nothing here replaces a file
+// that is in use.
+
+#include "cards/CardsHomeActivity.hpp"
+#include "core/DebugLog.hpp"
+#include "home/HomeCore.hpp"
+#include "launcher/AppletLauncher.hpp"
+#include "net/NetService.hpp"
+#include "widgets/OverlayDialog.hpp"
+#include <nlohmann/json.hpp>
+#include <nxui/core/I18n.hpp>
+#include <nxui/core/ThreadPool.hpp>
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstring>
+#include <cstdio>
+#include <filesystem>
+#include <mutex>
+#ifdef SWITCHU_MENU
+#include <switch.h>
+#endif
+
+namespace cards {
+
+namespace {
+constexpr const char* kLatestUrl = "https://api.github.com/repos/inclink/omnilaunch/releases/latest";
+constexpr const char* kBuildFile = "sdmc:/switch/OmniLaunch/build.txt";
+constexpr const char* kDir = "sdmc:/config/OmniLaunch/update";
+constexpr const char* kPart = "sdmc:/config/OmniLaunch/update/update.zip.part";
+constexpr const char* kZip = "sdmc:/config/OmniLaunch/update/update.zip";
+constexpr const char* kReady = "sdmc:/config/OmniLaunch/update/ready";
+constexpr std::uint64_t kMaxBytes = 200ULL << 20;
+
+int buildOfTag(const std::string& tag) {
+    // "b123" (or "build-123"): the digits.
+    int n = 0;
+    bool any = false;
+    for (char c : tag) {
+        if (c >= '0' && c <= '9') {
+            n = std::min(100000000, n * 10 + (c - '0'));
+            any = true;
+        } else if (any) {
+            break;
+        }
+    }
+    return any ? n : 0;
+}
+
+std::string lower(std::string s) {
+    for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+#ifdef SWITCHU_MENU
+std::string sha256Of(const char* path) {
+    std::FILE* f = std::fopen(path, "rb");
+    if (!f) return {};
+    Sha256Context ctx;
+    sha256ContextCreate(&ctx);
+    std::vector<unsigned char> buf(256 * 1024);
+    std::size_t n;
+    while ((n = std::fread(buf.data(), 1, buf.size(), f)) > 0)
+        sha256ContextUpdate(&ctx, buf.data(), n);
+    std::fclose(f);
+    unsigned char digest[SHA256_HASH_SIZE];
+    sha256ContextGetHash(&ctx, digest);
+    static const char* hex = "0123456789abcdef";
+    std::string out;
+    for (unsigned char b : digest) {
+        out.push_back(hex[b >> 4]);
+        out.push_back(hex[b & 15]);
+    }
+    return out;
+}
+#endif
+} // namespace
+
+struct CardsHomeActivity::SysUpdate {
+    std::mutex mutex;
+    SysUpdateState state = SysUpdateState::Idle;
+    int latest = 0;
+    std::string url, sha;
+    std::uint64_t size = 0;
+    std::string error;
+    std::atomic<float> progress{0.f};
+    std::atomic<bool> stop{false};
+};
+
+int CardsHomeActivity::localBuild() {
+    if (m_localBuild >= 0)
+        return m_localBuild;
+    m_localBuild = 0;
+    if (std::FILE* f = std::fopen(kBuildFile, "r")) {
+        int n = 0;
+        if (std::fscanf(f, "%d", &n) == 1)
+            m_localBuild = n;
+        std::fclose(f);
+    }
+    return m_localBuild;
+}
+
+CardsHomeActivity::SysUpdateState CardsHomeActivity::sysUpdateState() const {
+    if (!m_sysUpd) return SysUpdateState::Idle;
+    std::lock_guard<std::mutex> lock(m_sysUpd->mutex);
+    return m_sysUpd->state;
+}
+
+int CardsHomeActivity::sysUpdateLatest() const {
+    if (!m_sysUpd) return 0;
+    std::lock_guard<std::mutex> lock(m_sysUpd->mutex);
+    return m_sysUpd->latest;
+}
+
+float CardsHomeActivity::sysUpdateProgress() const {
+    return m_sysUpd ? m_sysUpd->progress.load() : 0.f;
+}
+
+void CardsHomeActivity::checkSystemUpdate(bool manual) {
+    if (m_sysUpdJob.valid() && m_sysUpdJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return;
+    if (!m_core.threadPool().acceptingTasks())
+        return;
+    if (!m_sysUpd)
+        m_sysUpd = std::make_shared<SysUpdate>();
+    {
+        std::lock_guard<std::mutex> lock(m_sysUpd->mutex);
+        if (m_sysUpd->state == SysUpdateState::Downloading || m_sysUpd->state == SysUpdateState::Ready)
+            return;
+        m_sysUpd->state = SysUpdateState::Checking;
+        m_sysUpd->error.clear();
+    }
+    m_sysUpdManual = manual;
+    m_sysUpdSeen = SysUpdateState::Checking;
+    auto job = m_sysUpd;
+    net::NetService* service = &m_core.net();
+    try {
+        m_sysUpdJob = m_core.threadPool().submit([job, service]() {
+            SysUpdateState result = SysUpdateState::Failed;
+            int latest = 0;
+            std::string url, sha, error;
+            std::uint64_t size = 0;
+            try {
+                net::Request req;
+                req.url = kLatestUrl;
+                req.headers = {"Accept: application/vnd.github+json", "X-GitHub-Api-Version: 2022-11-28",
+                               "User-Agent: Prisma-HOME"};
+                req.maxBytes = 1u << 20;
+                req.waitOnlineMs = 8000;
+                const net::Response res = service->request(req);
+                if (!res.ok()) {
+                    error = !res.error.empty() ? res.error : "HTTP " + std::to_string(res.status);
+                } else {
+                    const auto json = nlohmann::json::parse(res.body);
+                    latest = buildOfTag(json.value("tag_name", ""));
+                    if (json.contains("assets") && json["assets"].is_array())
+                        for (const auto& asset : json["assets"]) {
+                            const std::string name = lower(asset.value("name", ""));
+                            if (name.size() < 4 || name.compare(name.size() - 4, 4, ".zip") != 0) continue;
+                            url = asset.value("browser_download_url", "");
+                            size = asset.value("size", 0ULL);
+                            sha = asset.value("digest", "");
+                            if (sha.rfind("sha256:", 0) == 0) sha.erase(0, 7);
+                            break;
+                        }
+                    if (latest <= 0 || url.empty())
+                        error = "no build in the latest release";
+                    else
+                        result = SysUpdateState::Checked;
+                }
+            } catch (const std::exception& e) {
+                error = e.what();
+            } catch (...) {
+                error = "check failed";
+            }
+            std::lock_guard<std::mutex> lock(job->mutex);
+            job->state = result;
+            job->latest = latest;
+            job->url = url;
+            job->sha = lower(sha);
+            job->size = size;
+            job->error = error;
+        });
+    } catch (...) {
+        std::lock_guard<std::mutex> lock(m_sysUpd->mutex);
+        m_sysUpd->state = SysUpdateState::Idle;
+    }
+}
+
+void CardsHomeActivity::startSystemUpdate() {
+    if (!m_sysUpd || !m_core.threadPool().acceptingTasks())
+        return;
+    if (m_sysUpdJob.valid() && m_sysUpdJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return;
+    std::string url, sha;
+    std::uint64_t size = 0;
+    {
+        std::lock_guard<std::mutex> lock(m_sysUpd->mutex);
+        if (m_sysUpd->url.empty()) return;
+        url = m_sysUpd->url;
+        sha = m_sysUpd->sha;
+        size = m_sysUpd->size;
+        m_sysUpd->state = SysUpdateState::Downloading;
+        m_sysUpd->progress.store(0.f);
+        m_sysUpd->error.clear();
+    }
+    m_sysUpdSeen = SysUpdateState::Downloading;
+    showToast(nxui::I18n::instance().tr("cards.sysupd_downloading", "Downloading the update in the background"));
+    auto job = m_sysUpd;
+    net::NetService* service = &m_core.net();
+    try {
+        m_sysUpdJob = m_core.threadPool().submit([job, service, url, sha, size]() {
+            std::string error;
+            std::error_code ec;
+            std::filesystem::create_directories(kDir, ec);
+            std::filesystem::remove(kReady, ec);
+            std::filesystem::remove(kPart, ec);
+            net::Download dl;
+            dl.url = url;
+            dl.path = kPart;
+            dl.maxBytes = kMaxBytes;
+            dl.timeoutMs = 900000;
+            dl.cancel = &job->stop;
+            dl.progress = [job](std::uint64_t done, std::uint64_t total) {
+                if (total > 0)
+                    job->progress.store(std::clamp(static_cast<float>(done) / static_cast<float>(total), 0.f, 1.f));
+            };
+            const net::Response res = service->download(dl);
+            if (!res.ok()) {
+                error = res.cancelled ? "cancelled" : !res.error.empty() ? res.error : "HTTP " + std::to_string(res.status);
+            } else {
+                const auto got = std::filesystem::file_size(kPart, ec);
+                if (ec || got == 0 || (size != 0 && got != size)) {
+                    error = "incomplete download";
+                }
+#ifdef SWITCHU_MENU
+                else if (!sha.empty() && sha256Of(kPart) != sha) {
+                    error = "checksum mismatch";
+                }
+#endif
+            }
+            if (error.empty()) {
+                std::filesystem::remove(kZip, ec);
+                std::filesystem::rename(kPart, kZip, ec);
+                if (ec) error = "could not keep the download";
+            }
+            if (error.empty()) {
+                // Last, so a partial download never looks ready to the daemon.
+                if (std::FILE* f = std::fopen(kReady, "w")) {
+                    std::fputs("1\n", f);
+                    std::fclose(f);
+                } else {
+                    error = "could not mark it ready";
+                }
+            }
+            if (!error.empty())
+                std::filesystem::remove(kPart, ec);
+#ifdef SWITCHU_MENU
+            fsdevCommitDevice("sdmc");
+#endif
+            std::lock_guard<std::mutex> lock(job->mutex);
+            job->state = error.empty() ? SysUpdateState::Ready : SysUpdateState::Failed;
+            job->error = error;
+            if (error.empty()) job->progress.store(1.f);
+        });
+    } catch (...) {
+        std::lock_guard<std::mutex> lock(m_sysUpd->mutex);
+        m_sysUpd->state = SysUpdateState::Failed;
+    }
+}
+
+void CardsHomeActivity::askSystemUpdate() {
+    if (!m_userSelect)
+        return;
+    auto& i18n = nxui::I18n::instance();
+    const int latest = sysUpdateLatest();
+    std::string body = i18n.tr("cards.sysupd_body",
+                               "Build {new} is ready (you have {old}). It downloads in the background; when it is "
+                               "done the console restarts to install it.");
+    auto put = [&](const char* key, const std::string& v) {
+        const auto at = body.find(key);
+        if (at != std::string::npos) body.replace(at, std::strlen(key), v);
+    };
+    put("{new}", std::to_string(latest));
+    put("{old}", localBuild() > 0 ? std::to_string(localBuild()) : std::string("?"));
+    m_audio.playSfx(Sfx::ModalShow);
+    m_userSelect->show(i18n.tr("cards.sysupd_title", "Prisma HOME update"), body,
+                       {{i18n.tr("cards.sysupd_now", "Update"), [this]() { startSystemUpdate(); }, true},
+                        {i18n.tr("cards.sysupd_later", "Later"), []() {}, false}},
+                       0, {});
+    focusManager().setFocus(m_userSelect.get());
+}
+
+void CardsHomeActivity::pollSystemUpdate() {
+    // Once per console start, a little after the HOME is up and online.
+    if (!m_sysUpdAutoDone && m_time > 20.f && m_core.config().cards.autoUpdateCheck && !m_launching) {
+        if (m_core.net().online()) {
+            m_sysUpdAutoDone = true;
+            checkSystemUpdate(false);
+        } else if (m_time > 120.f) {
+            m_sysUpdAutoDone = true; // offline this time
+        }
+    }
+    if (!m_sysUpd)
+        return;
+    const SysUpdateState st = sysUpdateState();
+    if (st == m_sysUpdSeen)
+        return;
+    // Wait for a calm moment to speak (not over a dialog or a sheet).
+    if (overlayActive() || m_launching || m_leaving)
+        return;
+    m_sysUpdSeen = st;
+    auto& i18n = nxui::I18n::instance();
+    if (st == SysUpdateState::Checked) {
+        const int latest = sysUpdateLatest();
+        if (latest > localBuild()) {
+            DebugLog::log("[sysupd] build %d available (running %d)", latest, localBuild());
+            if (m_sheet.isOpen())
+                showToast(i18n.tr("cards.sysupd_available", "A Prisma HOME update is available"), "arrows");
+            else
+                askSystemUpdate();
+        } else if (m_sysUpdManual) {
+            showToast(i18n.tr("cards.sysupd_none", "Prisma HOME is up to date"));
+        }
+    } else if (st == SysUpdateState::Failed) {
+        std::string err;
+        {
+            std::lock_guard<std::mutex> lock(m_sysUpd->mutex);
+            err = m_sysUpd->error;
+        }
+        DebugLog::log("[sysupd] failed: %s", err.c_str());
+        if (m_sysUpdManual || err != "check failed")
+            showToast(i18n.tr("cards.sysupd_failed", "The update could not be downloaded") +
+                      (err.empty() ? std::string() : " (" + err + ")"));
+    } else if (st == SysUpdateState::Ready) {
+        DebugLog::log("[sysupd] update downloaded; restarting to install");
+        m_audio.playSfx(Sfx::ConfirmPositive);
+#ifdef SWITCHU_MENU
+        const bool gameOpen = m_core.launcher().isAppRunning();
+#else
+        const bool gameOpen = false;
+#endif
+        if (gameOpen && m_userSelect) {
+            // A game is open: its progress would be lost. Ask.
+            m_userSelect->show(i18n.tr("cards.sysupd_ready_title", "Update ready"),
+                               i18n.tr("cards.sysupd_ready_game",
+                                       "Restart now to install it? The open game will close. Otherwise it installs "
+                                       "the next time the console restarts."),
+                               {{i18n.tr("cards.sysupd_restart", "Restart"), [this]() { m_core.launcher().reboot(); }, true},
+                                {i18n.tr("cards.sysupd_later", "Later"), []() {}, false}},
+                               0, {});
+            focusManager().setFocus(m_userSelect.get());
+        } else {
+            showToast(i18n.tr("cards.sysupd_restarting", "Update downloaded: restarting to install it"), "arrows");
+            m_sysUpdRebootAt = m_time + 3.f;
+        }
+    }
+}
+
+void CardsHomeActivity::tickSystemUpdateReboot() {
+    if (m_sysUpdRebootAt > 0.f && m_time >= m_sysUpdRebootAt) {
+        m_sysUpdRebootAt = -1.f;
+        saveConfigNow("before update restart");
+        m_core.launcher().reboot();
+    }
+}
+
+std::string CardsHomeActivity::sysUpdateStatusText() const {
+    auto& i18n = nxui::I18n::instance();
+    switch (sysUpdateState()) {
+    case SysUpdateState::Checking: return i18n.tr("cards.sysupd_checking", "Checking...");
+    case SysUpdateState::Downloading:
+        return i18n.tr("cards.sysupd_dl", "Downloading") + " " +
+               std::to_string(static_cast<int>(sysUpdateProgress() * 100.f)) + "%";
+    case SysUpdateState::Ready: return i18n.tr("cards.sysupd_ready", "Ready: restarting");
+    case SysUpdateState::Failed: return i18n.tr("cards.sysupd_try", "Could not check: A to try again");
+    case SysUpdateState::Checked: {
+        if (sysUpdateLatest() <= m_localBuild)
+            return i18n.tr("cards.sysupd_none", "Prisma HOME is up to date");
+        std::string t = i18n.tr("cards.sysupd_new", "Build {n} available: A to update");
+        const auto at = t.find("{n}");
+        if (at != std::string::npos) t.replace(at, 3, std::to_string(sysUpdateLatest()));
+        return t;
+    }
+    default: return i18n.tr("cards.sysupd_idle", "A to check for updates");
+    }
+}
+
+} // namespace cards

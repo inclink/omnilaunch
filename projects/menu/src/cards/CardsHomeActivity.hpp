@@ -168,6 +168,26 @@ private:
         std::string title;
     } m_cartInstall;
     void askCartInstall(std::uint64_t titleId, const std::string& title);
+    // Prisma HOME updates from the mod's GitHub releases (OmniLaunch-Mod,
+    // CardsSystemUpdate.cpp).
+    enum class SysUpdateState { Idle, Checking, Checked, Downloading, Ready, Failed };
+    struct SysUpdate;
+    std::shared_ptr<SysUpdate> m_sysUpd;
+    std::future<void> m_sysUpdJob;
+    SysUpdateState m_sysUpdSeen = SysUpdateState::Idle;
+    bool m_sysUpdManual = false, m_sysUpdAutoDone = false;
+    float m_sysUpdRebootAt = -1.f;
+    int m_localBuild = -1;
+    int localBuild();
+    SysUpdateState sysUpdateState() const;
+    int sysUpdateLatest() const;
+    float sysUpdateProgress() const;
+    std::string sysUpdateStatusText() const;
+    void checkSystemUpdate(bool manual);
+    void startSystemUpdate();
+    void askSystemUpdate();
+    void pollSystemUpdate();
+    void tickSystemUpdateReboot();
     std::string installStatusText() const; // "Installing 45%" / "Paused 45%"
     // The install window (OmniLaunch-Mod): the game's cover, one short line,
     // then where to put it (with the free space of each) or, with a default

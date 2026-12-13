@@ -126,6 +126,10 @@ jobs:
           cp -f "$loader" "$package_root/switch/OmniLaunch/bin/loader.nro"
           rm -rf "$package_root/switch/OmniLaunch-Loader"
 
+          # OmniLaunch-Mod: the build number this ZIP is; the menu compares
+          # it with the latest release to offer updates.
+          echo "${{ github.run_number }}" > "$package_root/switch/OmniLaunch/build.txt"
+
           mkdir -p "$repo_root/artifacts"
           cd "$package_root"
           zip -r "$archive_path" atmosphere switch
@@ -161,3 +165,34 @@ jobs:
           path: |
             build/cross/aarch64/${{ matrix.mode }}/SwitchU
             build/cross/aarch64/${{ matrix.mode }}/switchu-daemon
+
+  # OmniLaunch-Mod: every master build becomes a release the console updates
+  # from (Settings > Updates in Prisma HOME). The tag is b<run number>.
+  publish-release:
+    needs: build-switch
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the install ZIP
+        uses: actions/download-artifact@v5
+        with:
+          name: OmniLaunch-sysmodule-release
+          path: dl
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_number }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -e
+          mv dl/OmniLaunch-sysmodule-release.zip OmniLaunch.zip
+          msg="$(gh api "repos/$REPO/commits/$SHA" -q .commit.message | head -n 1)"
+          gh release create "b$RUN" OmniLaunch.zip --repo "$REPO" --target "$SHA" \
+            --title "Prisma HOME build $RUN" --notes "$msg" --latest
+          # Keep the last 5 builds.
+          gh release list --repo "$REPO" --limit 100 --json tagName -q '.[].tagName' \
+            | grep -E '^b[0-9]+$' | sort -t b -k2 -n -r | tail -n +6 \
+            | while read -r tag; do gh release delete "$tag" --repo "$REPO" --yes --cleanup-tag; done

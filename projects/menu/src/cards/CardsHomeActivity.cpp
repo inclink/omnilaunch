@@ -1408,6 +1408,8 @@ void CardsHomeActivity::onUpdate(float dt) {
     pollArtJobs();
     switchu::menu::frame_probe::mark("svc-artjobs");
     pollHomebrewUpdates();
+    pollSystemUpdate();
+    tickSystemUpdateReboot();
     switchu::menu::frame_probe::mark("svc-hbupdates");
     switchu::menu::frame_probe::mark("svc-selfupdate");
     pollBrowserDownload();

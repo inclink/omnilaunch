@@ -90,6 +90,7 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 | 46 | 1dd2920 | **Fondo por capas** (`drawHomeBackground`); arte ajustado al iniciar el juego; cascada de la biblioteca de vuelta; Recibir como interruptor; luz HOME en avisos; mini reproductor (Y = Música, se cierra solo) (build 51) |
 | 47 | aa3416b | **Enviar capturas por LocalSend** (`CardsShare.cpp`, `LocalSendSender.cpp`); pantalla de música solo con íconos de juegos (build 52) |
 | 48 | ced943c / 8411136 | Caché de compilación; pantalla de música con 18 juegos fijos y sin huecos; la isla no salta al enviar (builds 53–54) |
+| 49 | 7a94a4f | Galería: imágenes recibidas, agrupación por fecha, filtros, zoom, navegación, borrado y envío múltiple (build 69) |
 
 ## Pendientes (en orden)
 

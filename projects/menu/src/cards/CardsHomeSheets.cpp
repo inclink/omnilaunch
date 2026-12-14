@@ -443,6 +443,7 @@ void CardsHomeActivity::openMusicSheet() {
                 m_audio.play();
         }
     });
+    m_musicSheet.onShare([this](const std::vector<std::string>& paths) { openMusicShare(paths); });
     m_musicSheet.open(m_core.audioServices(), m_core.config(), &m_core.threadPool());
 }
 

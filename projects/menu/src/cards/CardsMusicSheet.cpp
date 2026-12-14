@@ -105,6 +105,10 @@ void CardsMusicSheet::open(home::HomeAudio& service, AppConfig& config, nxui::Th
     m_closing = false;
     m_listOpen = false;
     m_trackMenuOpen = false;
+    m_trackMenuK = 0.f;
+    m_multiShareOpen = false;
+    m_multiShareK = 0.f;
+    m_multiShareSelection.clear();
     m_listK = 0.f;
     m_scrollHeld = false;
     m_in = 0.f;
@@ -114,6 +118,9 @@ void CardsMusicSheet::open(home::HomeAudio& service, AppConfig& config, nxui::Th
     m_pool = pool;
     m_confirmDelete = false;
     m_trackMenuOpen = false;
+    m_trackMenuK = 0.f;
+    m_multiShareOpen = false;
+    m_multiShareK = 0.f;
     m_toast.clear();
     m_cfg = &config;
     m_dirty = false;
@@ -134,6 +141,8 @@ void CardsMusicSheet::close() {
     m_open = false;
     m_closing = false;
     m_confirmDelete = false;
+    m_trackMenuOpen = false;
+    m_multiShareOpen = false;
     if (m_dirty && m_onSave) {
         m_dirty = false;
         m_onSave();
@@ -459,7 +468,9 @@ bool CardsMusicSheet::handleInput(const nxui::Input& in, home::HomeAudio& servic
     using B = nxui::Button;
     if (!m_open || m_closing || m_in < 0.6f)
         return true;
-    if (m_trackMenuOpen) {
+    if (m_trackMenuOpen || m_trackMenuK > 0.02f) {
+        if (!m_trackMenuOpen)
+            return true;
         if (in.isDown(B::B)) {
             m_trackMenuOpen = false;
             sfx(Sfx::ModalHide);
@@ -467,7 +478,7 @@ bool CardsMusicSheet::handleInput(const nxui::Input& in, home::HomeAudio& servic
             m_trackAction = std::max(0, m_trackAction - 1);
             sfx(Sfx::Navigate);
         } else if (in.isDown(B::DDown) || in.isDown(B::LStickD)) {
-            m_trackAction = std::min(2, m_trackAction + 1);
+            m_trackAction = std::min(4, m_trackAction + 1);
             sfx(Sfx::Navigate);
         } else if (in.isDown(B::A)) {
             const auto& tracks = listTracks(service);
@@ -478,12 +489,70 @@ bool CardsMusicSheet::handleInput(const nxui::Input& in, home::HomeAudio& servic
                     toggleFavorite(m_row, service);
                 } else if (m_trackAction == 1) {
                     toggleMenuTrack(m_row, service);
+                } else if (m_trackAction == 2) {
+                    if (m_onShare)
+                        m_onShare({tracks[static_cast<std::size_t>(m_row)].path});
+                } else if (m_trackAction == 3) {
+                    m_multiShareSelection.clear();
+                    m_multiShareOpen = true;
+                    m_multiShareK = 0.f;
+                    sfx(Sfx::ModalShow);
                 } else {
                     deleteRow(m_row, service, config);
                 }
             }
             m_trackMenuOpen = false;
             return true;
+        }
+        return true;
+    }
+    if (m_multiShareOpen || m_multiShareK > 0.02f) {
+        if (!m_multiShareOpen)
+            return true;
+        const auto& tracks = listTracks(service);
+        const int songs = static_cast<int>(tracks.size());
+        const float x = in.touchX(), y = in.touchY();
+        if (in.isDown(B::B)) {
+            m_multiShareOpen = false;
+            sfx(Sfx::ModalHide);
+        } else if (in.isDown(B::DUp) || in.isDown(B::LStickU)) {
+            m_row = std::max(0, m_row - 1);
+            m_zone = 2;
+        } else if (in.isDown(B::DDown) || in.isDown(B::LStickD)) {
+            m_row = std::min(std::max(0, songs - 1), m_row + 1);
+            m_zone = 2;
+        } else if (in.isDown(B::A) && m_row >= 0 && m_row < songs &&
+                   !isAlbumRow(tracks[static_cast<std::size_t>(m_row)])) {
+            const auto& path = tracks[static_cast<std::size_t>(m_row)].path;
+            const auto selectedPath = std::find(m_multiShareSelection.begin(), m_multiShareSelection.end(), path);
+            const bool selected = selectedPath == m_multiShareSelection.end();
+            if (selected) {
+                m_multiShareSelection.push_back(path);
+            } else {
+                m_multiShareSelection.erase(selectedPath);
+            }
+            sfx(selected ? Sfx::ThemeToggle : Sfx::ToggleOff);
+        } else if (in.isDown(B::X)) {
+            const auto& paths = m_multiShareSelection;
+            if (!paths.empty() && m_onShare) {
+                m_onShare(paths);
+                m_multiShareOpen = false;
+            } else {
+                m_toast = nxui::I18n::instance().tr("cards.music_share_choose", "Select at least one song.");
+                m_toastTime = 1.8f;
+            }
+        } else if (in.touchUp() && x >= kListX && x <= kListX + kListW &&
+                   y >= kListTop && y <= kListBottom) {
+            const int row = static_cast<int>((y - kListTop + m_listScroll) / kRowH);
+            if (row >= 0 && row < songs && !isAlbumRow(tracks[static_cast<std::size_t>(row)])) {
+                m_row = row;
+                const auto& path = tracks[static_cast<std::size_t>(row)].path;
+                const auto selectedPath = std::find(m_multiShareSelection.begin(), m_multiShareSelection.end(), path);
+                if (selectedPath == m_multiShareSelection.end())
+                    m_multiShareSelection.push_back(path);
+                else
+                    m_multiShareSelection.erase(selectedPath);
+            }
         }
         return true;
     }
@@ -768,6 +837,12 @@ void CardsMusicSheet::update(float dt, home::HomeAudio& service) {
     }
     m_listK += ((m_listOpen ? 1.f : 0.f) - m_listK) * std::min(1.f, dt * 12.f);
     if (std::abs(m_listK - (m_listOpen ? 1.f : 0.f)) < 0.002f) m_listK = m_listOpen ? 1.f : 0.f;
+    m_trackMenuK += ((m_trackMenuOpen ? 1.f : 0.f) - m_trackMenuK) * std::min(1.f, dt * 14.f);
+    if (std::abs(m_trackMenuK - (m_trackMenuOpen ? 1.f : 0.f)) < 0.002f)
+        m_trackMenuK = m_trackMenuOpen ? 1.f : 0.f;
+    m_multiShareK += ((m_multiShareOpen ? 1.f : 0.f) - m_multiShareK) * std::min(1.f, dt * 12.f);
+    if (std::abs(m_multiShareK - (m_multiShareOpen ? 1.f : 0.f)) < 0.002f)
+        m_multiShareK = m_multiShareOpen ? 1.f : 0.f;
     if (m_toastTime > 0.f) {
         m_toastTime -= dt;
         if (m_toastTime <= 0.f) {
@@ -1022,8 +1097,15 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
         const float slide = 60.f * (1.f - k);
         ren.drawRect({kPanel.x - 2.f + slide, 0.f, 1.f, 720.f}, {1.f, 1.f, 1.f, 0.08f * al});
         segmented(true, al);
-        chrome.textMid(ren, sf, i18n.tr("cards.music_list_hint", "Y: options  ·  X: favourite"),
-                       kListX + kListW - 8.f + slide, 112.f, muted.withAlpha(al));
+        if (m_multiShareK > 0.02f) {
+            const std::string title = i18n.tr("cards.music_share_many", "Select songs to share") +
+                                      "  ·  " + std::to_string(m_multiShareSelection.size()) + "  ·  " +
+                                      i18n.tr("cards.music_share_many_hint", "A: mark · X: send · B: back");
+            chrome.textMarquee(ren, sf, title, kListX + slide, 112.f, kListW - 20.f, white.withAlpha(m_multiShareK));
+        } else if (m_trackMenuK <= 0.02f) {
+            chrome.textMid(ren, sf, i18n.tr("cards.music_list_hint", "Y: options  ·  X: favourite"),
+                           kListX + kListW - 8.f + slide, 112.f, muted.withAlpha(al));
+        }
         const auto& tracks = listTracks(service);
         const int songs = static_cast<int>(tracks.size());
         const int current = playingRow(service);
@@ -1052,6 +1134,11 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
             if (row.y + row.height < top || row.y > kListBottom) continue;
             const auto& t = tracks[static_cast<std::size_t>(i)];
             const bool isCurrent = i == current, chosen = m_zone == 2 && m_row == i;
+            const bool shareSelected = m_multiShareK > 0.02f &&
+                                       std::find(m_multiShareSelection.begin(), m_multiShareSelection.end(), t.path) !=
+                                           m_multiShareSelection.end();
+            if (shareSelected)
+                ren.drawRoundedRect(row, {0.24f, 0.58f, 0.92f, 0.16f * m_multiShareK}, 12.f);
             if (chosen)
                 ren.drawRoundedRect(row, {1.f, 1.f, 1.f, 0.12f * al}, 12.f);
             if (chosen)
@@ -1091,6 +1178,12 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
                 ren.drawCircle({hx + 11.5f, cy - 2.f}, 4.5f, hc, 16);
                 ren.drawTriangle({hx, cy}, {hx + 16.f, cy}, {hx + 8.f, cy + 8.f}, hc);
             }
+            if (shareSelected) {
+                const nxui::Vec2 c{row.right() - 16.f, cy};
+                ren.drawCircle(c, 9.f, CardsChrome::accent(al * m_multiShareK), 24);
+                ren.drawTriangle({c.x - 5.f, c.y}, {c.x - 1.f, c.y + 4.f}, {c.x + 6.f, c.y - 5.f},
+                                 CardsChrome::kWhite.withAlpha(al * m_multiShareK));
+            }
             if (m_list == List::Top) {
                 const std::string n = std::to_string(playsOf(t.path)) + "x";
                 chrome.textMid(ren, sf, n, row.right() - 14.f - sf.measure(n).x, cy, muted.withAlpha(al));
@@ -1098,9 +1191,10 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
         }
         ren.popClipRect();
 
-        if (m_trackMenuOpen && m_row >= 0 && m_row < songs &&
+        if (m_trackMenuK > 0.02f && m_row >= 0 && m_row < songs &&
             !isAlbumRow(tracks[static_cast<std::size_t>(m_row)])) {
-            const nxui::Rect menu{820.f, 182.f, 360.f, 198.f};
+            const float menuK = easeOut(m_trackMenuK);
+            const nxui::Rect menu{820.f, 168.f + 16.f * (1.f - menuK), 360.f, 292.f};
             const std::string actions[] = {
                 i18n.tr(isFavorite(tracks[static_cast<std::size_t>(m_row)].path)
                             ? "cards.music_action_unfavorite" : "cards.music_action_favorite",
@@ -1110,22 +1204,22 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
                             ? "cards.music_action_menu_off" : "cards.music_action_menu_on",
                         isMenuTrack(tracks[static_cast<std::size_t>(m_row)].path)
                             ? "Stop using as menu music" : "Use as menu music"),
+                i18n.tr("cards.music_action_share", "Share this song"),
+                i18n.tr("cards.music_action_share_many", "Choose multiple songs"),
                 i18n.tr("cards.music_action_delete", "Delete song"),
             };
-            ren.drawRoundedRect(menu, {0.06f, 0.07f, 0.10f, 0.98f * al}, 20.f);
-            ren.drawRoundedRectOutline(menu, {1.f, 1.f, 1.f, 0.14f * al}, 20.f, 1.f);
-            for (int i = 0; i < 3; ++i) {
-                const nxui::Rect item{menu.x + 10.f, menu.y + 10.f + 58.f * i, menu.width - 20.f, 52.f};
+            ren.drawRoundedRect(menu, {0.06f, 0.07f, 0.10f, 0.98f * al * menuK}, 20.f);
+            ren.drawRoundedRectOutline(menu, {1.f, 1.f, 1.f, 0.14f * al * menuK}, 20.f, 1.f);
+            for (int i = 0; i < 5; ++i) {
+                const nxui::Rect item{menu.x + 10.f, menu.y + 8.f + 55.f * i, menu.width - 20.f, 50.f};
                 if (i == m_trackAction)
-                    ren.drawRoundedRect(item, {1.f, 1.f, 1.f, 0.13f * al}, 12.f);
+                    ren.drawRoundedRect(item, CardsChrome::accent(0.23f * al * menuK), 12.f);
                 const auto& songPath = tracks[static_cast<std::size_t>(m_row)].path;
-                const bool disabled = i == 2 && !home::HomeAudio::isCustomTrack(songPath);
+                const bool disabled = i == 4 && !home::HomeAudio::isCustomTrack(songPath);
                 chrome.textMarquee(ren, sf, actions[i], item.x + 16.f, item.y + item.height * 0.5f,
                                    item.width - 32.f,
-                                   disabled ? muted.withAlpha(0.45f * al) : white.withAlpha(al));
+                                   disabled ? muted.withAlpha(0.45f * al * menuK) : white.withAlpha(al * menuK));
             }
-            chrome.textMid(ren, sf, i18n.tr("cards.music_action_hint", "A: choose  ·  B: back"),
-                           menu.x + menu.width * 0.5f, menu.bottom() - 8.f, muted.withAlpha(al));
         }
     }
 

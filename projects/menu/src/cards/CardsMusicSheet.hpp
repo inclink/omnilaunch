@@ -55,6 +55,7 @@ public:
     void onSave(std::function<void()> cb) { m_onSave = std::move(cb); }
     // The menu's background songs changed: the owner rebuilds that queue.
     void onMenuTracks(std::function<void()> cb) { m_onMenuTracks = std::move(cb); }
+    void onShare(std::function<void(const std::vector<std::string>&)> cb) { m_onShare = std::move(cb); }
     // Classic draws the card as its own clear glass panels (theme panel tint,
     // settings glass tuning) instead of the darker Cards sheet. Null = Cards.
     void setClassicTheme(const nxui::Theme* theme) { m_classicTheme = theme; }
@@ -98,7 +99,11 @@ private:
     int m_zone = 0;   // 0 controls, 1 volume, 2 list (panel open), 3 list buttons
     bool m_listOpen = false; // the songs panel over the player
     bool m_trackMenuOpen = false;
+    float m_trackMenuK = 0.f;
     int m_trackAction = 0;
+    bool m_multiShareOpen = false;
+    float m_multiShareK = 0.f;
+    std::vector<std::string> m_multiShareSelection;
     float m_listK = 0.f;     // its rise, 0..1
     bool m_closing = false;
     mutable nxui::Color m_bgTarget{0.16f, 0.18f, 0.24f, 1.f};
@@ -149,6 +154,7 @@ private:
     std::function<void()> m_onClosed;
     std::function<void()> m_onDeleted;
     std::function<void(Sfx)> m_onSfx;
+    std::function<void(const std::vector<std::string>&)> m_onShare;
 };
 
 } // namespace cards

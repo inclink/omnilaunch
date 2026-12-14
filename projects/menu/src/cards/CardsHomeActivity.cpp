@@ -1625,12 +1625,12 @@ void CardsHomeActivity::onUpdate(float dt) {
                     reopenCardOptions();
                 else if (!m_sheet.isOpen() && !(m_picker && m_picker->isActive()))
                     m_cardOptReturn.valid = false; // left for good (not to a picker)
+            } else if (m_shareOpen) {
+                handleShareInput();
             } else if (m_musicSheet.isOpen()) {
                 m_musicSheet.handleInput(app().input(), m_core.audioServices(), m_core.config());
             } else if (m_newsSheet.isOpen()) {
                 m_newsSheet.handleInput(app().input(), dt, m_chrome, m_audio);
-            } else if (m_shareOpen) {
-                handleShareInput();
             } else if (m_receiveOpen) {
                 handleReceiveInput();
             } else if (m_moving) {
@@ -4456,7 +4456,6 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
         drawPanel(ren);
     }
     drawReceive(ren);
-    drawShare(ren);
     drawLaunch(ren);
 
     drawMoveHint(ren);
@@ -4466,6 +4465,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     drawInstallDialog(ren);
     m_sheet.render(ren, m_chrome);
     m_musicSheet.render(ren, m_chrome, m_core.audioServices());
+    drawShare(ren);
     m_newsSheet.render(ren, m_chrome, m_time);
     if (m_quick && m_quick->isActive())
         m_quick->render(ren);

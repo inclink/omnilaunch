@@ -260,7 +260,7 @@ private:
     void showToast(const std::string& text, const char* icon = nullptr);
     void toggleReceive();
     // Album gallery and capture sharing (OmniLaunch-Mod, CardsShare.cpp).
-    struct ShareShot { std::string path, name; bool video = false; std::uint64_t size = 0; };
+    struct ShareShot { std::string path, name; bool video = false, audio = false; std::uint64_t size = 0; };
     struct ShareThumb {
         std::unique_ptr<nxui::Texture> tex;
         std::shared_ptr<nxui::DecodedImage> img;
@@ -270,6 +270,7 @@ private:
     };
     bool m_shareOpen = false;
     bool m_shareAlbumMode = false;
+    bool m_shareMusicMode = false;
     float m_shareK = 0.f;
     int m_shareStage = 0; // 0 choose captures, 1 choose device, 2 sending
     int m_shareFocus = 0, m_sharePeerFocus = 0;
@@ -291,6 +292,7 @@ private:
     std::future<void> m_sendFuture;
     std::string m_sendPeer;
     void openShare(bool albumMode = false);
+    void openMusicShare(const std::vector<std::string>& paths);
     void startShareDiscovery();
     void openSharePreview(int index);
     void closeShare();

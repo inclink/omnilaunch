@@ -20,6 +20,7 @@
 #include <nxui/core/Input.hpp>
 #include <nxui/core/ThreadPool.hpp>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <exception>
 #include <filesystem>
@@ -42,6 +43,18 @@ nxui::Rect tileRect(int i, float scroll) {
     return {kGridX + static_cast<float>(col) * (kTileW + kGap),
             kGridTop + static_cast<float>(row) * (kTileH + kGap) - scroll, kTileW, kTileH};
 }
+
+std::string audioMime(const std::string& path) {
+    std::string ext = std::filesystem::path(path).extension().string();
+    for (auto& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (ext == ".mp3") return "audio/mpeg";
+    if (ext == ".m4a") return "audio/mp4";
+    if (ext == ".aac") return "audio/aac";
+    if (ext == ".ogg" || ext == ".oga") return "audio/ogg";
+    if (ext == ".flac") return "audio/flac";
+    if (ext == ".wav") return "audio/wav";
+    return "application/octet-stream";
+}
 } // namespace
 
 
@@ -50,6 +63,7 @@ void CardsHomeActivity::openShare(bool albumMode) {
         return;
     m_shareOpen = true;
     m_shareAlbumMode = albumMode;
+    m_shareMusicMode = false;
     m_shareStage = 0;
     m_shareFocus = 0;
     m_sharePreview = -1;
@@ -102,6 +116,60 @@ void CardsHomeActivity::openShare(bool albumMode) {
     m_waitRelease = true;
 }
 
+void CardsHomeActivity::openMusicShare(const std::vector<std::string>& paths) {
+    if (m_shareOpen)
+        return;
+    std::vector<ShareShot> songs;
+    songs.reserve(paths.size());
+    for (const auto& path : paths) {
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(path, ec) || ec) {
+            DebugLog::log("[share] music file unavailable: %s", path.c_str());
+            continue;
+        }
+        const auto size = std::filesystem::file_size(path, ec);
+        if (ec) {
+            DebugLog::log("[share] couldn't read music file size: %s", path.c_str());
+            continue;
+        }
+        ShareShot shot;
+        shot.path = path;
+        shot.name = std::filesystem::path(path).filename().string();
+        shot.audio = true;
+        shot.size = static_cast<std::uint64_t>(size);
+        songs.push_back(std::move(shot));
+    }
+    if (songs.empty()) {
+        showToast(nxui::I18n::instance().tr("cards.music_share_unavailable",
+                                             "The selected song files are unavailable."));
+        return;
+    }
+    m_shareOpen = true;
+    m_shareAlbumMode = false;
+    m_shareMusicMode = true;
+    m_shareStage = 1;
+    m_shareFocus = 0;
+    m_sharePreview = -1;
+    m_sharePreviewDrawIndex = -1;
+    m_sharePreviewJobIndex = -1;
+    m_shareScroll = 0.f;
+    m_sharePreviewK = 0.f;
+    m_shareTouching = false;
+    m_shareSel.assign(songs.size(), 1);
+    m_shots = std::move(songs);
+    m_shareThumbs.clear();
+    m_sharePreviewImg.reset();
+    m_sharePreviewTex.reset();
+    m_sharePreviewFailed = false;
+    m_sharePeerFocus = 0;
+    m_shareStartedServer = false;
+    m_topZone = false;
+    m_panelZone = false;
+    startShareDiscovery();
+    m_audio.playSfx(Sfx::ModalShow);
+    m_waitRelease = true;
+}
+
 void CardsHomeActivity::startShareDiscovery() {
     if (!m_receiver)
         m_receiver = std::make_unique<localsend::Server>();
@@ -149,6 +217,8 @@ void CardsHomeActivity::closeShare() {
     if (m_shareStartedServer && m_receiver && !m_core.config().receiveInBackground)
         m_receiver->stop();
     m_shareStartedServer = false;
+    m_shareMusicMode = false;
+    m_shareAlbumMode = false;
     m_audio.playSfx(Sfx::ModalHide);
     m_waitRelease = true;
 }
@@ -163,7 +233,7 @@ void CardsHomeActivity::startShareSend(int peerIndex) {
     for (std::size_t i = 0; i < m_shots.size(); ++i) {
         if (i >= m_shareSel.size() || !m_shareSel[i]) continue;
         const auto& s = m_shots[i];
-        files.push_back({s.path, s.name, s.video ? "video/mp4" : "image/jpeg", s.size});
+        files.push_back({s.path, s.name, s.audio ? audioMime(s.path) : s.video ? "video/mp4" : "image/jpeg", s.size});
     }
     if (files.empty())
         return;
@@ -196,10 +266,13 @@ int CardsHomeActivity::shareSelectedCount() const {
 void CardsHomeActivity::pollShare() {
     if (m_shotList.valid() && m_shotList.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         try { m_shotList.get(); } catch (...) {}
-        m_shots = m_shotsFound ? std::move(*m_shotsFound) : std::vector<ShareShot>{};
+        if (m_shareOpen && !m_shareMusicMode)
+            m_shots = m_shotsFound ? std::move(*m_shotsFound) : std::vector<ShareShot>{};
         m_shotsFound.reset();
-        m_shareSel.assign(m_shots.size(), 0);
-        DebugLog::log("[share] %zu captures", m_shots.size());
+        if (m_shareOpen && !m_shareMusicMode) {
+            m_shareSel.assign(m_shots.size(), 0);
+            DebugLog::log("[share] %zu captures", m_shots.size());
+        }
     }
     // The transfer, also after the page closed: a notice when it ends.
     if (m_sendJob && m_sendJob->finished.load()) {
@@ -228,8 +301,12 @@ void CardsHomeActivity::pollShare() {
         m_status.receiveProgress = -1.f;
         if (m_shareOpen && m_shareStage == 2) {
             if (st == S::Done) {
-                m_shareSel.assign(m_shots.size(), 0);
-                m_shareStage = 0;
+                if (m_shareMusicMode) {
+                    closeShare();
+                } else {
+                    m_shareSel.assign(m_shots.size(), 0);
+                    m_shareStage = 0;
+                }
             } else {
                 m_shareStage = 1;
             }
@@ -297,7 +374,8 @@ void CardsHomeActivity::pollShare() {
         m_sharePreviewImg.reset();
     }
     for (int i = first; i <= last && running < 3; ++i) {
-        if (m_shots[static_cast<std::size_t>(i)].video || m_shareThumbs.count(i)) continue;
+        if (m_shots[static_cast<std::size_t>(i)].video || m_shots[static_cast<std::size_t>(i)].audio ||
+            m_shareThumbs.count(i)) continue;
         auto& th = m_shareThumbs[i];
         th.img = std::make_shared<nxui::DecodedImage>();
         auto img = th.img;
@@ -424,7 +502,7 @@ void CardsHomeActivity::handleShareInput() {
         m_shareSel[static_cast<std::size_t>(m_shareFocus)] ^= 1;
         m_audio.playSfx(m_shareSel[static_cast<std::size_t>(m_shareFocus)] ? Sfx::ThemeToggle : Sfx::ToggleOff);
     }
-    if (in.isDown(B::Y))
+    if (in.isDown(B::Y) && !m_shots[static_cast<std::size_t>(m_shareFocus)].audio)
         openSharePreview(m_shareFocus);
     if (in.isDown(B::X) || in.isDown(B::Plus)) {
         if (shareSelectedCount() == 0) m_shareSel[static_cast<std::size_t>(m_shareFocus)] = 1; // the focused one
@@ -460,11 +538,12 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
     // Header: title, how many, and the Send button.
     const int n = static_cast<int>(m_shots.size());
     const int sel = shareSelectedCount();
-    const std::string title = m_shareAlbumMode ? t.tr("cards.tile_album", "Album")
-                                                : t.tr("cards.share_title", "Send captures");
+    const std::string title = m_shareMusicMode ? t.tr("cards.music_share_title", "Share songs")
+                            : m_shareAlbumMode ? t.tr("cards.tile_album", "Album")
+                                               : t.tr("cards.share_title", "Send captures");
     m_chrome.textMid(ren, tf, title, 60.f, 64.f, white);
     {
-        std::string sub = m_shotList.valid() ? t.tr("cards.share_loading", "Looking in the Album...")
+        std::string sub = !m_shareMusicMode && m_shotList.valid() ? t.tr("cards.share_loading", "Looking in the Album...")
                         : n == 0 ? t.tr("cards.share_empty", "No captures in the Album yet")
                         : sel > 0 ? std::to_string(sel) + " " + t.tr("cards.share_chosen", "chosen")
                                   : t.tr("cards.share_pick", "A: choose  ·  Y: view  ·  X: send");
@@ -503,7 +582,12 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
         const auto& s = m_shots[static_cast<std::size_t>(i)];
         ren.drawRoundedRect(r, {0.14f, 0.16f, 0.21f, a}, 12.f);
         auto it = m_shareThumbs.find(i);
-        if (it != m_shareThumbs.end() && it->second.tex) {
+        if (s.audio) {
+            m_chrome.icon(ren, "music", r.x + r.width * 0.5f, r.y + r.height * 0.42f, 38.f,
+                          CardsChrome::kWhite.withAlpha(a * 0.9f));
+            const std::string name = m_chrome.fit(sf, s.name, r.width - 24.f);
+            m_chrome.textMid(ren, sf, name, r.x + r.width * 0.5f, r.bottom() - 20.f, white);
+        } else if (it != m_shareThumbs.end() && it->second.tex) {
             const float in = std::clamp((m_time - it->second.at) / 0.2f, 0.f, 1.f);
             CardsChrome::drawCover(ren, it->second.tex.get(), r, 12.f, CardsChrome::kWhite.withAlpha(a * in));
         } else if (!s.video) {

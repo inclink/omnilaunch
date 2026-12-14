@@ -93,19 +93,12 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 
 ## Pendientes (en orden)
 
-1. **Galería propia** (aprobada). Reemplaza la carta/acceso del Álbum del sistema, que hoy «brinca» al sistema.
-   - Capturas, videos e **imágenes recibidas por LocalSend**, agrupadas por fecha.
-   - Filtros: Todo / por juego / Recibidas / Videos.
-   - Vista completa: navegar con el control o deslizando, zoom con el stick o con dos dedos.
-   - Borrar y enviar por LocalSend, una o varias.
-   - Videos: solo miniatura y datos en el primer paso; reproducción después.
-   - Partir de `CardsShare.cpp`, que ya lista `sdmc:/Nintendo/Album`, hace miniaturas y envía.
-   - Las imágenes recibidas se guardan según `localsend::Server::destinationFor`.
-2. **Pantalla de música a 30 cuadros por segundo** para ahorrar batería. Aprobado junto con la galería.
-3. **Revisar qué opciones de Ajustes todavía abren la configuración del sistema** y hacerlas propias. Explicarle antes de hacerlo.
-4. **Un solo reinicio al actualizar.** Hoy son dos. Hay que planearlo y explicárselo antes.
-5. **Documentos de la PC**: las rondas 40–48, cuando la PC esté prendida.
-6. **Ideas para después** (no aprobadas aún):
+1. **Galería propia** (base completada en la build 69): capturas, videos e imágenes recibidas por LocalSend, agrupadas por fecha; filtros Todo / Capturas / Recibidas / Videos; vista completa con navegación y zoom; borrar y compartir una o varias.
+   - Queda pendiente explorar un filtro por juego: el escaneo actual encuentra fechas y archivos, pero no tiene una relación fiable entre cada captura y el nombre del juego.
+2. **Revisar qué opciones de Ajustes todavía abren la configuración del sistema** y hacerlas propias. Explicarle antes de hacerlo.
+3. **Un solo reinicio al actualizar.** Hoy son dos. Hay que planearlo y explicárselo antes.
+4. **Documentos de la PC**: las rondas 40–49, cuando la PC esté prendida.
+5. **Ideas para después** (no aprobadas aún):
    - Rehacer «¿Quién va a jugar?».
    - Pantallas de error propias.
    - El applet de overlay: mantener HOME, volumen, batería baja.

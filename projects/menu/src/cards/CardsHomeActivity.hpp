@@ -261,7 +261,13 @@ private:
     void showToast(const std::string& text, const char* icon = nullptr);
     void toggleReceive();
     // Album gallery and capture sharing (OmniLaunch-Mod, CardsShare.cpp).
-    struct ShareShot { std::string path, name; bool video = false, audio = false; std::uint64_t size = 0; };
+    struct ShareShot {
+        std::string path, name, date;
+        bool video = false, audio = false, received = false;
+        std::uint64_t size = 0;
+    };
+    struct GalleryDateHeader { std::string date; float y = 0.f; };
+    struct GalleryDeleteResult { std::vector<std::string> deleted; std::size_t failed = 0; };
     struct ShareThumb {
         std::unique_ptr<nxui::Texture> tex;
         std::shared_ptr<nxui::DecodedImage> img;
@@ -269,7 +275,7 @@ private:
         float at = 0.f;
         bool failed = false;
     };
-    enum class AlbumFilter { All, Photos, Videos };
+    enum class AlbumFilter { All, Captures, Received, Videos };
     bool m_shareOpen = false;
     bool m_shareAlbumMode = false;
     bool m_shareMusicMode = false;
@@ -278,16 +284,25 @@ private:
     int m_shareFocus = 0, m_sharePeerFocus = 0;
     int m_sharePreview = -1, m_sharePreviewDrawIndex = -1, m_sharePreviewJobIndex = -1;
     float m_shareScroll = 0.f, m_shareAnnounceAt = 0.f, m_sharePreviewK = 0.f;
+    float m_shareZoom = 1.f, m_sharePanX = 0.f, m_sharePanY = 0.f;
     float m_shareTouchStartX = 0.f, m_shareTouchStartY = 0.f;
     bool m_shareTouching = false;
     bool m_shareStartedServer = false;
     bool m_sharePreviewFailed = false;
+    bool m_galleryDeleteConfirm = false;
+    bool m_galleryDeleting = false;
     AlbumFilter m_albumFilter = AlbumFilter::All;
     std::vector<ShareShot> m_shots;
     std::vector<ShareShot> m_albumShots;
+    std::vector<float> m_albumTileY;
+    std::vector<int> m_albumTileColumn;
+    std::vector<GalleryDateHeader> m_albumDateHeaders;
+    std::vector<std::string> m_galleryDeletePaths;
     std::vector<char> m_shareSel;
     std::future<void> m_shotList;
     std::future<void> m_sharePreviewJob;
+    std::future<void> m_galleryDeleteJob;
+    std::shared_ptr<GalleryDeleteResult> m_galleryDeleteResult;
     std::shared_ptr<std::vector<ShareShot>> m_shotsFound;
     std::shared_ptr<nxui::DecodedImage> m_sharePreviewImg;
     std::unique_ptr<nxui::Texture> m_sharePreviewTex;
@@ -300,6 +315,9 @@ private:
     void openMusicShare(const std::vector<std::string>& paths);
     void startShareDiscovery();
     void openSharePreview(int index);
+    nxui::Rect shareTileRect(int index, float scroll) const;
+    void requestGalleryDelete();
+    void startGalleryDelete();
     void stopGalleryVideo();
     void applyAlbumFilter();
     void closeShare();

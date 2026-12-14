@@ -479,6 +479,7 @@ void CardsHomeActivity::samplePerfFrame() {
 
 bool CardsHomeActivity::onCreate() {
     DebugLog::log("[cards] activity create");
+    app().setPresent30Fps(false);
     loadReturnState();
     // The card a launch started from is looked for in every update of the
     // page until it shows up (the Homebrew page fills in batches), whichever
@@ -864,6 +865,7 @@ bool CardsHomeActivity::onCreate() {
 
 void CardsHomeActivity::onDestroy() {
     DebugLog::log("[cards] activity destroy");
+    app().setPresent30Fps(false);
     m_leaveCapturePending = false;
     m_leaveCaptureAfter = {};
     m_leavePreviewSuspendedTitleId = 0;
@@ -1803,6 +1805,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     }
     ensureVisibleIcons();
     switchu::menu::frame_probe::mark("cards-images");
+    app().setPresent30Fps(m_musicIdle && m_core.config().cards.musicScreen30Fps);
 }
 
 void CardsHomeActivity::requestPageSnapshot(int page) {

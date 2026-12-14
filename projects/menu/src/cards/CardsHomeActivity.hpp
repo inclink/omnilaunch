@@ -52,6 +52,7 @@ class OverlayDialog;
 class ProgressDialog;
 
 namespace localsend { class Server; struct SendJob; }
+namespace switchu::video { class VideoPlayer; }
 
 namespace cards {
 
@@ -268,6 +269,7 @@ private:
         float at = 0.f;
         bool failed = false;
     };
+    enum class AlbumFilter { All, Photos, Videos };
     bool m_shareOpen = false;
     bool m_shareAlbumMode = false;
     bool m_shareMusicMode = false;
@@ -276,17 +278,20 @@ private:
     int m_shareFocus = 0, m_sharePeerFocus = 0;
     int m_sharePreview = -1, m_sharePreviewDrawIndex = -1, m_sharePreviewJobIndex = -1;
     float m_shareScroll = 0.f, m_shareAnnounceAt = 0.f, m_sharePreviewK = 0.f;
-    float m_shareTouchStartX = 0.f;
+    float m_shareTouchStartX = 0.f, m_shareTouchStartY = 0.f;
     bool m_shareTouching = false;
     bool m_shareStartedServer = false;
     bool m_sharePreviewFailed = false;
+    AlbumFilter m_albumFilter = AlbumFilter::All;
     std::vector<ShareShot> m_shots;
+    std::vector<ShareShot> m_albumShots;
     std::vector<char> m_shareSel;
     std::future<void> m_shotList;
     std::future<void> m_sharePreviewJob;
     std::shared_ptr<std::vector<ShareShot>> m_shotsFound;
     std::shared_ptr<nxui::DecodedImage> m_sharePreviewImg;
     std::unique_ptr<nxui::Texture> m_sharePreviewTex;
+    std::shared_ptr<switchu::video::VideoPlayer> m_galleryVideoPlayer;
     std::map<int, ShareThumb> m_shareThumbs;
     std::shared_ptr<localsend::SendJob> m_sendJob;
     std::future<void> m_sendFuture;
@@ -295,6 +300,8 @@ private:
     void openMusicShare(const std::vector<std::string>& paths);
     void startShareDiscovery();
     void openSharePreview(int index);
+    void stopGalleryVideo();
+    void applyAlbumFilter();
     void closeShare();
     void startShareSend(int peerIndex);
     int shareSelectedCount() const;

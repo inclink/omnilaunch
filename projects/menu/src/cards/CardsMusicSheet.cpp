@@ -1194,7 +1194,10 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
         if (m_trackMenuK > 0.02f && m_row >= 0 && m_row < songs &&
             !isAlbumRow(tracks[static_cast<std::size_t>(m_row)])) {
             const float menuK = easeOut(m_trackMenuK);
-            const nxui::Rect menu{820.f, 168.f + 16.f * (1.f - menuK), 360.f, 292.f};
+            const float scale = 0.94f + 0.06f * menuK;
+            const float menuW = 360.f * scale, menuH = 292.f * scale;
+            const nxui::Rect menu{1000.f - menuW * 0.5f,
+                                  314.f - menuH * 0.5f + 20.f * (1.f - menuK), menuW, menuH};
             const std::string actions[] = {
                 i18n.tr(isFavorite(tracks[static_cast<std::size_t>(m_row)].path)
                             ? "cards.music_action_unfavorite" : "cards.music_action_favorite",
@@ -1211,7 +1214,8 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
             ren.drawRoundedRect(menu, {0.06f, 0.07f, 0.10f, 0.98f * al * menuK}, 20.f);
             ren.drawRoundedRectOutline(menu, {1.f, 1.f, 1.f, 0.14f * al * menuK}, 20.f, 1.f);
             for (int i = 0; i < 5; ++i) {
-                const nxui::Rect item{menu.x + 10.f, menu.y + 8.f + 55.f * i, menu.width - 20.f, 50.f};
+                const nxui::Rect item{menu.x + 10.f * scale, menu.y + 8.f * scale + 55.f * scale * i,
+                                      menu.width - 20.f * scale, 50.f * scale};
                 if (i == m_trackAction)
                     ren.drawRoundedRect(item, CardsChrome::accent(0.23f * al * menuK), 12.f);
                 const auto& songPath = tracks[static_cast<std::size_t>(m_row)].path;

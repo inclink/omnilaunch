@@ -15,6 +15,7 @@
 #include "home/HomeCore.hpp"
 #include "localsend/LocalSendSender.hpp"
 #include "localsend/LocalSendServer.hpp"
+#include "video/VideoPlayer.hpp"
 #include <nxui/Application.hpp>
 #include <nxui/core/I18n.hpp>
 #include <nxui/core/Input.hpp>
@@ -22,6 +23,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <exception>
 #include <filesystem>
 
@@ -32,7 +34,7 @@ constexpr const char* kAlbum = "sdmc:/Nintendo/Album";
 constexpr int kCols = 4;
 constexpr float kTileW = 270.f, kTileH = 152.f, kGap = 18.f;
 constexpr float kGridX = (1280.f - (kTileW * kCols + kGap * (kCols - 1))) * 0.5f;
-constexpr float kGridTop = 128.f, kGridBottom = 700.f;
+constexpr float kGridTop = 144.f, kGridBottom = 700.f;
 constexpr int kMaxThumbs = 40;
 const nxui::Rect kSendButton{1280.f - 60.f - 220.f, 40.f, 220.f, 48.f};
 const nxui::Rect kAlbumSendButton{1280.f - 46.f - 142.f, 42.f, 142.f, 38.f};
@@ -42,6 +44,28 @@ nxui::Rect tileRect(int i, float scroll) {
     const int row = i / kCols, col = i % kCols;
     return {kGridX + static_cast<float>(col) * (kTileW + kGap),
             kGridTop + static_cast<float>(row) * (kTileH + kGap) - scroll, kTileW, kTileH};
+}
+
+nxui::Rect albumFilterRect(int i) {
+    return {48.f + 132.f * static_cast<float>(i), 96.f, 120.f, 34.f};
+}
+
+std::string fileSizeLabel(std::uint64_t size) {
+    char text[32];
+    if (size >= (1ULL << 30))
+        std::snprintf(text, sizeof(text), "%.1f GB", static_cast<double>(size) / (1ULL << 30));
+    else if (size >= (1ULL << 20))
+        std::snprintf(text, sizeof(text), "%.1f MB", static_cast<double>(size) / (1ULL << 20));
+    else
+        std::snprintf(text, sizeof(text), "%.0f KB", static_cast<double>(size) / 1024.0);
+    return text;
+}
+
+std::string timeLabel(double seconds) {
+    const int total = std::max(0, static_cast<int>(seconds));
+    char text[24];
+    std::snprintf(text, sizeof(text), "%d:%02d", total / 60, total % 60);
+    return text;
 }
 
 std::string audioMime(const std::string& path) {
@@ -74,9 +98,12 @@ void CardsHomeActivity::openShare(bool albumMode) {
     m_shareScroll = 0.f;
     m_shareSel.clear();
     m_shots.clear();
+    m_albumShots.clear();
+    m_albumFilter = AlbumFilter::All;
     m_shareThumbs.clear();
     m_sharePreviewImg.reset();
     m_sharePreviewTex.reset();
+    stopGalleryVideo();
     m_sharePreviewFailed = false;
     m_sharePeerFocus = 0;
     m_shareStartedServer = false;
@@ -99,7 +126,10 @@ void CardsHomeActivity::openShare(bool albumMode) {
                 s.path = it->path().string();
                 s.name = it->path().filename().string();
                 s.video = ext == ".mp4";
-                s.size = static_cast<std::uint64_t>(it->file_size(ec));
+                const auto size = it->file_size(ec);
+                if (ec)
+                    continue;
+                s.size = static_cast<std::uint64_t>(size);
                 out.push_back(std::move(s));
             }
             // Album names start with the date and time: newest first.
@@ -114,6 +144,36 @@ void CardsHomeActivity::openShare(bool albumMode) {
         startShareDiscovery();
     m_audio.playSfx(Sfx::ModalShow);
     m_waitRelease = true;
+}
+
+void CardsHomeActivity::applyAlbumFilter() {
+    if (!m_shareAlbumMode)
+        return;
+    m_shots.clear();
+    for (const auto& shot : m_albumShots) {
+        if (m_albumFilter == AlbumFilter::All ||
+            (m_albumFilter == AlbumFilter::Photos && !shot.video) ||
+            (m_albumFilter == AlbumFilter::Videos && shot.video))
+            m_shots.push_back(shot);
+    }
+    m_shareSel.assign(m_shots.size(), 0);
+    m_shareFocus = 0;
+    m_shareScroll = 0.f;
+    m_shareThumbs.clear();
+    m_sharePreview = -1;
+    m_sharePreviewDrawIndex = -1;
+    m_sharePreviewJobIndex = -1;
+    m_sharePreviewImg.reset();
+    m_sharePreviewTex.reset();
+    m_sharePreviewFailed = false;
+    stopGalleryVideo();
+}
+
+void CardsHomeActivity::stopGalleryVideo() {
+    if (m_galleryVideoPlayer) {
+        m_galleryVideoPlayer->close();
+        m_galleryVideoPlayer.reset();
+    }
 }
 
 void CardsHomeActivity::openMusicShare(const std::vector<std::string>& paths) {
@@ -191,8 +251,16 @@ void CardsHomeActivity::openSharePreview(int index) {
     m_sharePreviewTex.reset();
     m_sharePreviewFailed = false;
     const auto& shot = m_shots[static_cast<std::size_t>(index)];
-    if (shot.video)
+    if (shot.video) {
+        stopGalleryVideo();
+        m_galleryVideoPlayer = std::make_shared<switchu::video::VideoPlayer>();
+        if (!m_galleryVideoPlayer->open(shot.path, false, false)) {
+            m_galleryVideoPlayer.reset();
+            m_sharePreviewFailed = true;
+        }
         return;
+    }
+    stopGalleryVideo();
 
     m_sharePreviewImg = std::make_shared<nxui::DecodedImage>();
     auto img = m_sharePreviewImg;
@@ -214,6 +282,8 @@ void CardsHomeActivity::closeShare() {
     if (m_sendJob && !m_sendJob->finished.load())
         m_sendJob->cancel.store(true);
     m_shareOpen = false;
+    m_sharePreview = -1;
+    stopGalleryVideo();
     if (m_shareStartedServer && m_receiver && !m_core.config().receiveInBackground)
         m_receiver->stop();
     m_shareStartedServer = false;
@@ -266,12 +336,30 @@ int CardsHomeActivity::shareSelectedCount() const {
 void CardsHomeActivity::pollShare() {
     if (m_shotList.valid() && m_shotList.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         try { m_shotList.get(); } catch (...) {}
-        if (m_shareOpen && !m_shareMusicMode)
-            m_shots = m_shotsFound ? std::move(*m_shotsFound) : std::vector<ShareShot>{};
+        if (m_shareOpen && !m_shareMusicMode) {
+            std::vector<ShareShot> scanned = m_shotsFound ? std::move(*m_shotsFound) : std::vector<ShareShot>{};
+            if (m_shareAlbumMode) {
+                m_albumShots = std::move(scanned);
+                applyAlbumFilter();
+            } else {
+                m_shots = std::move(scanned);
+                m_shareSel.assign(m_shots.size(), 0);
+            }
+        }
         m_shotsFound.reset();
         if (m_shareOpen && !m_shareMusicMode) {
-            m_shareSel.assign(m_shots.size(), 0);
-            DebugLog::log("[share] %zu captures", m_shots.size());
+            DebugLog::log("[share] %zu captures", m_shareAlbumMode ? m_albumShots.size() : m_shots.size());
+        }
+    }
+    if (m_shareOpen && m_sharePreview >= 0 && m_galleryVideoPlayer &&
+        m_sharePreview < static_cast<int>(m_shots.size()) &&
+        m_shots[static_cast<std::size_t>(m_sharePreview)].video) {
+        m_galleryVideoPlayer->tick(app().gpu(), app().renderer());
+        if (!m_sharePreviewFailed && !m_galleryVideoPlayer->isOpened() &&
+            m_galleryVideoPlayer->failedPath() == m_shots[static_cast<std::size_t>(m_sharePreview)].path) {
+            m_sharePreviewFailed = true;
+            DebugLog::log("[gallery] video playback failed: %s",
+                          m_shots[static_cast<std::size_t>(m_sharePreview)].path.c_str());
         }
     }
     // The transfer, also after the page closed: a notice when it ends.
@@ -408,6 +496,7 @@ void CardsHomeActivity::handleShareInput() {
     // Touch.
     if (m_sharePreview >= 0 && in.touchDown()) {
         m_shareTouchStartX = in.touchX();
+        m_shareTouchStartY = in.touchY();
         m_shareTouching = true;
     }
     if (in.touchUp()) {
@@ -419,11 +508,33 @@ void CardsHomeActivity::handleShareInput() {
                     openSharePreview(std::min(n - 1, m_sharePreview + 1));
                 else if (dx > 70.f)
                     openSharePreview(std::max(0, m_sharePreview - 1));
+                else if (m_shots[static_cast<std::size_t>(m_sharePreview)].video && m_galleryVideoPlayer) {
+                    if (y >= 602.f && y <= 628.f && m_galleryVideoPlayer->duration() > 0.0) {
+                        const double ratio = std::clamp((x - 190.f) / 900.f, 0.f, 1.f);
+                        m_galleryVideoPlayer->seek(ratio * m_galleryVideoPlayer->duration());
+                    } else if (m_shareTouchStartY > 240.f && m_shareTouchStartY < 480.f &&
+                               std::abs(y - m_shareTouchStartY) < 70.f) {
+                        m_galleryVideoPlayer->setPaused(!m_galleryVideoPlayer->isPaused());
+                    }
+                }
             }
             m_shareTouching = false;
             return;
         }
         if (m_shareStage == 0) {
+            if (m_shareAlbumMode) {
+                for (int i = 0; i < 3; ++i) {
+                    if (!albumFilterRect(i).contains(x, y))
+                        continue;
+                    const AlbumFilter filter = static_cast<AlbumFilter>(i);
+                    if (filter != m_albumFilter) {
+                        m_albumFilter = filter;
+                        applyAlbumFilter();
+                        m_audio.playSfx(Sfx::Navigate);
+                    }
+                    return;
+                }
+            }
             const nxui::Rect sendButton = m_shareAlbumMode ? kAlbumSendButton : kSendButton;
             if (sendButton.contains(x, y)) {
                 if (shareSelectedCount() == 0 && m_shareFocus < n) m_shareSel[static_cast<std::size_t>(m_shareFocus)] = 1;
@@ -462,6 +573,14 @@ void CardsHomeActivity::handleShareInput() {
             m_sharePreview = -1;
             m_sharePreviewJobIndex = -1;
             m_shareTouching = false;
+            stopGalleryVideo();
+        } else if (m_shots[static_cast<std::size_t>(m_sharePreview)].video &&
+                   m_galleryVideoPlayer && in.isDown(B::A)) {
+            m_galleryVideoPlayer->setPaused(!m_galleryVideoPlayer->isPaused());
+        } else if (m_shots[static_cast<std::size_t>(m_sharePreview)].video &&
+                   m_galleryVideoPlayer && (in.isDown(B::L) || in.isDown(B::R))) {
+            const double step = in.isDown(B::L) ? -5.0 : 5.0;
+            m_galleryVideoPlayer->seek(m_galleryVideoPlayer->position() + step);
         } else if (in.isDown(B::DLeft) || in.isDown(B::LStickL)) {
             const int previous = std::max(0, m_sharePreview - 1);
             if (previous != m_sharePreview)
@@ -490,6 +609,13 @@ void CardsHomeActivity::handleShareInput() {
     }
     // Choosing captures.
     if (in.isDown(B::B)) { closeShare(); return; }
+    if (m_shareAlbumMode && (in.isDown(B::L) || in.isDown(B::R))) {
+        int filter = static_cast<int>(m_albumFilter) + (in.isDown(B::L) ? 2 : 1);
+        m_albumFilter = static_cast<AlbumFilter>(filter % 3);
+        applyAlbumFilter();
+        m_audio.playSfx(Sfx::Navigate);
+        return;
+    }
     if (n == 0) return;
     int f = m_shareFocus;
     if (in.isDown(B::DLeft) || in.isDown(B::LStickL)) f -= 1;
@@ -544,10 +670,34 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
     m_chrome.textMid(ren, tf, title, 60.f, 64.f, white);
     {
         std::string sub = !m_shareMusicMode && m_shotList.valid() ? t.tr("cards.share_loading", "Looking in the Album...")
+                        : n == 0 && m_shareAlbumMode && !m_albumShots.empty()
+                              ? t.tr("cards.gallery_empty_filter", "No items in this filter")
                         : n == 0 ? t.tr("cards.share_empty", "No captures in the Album yet")
                         : sel > 0 ? std::to_string(sel) + " " + t.tr("cards.share_chosen", "chosen")
                                   : t.tr("cards.share_pick", "A: choose  ·  Y: view  ·  X: send");
         m_chrome.textMid(ren, sf, sub, 62.f + tf.measure(title).x + 22.f, 66.f, dim);
+    }
+    if (m_shareAlbumMode) {
+        int photos = 0, videos = 0;
+        for (const auto& shot : m_albumShots)
+            shot.video ? ++videos : ++photos;
+        const int counts[] = {photos + videos, photos, videos};
+        const char* keys[] = {"cards.gallery_filter_all", "cards.gallery_filter_photos",
+                              "cards.gallery_filter_videos"};
+        const char* fallbacks[] = {"All", "Photos", "Videos"};
+        for (int i = 0; i < 3; ++i) {
+            const nxui::Rect chip = albumFilterRect(i);
+            const bool active = static_cast<int>(m_albumFilter) == i;
+            ren.drawRoundedRect(chip, active ? CardsChrome::accent(0.82f * a)
+                                             : nxui::Color{1.f, 1.f, 1.f, 0.07f * a}, 17.f);
+            if (active)
+                ren.drawRoundedRectOutline(chip, CardsChrome::kWhite.withAlpha(0.32f * a), 17.f, 1.f);
+            const std::string label = t.tr(keys[i], fallbacks[i]) + "  " + std::to_string(counts[i]);
+            m_chrome.textMid(ren, sf, label, chip.x + chip.width * 0.5f, chip.y + chip.height * 0.5f,
+                             white.withAlpha(active ? 1.f : 0.78f));
+        }
+        m_chrome.textMid(ren, sf, t.tr("cards.gallery_filter_hint", "L/R: filter"),
+                         600.f, 113.f, dim);
     }
     {
         const nxui::Rect b = m_shareAlbumMode ? kAlbumSendButton : kSendButton;
@@ -587,6 +737,11 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
                           CardsChrome::kWhite.withAlpha(a * 0.9f));
             const std::string name = m_chrome.fit(sf, s.name, r.width - 24.f);
             m_chrome.textMid(ren, sf, name, r.x + r.width * 0.5f, r.bottom() - 20.f, white);
+        } else if (s.video) {
+            const std::string name = m_chrome.fit(sf, s.name, r.width - 24.f);
+            m_chrome.textMid(ren, sf, name, r.x + r.width * 0.5f, r.bottom() - 23.f, white);
+            m_chrome.textMid(ren, sf, fileSizeLabel(s.size), r.x + r.width * 0.5f,
+                             r.bottom() - 7.f, dim);
         } else if (it != m_shareThumbs.end() && it->second.tex) {
             const float in = std::clamp((m_time - it->second.at) / 0.2f, 0.f, 1.f);
             CardsChrome::drawCover(ren, it->second.tex.get(), r, 12.f, CardsChrome::kWhite.withAlpha(a * in));
@@ -616,6 +771,10 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
     }
     ren.popClipRect();
 
+    if (m_shareAlbumMode && n == 0 && !m_albumShots.empty())
+        m_chrome.textMid(ren, lf, t.tr("cards.gallery_empty_filter", "No items in this filter"),
+                         640.f, 390.f, dim);
+
     if (m_sharePreviewK > 0.002f && m_sharePreviewDrawIndex >= 0 && m_sharePreviewDrawIndex < n) {
         const auto& shot = m_shots[static_cast<std::size_t>(m_sharePreviewDrawIndex)];
         const float k = nxui::Easing::outCubic(m_sharePreviewK);
@@ -634,23 +793,53 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
                             {(screen.width - w) * 0.5f, (screen.height - h) * 0.5f, w, h},
                             CardsChrome::kWhite.withAlpha(k * a));
         } else if (shot.video) {
-            const nxui::Vec2 c{640.f, 330.f};
-            ren.drawCircle(c, 56.f, {0.f, 0.f, 0.f, 0.6f * k * a}, 32);
-            ren.drawTriangle({c.x - 16.f, c.y - 24.f}, {c.x - 16.f, c.y + 24.f}, {c.x + 25.f, c.y}, white);
-            m_chrome.textMid(ren, sf, t.tr("cards.share_video_preview", "Video preview"),
-                             640.f, 410.f, dim.withAlpha(k));
+            const nxui::Texture* frame = m_galleryVideoPlayer ? m_galleryVideoPlayer->texture() : nullptr;
+            if (frame && frame->valid()) {
+                constexpr float maxW = 1232.f, maxH = 600.f;
+                const float scale = std::min(maxW / frame->width(), maxH / frame->height());
+                const float w = frame->width() * scale, h = frame->height() * scale;
+                ren.drawTexture(frame, {(1280.f - w) * 0.5f, (612.f - h) * 0.5f, w, h},
+                                CardsChrome::kWhite.withAlpha(k * a));
+                if (m_galleryVideoPlayer->isPaused() || m_galleryVideoPlayer->hasEnded()) {
+                    const nxui::Vec2 c{640.f, 306.f};
+                    ren.drawCircle(c, 44.f, {0.f, 0.f, 0.f, 0.58f * k * a}, 32);
+                    ren.drawTriangle({c.x - 12.f, c.y - 18.f}, {c.x - 12.f, c.y + 18.f},
+                                     {c.x + 20.f, c.y}, white.withAlpha(k * a));
+                }
+            } else {
+                const std::string status = m_sharePreviewFailed
+                    ? t.tr("cards.gallery_video_failed", "This video could not be played.")
+                    : t.tr("cards.share_thumb_loading", "Loading preview...");
+                m_chrome.textMid(ren, sf, status, 640.f, 350.f, dim.withAlpha(k));
+            }
         } else {
             const std::string status = m_sharePreviewFailed
                 ? t.tr("cards.share_thumb_failed", "Preview unavailable")
                 : t.tr("cards.share_thumb_loading", "Loading preview...");
             m_chrome.textMid(ren, sf, status, 640.f, 360.f, dim.withAlpha(k));
         }
-        ren.drawRect({0.f, 624.f, 1280.f, 96.f}, {0.f, 0.f, 0.f, 0.56f * k * a});
-        m_chrome.textMarquee(ren, lf, shot.name, 32.f, 654.f, 780.f, white.withAlpha(k));
-        m_chrome.textMid(ren, sf,
-                         std::to_string(m_sharePreviewDrawIndex + 1) + " / " + std::to_string(n) + "   " +
-                             t.tr("cards.share_preview_hint", "B: back · ←/→: previous/next"),
-                         1010.f, 654.f, dim.withAlpha(k));
+        ren.drawRect({0.f, 624.f, 1280.f, 96.f}, {0.f, 0.f, 0.f, 0.72f * k * a});
+        m_chrome.textMarquee(ren, lf, shot.name, 32.f, 646.f, 730.f, white.withAlpha(k));
+        std::string metadata = shot.video ? t.tr("cards.gallery_video", "Video")
+                                          : t.tr("cards.gallery_photo", "Photo");
+        metadata += "  ·  " + fileSizeLabel(shot.size);
+        if (shot.video && m_galleryVideoPlayer && m_galleryVideoPlayer->duration() > 0.0) {
+            const double duration = m_galleryVideoPlayer->duration();
+            const double pos = std::clamp(m_galleryVideoPlayer->position(), 0.0, duration);
+            const nxui::Rect bar{190.f, 612.f, 900.f, 5.f};
+            ren.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.28f * k * a}, 3.f);
+            if (duration > 0.0 && pos > 0.0)
+                ren.drawRoundedRect({bar.x, bar.y, bar.width * static_cast<float>(pos / duration), bar.height},
+                                    CardsChrome::accent(k * a), 3.f);
+            metadata += "  ·  " + timeLabel(pos) + " / " + timeLabel(duration);
+        }
+        m_chrome.textMarquee(ren, sf, metadata, 32.f, 682.f, 730.f, dim.withAlpha(k));
+        const std::string controls = shot.video
+            ? t.tr("cards.gallery_video_hint", "A: pause · L/R: seek · B: back")
+            : t.tr("cards.share_preview_hint", "B: back · swipe or ←/→");
+        m_chrome.textMid(ren, sf, std::to_string(m_sharePreviewDrawIndex + 1) + " / " +
+                                     std::to_string(n) + "   ·   " + controls,
+                         1010.f, 665.f, dim.withAlpha(k));
     }
 
     // Choosing the device / sending: a card over the grid.

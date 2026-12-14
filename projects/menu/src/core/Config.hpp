@@ -122,13 +122,14 @@ struct AppConfig {
     // Cards-only preferences (HomeNX E1-E11), saved as one "cards" object.
     // Settings shared with Classic (volumes, music, language) stay top level.
     struct CardsPrefs {
-        // Page ids: 0 Games, 1 Homebrew (Part F; not listed until F3),
-        // 2 Nintendo, 3 Media. The first shown page is where Cards opens.
+        // Page ids: 0 Games, 1 Homebrew, 2 Nintendo, 3 Media, 20 PS Vita, 21 3DS.
         static constexpr int kGames = 0;
         static constexpr int kHomebrew = 1;
         static constexpr int kNintendo = 2;
         static constexpr int kMedia = 3;
-        std::vector<int> pageOrder = {kGames, kHomebrew, kNintendo, kMedia};
+        static constexpr int kPsVita = 20;
+        static constexpr int k3ds = 21;
+        std::vector<int> pageOrder = {kGames, kHomebrew, kNintendo, kMedia, kPsVita, k3ds};
         std::vector<int> hiddenPages;
         std::vector<std::uint64_t> gamesOrder;  // "My order" on Games
         std::vector<std::uint64_t> mediaOrder;  // order on Media

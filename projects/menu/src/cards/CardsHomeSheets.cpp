@@ -63,6 +63,8 @@ const char* pageKey(int page) {
     case AppConfig::CardsPrefs::kHomebrew: return "cards.page_homebrew";
     case AppConfig::CardsPrefs::kNintendo: return "cards.page_nintendo";
     case AppConfig::CardsPrefs::kMedia: return "cards.page_media";
+    case AppConfig::CardsPrefs::kPsVita: return "cards.page_ps_vita";
+    case AppConfig::CardsPrefs::k3ds: return "cards.page_3ds";
     default: return "cards.page_games";
     }
 }
@@ -71,6 +73,8 @@ const char* pageFallback(int page) {
     case AppConfig::CardsPrefs::kHomebrew: return "Homebrew";
     case AppConfig::CardsPrefs::kNintendo: return "Nintendo";
     case AppConfig::CardsPrefs::kMedia: return "Media";
+    case AppConfig::CardsPrefs::kPsVita: return "PS Vita";
+    case AppConfig::CardsPrefs::k3ds: return "3DS";
     default: return "Games";
     }
 }
@@ -1287,13 +1291,13 @@ void CardsHomeActivity::openCardOptions(bool full) {
         closeCardOptions();
         downloadSingleTitleArt(titleId, title);
     });
-    if (card.isRom) {
-        // A ROM's card is square like a game's: a SteamGridDB icon, or a
-        // picture of yours from the SD card (OmniLaunch-Mod).
-        add(i18n.tr("cards.opt_card_image", "Card image"), "copy", [this, titleId, title]() {
-            closeCardOptions();
-            openTitlePicker(titleId, title, SteamGridDbManager::ArtworkKind::Icon);
-        });
+    if (card.isRom || card.isHomebrew) {
+        // ROM and homebrew cards can use a local square icon (OmniLaunch-Mod).
+        if (card.isRom)
+            add(i18n.tr("cards.opt_card_image", "Card image"), "copy", [this, titleId, title]() {
+                closeCardOptions();
+                openTitlePicker(titleId, title, SteamGridDbManager::ArtworkKind::Icon);
+            });
         add(i18n.tr("cards.icon_from_sd", "Icon from the SD card"), "copy", [this, titleId]() {
             closeCardOptions();
             openLocalImagePicker(titleId, true);
@@ -3691,9 +3695,16 @@ void CardsHomeActivity::openMoveToTabSheet(std::uint64_t titleId) {
     const CardEntry& card = m_catalog.at(idx);
     const bool nro = card.isHomebrew && !card.homebrewPath.empty() && pages::isHomebrewId(titleId);
     const int port = nro ? retro::portPage(card.homebrewPath) : -1;
-    const int natural = nro ? (port >= 0 ? port : AppConfig::CardsPrefs::kHomebrew)
-                            : pages::isForwarderId(titleId) ? AppConfig::CardsPrefs::kHomebrew
-                                                            : AppConfig::CardsPrefs::kGames;
+    const bool threeDsNro = nro && card.homebrewPath.rfind("sdmc:/3ds/", 0) == 0;
+    const bool vitaForwarder = !nro && pages::isForwarderId(titleId) &&
+        (pages::isPsVitaName(card.app.title) || pages::isPsVitaName(card.app.englishTitle));
+    const int natural = threeDsNro ? AppConfig::CardsPrefs::k3ds
+                       : nro ? (port >= 0 ? port : pages::isPsVitaName(card.app.title)
+                                                         ? AppConfig::CardsPrefs::kPsVita
+                                                         : AppConfig::CardsPrefs::kHomebrew)
+                       : vitaForwarder ? AppConfig::CardsPrefs::kPsVita
+                       : pages::isForwarderId(titleId) ? AppConfig::CardsPrefs::kHomebrew
+                                                       : AppConfig::CardsPrefs::kGames;
     auto current = [this, titleId, natural, nro]() {
         const auto& c = m_core.config().cards;
         const int mp = c.movedPage(titleId);
@@ -3702,7 +3713,8 @@ void CardsHomeActivity::openMoveToTabSheet(std::uint64_t titleId) {
         return natural;
     };
     std::vector<int> targets = {AppConfig::CardsPrefs::kGames, AppConfig::CardsPrefs::kHomebrew,
-                                AppConfig::CardsPrefs::kMedia};
+                                AppConfig::CardsPrefs::kMedia, AppConfig::CardsPrefs::kPsVita,
+                                AppConfig::CardsPrefs::k3ds};
     for (int p = 10; p <= 19; ++p)
         if (retro::byPage(p))
             targets.push_back(p);

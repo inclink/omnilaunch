@@ -1,13 +1,22 @@
 #include "cards/CardsPages.hpp"
 #include "cards/RetroSystems.hpp"
 #include <algorithm>
+#include <cctype>
 
 namespace cards::pages {
+
+namespace {
+std::vector<int> g_optionalPages;
+}
 
 std::vector<int> shown(const Prefs& prefs) {
     std::vector<int> out;
     for (int p : prefs.pageOrder)
-        if (!prefs.pageHidden(p) && (!retro::isRetroPage(p) || retro::available(p)))
+        if (!prefs.pageHidden(p) &&
+            (retro::isRetroPage(p) ? retro::available(p)
+                                   : (p == Prefs::kPsVita || p == Prefs::k3ds)
+                                         ? optionalPageAvailable(p)
+                                         : true))
             out.push_back(p); // a retro system page shows only with games in it
     if (out.empty() && !prefs.pageOrder.empty())
         out.push_back(prefs.pageOrder.front()); // one always shows
@@ -66,6 +75,29 @@ bool togglePage(Prefs& prefs, int page) {
         return false;
     hidden.push_back(page);
     return true;
+}
+
+void setOptionalPageAvailable(int page, bool available) {
+    if (page != Prefs::kPsVita && page != Prefs::k3ds)
+        return;
+    auto it = std::find(g_optionalPages.begin(), g_optionalPages.end(), page);
+    if (available && it == g_optionalPages.end())
+        g_optionalPages.push_back(page);
+    else if (!available && it != g_optionalPages.end())
+        g_optionalPages.erase(it);
+}
+
+bool optionalPageAvailable(int page) {
+    return std::find(g_optionalPages.begin(), g_optionalPages.end(), page) != g_optionalPages.end();
+}
+
+bool isPsVitaName(const std::string& name) {
+    std::string lowered = name;
+    std::transform(lowered.begin(), lowered.end(), lowered.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return lowered.find("vita") != std::string::npos ||
+           lowered.find("vista") != std::string::npos ||
+           lowered.find("xenosphere") != std::string::npos;
 }
 
 std::size_t rank(const std::vector<std::uint64_t>& order, std::uint64_t id) {

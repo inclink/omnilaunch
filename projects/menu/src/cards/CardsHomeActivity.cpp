@@ -1224,6 +1224,26 @@ void CardsHomeActivity::onUpdate(float dt) {
                 want = m_catalog.at(land).app.titleId;
         }
         int index = want != 0 ? m_catalog.indexOf(want) : -1;
+        const int movedTo = want != 0 ? m_core.config().cards.movedPage(want) : -1;
+        if (index < 0 && movedTo >= 0 && movedTo != m_page &&
+            !m_core.config().cards.pageHidden(movedTo)) {
+            m_page = movedTo;
+            m_catalog.setPage(m_page, m_core.config());
+            index = m_catalog.indexOf(want);
+        }
+        if (index < 0 && want != 0 && !pages::isHomebrewId(want)) {
+            const auto& installed = m_catalog.all();
+            const auto found = std::find_if(installed.begin(), installed.end(),
+                [want](const AppEntry& app) { return app.titleId == want; });
+            if (found != installed.end() && pages::isForwarderId(want) &&
+                (pages::isPsVitaName(found->title) || pages::isPsVitaName(found->englishTitle)) &&
+                m_page != AppConfig::CardsPrefs::kPsVita &&
+                !m_core.config().cards.pageHidden(AppConfig::CardsPrefs::kPsVita)) {
+                m_page = AppConfig::CardsPrefs::kPsVita;
+                m_catalog.setPage(m_page, m_core.config());
+                index = m_catalog.indexOf(want);
+            }
+        }
         // The title to land on may live on the Media page (E1).
         if (index < 0 && want != 0 && previousId == 0 && !m_returnOrigin.valid && m_page != AppConfig::CardsPrefs::kMedia &&
             m_core.config().cards.isMedia(want) &&
@@ -3762,6 +3782,11 @@ void CardsHomeActivity::goToLastGame() {
             if (pages::isHomebrewId(rid)) {
                 const int pp = retro::portPage(m_core.launcher().runningHomebrew());
                 if (pp >= 0) where.push_back(pp);
+                const std::string runningPath = m_core.launcher().runningHomebrew();
+                if (runningPath.rfind("sdmc:/3ds/", 0) == 0)
+                    where.push_back(AppConfig::CardsPrefs::k3ds);
+                else if (pages::isPsVitaName(std::filesystem::path(runningPath).stem().string()))
+                    where.push_back(AppConfig::CardsPrefs::kPsVita);
                 where.push_back(AppConfig::CardsPrefs::kHomebrew);
             }
             where.push_back(pages::isForwarderId(rid) && !pages::isHomebrewId(rid) ? AppConfig::CardsPrefs::kHomebrew

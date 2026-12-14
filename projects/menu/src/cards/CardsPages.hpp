@@ -26,6 +26,10 @@ int step(const Prefs& prefs, int current, int dir);
 bool movePage(Prefs& prefs, int page, int dir);
 /// Shows or hides `page`. Refuses to hide the last shown page.
 bool togglePage(Prefs& prefs, int page);
+/// Updates the runtime availability of optional non-retro pages.
+void setOptionalPageAvailable(int page, bool available);
+bool optionalPageAvailable(int page);
+bool isPsVitaName(const std::string& name);
 
 /// `ids` reordered: those listed in `order` first, in that order; the rest
 /// after them, keeping their relative order (stable).

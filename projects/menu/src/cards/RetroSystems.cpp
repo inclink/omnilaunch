@@ -162,6 +162,8 @@ std::string pageName(int page) {
     case 1: return t.tr("cards.page_homebrew", "Homebrew");
     case 2: return t.tr("cards.page_nintendo", "Nintendo");
     case 3: return t.tr("cards.page_media", "Media");
+    case 20: return t.tr("cards.page_ps_vita", "PS Vita");
+    case 21: return t.tr("cards.page_3ds", "3DS");
     default: break;
     }
     if (const System* s = byPage(page))

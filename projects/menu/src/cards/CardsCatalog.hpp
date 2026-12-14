@@ -153,10 +153,12 @@ private:
     std::vector<CardEntry> m_parked; // bounded, oldest first; render-thread owned
     struct PageFiles {
         std::vector<HomebrewApp> homebrew;
+        std::vector<HomebrewApp> threeDs;
         std::string tiktok, browser;
         std::vector<std::pair<int, std::vector<retro::Rom>>> roms; // per retro page
     };
     void publishRetroPages();
+    void publishOptionalPages(const AppConfig& config);
     void loadRetroPages();
     bool m_retroPagesLoaded = false;
     std::vector<int> m_retroPagesSaved;

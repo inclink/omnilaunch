@@ -479,6 +479,7 @@ void CardsHomeActivity::samplePerfFrame() {
 
 bool CardsHomeActivity::onCreate() {
     DebugLog::log("[cards] activity create");
+    app().setPresent30Fps(false);
     loadReturnState();
     // The card a launch started from is looked for in every update of the
     // page until it shows up (the Homebrew page fills in batches), whichever
@@ -864,6 +865,7 @@ bool CardsHomeActivity::onCreate() {
 
 void CardsHomeActivity::onDestroy() {
     DebugLog::log("[cards] activity destroy");
+    app().setPresent30Fps(false);
     m_leaveCapturePending = false;
     m_leaveCaptureAfter = {};
     m_leavePreviewSuspendedTitleId = 0;
@@ -1803,6 +1805,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     }
     ensureVisibleIcons();
     switchu::menu::frame_probe::mark("cards-images");
+    app().setPresent30Fps(m_musicIdle && m_core.config().cards.musicScreen30Fps);
 }
 
 void CardsHomeActivity::requestPageSnapshot(int page) {
@@ -3054,6 +3057,232 @@ void CardsHomeActivity::confirmCloseSuspended() {
         },
         1, {});
     focusManager().setFocus(m_userSelect.get());
+}
+#endif
+
+void CardsHomeActivity::resumeSuspended() {
+#ifdef SWITCHU_MENU
+    if (m_launching || m_leaving)
+        return;
+    const std::uint64_t suspendedId = m_core.launcher().suspendedTitleId();
+    if (suspendedId == 0)
+        return;
+    m_leaving = true;
+    m_leaveIsResume = true;
+    m_leaveT = 0.f;
+    m_leaveIndex = m_selected;
+    m_leaveTitleId = suspendedId;
+    m_leaveUid = {};
+    m_leaveDur = 0.45f;
+    if (m_resumeFromLock) {
+        // From the wake lock: the unlock sound already played, and the lock
+        // must not become the frame shown on the next HOME.
+        m_leaveCapturedEarly = true;
+    } else {
+        m_audio.playSfx(Sfx::LaunchGame);
+        armEarlyLeaveCapture();
+    }
+#endif
+}
+
+void CardsHomeActivity::pollDaemonNotifications() {
+#ifdef SWITCHU_MENU
+    AppletStorage st;
+    while (R_SUCCEEDED(appletPopInteractiveInData(&st))) {
+        switchu::smi::DaemonNotification notif{};
+        s64 size = 0;
+        appletStorageGetSize(&st, &size);
+        if (size >= static_cast<s64>(sizeof(notif)))
+            appletStorageRead(&st, 0, &notif, sizeof(notif));
+        appletStorageClose(&st);
+        if (notif.magic != switchu::smi::kNotifyMagic)
+            continue;
+        DebugLog::log("[cards] notify msg=%u", static_cast<unsigned>(notif.msg));
+        auto& launcher = m_core.launcher();
+        switch (notif.msg) {
+        case switchu::smi::MenuMessage::HomeRequest:
+            m_sysMsg.pushAction(SysAction::HomeDismiss);
+            break;
+        case switchu::smi::MenuMessage::ApplicationExited:
+            launcher.setAppRunning(false);
+            launcher.setAppHasForeground(false);
+            launcher.setSuspendedTitleId(0);
+            m_launching = false;
+            if (m_afterClose)
+                m_afterCloseReady = true; // open what was chosen (OmniLaunch-Mod)
+            m_playtimeQueued = true;
+            break;
+        case switchu::smi::MenuMessage::ApplicationSuspended:
+            launcher.setAppRunning(true);
+            launcher.setAppHasForeground(false);
+            launcher.setSuspendedTitleId(notif.app_id);
+            break;
+        case switchu::smi::MenuMessage::BatteryStatusChanged: {
+            const bool wasCharging = m_status.charging;
+            m_status.batteryPercent =
+                static_cast<int>(switchu::smi::batteryPayloadPercentage(notif.payload));
+            m_status.charging = switchu::smi::batteryPayloadCharging(notif.payload);
+            handleUsbHost(static_cast<int>(switchu::smi::batteryPayloadChargerType(notif.payload)));
+            // Charger just plugged in (not the first report after start).
+            if (m_batteryKnown && !wasCharging && m_status.charging) {
+                m_chargeAnimAt = m_time;
+                m_audio.playSfx(Sfx::ThemeToggle); // toggle_on
+                // The notice comes down from the top, as the other notices.
+                showToast(nxui::I18n::instance().tr("cards.charging", "Charging") + "  " +
+                          std::to_string(m_status.batteryPercent) + "%", "bolt");
+                if (m_lock.isLocked()) {
+                    // A dark lock screen lights up to show it, as on a phone.
+                    m_lock.showAfterSystemWake();
+                    m_lockLowPowerPrimed = false;
+                    app().setRenderEnabled(true);
+                }
+            }
+            m_batteryKnown = true;
+            break;
+        }
+        case switchu::smi::MenuMessage::AppRecordsChanged:
+        case switchu::smi::MenuMessage::GameCardMountFailure:
+            m_refreshQueued = true;
+            m_refreshDelayFrames = 3;
+            break;
+        case switchu::smi::MenuMessage::SleepSequence:
+            m_homeLed.off(); // no light left breathing on a sleeping console
+            m_touch.cancel();
+            m_touchPageIds.clear();
+            // Lock on the way under (OmniLaunch-Mod: always, PS5 style); WakeUp
+            // locks too in case Horizon suspended the applet first.
+            ensureClockFont();
+            m_lock.lockNow();
+            break;
+        case switchu::smi::MenuMessage::WakeUp:
+            m_touch.cancel();
+            m_touchPageIds.clear();
+            ensureClockFont();
+            m_lock.lockNow();
+            // A lock taken by hand still shows itself on wake.
+            if (m_lock.isLocked())
+                m_lock.showAfterSystemWake();
+            m_lock.resetSleepCountdown();
+            m_lockLowPowerPrimed = false;
+            app().setRenderEnabled(true);
+            break;
+        case switchu::smi::MenuMessage::AppViewFlagsUpdate:
+            m_catalog.updateViewFlags(notif.app_id, notif.payload);
+            trackGameCards(false);
+            break;
+        default:
+            break;
+        }
+    }
+    m_sysMsg.pump();
+#endif
+}
+
+#ifdef SWITCHU_MENU
+void CardsHomeActivity::handleSystemAction(SysAction action) {
+    switch (action) {
+    case SysAction::HomeDismiss:
+        // E4: nothing leaves HOME while a delete runs (as Classic's progress
+        // dialog); the result has to land in this frontend's preferences.
+        if (deleteRunning())
+            break;
+        // D2: HOME during a frontend switch cancels it.
+        if (m_switchQueued || m_switchFade >= 0.f) {
+            m_switchQueued = false;
+            m_switchFade = -1.f;
+            DebugLog::log("[cards] frontend switch cancelled by HOME");
+            break;
+        }
+        // HOME is a system-authenticated unlock, as in Classic.
+        if (m_lock.isLocked()) {
+            // A password lock only opens its recovery window on HOME (E9).
+            // Three HOME presses unlock into the HOME menu (not the game).
+            m_homeUnlocking = true;
+            m_lock.homePressed();
+            m_homeUnlocking = false;
+            m_lockLowPowerPrimed = false;
+            app().setRenderEnabled(true);
+            break;
+        }
+        if (m_userSelect && m_userSelect->isActive()) {
+            m_userSelect->hide();
+            m_overlayLatch = true;
+            break;
+        }
+        if (m_text && m_text->isActive()) {
+            m_text->hide(false);
+            m_overlayLatch = true;
+            break;
+        }
+        if (m_profiles && m_profiles->isActive()) {
+            m_profiles->hide();
+            m_overlayLatch = true;
+            break;
+        }
+        if (m_picker && m_picker->isActive()) {
+            m_picker->hide();
+            m_overlayLatch = true;
+            break;
+        }
+        if (m_padTest && m_padTest->isActive()) {
+            m_padTest->hide();
+            m_overlayLatch = true;
+            break;
+        }
+        if (m_quick && m_quick->isActive()) {
+            closeQuickSettings();
+            m_overlayLatch = true;
+            break;
+        }
+        if (m_tutorialCard > 0) {
+            m_tutorialCard = 0;
+            m_core.config().cards.tutorialDone = true;
+            saveConfig("cards tutorial dismissed");
+            m_waitRelease = true;
+            break;
+        }
+        if (m_sheet.isOpen()) {
+            m_sheet.close();
+            m_waitRelease = true;
+            break;
+        }
+        if (m_musicSheet.isOpen()) {
+            m_musicSheet.close();
+            m_waitRelease = true;
+            break;
+        }
+        if (m_newsSheet.isOpen()) {
+            m_newsSheet.close();
+            m_waitRelease = true;
+            break;
+        }
+        if (m_moving) {
+            finishMove(false);
+            m_waitRelease = true;
+            break;
+        }
+        // OmniLaunch-Mod: HOME inside the menu goes back to the last game,
+        // the first card of the Games row (closing the library, Receive
+        // files, the power menu or a card's menu). Pressed again there with a
+        // game open, it goes back into that game.
+        if (m_cardOptOpen) { closeCardOptions(); m_waitRelease = true; }
+        if (m_powerOpen) { closePowerMenu(); m_waitRelease = true; }
+        if (m_dotsOpen) { m_dotsOpen = false; m_waitRelease = true; }
+        if (m_receiveOpen) closeReceive();
+        if (!atLastGame()) {
+            goToLastGame();
+            break;
+        }
+        if (m_core.launcher().suspendedTitleId() != 0) {
+            resumeSuspended();
+        } else {
+            m_homeEmphasisAt = m_time; // already on it: show it
+            m_audio.playSfx(Sfx::Navigate);
+        }
+        break;
+    default:
+        break;
+    }
 }
 #endif
 

@@ -83,16 +83,17 @@ void CardsHomeActivity::loadReturnState() {
     }
 }
 
-void CardsHomeActivity::openLibrary(bool quiet) {
+void CardsHomeActivity::openLibrary(bool quiet, int page) {
     if (m_libraryOpen)
         return;
     m_libraryOpen = true;
+    m_libraryPage = page;
     m_libraryIn = m_time; // open time, for the fade-in
     m_libraryScroll = 0.f;
     m_topZone = false;
     m_panelZone = false;
     m_catalog.setLibraryMode(true);
-    m_catalog.setPage(AppConfig::CardsPrefs::kGames, m_core.config());
+    m_catalog.setPage(m_libraryPage, m_core.config());
     m_selected = 0;
     m_scroll = 0.f;
     if (!quiet)
@@ -100,7 +101,7 @@ void CardsHomeActivity::openLibrary(bool quiet) {
     else
         m_libraryIn = m_time - 1.f; // already there: no fade-in
     m_waitRelease = !quiet; // the A that opened it must not launch the first game
-    DebugLog::log("[cards] library open (%d games)", m_catalog.count());
+    DebugLog::log("[cards] library open (%d entries, page %d)", m_catalog.count(), m_libraryPage);
 }
 
 void CardsHomeActivity::closeLibrary() {
@@ -109,7 +110,7 @@ void CardsHomeActivity::closeLibrary() {
     m_libraryOpen = false;
     m_libraryClosedAt = m_time; // the row springs back in
     m_catalog.setLibraryMode(false);
-    m_catalog.setPage(AppConfig::CardsPrefs::kGames, m_core.config());
+    m_catalog.setPage(m_libraryPage, m_core.config());
     const int lib = m_catalog.indexOf(pages::libraryId());
     m_selected = lib >= 0 ? lib : 0;
     m_scroll = static_cast<float>(m_selected);
@@ -243,9 +244,13 @@ void CardsHomeActivity::drawLibrary(nxui::Renderer& ren) {
     const nxui::Color white = CardsChrome::kWhite.withAlpha(in);
     const nxui::Color dim{1.f, 1.f, 1.f, 0.65f * in};
     auto& tf = m_chrome.titleFont();
-    const std::string title = tr.tr("cards.library", "Game library");
+    const std::string title = m_libraryPage == AppConfig::CardsPrefs::kGames
+        ? tr.tr("cards.library", "Game library")
+        : retro::pageName(m_libraryPage) + " " + tr.tr("cards.library_full", "Full library");
     ren.drawText(title, {60.f, 44.f - 10.f * (1.f - in)}, &tf, white);
-    const std::string count = std::to_string(n) + " " + tr.tr("cards.library_games", "games");
+    const std::string count = std::to_string(n) + " " +
+        tr.tr(m_libraryPage == AppConfig::CardsPrefs::kGames ? "cards.library_games" : "cards.library_items",
+              m_libraryPage == AppConfig::CardsPrefs::kGames ? "games" : "items");
     m_chrome.textMid(ren, m_chrome.smallFont(), count, 62.f + tf.measure(title).x + 18.f, 44.f + tf.measure(title).y * 0.5f,
                      dim);
     const int sortMode = m_core.config().cardsSort;

@@ -104,6 +104,7 @@ void CardsMusicSheet::open(home::HomeAudio& service, AppConfig& config, nxui::Th
     m_open = true;
     m_closing = false;
     m_listOpen = false;
+    m_trackMenuOpen = false;
     m_listK = 0.f;
     m_scrollHeld = false;
     m_in = 0.f;
@@ -112,6 +113,7 @@ void CardsMusicSheet::open(home::HomeAudio& service, AppConfig& config, nxui::Th
     m_col = 2;
     m_pool = pool;
     m_confirmDelete = false;
+    m_trackMenuOpen = false;
     m_toast.clear();
     m_cfg = &config;
     m_dirty = false;
@@ -332,6 +334,7 @@ void CardsMusicSheet::setList(List list) {
     m_row = 0;
     m_listScroll = -1.f;
     m_confirmDelete = false;
+    m_trackMenuOpen = false;
 }
 
 void CardsMusicSheet::playRow(int row, home::HomeAudio& service, AppConfig& config) {
@@ -368,7 +371,7 @@ void CardsMusicSheet::deleteRow(int row, home::HomeAudio& service, AppConfig& co
     }
     if (!m_confirmDelete) {
         m_confirmDelete = true;
-        m_toast = i18n.tr("cards.music_delete_confirm", "Press - again to delete this song.");
+        m_toast = i18n.tr("cards.music_delete_confirm", "A: delete  ·  B: cancel");
         m_toastTime = 3.f;
         return;
     }
@@ -456,6 +459,45 @@ bool CardsMusicSheet::handleInput(const nxui::Input& in, home::HomeAudio& servic
     using B = nxui::Button;
     if (!m_open || m_closing || m_in < 0.6f)
         return true;
+    if (m_trackMenuOpen) {
+        if (in.isDown(B::B)) {
+            m_trackMenuOpen = false;
+            sfx(Sfx::ModalHide);
+        } else if (in.isDown(B::DUp) || in.isDown(B::LStickU)) {
+            m_trackAction = std::max(0, m_trackAction - 1);
+            sfx(Sfx::Navigate);
+        } else if (in.isDown(B::DDown) || in.isDown(B::LStickD)) {
+            m_trackAction = std::min(2, m_trackAction + 1);
+            sfx(Sfx::Navigate);
+        } else if (in.isDown(B::A)) {
+            const auto& tracks = listTracks(service);
+            const bool validRow = m_row >= 0 && m_row < static_cast<int>(tracks.size());
+            const bool albumRow = validRow && isAlbumRow(tracks[static_cast<std::size_t>(m_row)]);
+            if (validRow && !albumRow) {
+                if (m_trackAction == 0) {
+                    toggleFavorite(m_row, service);
+                } else if (m_trackAction == 1) {
+                    toggleMenuTrack(m_row, service);
+                } else {
+                    deleteRow(m_row, service, config);
+                }
+            }
+            m_trackMenuOpen = false;
+            return true;
+        }
+        return true;
+    }
+    if (m_confirmDelete) {
+        if (in.isDown(B::B)) {
+            m_confirmDelete = false;
+            m_toast = nxui::I18n::instance().tr("cards.music_delete_cancelled", "Deletion cancelled.");
+            m_toastTime = 1.6f;
+            sfx(Sfx::ModalHide);
+        } else if (in.isDown(B::A)) {
+            deleteRow(m_row, service, config);
+        }
+        return true;
+    }
     if (handleTouch(in, service, config))
         return true;
 
@@ -478,7 +520,7 @@ bool CardsMusicSheet::handleInput(const nxui::Input& in, home::HomeAudio& servic
     const bool heldRight = in.isHeld(B::DRight) || in.isHeld(B::LStickR);
     const bool heldUp = in.isHeld(B::DUp) || in.isHeld(B::LStickU);
     const bool heldDown = in.isHeld(B::DDown) || in.isHeld(B::LStickD);
-    if (left || right || up || down)
+    if ((left || right || up || down) && !m_confirmDelete)
         m_confirmDelete = false;
 
     // Held directions repeat (volume sweep, long lists).
@@ -556,7 +598,11 @@ bool CardsMusicSheet::handleInput(const nxui::Input& in, home::HomeAudio& servic
         const bool albumRow = m_row >= 0 && m_row < songs && isAlbumRow(tracks[static_cast<std::size_t>(m_row)]);
         if (!albumRow) {
             if (in.isDown(B::X)) toggleFavorite(m_row, service);
-            if (in.isDown(B::Y)) toggleMenuTrack(m_row, service);
+            if (in.isDown(B::Y)) {
+                m_trackAction = 0;
+                m_trackMenuOpen = true;
+                sfx(Sfx::ModalShow);
+            }
             if (in.isDown(B::Minus)) deleteRow(m_row, service, config);
         }
         return true;
@@ -976,6 +1022,8 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
         const float slide = 60.f * (1.f - k);
         ren.drawRect({kPanel.x - 2.f + slide, 0.f, 1.f, 720.f}, {1.f, 1.f, 1.f, 0.08f * al});
         segmented(true, al);
+        chrome.textMid(ren, sf, i18n.tr("cards.music_list_hint", "Y: options  ·  X: favourite"),
+                       kListX + kListW - 8.f + slide, 112.f, muted.withAlpha(al));
         const auto& tracks = listTracks(service);
         const int songs = static_cast<int>(tracks.size());
         const int current = playingRow(service);
@@ -1049,6 +1097,36 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
             }
         }
         ren.popClipRect();
+
+        if (m_trackMenuOpen && m_row >= 0 && m_row < songs &&
+            !isAlbumRow(tracks[static_cast<std::size_t>(m_row)])) {
+            const nxui::Rect menu{820.f, 182.f, 360.f, 198.f};
+            const std::string actions[] = {
+                i18n.tr(isFavorite(tracks[static_cast<std::size_t>(m_row)].path)
+                            ? "cards.music_action_unfavorite" : "cards.music_action_favorite",
+                        isFavorite(tracks[static_cast<std::size_t>(m_row)].path)
+                            ? "Remove from favourites" : "Add to favourites"),
+                i18n.tr(isMenuTrack(tracks[static_cast<std::size_t>(m_row)].path)
+                            ? "cards.music_action_menu_off" : "cards.music_action_menu_on",
+                        isMenuTrack(tracks[static_cast<std::size_t>(m_row)].path)
+                            ? "Stop using as menu music" : "Use as menu music"),
+                i18n.tr("cards.music_action_delete", "Delete song"),
+            };
+            ren.drawRoundedRect(menu, {0.06f, 0.07f, 0.10f, 0.98f * al}, 20.f);
+            ren.drawRoundedRectOutline(menu, {1.f, 1.f, 1.f, 0.14f * al}, 20.f, 1.f);
+            for (int i = 0; i < 3; ++i) {
+                const nxui::Rect item{menu.x + 10.f, menu.y + 10.f + 58.f * i, menu.width - 20.f, 52.f};
+                if (i == m_trackAction)
+                    ren.drawRoundedRect(item, {1.f, 1.f, 1.f, 0.13f * al}, 12.f);
+                const auto& songPath = tracks[static_cast<std::size_t>(m_row)].path;
+                const bool disabled = i == 2 && !home::HomeAudio::isCustomTrack(songPath);
+                chrome.textMarquee(ren, sf, actions[i], item.x + 16.f, item.y + item.height * 0.5f,
+                                   item.width - 32.f,
+                                   disabled ? muted.withAlpha(0.45f * al) : white.withAlpha(al));
+            }
+            chrome.textMid(ren, sf, i18n.tr("cards.music_action_hint", "A: choose  ·  B: back"),
+                           menu.x + menu.width * 0.5f, menu.bottom() - 8.f, muted.withAlpha(al));
+        }
     }
 
     // (No button hints: the player reads as an iPad's, controls only.)

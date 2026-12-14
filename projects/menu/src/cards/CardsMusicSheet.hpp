@@ -97,6 +97,8 @@ private:
     float m_viz[AudioManager::kBands]{}; // eased bars
     int m_zone = 0;   // 0 controls, 1 volume, 2 list (panel open), 3 list buttons
     bool m_listOpen = false; // the songs panel over the player
+    bool m_trackMenuOpen = false;
+    int m_trackAction = 0;
     float m_listK = 0.f;     // its rise, 0..1
     bool m_closing = false;
     mutable nxui::Color m_bgTarget{0.16f, 0.18f, 0.24f, 1.f};

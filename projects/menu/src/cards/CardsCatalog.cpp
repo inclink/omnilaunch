@@ -171,6 +171,7 @@ void CardsCatalog::noteInstalled(std::uint64_t titleId) {
 
 void CardsCatalog::setPage(int page, const AppConfig& config) {
     namespace pg = cards::pages;
+    m_libraryTotal = 0;
     // Textures follow the title id: keep the ones still on the page.
     for (auto& entry : m_entries) {
         if (!entry.icon) continue;
@@ -324,6 +325,19 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
         }
 #endif
         addMovedHere(page);
+        m_libraryTotal = static_cast<int>(m_entries.size());
+        if (!m_libraryMode && m_libraryTotal > pg::kRecentGames) {
+            sort(config);
+            m_entries.erase(m_entries.begin() + pg::kRecentGames, m_entries.end());
+            auto& i18n = nxui::I18n::instance();
+            CardEntry lib;
+            lib.system = true;
+            lib.app.titleId = pg::libraryId();
+            lib.app.title = i18n.tr("cards.library_full", "Full library");
+            lib.app.kind = GridEntryKind::Application;
+            lib.app.userRequired = false;
+            m_entries.push_back(std::move(lib));
+        }
     } else if (page == pg::Prefs::kHomebrew) {
 #ifdef SWITCHU_MENU
         for (const HomebrewApp& hb : m_files.homebrew) {

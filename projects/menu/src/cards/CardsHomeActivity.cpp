@@ -1259,12 +1259,8 @@ void CardsHomeActivity::onUpdate(float dt) {
         // again, on that game (not the HOME row).
         if (previousId == 0 && m_returnToLibrary) {
             m_returnToLibrary = false;
-            if (m_page != AppConfig::CardsPrefs::kGames) {
-                m_page = AppConfig::CardsPrefs::kGames;
-                m_catalog.setPage(m_page, m_core.config());
-            }
             if (m_catalog.indexOf(pages::libraryId()) >= 0) {
-                openLibrary(true);
+                openLibrary(true, m_page);
                 const int li = want != 0 ? m_catalog.indexOf(want) : -1;
                 m_selected = std::max(0, li);
                 m_scroll = static_cast<float>(m_selected);
@@ -2622,7 +2618,7 @@ void CardsHomeActivity::activateSelected() {
     if (m_selected < 0 || m_selected >= m_catalog.count())
         return;
     if (m_catalog.at(m_selected).app.titleId == pages::libraryId()) {
-        openLibrary();
+        openLibrary(false, m_page);
         return;
     }
     if (m_catalog.at(m_selected).system) {

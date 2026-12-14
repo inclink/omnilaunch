@@ -16,6 +16,7 @@
 #include "cards/CardsTouch.hpp"
 #include "cards/CardsSheet.hpp"
 #include "core/AudioManager.hpp"
+#include "core/Config.hpp"
 #include <array>
 #include "core/LeaveFrameCache.hpp"
 #include "core/SystemMessages.hpp"
@@ -79,7 +80,7 @@ private:
     void activateSelected();
     // Game library (OmniLaunch-Mod): full-screen grid of every game, opened
     // from the tile at the end of the recent games row.
-    void openLibrary(bool quiet = false);
+    void openLibrary(bool quiet = false, int page = AppConfig::CardsPrefs::kGames);
     // OmniLaunch-Mod: where HOME was (library or row) when a game opened, so
     // the menu that comes back after the game reopens the same view.
     void saveReturnState();
@@ -272,8 +273,10 @@ private:
     float m_shareK = 0.f;
     int m_shareStage = 0; // 0 choose captures, 1 choose device, 2 sending
     int m_shareFocus = 0, m_sharePeerFocus = 0;
-    int m_sharePreview = -1, m_sharePreviewJobIndex = -1;
-    float m_shareScroll = 0.f, m_shareAnnounceAt = 0.f;
+    int m_sharePreview = -1, m_sharePreviewDrawIndex = -1, m_sharePreviewJobIndex = -1;
+    float m_shareScroll = 0.f, m_shareAnnounceAt = 0.f, m_sharePreviewK = 0.f;
+    float m_shareTouchStartX = 0.f;
+    bool m_shareTouching = false;
     bool m_shareStartedServer = false;
     bool m_sharePreviewFailed = false;
     std::vector<ShareShot> m_shots;
@@ -502,6 +505,7 @@ private:
     void handleFramingInput(float dt);
     void drawFramingHint(nxui::Renderer& ren);
     bool m_libraryOpen = false;
+    int m_libraryPage = AppConfig::CardsPrefs::kGames;
     bool m_receiveAsking = false;
     std::shared_ptr<std::atomic<int>> m_netBarsResult; // Wi-Fi signal read with the net state
     float m_tabScroll = -1.f;        // page tab row scroll (many pages)

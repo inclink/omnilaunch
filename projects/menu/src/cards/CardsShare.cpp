@@ -34,6 +34,7 @@ constexpr float kGridX = (1280.f - (kTileW * kCols + kGap * (kCols - 1))) * 0.5f
 constexpr float kGridTop = 128.f, kGridBottom = 700.f;
 constexpr int kMaxThumbs = 40;
 const nxui::Rect kSendButton{1280.f - 60.f - 220.f, 40.f, 220.f, 48.f};
+const nxui::Rect kAlbumSendButton{1280.f - 46.f - 142.f, 42.f, 142.f, 38.f};
 const nxui::Rect kDevicePanel{290.f, 120.f, 700.f, 480.f};
 
 nxui::Rect tileRect(int i, float scroll) {
@@ -52,7 +53,10 @@ void CardsHomeActivity::openShare(bool albumMode) {
     m_shareStage = 0;
     m_shareFocus = 0;
     m_sharePreview = -1;
+    m_sharePreviewDrawIndex = -1;
     m_sharePreviewJobIndex = -1;
+    m_sharePreviewK = 0.f;
+    m_shareTouching = false;
     m_shareScroll = 0.f;
     m_shareSel.clear();
     m_shots.clear();
@@ -113,6 +117,7 @@ void CardsHomeActivity::openSharePreview(int index) {
     if (index < 0 || index >= static_cast<int>(m_shots.size()))
         return;
     m_sharePreview = index;
+    m_sharePreviewDrawIndex = index;
     m_sharePreviewJobIndex = -1;
     m_sharePreviewImg.reset();
     m_sharePreviewTex.reset();
@@ -323,12 +328,26 @@ void CardsHomeActivity::handleShareInput() {
     const int n = static_cast<int>(m_shots.size());
     auto& t = nxui::I18n::instance();
     // Touch.
+    if (m_sharePreview >= 0 && in.touchDown()) {
+        m_shareTouchStartX = in.touchX();
+        m_shareTouching = true;
+    }
     if (in.touchUp()) {
         const float x = in.touchX(), y = in.touchY();
-        if (m_sharePreview >= 0)
+        if (m_sharePreview >= 0 || m_sharePreviewK > 0.02f) {
+            if (m_sharePreview >= 0 && m_shareTouching) {
+                const float dx = x - m_shareTouchStartX;
+                if (dx < -70.f)
+                    openSharePreview(std::min(n - 1, m_sharePreview + 1));
+                else if (dx > 70.f)
+                    openSharePreview(std::max(0, m_sharePreview - 1));
+            }
+            m_shareTouching = false;
             return;
+        }
         if (m_shareStage == 0) {
-            if (kSendButton.contains(x, y)) {
+            const nxui::Rect sendButton = m_shareAlbumMode ? kAlbumSendButton : kSendButton;
+            if (sendButton.contains(x, y)) {
                 if (shareSelectedCount() == 0 && m_shareFocus < n) m_shareSel[static_cast<std::size_t>(m_shareFocus)] = 1;
                 if (shareSelectedCount() > 0) {
                     startShareDiscovery();
@@ -358,11 +377,13 @@ void CardsHomeActivity::handleShareInput() {
         }
         return;
     }
-    if (m_sharePreview >= 0) {
+    if (m_sharePreview >= 0 || m_sharePreviewK > 0.02f) {
+        if (m_sharePreview < 0)
+            return;
         if (in.isDown(B::B)) {
             m_sharePreview = -1;
             m_sharePreviewJobIndex = -1;
-            m_sharePreviewTex.reset();
+            m_shareTouching = false;
         } else if (in.isDown(B::DLeft) || in.isDown(B::LStickL)) {
             const int previous = std::max(0, m_sharePreview - 1);
             if (previous != m_sharePreview)
@@ -420,6 +441,14 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
     const float a = motion::step(m_shareK, m_shareOpen);
     if (a <= 0.f)
         return;
+    const float previewWant = m_sharePreview >= 0 ? 1.f : 0.f;
+    m_sharePreviewK += (previewWant - m_sharePreviewK) * 0.28f;
+    if (std::abs(previewWant - m_sharePreviewK) < 0.002f)
+        m_sharePreviewK = previewWant;
+    if (m_sharePreviewK == 0.f && m_sharePreview < 0) {
+        m_sharePreviewDrawIndex = -1;
+        m_sharePreviewTex.reset();
+    }
     auto& t = nxui::I18n::instance();
     auto& tf = m_chrome.titleFont();
     auto& lf = m_chrome.labelFont();
@@ -442,11 +471,18 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
         m_chrome.textMid(ren, sf, sub, 62.f + tf.measure(title).x + 22.f, 66.f, dim);
     }
     {
-        const nxui::Rect b = kSendButton;
+        const nxui::Rect b = m_shareAlbumMode ? kAlbumSendButton : kSendButton;
         const bool can = sel > 0 || n > 0;
-        ren.drawRoundedRect(b, can ? CardsChrome::accent(0.9f * a) : nxui::Color{1.f, 1.f, 1.f, 0.10f * a}, b.height * 0.5f);
+        const nxui::Color button = m_shareAlbumMode
+            ? nxui::Color{1.f, 1.f, 1.f, (can ? 0.13f : 0.06f) * a}
+            : (can ? CardsChrome::accent(0.9f * a) : nxui::Color{1.f, 1.f, 1.f, 0.10f * a});
+        ren.drawRoundedRect(b, button, b.height * 0.5f);
+        if (m_shareAlbumMode)
+            ren.drawRoundedRectOutline(b, {1.f, 1.f, 1.f, 0.16f * a}, b.height * 0.5f, 1.f);
         const std::string label = t.tr("cards.share_send", "Send") + (sel > 0 ? " (" + std::to_string(sel) + ")" : "");
-        m_chrome.textMid(ren, lf, label, b.x + (b.width - lf.measure(label).x) * 0.5f, b.y + b.height * 0.5f, white);
+        m_chrome.textMid(ren, m_shareAlbumMode ? sf : lf, label,
+                         b.x + (b.width - (m_shareAlbumMode ? sf : lf).measure(label).x) * 0.5f,
+                         b.y + b.height * 0.5f, white);
     }
 
     // The grid, keeping the focused row in view.
@@ -496,35 +532,41 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
     }
     ren.popClipRect();
 
-    if (m_sharePreview >= 0 && m_sharePreview < n) {
-        const auto& shot = m_shots[static_cast<std::size_t>(m_sharePreview)];
-        const nxui::Rect panel{50.f, 70.f, 1180.f, 580.f};
-        ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.84f * a});
-        ren.drawRoundedRect(panel, {0.08f, 0.09f, 0.12f, 0.98f * a}, 24.f);
-        ren.drawRoundedRectOutline(panel, {1.f, 1.f, 1.f, 0.12f * a}, 24.f, 1.f);
+    if (m_sharePreviewK > 0.002f && m_sharePreviewDrawIndex >= 0 && m_sharePreviewDrawIndex < n) {
+        const auto& shot = m_shots[static_cast<std::size_t>(m_sharePreviewDrawIndex)];
+        const float k = nxui::Easing::outCubic(m_sharePreviewK);
+        ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.97f * k * a});
         if (m_sharePreviewTex) {
-            const float maxW = panel.width - 80.f, maxH = panel.height - 120.f;
+            const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
+            CardsChrome::drawCover(ren, m_sharePreviewTex.get(), screen, 0.f,
+                                   {1.f, 1.f, 1.f, 0.20f * k * a});
+            const float margin = 24.f;
+            const float maxW = screen.width - margin * 2.f, maxH = screen.height - margin * 2.f;
             const float scale = std::min(maxW / m_sharePreviewTex->width(), maxH / m_sharePreviewTex->height());
-            const float w = m_sharePreviewTex->width() * scale;
-            const float h = m_sharePreviewTex->height() * scale;
+            const float grow = 0.97f + 0.03f * k;
+            const float w = m_sharePreviewTex->width() * scale * grow;
+            const float h = m_sharePreviewTex->height() * scale * grow;
             ren.drawTexture(m_sharePreviewTex.get(),
-                            {panel.x + (panel.width - w) * 0.5f, panel.y + 44.f + (maxH - h) * 0.5f, w, h},
-                            white);
+                            {(screen.width - w) * 0.5f, (screen.height - h) * 0.5f, w, h},
+                            CardsChrome::kWhite.withAlpha(k * a));
         } else if (shot.video) {
-            const nxui::Vec2 c{panel.x + panel.width * 0.5f, panel.y + panel.height * 0.42f};
-            ren.drawCircle(c, 56.f, {0.f, 0.f, 0.f, 0.6f * a}, 32);
+            const nxui::Vec2 c{640.f, 330.f};
+            ren.drawCircle(c, 56.f, {0.f, 0.f, 0.f, 0.6f * k * a}, 32);
             ren.drawTriangle({c.x - 16.f, c.y - 24.f}, {c.x - 16.f, c.y + 24.f}, {c.x + 25.f, c.y}, white);
+            m_chrome.textMid(ren, sf, t.tr("cards.share_video_preview", "Video preview"),
+                             640.f, 410.f, dim.withAlpha(k));
         } else {
             const std::string status = m_sharePreviewFailed
                 ? t.tr("cards.share_thumb_failed", "Preview unavailable")
                 : t.tr("cards.share_thumb_loading", "Loading preview...");
-            m_chrome.textMid(ren, sf, status, panel.x + panel.width * 0.5f,
-                             panel.y + panel.height * 0.42f, dim);
+            m_chrome.textMid(ren, sf, status, 640.f, 360.f, dim.withAlpha(k));
         }
-        m_chrome.textMarquee(ren, lf, shot.name, panel.x + 30.f, panel.bottom() - 52.f,
-                             panel.width - 60.f, white);
-        m_chrome.textMid(ren, sf, t.tr("cards.share_preview_hint", "B: back · ←/→: previous/next"),
-                         panel.x + panel.width * 0.5f, panel.bottom() - 22.f, dim);
+        ren.drawRect({0.f, 624.f, 1280.f, 96.f}, {0.f, 0.f, 0.f, 0.56f * k * a});
+        m_chrome.textMarquee(ren, lf, shot.name, 32.f, 654.f, 780.f, white.withAlpha(k));
+        m_chrome.textMid(ren, sf,
+                         std::to_string(m_sharePreviewDrawIndex + 1) + " / " + std::to_string(n) + "   " +
+                             t.tr("cards.share_preview_hint", "B: back · ←/→: previous/next"),
+                         1010.f, 654.f, dim.withAlpha(k));
     }
 
     // Choosing the device / sending: a card over the grid.

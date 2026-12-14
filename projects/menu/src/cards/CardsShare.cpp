@@ -21,6 +21,7 @@
 #include <nxui/core/ThreadPool.hpp>
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <filesystem>
 
 namespace cards {
@@ -43,17 +44,24 @@ nxui::Rect tileRect(int i, float scroll) {
 } // namespace
 
 
-void CardsHomeActivity::openShare() {
+void CardsHomeActivity::openShare(bool albumMode) {
     if (m_shareOpen)
         return;
     m_shareOpen = true;
+    m_shareAlbumMode = albumMode;
     m_shareStage = 0;
     m_shareFocus = 0;
+    m_sharePreview = -1;
+    m_sharePreviewJobIndex = -1;
     m_shareScroll = 0.f;
     m_shareSel.clear();
     m_shots.clear();
     m_shareThumbs.clear();
+    m_sharePreviewImg.reset();
+    m_sharePreviewTex.reset();
+    m_sharePreviewFailed = false;
     m_sharePeerFocus = 0;
+    m_shareStartedServer = false;
     m_topZone = false;
     m_panelZone = false;
     // The list of captures, made on the pool (the Album can hold hundreds).
@@ -77,20 +85,54 @@ void CardsHomeActivity::openShare() {
                 out.push_back(std::move(s));
             }
             // Album names start with the date and time: newest first.
-            std::sort(out.begin(), out.end(), [](const ShareShot& a, const ShareShot& b) { return a.name > b.name; });
+            std::sort(out.begin(), out.end(), [](const ShareShot& a, const ShareShot& b) {
+                return a.name != b.name ? a.name > b.name : a.path > b.path;
+            });
         });
-    } catch (...) {
+    } catch (const std::exception& e) {
+        DebugLog::log("[share] couldn't schedule Album scan: %s", e.what());
     }
-    // Devices are heard by the LocalSend service: start it for now if it
-    // is off (it stops again when this closes).
-    if (!m_receiver)
-        m_receiver = std::make_unique<localsend::Server>();
-    m_shareStartedServer = !m_receiver->running();
-    if (m_shareStartedServer)
-        m_receiver->start(nxui::I18n::instance().tr("cards.receive_alias", "Nintendo Switch"));
-    m_receiver->announceNow();
+    if (!albumMode)
+        startShareDiscovery();
     m_audio.playSfx(Sfx::ModalShow);
     m_waitRelease = true;
+}
+
+void CardsHomeActivity::startShareDiscovery() {
+    if (!m_receiver)
+        m_receiver = std::make_unique<localsend::Server>();
+    if (!m_receiver->running()) {
+        m_shareStartedServer = true;
+        m_receiver->start(nxui::I18n::instance().tr("cards.receive_alias", "Nintendo Switch"));
+    }
+    m_receiver->announceNow();
+    m_shareAnnounceAt = m_time;
+}
+
+void CardsHomeActivity::openSharePreview(int index) {
+    if (index < 0 || index >= static_cast<int>(m_shots.size()))
+        return;
+    m_sharePreview = index;
+    m_sharePreviewJobIndex = -1;
+    m_sharePreviewImg.reset();
+    m_sharePreviewTex.reset();
+    m_sharePreviewFailed = false;
+    const auto& shot = m_shots[static_cast<std::size_t>(index)];
+    if (shot.video)
+        return;
+
+    m_sharePreviewImg = std::make_shared<nxui::DecodedImage>();
+    auto img = m_sharePreviewImg;
+    const std::string path = shot.path;
+    try {
+        m_sharePreviewJobIndex = index;
+        m_sharePreviewJob = m_core.threadPool().submit([img, path]() {
+            *img = nxui::Texture::decodeFile(path, 1600);
+        });
+    } catch (const std::exception& e) {
+        m_sharePreviewFailed = true;
+        DebugLog::log("[share] couldn't schedule preview: %s", e.what());
+    }
 }
 
 void CardsHomeActivity::closeShare() {
@@ -207,20 +249,47 @@ void CardsHomeActivity::pollShare() {
         if (th.job.valid() && th.job.wait_for(std::chrono::seconds(0)) != std::future_status::ready) ++running;
     for (auto& [i, th] : m_shareThumbs) {
         if (th.job.valid() && th.job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-            th.job.get();
-            if (th.img && th.img->valid()) {
-                auto tex = std::make_unique<nxui::Texture>();
-                if (tex->loadFromDecoded(app().gpu(), app().renderer(), *th.img)) {
-                    th.tex = std::move(tex);
-                    th.at = m_time;
+            try {
+                th.job.get();
+                if (th.img && th.img->valid()) {
+                    auto tex = std::make_unique<nxui::Texture>();
+                    if (tex->loadFromDecoded(app().gpu(), app().renderer(), *th.img)) {
+                        th.tex = std::move(tex);
+                        th.at = m_time;
+                    } else {
+                        th.failed = true;
+                    }
                 } else {
                     th.failed = true;
                 }
-            } else {
+            } catch (const std::exception& e) {
                 th.failed = true;
+                DebugLog::log("[share] thumbnail decode failed: %s", e.what());
             }
             th.img.reset();
         }
+    }
+    if (m_sharePreviewJob.valid() &&
+        m_sharePreviewJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        try {
+            m_sharePreviewJob.get();
+            if (m_sharePreviewJobIndex >= 0 && m_sharePreviewJobIndex == m_sharePreview &&
+                m_sharePreviewImg && m_sharePreviewImg->valid()) {
+                auto tex = std::make_unique<nxui::Texture>();
+                if (tex->loadFromDecoded(app().gpu(), app().renderer(), *m_sharePreviewImg))
+                    m_sharePreviewTex = std::move(tex);
+                else
+                    m_sharePreviewFailed = true;
+            } else if (m_sharePreviewJobIndex >= 0 && m_sharePreviewJobIndex == m_sharePreview) {
+                m_sharePreviewFailed = true;
+            }
+        } catch (const std::exception& e) {
+            if (m_sharePreviewJobIndex >= 0 && m_sharePreviewJobIndex == m_sharePreview)
+                m_sharePreviewFailed = true;
+            DebugLog::log("[share] preview decode failed: %s", e.what());
+        }
+        m_sharePreviewJobIndex = -1;
+        m_sharePreviewImg.reset();
     }
     for (int i = first; i <= last && running < 3; ++i) {
         if (m_shots[static_cast<std::size_t>(i)].video || m_shareThumbs.count(i)) continue;
@@ -256,10 +325,17 @@ void CardsHomeActivity::handleShareInput() {
     // Touch.
     if (in.touchUp()) {
         const float x = in.touchX(), y = in.touchY();
+        if (m_sharePreview >= 0)
+            return;
         if (m_shareStage == 0) {
             if (kSendButton.contains(x, y)) {
                 if (shareSelectedCount() == 0 && m_shareFocus < n) m_shareSel[static_cast<std::size_t>(m_shareFocus)] = 1;
-                if (shareSelectedCount() > 0) { m_shareStage = 1; m_sharePeerFocus = 0; m_audio.playSfx(Sfx::Navigate); }
+                if (shareSelectedCount() > 0) {
+                    startShareDiscovery();
+                    m_shareStage = 1;
+                    m_sharePeerFocus = 0;
+                    m_audio.playSfx(Sfx::Navigate);
+                }
                 return;
             }
             for (int i = 0; i < n; ++i) {
@@ -279,6 +355,22 @@ void CardsHomeActivity::handleShareInput() {
                 if (r.contains(x, y)) { startShareSend(i); return; }
             }
             if (!kDevicePanel.contains(x, y)) { m_shareStage = 0; return; }
+        }
+        return;
+    }
+    if (m_sharePreview >= 0) {
+        if (in.isDown(B::B)) {
+            m_sharePreview = -1;
+            m_sharePreviewJobIndex = -1;
+            m_sharePreviewTex.reset();
+        } else if (in.isDown(B::DLeft) || in.isDown(B::LStickL)) {
+            const int previous = std::max(0, m_sharePreview - 1);
+            if (previous != m_sharePreview)
+                openSharePreview(previous);
+        } else if (in.isDown(B::DRight) || in.isDown(B::LStickR)) {
+            const int next = std::min(n - 1, m_sharePreview + 1);
+            if (next != m_sharePreview)
+                openSharePreview(next);
         }
         return;
     }
@@ -311,8 +403,11 @@ void CardsHomeActivity::handleShareInput() {
         m_shareSel[static_cast<std::size_t>(m_shareFocus)] ^= 1;
         m_audio.playSfx(m_shareSel[static_cast<std::size_t>(m_shareFocus)] ? Sfx::ThemeToggle : Sfx::ToggleOff);
     }
+    if (in.isDown(B::Y))
+        openSharePreview(m_shareFocus);
     if (in.isDown(B::X) || in.isDown(B::Plus)) {
         if (shareSelectedCount() == 0) m_shareSel[static_cast<std::size_t>(m_shareFocus)] = 1; // the focused one
+        startShareDiscovery();
         m_shareStage = 1;
         m_sharePeerFocus = 0;
         m_audio.playSfx(Sfx::ModalShow);
@@ -336,13 +431,15 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
     // Header: title, how many, and the Send button.
     const int n = static_cast<int>(m_shots.size());
     const int sel = shareSelectedCount();
-    m_chrome.textMid(ren, tf, t.tr("cards.share_title", "Send captures"), 60.f, 64.f, white);
+    const std::string title = m_shareAlbumMode ? t.tr("cards.tile_album", "Album")
+                                                : t.tr("cards.share_title", "Send captures");
+    m_chrome.textMid(ren, tf, title, 60.f, 64.f, white);
     {
         std::string sub = m_shotList.valid() ? t.tr("cards.share_loading", "Looking in the Album...")
                         : n == 0 ? t.tr("cards.share_empty", "No captures in the Album yet")
                         : sel > 0 ? std::to_string(sel) + " " + t.tr("cards.share_chosen", "chosen")
-                                  : t.tr("cards.share_pick", "A: choose  ·  X: send");
-        m_chrome.textMid(ren, sf, sub, 62.f + tf.measure(t.tr("cards.share_title", "Send captures")).x + 22.f, 66.f, dim);
+                                  : t.tr("cards.share_pick", "A: choose  ·  Y: view  ·  X: send");
+        m_chrome.textMid(ren, sf, sub, 62.f + tf.measure(title).x + 22.f, 66.f, dim);
     }
     {
         const nxui::Rect b = kSendButton;
@@ -373,6 +470,11 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
         if (it != m_shareThumbs.end() && it->second.tex) {
             const float in = std::clamp((m_time - it->second.at) / 0.2f, 0.f, 1.f);
             CardsChrome::drawCover(ren, it->second.tex.get(), r, 12.f, CardsChrome::kWhite.withAlpha(a * in));
+        } else if (!s.video) {
+            const std::string label = it != m_shareThumbs.end() && it->second.failed
+                ? t.tr("cards.share_thumb_failed", "Preview unavailable")
+                : t.tr("cards.share_thumb_loading", "Loading preview...");
+            m_chrome.textMid(ren, sf, label, r.x + r.width * 0.5f, r.bottom() - 18.f, dim);
         }
         if (s.video) { // a play mark for videos
             const nxui::Vec2 c{r.x + r.width * 0.5f, r.y + r.height * 0.5f};
@@ -393,6 +495,37 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
             ren.drawRoundedRectOutline(r.expanded(4.f), CardsChrome::kWhite.withAlpha(ring * a), 15.f, 2.5f);
     }
     ren.popClipRect();
+
+    if (m_sharePreview >= 0 && m_sharePreview < n) {
+        const auto& shot = m_shots[static_cast<std::size_t>(m_sharePreview)];
+        const nxui::Rect panel{50.f, 70.f, 1180.f, 580.f};
+        ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.84f * a});
+        ren.drawRoundedRect(panel, {0.08f, 0.09f, 0.12f, 0.98f * a}, 24.f);
+        ren.drawRoundedRectOutline(panel, {1.f, 1.f, 1.f, 0.12f * a}, 24.f, 1.f);
+        if (m_sharePreviewTex) {
+            const float maxW = panel.width - 80.f, maxH = panel.height - 120.f;
+            const float scale = std::min(maxW / m_sharePreviewTex->width(), maxH / m_sharePreviewTex->height());
+            const float w = m_sharePreviewTex->width() * scale;
+            const float h = m_sharePreviewTex->height() * scale;
+            ren.drawTexture(m_sharePreviewTex.get(),
+                            {panel.x + (panel.width - w) * 0.5f, panel.y + 44.f + (maxH - h) * 0.5f, w, h},
+                            white);
+        } else if (shot.video) {
+            const nxui::Vec2 c{panel.x + panel.width * 0.5f, panel.y + panel.height * 0.42f};
+            ren.drawCircle(c, 56.f, {0.f, 0.f, 0.f, 0.6f * a}, 32);
+            ren.drawTriangle({c.x - 16.f, c.y - 24.f}, {c.x - 16.f, c.y + 24.f}, {c.x + 25.f, c.y}, white);
+        } else {
+            const std::string status = m_sharePreviewFailed
+                ? t.tr("cards.share_thumb_failed", "Preview unavailable")
+                : t.tr("cards.share_thumb_loading", "Loading preview...");
+            m_chrome.textMid(ren, sf, status, panel.x + panel.width * 0.5f,
+                             panel.y + panel.height * 0.42f, dim);
+        }
+        m_chrome.textMarquee(ren, lf, shot.name, panel.x + 30.f, panel.bottom() - 52.f,
+                             panel.width - 60.f, white);
+        m_chrome.textMid(ren, sf, t.tr("cards.share_preview_hint", "B: back · ←/→: previous/next"),
+                         panel.x + panel.width * 0.5f, panel.bottom() - 22.f, dim);
+    }
 
     // Choosing the device / sending: a card over the grid.
     if (m_shareStage >= 1) {

@@ -258,7 +258,7 @@ private:
     std::string lastPlayedText(std::uint64_t at) const;
     void showToast(const std::string& text, const char* icon = nullptr);
     void toggleReceive();
-    // Send captures (OmniLaunch-Mod, CardsShare.cpp).
+    // Album gallery and capture sharing (OmniLaunch-Mod, CardsShare.cpp).
     struct ShareShot { std::string path, name; bool video = false; std::uint64_t size = 0; };
     struct ShareThumb {
         std::unique_ptr<nxui::Texture> tex;
@@ -268,20 +268,28 @@ private:
         bool failed = false;
     };
     bool m_shareOpen = false;
+    bool m_shareAlbumMode = false;
     float m_shareK = 0.f;
     int m_shareStage = 0; // 0 choose captures, 1 choose device, 2 sending
     int m_shareFocus = 0, m_sharePeerFocus = 0;
+    int m_sharePreview = -1, m_sharePreviewJobIndex = -1;
     float m_shareScroll = 0.f, m_shareAnnounceAt = 0.f;
     bool m_shareStartedServer = false;
+    bool m_sharePreviewFailed = false;
     std::vector<ShareShot> m_shots;
     std::vector<char> m_shareSel;
     std::future<void> m_shotList;
+    std::future<void> m_sharePreviewJob;
     std::shared_ptr<std::vector<ShareShot>> m_shotsFound;
+    std::shared_ptr<nxui::DecodedImage> m_sharePreviewImg;
+    std::unique_ptr<nxui::Texture> m_sharePreviewTex;
     std::map<int, ShareThumb> m_shareThumbs;
     std::shared_ptr<localsend::SendJob> m_sendJob;
     std::future<void> m_sendFuture;
     std::string m_sendPeer;
-    void openShare();
+    void openShare(bool albumMode = false);
+    void startShareDiscovery();
+    void openSharePreview(int index);
     void closeShare();
     void startShareSend(int peerIndex);
     int shareSelectedCount() const;

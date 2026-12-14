@@ -709,6 +709,7 @@ void CardsHomeActivity::openSystemTile(std::uint64_t id) {
     }
     // OmniLaunch-Mod tiles that open sheets of this menu.
     if (tile == T::Library) { openLibrary(); return; }
+    if (tile == T::Album) { openShare(true); return; }
     if (tile == T::Music) { openMusicSheet(); return; }
     if (tile == T::Updates) { openHomebrewUpdates(); return; }
     if (tile == T::QuickSettings) { openQuickSettings(); return; }

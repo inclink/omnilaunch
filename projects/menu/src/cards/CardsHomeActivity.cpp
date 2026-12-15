@@ -813,7 +813,7 @@ bool CardsHomeActivity::onCreate() {
     m_catalog.setPage(m_page, m_core.config());
     if (!m_core.config().safeMode())
         requestPageSnapshot(m_page); // queued ahead of the catalogue load
-    m_catalog.startLoad(m_core.catalog(), m_core.threadPool());
+    m_catalog.startLoad(m_core.catalog(), m_core.threadPool(), m_core.config());
 
 #ifdef SWITCHU_MENU
     if (m_fastReturn && m_core.launcher().suspendedTitleId() != 0) {
@@ -1160,7 +1160,7 @@ void CardsHomeActivity::pollNetState() {
 void CardsHomeActivity::refreshCatalogue() {
     if (m_catalog.loading())
         return;
-    m_catalog.startLoad(m_core.catalog(), m_core.threadPool());
+    m_catalog.startLoad(m_core.catalog(), m_core.threadPool(), m_core.config());
 }
 
 void CardsHomeActivity::onUpdate(float dt) {
@@ -3783,9 +3783,12 @@ void CardsHomeActivity::goToLastGame() {
                 const int pp = retro::portPage(m_core.launcher().runningHomebrew());
                 if (pp >= 0) where.push_back(pp);
                 const std::string runningPath = m_core.launcher().runningHomebrew();
-                if (runningPath.rfind("sdmc:/3ds/", 0) == 0)
+                const std::string threeDsPath = m_core.config().romsBasePath + "/3ds/";
+                const std::string vitaPath = m_core.config().romsBasePath + "/Psvita/";
+                if (runningPath.rfind(threeDsPath, 0) == 0)
                     where.push_back(AppConfig::CardsPrefs::k3ds);
-                else if (pages::isPsVitaName(std::filesystem::path(runningPath).stem().string()))
+                else if (runningPath.rfind(vitaPath, 0) == 0 ||
+                         pages::isPsVitaName(std::filesystem::path(runningPath).stem().string()))
                     where.push_back(AppConfig::CardsPrefs::kPsVita);
                 where.push_back(AppConfig::CardsPrefs::kHomebrew);
             }

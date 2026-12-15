@@ -212,7 +212,7 @@ void CardsHomeActivity::pollReceive() {
         if (music && m_audioStarted)
             m_core.audioServices().reloadMusicTracks(m_core.config(), {});
         if (homebrew)
-            m_catalog.refreshPageFiles(m_core.threadPool());
+            m_catalog.refreshPageFiles(m_core.threadPool(), m_core.config());
         m_audio.playSfx(Sfx::ConfirmPositive);
         if (!m_receiveOpen) {
             int done = 0, failed = 0;

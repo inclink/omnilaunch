@@ -54,7 +54,7 @@ struct CardEntry {
 class CardsCatalog {
 public:
     /// Starts an asynchronous catalogue fetch on the Core loader.
-    void startLoad(AppListLoader& loader, nxui::ThreadPool& pool);
+    void startLoad(AppListLoader& loader, nxui::ThreadPool& pool, const AppConfig& config);
     /// Main thread. Adopts a finished fetch, ordered by config.cardsSort.
     /// Returns true when the list was replaced.
     bool poll(AppListLoader& loader, const AppConfig& config);
@@ -67,7 +67,7 @@ public:
     /// Pages (HomeNX E1). Rebuilds the visible cards for `page` from the last
     /// loaded catalogue; up to 48 icons leaving the page stay parked by ID.
     void setPage(int page, const AppConfig& config);
-    void refreshPageFiles(nxui::ThreadPool& pool);
+    void refreshPageFiles(nxui::ThreadPool& pool, const AppConfig& config);
     bool pollPageFiles(nxui::ThreadPool& pool, const AppConfig& config);
     void noteInstalled(std::uint64_t titleId);
     int page() const { return m_page; }
@@ -153,6 +153,7 @@ private:
     std::vector<CardEntry> m_parked; // bounded, oldest first; render-thread owned
     struct PageFiles {
         std::vector<HomebrewApp> homebrew;
+        std::vector<HomebrewApp> psVita;
         std::vector<HomebrewApp> threeDs;
         std::string tiktok, browser;
         std::vector<std::pair<int, std::vector<retro::Rom>>> roms; // per retro page

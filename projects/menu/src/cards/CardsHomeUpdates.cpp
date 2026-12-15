@@ -171,7 +171,7 @@ void CardsHomeActivity::pollHomebrewUpdates() {
         if (!text.empty())
             showToast(text);
         if (!r.updated.empty())
-            m_catalog.refreshPageFiles(m_core.threadPool()); // rescan off the render thread
+            m_catalog.refreshPageFiles(m_core.threadPool(), m_core.config()); // rescan off the render thread
     } else if (!m_hbSheetWanted && !m_hbPending.empty() && static_cast<int>(m_hbPending.size()) != before) {
         // HomeNX's toast: once per change, not on every visit.
         showToast(replaceAll(tr.tr("cards.hb_available", "{n} homebrew apps have an update (Menu > Updates)."),

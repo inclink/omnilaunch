@@ -849,7 +849,7 @@ void CardsHomeActivity::pollBrowserDownload() {
     }
     // The completed worker proves installation; no SD probe is needed here.
     m_catalog.noteInstalled(id);
-    m_catalog.refreshPageFiles(m_core.threadPool());
+    m_catalog.refreshPageFiles(m_core.threadPool(), m_core.config());
     m_catalog.rebuild(m_core.config());
     const bool busy = overlayActive(true) || m_sheet.isOpen() || m_musicSheet.isOpen() || m_newsSheet.isOpen() ||
                       m_dotsOpen || m_powerOpen || m_cardOptOpen || m_moving || m_launching || m_leaving ||
@@ -3695,10 +3695,16 @@ void CardsHomeActivity::openMoveToTabSheet(std::uint64_t titleId) {
     const CardEntry& card = m_catalog.at(idx);
     const bool nro = card.isHomebrew && !card.homebrewPath.empty() && pages::isHomebrewId(titleId);
     const int port = nro ? retro::portPage(card.homebrewPath) : -1;
-    const bool threeDsNro = nro && card.homebrewPath.rfind("sdmc:/3ds/", 0) == 0;
+    const std::string romsBasePath = m_core.config().romsBasePath;
+    const std::string threeDsPath = romsBasePath + "/3ds/";
+    const std::string vitaPath = romsBasePath + "/Psvita/";
+    const bool threeDsNro = nro && card.homebrewPath.rfind(threeDsPath, 0) == 0;
+    const bool vitaNro = nro && card.homebrewPath.rfind(vitaPath, 0) == 0 &&
+        std::filesystem::path(card.homebrewPath).parent_path().string() == romsBasePath + "/Psvita";
     const bool vitaForwarder = !nro && pages::isForwarderId(titleId) &&
         (pages::isPsVitaName(card.app.title) || pages::isPsVitaName(card.app.englishTitle));
     const int natural = threeDsNro ? AppConfig::CardsPrefs::k3ds
+                       : vitaNro ? AppConfig::CardsPrefs::kPsVita
                        : nro ? (port >= 0 ? port : pages::isPsVitaName(card.app.title)
                                                          ? AppConfig::CardsPrefs::kPsVita
                                                          : AppConfig::CardsPrefs::kHomebrew)

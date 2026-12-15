@@ -93,6 +93,7 @@ bool AppConfig::load() {
     readJsonOpt(j, "waveStyle", waveStyle);
     waveStyle = std::clamp(waveStyle, 0, 4);
     readJsonOpt(j, "defaultBgPicture", defaultBgPicture);
+    readJsonOpt(j, "romsBasePath", romsBasePath);
     waveOpacity = std::clamp(waveOpacity, 5, 100);
     waveColor = std::clamp(waveColor, 0, 5);
     waveHeight = std::clamp(waveHeight, 30, 220);
@@ -397,6 +398,10 @@ bool AppConfig::load() {
     if (musicVolume > 1.f) musicVolume = 1.f;
     if (sfxVolume   < 0.f) sfxVolume   = 0.f;
     if (sfxVolume   > 1.f) sfxVolume   = 1.f;
+    if (romsBasePath.empty())
+        romsBasePath = "sdmc:/roms";
+    while (romsBasePath.size() > 1 && romsBasePath.back() == '/')
+        romsBasePath.pop_back();
     gridColumns = std::clamp(gridColumns, 3, 8);
     gridRows = std::clamp(gridRows, 2, 5);
     iconScalePercent = std::clamp(iconScalePercent, 80, 130);
@@ -473,6 +478,7 @@ bool AppConfig::save() const {
     j["waveHeight"] = waveHeight;
     j["waveStyle"] = waveStyle;
     j["defaultBgPicture"] = defaultBgPicture;
+    j["romsBasePath"] = romsBasePath;
     j["sfxVolume"] = sfxVolume;
     j["gridColumns"] = std::clamp(gridColumns, 3, 8);
     j["gridRows"] = std::clamp(gridRows, 2, 5);

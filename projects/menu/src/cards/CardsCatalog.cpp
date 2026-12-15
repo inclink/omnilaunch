@@ -26,14 +26,24 @@ bool isPsVitaTitle(const AppEntry& app) {
     return pages::isPsVitaName(app.title) || pages::isPsVitaName(app.englishTitle);
 }
 
-std::vector<HomebrewApp> scanHomebrewDirectory(const char* root) {
+std::string romSubdirectory(const std::string& root, const char* subdirectory) {
+    return root + (root.empty() || root.back() == '/' ? "" : "/") + subdirectory;
+}
+
+std::vector<HomebrewApp> scanHomebrewDirectory(const std::string& root, int maxDepth,
+                                               const std::string& excludedSubdirectory = {}) {
     std::vector<HomebrewApp> out;
     std::error_code ec;
     for (auto it = std::filesystem::recursive_directory_iterator(
              root, std::filesystem::directory_options::skip_permission_denied, ec);
          !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-        if (it.depth() > 1) {
-            it.disable_recursion_pending();
+        if (it->is_directory(ec)) {
+            if (ec) { ec.clear(); continue; }
+            std::string directory = it->path().filename().string();
+            std::transform(directory.begin(), directory.end(), directory.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (it.depth() >= maxDepth || (!excludedSubdirectory.empty() && directory == excludedSubdirectory))
+                it.disable_recursion_pending();
             continue;
         }
         if (!it->is_regular_file(ec) || ec) { ec.clear(); continue; }
@@ -56,7 +66,7 @@ std::vector<HomebrewApp> scanHomebrewDirectory(const char* root) {
 }
 } // namespace
 
-void CardsCatalog::startLoad(AppListLoader& loader, nxui::ThreadPool& pool) {
+void CardsCatalog::startLoad(AppListLoader& loader, nxui::ThreadPool& pool, const AppConfig& config) {
     // Classic installs its own transform and prefetch choice in onCreate; this
     // frontend wants the raw list and decodes icons lazily per card.
     loader.setPendingTransform({});
@@ -67,7 +77,7 @@ void CardsCatalog::startLoad(AppListLoader& loader, nxui::ThreadPool& pool) {
         m_retroPagesLoaded = true;
         loadRetroPages();
     }
-    refreshPageFiles(pool);
+    refreshPageFiles(pool, config);
 }
 
 bool CardsCatalog::poll(AppListLoader& loader, const AppConfig& config) {
@@ -113,17 +123,19 @@ bool CardsCatalog::poll(AppListLoader& loader, const AppConfig& config) {
     return true;
 }
 
-void CardsCatalog::refreshPageFiles(nxui::ThreadPool& pool) {
+void CardsCatalog::refreshPageFiles(nxui::ThreadPool& pool, const AppConfig& config) {
     if (m_fileFuture.valid()) {
         m_rescanQueued = true;
         return;
     }
     auto result = std::make_shared<PageFiles>();
+    const std::string romsBasePath = config.romsBasePath;
     try {
-        m_fileFuture = pool.submit([result] {
+        m_fileFuture = pool.submit([result, romsBasePath] {
 #ifdef SWITCHU_MENU
             result->homebrew = scanHomebrew("sdmc:/switch/OmniLaunch/OmniLaunch.nro", false);
-            result->threeDs = scanHomebrewDirectory("sdmc:/3ds");
+            result->threeDs = scanHomebrewDirectory(romSubdirectory(romsBasePath, "3ds"), 1);
+            result->psVita = scanHomebrewDirectory(romSubdirectory(romsBasePath, "Psvita"), 0, "roms");
             std::error_code ec;
             if (std::filesystem::exists(pages::kTikTokNro, ec)) result->tiktok = pages::kTikTokNro;
             result->browser = home::installedBrowserPath();
@@ -157,7 +169,7 @@ bool CardsCatalog::pollPageFiles(nxui::ThreadPool& pool, const AppConfig& config
         publishOptionalPages(config);
     if (m_rescanQueued) {
         m_rescanQueued = false;
-        refreshPageFiles(pool);
+        refreshPageFiles(pool, config);
     }
     return changed;
 }
@@ -215,6 +227,13 @@ void CardsCatalog::publishOptionalPages(const AppConfig& config) {
             vitaAvailable = true;
             break;
         }
+    }
+    if (!vitaAvailable) {
+        vitaAvailable = std::any_of(m_files.psVita.begin(), m_files.psVita.end(),
+            [&config](const HomebrewApp& hb) {
+                const int moved = config.cards.movedPage(pages::homebrewId(hb.path));
+                return moved < 0 || moved == pages::Prefs::kPsVita;
+            });
     }
     if (!vitaAvailable) {
         for (const auto& hb : m_files.homebrew) {
@@ -329,6 +348,9 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
         for (const HomebrewApp& hb : m_files.threeDs)
             if (config.cards.movedPage(pg::homebrewId(hb.path)) == here)
                 homebrewCard(hb);
+        for (const HomebrewApp& hb : m_files.psVita)
+            if (config.cards.movedPage(pg::homebrewId(hb.path)) == here)
+                homebrewCard(hb);
 #endif
     };
     (void)homebrewCard;
@@ -367,6 +389,12 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             }
         }
 #ifdef SWITCHU_MENU
+        for (const HomebrewApp& hb : m_files.psVita) {
+            const auto id = pg::homebrewId(hb.path);
+            const int moved = config.cards.movedPage(id);
+            if (moved < 0 || moved == page)
+                homebrewCard(hb);
+        }
         for (const HomebrewApp& hb : m_files.homebrew) {
             const auto id = pg::homebrewId(hb.path);
             if (config.cards.movedPage(id) == page ||
@@ -467,6 +495,9 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
         for (const HomebrewApp& hb : m_files.threeDs)
             if (config.cards.movedPage(pg::homebrewId(hb.path)) == page)
                 homebrewCard(hb);
+        for (const HomebrewApp& hb : m_files.psVita)
+            if (config.cards.movedPage(pg::homebrewId(hb.path)) == page)
+                homebrewCard(hb);
 #endif
         // Homebrew installed as a title (NSP forwarders) lives here too, not
         // among the games. It still launches as an application.
@@ -528,6 +559,9 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             if (config.cards.movedPage(pg::homebrewId(hb.path)) == page)
                 homebrewCard(hb);
         for (const HomebrewApp& hb : m_files.threeDs)
+            if (config.cards.movedPage(pg::homebrewId(hb.path)) == page)
+                homebrewCard(hb);
+        for (const HomebrewApp& hb : m_files.psVita)
             if (config.cards.movedPage(pg::homebrewId(hb.path)) == page)
                 homebrewCard(hb);
 #endif

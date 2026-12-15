@@ -57,6 +57,8 @@ struct AppConfig {
     int waveStyle = 0;     // 0 bars, 1 classic blocks, 2 rainbow blocks, 3 rounded, 4 dots
     // Default background (titles without art): 0 deep blue, 1 picture.
     std::string defaultBgPicture;
+    // Base folder for ROM and console NRO scans on the SD card.
+    std::string romsBasePath = "sdmc:/roms";
     int   gridColumns  = 5;
     int   gridRows     = 3;
     // Classic icon size, percent of the layout's own size (grid, line, flow).

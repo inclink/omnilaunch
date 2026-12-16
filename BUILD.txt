@@ -2,3 +2,4 @@ aarch64-none-elf-gcc (devkitA64) 15.2.0
 61cbbb24738cf5ed385611ebfd8dfd794d3b52d985a897bac23bd64b6a83b1ed  /out/loader-uln.kip
 146b3c68c365fb1c84b6321c7fa20ddd93a426ab33979b35798cdd8eea90fa60  /out/loader-uln-xeno.kip
 run 49906497903, sources: .github/workflows/usbloader-loader.yml in branch usbloader-xenosphere
+ams_mitm-diagnostico.kip: commit 19eec94d7bde38056f5f5b88753b1ae697fdcbd3, run 49922751489, usbloader-mitm.yml

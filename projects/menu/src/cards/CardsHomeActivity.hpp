@@ -475,6 +475,21 @@ private:
     void drawTutorial(nxui::Renderer& ren);
     bool overlayActive(bool ignoreFetch = false) const;
     std::vector<CardsSheet::Section> settingsSections();
+    // Settings by group (CardsSettings*.cpp): each adds its sections to `all`,
+    // then arrangeSettings sorts the rows to where one would look for them.
+    using SettingsMap = std::map<std::string, CardsSheet::Section>;
+    void addTabsSettings(SettingsMap& all);
+    void addHomeSettings(SettingsMap& all);
+    void addLookSettings(SettingsMap& all);
+    void addSoundSettings(SettingsMap& all);
+    void addConsoleSettings(SettingsMap& all);
+    void addAboutSettings(SettingsMap& all);
+    void addInternetSettings(SettingsMap& all);
+    void addBluetoothSettings(SettingsMap& all);
+    void addImagesSettings(SettingsMap& all);
+    void addUpdatesSettings(SettingsMap& all);
+    void arrangeSettings(SettingsMap& all);
+    void reopenSettings();
     // Settings rows shared with Classic Settings layout.
     void openSettingsAt(int section, int row);
     void openSubSheet(std::string title, std::vector<CardsSheet::Section> sections);

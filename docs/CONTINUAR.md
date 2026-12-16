@@ -120,6 +120,8 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 
 | 58 | ver `git log` («Ronda F») | Galería: A ve o reproduce, Y elige, X envía, − borra; álbumes separados y filtro por juego (build 85) |
 
+| 59 | ver `git log` («Ronda G») | Menú ordenado por temas, sin cambios visibles (build 86). Falta el daemon |
+
 ## Pendientes (en orden)
 
 Plan armado el 2026-12-15 con la lista de mejoras del dueño. Cada ronda va en un chat nuevo (regla 7).
@@ -217,11 +219,15 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 - **`textMid` escribe desde `x`, no centra.** Para centrar: restar la mitad de `measure`.
 - **Para revisar:** en el log del menú, `[gallery] N listed by the console, N captures with their game, N titles`.
 
-**Ronda G — Ordenar el código** (la siguiente; sin cambiar nada de lo que se ve ni cómo funciona)
-- Partir los archivos enormes por tema: `CardsHomeActivity.cpp` (4963 líneas), `CardsHomeSheets.cpp` (4646) y `daemon/src/main.cpp` (3563).
-  En el menú, `settingsSections` por secciones, el menú + y el dibujo de tarjetas, cada uno en su archivo.
-- Solo mover código, sin reescribirlo. Dos builds: primero el menú y luego, aparte, el daemon (es lo más delicado: si falla, no hay HOME).
-- Actualizar «Dónde está cada cosa».
+**Ronda G — Ordenar el código** (a la mitad; sin cambiar nada de lo que se ve ni cómo funciona)
+- **Parte 1, menú: hecha** (ronda 59, build 86). Falta que el dueño la pruebe en su consola.
+  `CardsHomeActivity.cpp` y `CardsHomeSheets.cpp` quedaron repartidos en `CardsHome*.cpp` y `CardsSettings*.cpp` (ver «Dónde está cada cosa»).
+  La clase sigue siendo una sola (`CardsHomeActivity.hpp`). Lo que usan varios de esos archivos va en `CardsHomeShared.hpp`.
+- **Parte 2, daemon: aprobada por el dueño, pendiente.** **No empezar hasta que confirme que la build del menú va bien.** Es lo más delicado: si falla, no hay HOME.
+  - Partir `daemon/src/main.cpp` (3563 líneas) en energía y dormir, reloj, lista de juegos, mensajes con el menú y protección de arranque.
+  - Sus variables `static` se usan entre temas: declararlas en un encabezado común (`extern`) y definirlas una sola vez. `main()` y `mainLoop` se quedan.
+- **Cómo revisar un movimiento así:** comparar las líneas del original con las de los archivos nuevos (no debe faltar ninguna) y luego el código compilado
+  de cada función (`objdump`), además de `hostcheck.sh` y `linkcheck.sh`.
 
 **Ronda H — Seguridad** (de la auditoría del dueño, `OmniLaunch_Traspaso_Claude.md` del 2026-12-14, comparada con el código el 2026-12-16)
 - Actualizador (`CardsSystemUpdate.cpp`): instala aunque el release no traiga `digest`, y acepta cualquier `.zip`. Exigir el digest y el nombre `OmniLaunch.zip`.
@@ -243,14 +249,25 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 
 ## Dónde está cada cosa (menú, `projects/menu/src/cards/`)
 
-- `CardsHomeActivity.cpp`:
-  - Entrada, actualización y dibujo del HOME.
-  - `drawHomeBackground`: el fondo como pila de capas, con fijado en `CardsArt::setPinnedBackgrounds`.
-  - `drawCard` e `iconFade`: los íconos que cargan.
-  - `drawToast`: la isla de notificaciones.
-  - La pantalla de música (`m_musicIdle`).
-- `CardsHomeSheets.cpp`:
-  - Menú +, apagado, ajustes (`settingsSections`, reorganizados con `move()`/`drop()` al final) y pestañas (`goToPage`).
+El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
+- `CardsHomeActivity.cpp`: arranque (`onCreate`), actualización (`onUpdate`), controles y táctil, selección, cartuchos que entran y salen.
+- `CardsHomeDraw.cpp`: dibujo del HOME.
+  - `onRender`; `drawHomeBackground`: el fondo como pila de capas, con fijado en `CardsArt::setPinnedBackgrounds`.
+  - `drawCard` e `iconFade`: las tarjetas y los íconos que cargan.
+- `CardsHomePanel.cpp`: la fila bajo las tarjetas (Jugar, opciones, accesos fijados).
+- `CardsHomeNotices.cpp`: `showToast` y `drawToast` (la isla), sonido y vibración de avisos, animación de carga.
+- `CardsHomeLaunch.cpp`: abrir, reanudar y cerrar juegos, homebrew y ROMs; `drawLaunch`.
+- `CardsHomeLock.cpp`: bloqueo, PIN y cuándo dormir (`idleSleepAllowed`).
+- `CardsHomeSystem.cpp`: avisos del daemon, botón HOME y USB a la computadora.
+- `CardsHomeFrames.cpp`: primer cuadro, imagen que se guarda al salir y log de rendimiento.
+- `CardsHomePages.cpp`: pestañas (`goToPage`, menú de puntos, en qué pestaña va cada juego), ordenar y mover.
+- `CardsHomeCardMenu.cpp`: menú +. `CardsHomePower.cpp`: apagado. `CardsHomeDelete.cpp`: borrar juegos.
+- `CardsHomeArtwork.cpp`: imágenes de los juegos (elegir, encuadrar, descargar, clave de SteamGridDB).
+- `CardsHomeNet.cpp`: descarga de apps, revisión de conexión y prueba de velocidad.
+- `CardsHomeSheets.cpp`: guardar la configuración, panel rápido, notificaciones, logros, usuarios y texto.
+- `CardsSettings.cpp`: Ajustes. `settingsSections` junta los grupos; `arrangeSettings` los reordena con `move()`/`drop()` y tiene Notificaciones y Pantalla de bloqueo.
+  - `CardsSettingsHome.cpp` (pestañas, inicio), `CardsSettingsLook.cpp` (apariencia, sonido, imágenes), `CardsSettingsSystem.cpp` (consola, acerca de, internet, Bluetooth, actualizaciones).
+- `CardsHomeShared.hpp`: lo poco que usan varios de esos archivos.
 - `CardsSheet.cpp`: render de Ajustes (dos columnas, táctil, `Row::onMove`, `setSlider`).
 - `CardsChrome.cpp`: barra superior, islas, batería, Wi-Fi, `drawFramedArt`, `drawConsoleIcon` y `drawMicroSdIcon`.
 - `CardsMusicSheet.cpp`: reproductor estilo iPad.

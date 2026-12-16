@@ -118,6 +118,8 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 
 | 57 | ver `git log` («Mi otra Switch») | Ronda E, parte 1: emparejar las dos consolas con un código y medir la velocidad entre ellas (build 84) |
 
+| 58 | ver `git log` («Ronda F») | Galería: A ve o reproduce, Y elige, X envía, − borra; álbumes separados y filtro por juego (build 85) |
+
 ## Pendientes (en orden)
 
 Plan armado el 2026-12-15 con la lista de mejoras del dueño. Cada ronda va en un chat nuevo (regla 7).
@@ -204,13 +206,18 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 
 **Rondas de mejoras** (pedidas por el dueño el 2026-12-16; una por chat, en este orden). Al empezar cada una: explicar en corto y esperar su «sí».
 
-**Ronda F — Galería** (la siguiente)
-- **Lo que le molesta:** el botón A elige la captura para enviarla, en vez de verla o reproducirla (`CardsShare.cpp`, `handleShareInput`).
-- Propuesta: A = ver la foto o reproducir el video; Y = elegir; X = enviar; − = borrar. Dentro de la foto o el video, X envía esa.
-  Al compartir música (`m_shareMusicMode`) A sigue eligiendo: ahí no hay nada que ver. Cambiar también los textos de ayuda en `romfs/i18n`.
-- Álbumes separados: capturas, y recibidas o descargadas. Filtro por juego: `capsaGetAlbumFileList` da el `application_id` de cada archivo.
+**Ronda F — Galería: hecha** (ronda 58, build 85). Falta que el dueño la pruebe en su consola.
+- **Botones** (`CardsShare.cpp`, `handleShareInput`): A = ver o reproducir, Y = elegir, X = enviar, − = borrar. Al compartir música, A sigue eligiendo.
+  Dentro de una foto o video, X y − valen solo para esa (`m_shareOnly`, `m_sharePreview`) y no tocan lo ya elegido.
+- **Táctil:** tocar abre; la esquina del círculo elige (o toda la captura si ya hay elegidas); arrastrar mueve la lista. Volver, Enviar y Borrar tienen botón adentro.
+- **Álbumes** (L/R, `AlbumFilter`): Capturas (fotos y videos de la consola; abre en este), Videos, Recibidas (`Imagenes` y `Descargas`, con videos) y Todo.
+- **Filtro por juego** (ZL/ZR, `openGamePanel`): `albumOwners` pregunta a `caps:a`. El código de 32 letras del nombre del archivo es igual en todas las capturas de un juego,
+  así que basta reconocer una. Sin nombre conocido van a «Otros»; las del sistema, a «Menú HOME». Las recibidas no tienen juego.
+- **Error viejo corregido:** la confirmación de borrar solo se dibujaba en la ventana de elegir dispositivo, así que − y luego A borraba sin avisar en pantalla.
+- **`textMid` escribe desde `x`, no centra.** Para centrar: restar la mitad de `measure`.
+- **Para revisar:** en el log del menú, `[gallery] N listed by the console, N captures with their game, N titles`.
 
-**Ronda G — Ordenar el código** (sin cambiar nada de lo que se ve ni cómo funciona)
+**Ronda G — Ordenar el código** (la siguiente; sin cambiar nada de lo que se ve ni cómo funciona)
 - Partir los archivos enormes por tema: `CardsHomeActivity.cpp` (4963 líneas), `CardsHomeSheets.cpp` (4646) y `daemon/src/main.cpp` (3563).
   En el menú, `settingsSections` por secciones, el menú + y el dibujo de tarjetas, cada uno en su archivo.
 - Solo mover código, sin reescribirlo. Dos builds: primero el menú y luego, aparte, el daemon (es lo más delicado: si falla, no hay HOME).
@@ -250,7 +257,7 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 - `CardsMiniPlayer.cpp`: mini reproductor (L+R) y `drawMusicScreen`.
 - `CardsInstall.cpp`: instalar cartuchos (diálogo y progreso).
 - `CardsReceive.cpp`: Recibir (LocalSend) y la luz del botón HOME.
-- `CardsShare.cpp`: enviar capturas.
+- `CardsShare.cpp`: Galería (álbumes, filtro por juego, borrar) y enviar capturas o canciones.
 - `CardsSystemUpdate.cpp`: actualizador.
 - `CardsArtSources.cpp`: de dónde sale el arte y cómo se guarda; `CardsArt.cpp`: cargarlo; `CardsLocalImages.cpp`: imágenes de la SD.
 - `CardsLibrary.cpp`: biblioteca (cascada al entrar).

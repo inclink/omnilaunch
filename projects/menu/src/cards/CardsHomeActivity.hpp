@@ -305,7 +305,13 @@ private:
         std::string path, name, date;
         bool video = false, audio = false, received = false;
         std::uint64_t size = 0;
+        std::uint64_t game = 0; // the title it was taken in (0 = not a capture)
     };
+    struct AlbumScan {
+        std::vector<ShareShot> shots;
+        std::map<std::uint64_t, std::string> names; // of the games in `shots`
+    };
+    struct AlbumGame { std::uint64_t id = 0; std::string name; int count = 0; };
     struct GalleryDateHeader { std::string date; float y = 0.f; };
     struct GalleryDeleteResult { std::vector<std::string> deleted; std::size_t failed = 0; };
     struct ShareThumb {
@@ -315,7 +321,7 @@ private:
         float at = 0.f;
         bool failed = false;
     };
-    enum class AlbumFilter { All, Captures, Received, Videos };
+    enum class AlbumFilter { Captures, Videos, Received, All }; // the albums, as shown
     bool m_shareOpen = false;
     bool m_shareAlbumMode = false;
     bool m_shareMusicMode = false;
@@ -331,7 +337,15 @@ private:
     bool m_sharePreviewFailed = false;
     bool m_galleryDeleteConfirm = false;
     bool m_galleryDeleting = false;
-    AlbumFilter m_albumFilter = AlbumFilter::All;
+    AlbumFilter m_albumFilter = AlbumFilter::Captures;
+    std::uint64_t m_albumGame = 0; // only the captures of this game (0 = all)
+    std::vector<AlbumGame> m_albumGames; // the games of the album on screen
+    std::map<std::uint64_t, std::string> m_albumGameNames;
+    bool m_gamePanel = false; // the list of games to filter by
+    int m_gamePanelFocus = 0, m_gamePanelTop = 0, m_gamePanelDragTop = 0;
+    int m_shareOnly = -1; // send just this one, whatever is marked (-1 = the marked ones)
+    bool m_shareDragging = false; // the grid follows the finger
+    float m_shareDragFrom = 0.f;
     std::vector<ShareShot> m_shots;
     std::vector<ShareShot> m_albumShots;
     std::vector<float> m_albumTileY;
@@ -343,7 +357,7 @@ private:
     std::future<void> m_sharePreviewJob;
     std::future<void> m_galleryDeleteJob;
     std::shared_ptr<GalleryDeleteResult> m_galleryDeleteResult;
-    std::shared_ptr<std::vector<ShareShot>> m_shotsFound;
+    std::shared_ptr<AlbumScan> m_shotsFound;
     std::shared_ptr<nxui::DecodedImage> m_sharePreviewImg;
     std::unique_ptr<nxui::Texture> m_sharePreviewTex;
     std::shared_ptr<switchu::video::VideoPlayer> m_galleryVideoPlayer;
@@ -361,7 +375,17 @@ private:
     void requestGalleryDelete();
     void startGalleryDelete();
     void stopGalleryVideo();
-    void applyAlbumFilter();
+    void applyAlbumFilter(bool keepPlace = false);
+    static bool inAlbum(const ShareShot& shot, AlbumFilter album);
+    std::string albumGameName(std::uint64_t id) const;
+    void openGamePanel();
+    void pickAlbumGame(int row);
+    void handleGamePanelInput();
+    void drawGamePanel(nxui::Renderer& ren, float a);
+    void drawGalleryDelete(nxui::Renderer& ren, float a);
+    int shareNeighbor(int index, int rows) const;
+    void beginShareSend(int only);
+    void toggleGalleryVideo();
     void closeShare();
     void startShareSend(int peerIndex);
     int shareSelectedCount() const;

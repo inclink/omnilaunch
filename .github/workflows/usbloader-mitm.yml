@@ -1,0 +1,65 @@
+name: USB Loader NX, diagnostico (ams_mitm)
+
+# Builds USB Loader NX v1.4.0's ams_mitm with tools/usbloader/ncm-diagnostico-*.patch
+# and saves it in the usbloader-build branch. No release is made.
+on:
+  push:
+    branches: [usbloader-xenosphere]
+    paths:
+      - .github/workflows/usbloader-mitm.yml
+      - tools/usbloader/*.patch
+
+permissions:
+  contents: write
+
+env:
+  ULN_COMMIT: 6cf32e11cd5e2aa958c27da1cf4dacd4a9540f51
+  AMS_COMMIT: 97cc1940d509035c0bf27173d3290e9736bc1127
+  LIBNX_COMMIT: b156b4774fb2df7b93402169509266da7547fc4c
+
+jobs:
+  mitm:
+    runs-on: ubuntu-latest
+    container: mirror.gcr.io/devkitpro/devkita64:20260219
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: repo
+      - name: Sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory '*'
+          get() {
+            git init -q "$3"; git -C "$3" remote add origin "$1"
+            git -C "$3" fetch -q --depth 1 origin "$2"; git -C "$3" checkout -q FETCH_HEAD
+          }
+          get https://github.com/NedcloarBR/USB-Loader-NX "$ULN_COMMIT" /work
+          rmdir /work/atmosphere 2>/dev/null || true
+          get https://github.com/NedcloarBR/USB-Loader-NX "$AMS_COMMIT" /work/atmosphere
+          get https://github.com/switchbrew/libnx "$LIBNX_COMMIT" /libnx
+          git -C /work apply --verbose "$PWD/repo/tools/usbloader/ncm-diagnostico-src.patch"
+          git -C /work/atmosphere apply --verbose "$PWD/repo/tools/usbloader/ncm-diagnostico-atmosphere.patch"
+          printf '#pragma once\nnamespace usbl {\n    constexpr char Version[] = "v1.4.0-diagnostico";\n}\n' > /work/common/include/usbl/version.hpp
+          make -s -C /libnx/nx -j"$(nproc)" && make -s -C /libnx/nx install
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd /work/atmosphere
+          make -s -C stratosphere/ams_mitm -j"$(nproc)" nx_release
+          ls -l stratosphere/ams_mitm/out/nintendo_nx_arm64_armv8a/release/
+      - name: Save
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY"
+          git clone -q --depth 1 -b usbloader-build "$url" /save
+          cp /work/atmosphere/stratosphere/ams_mitm/out/nintendo_nx_arm64_armv8a/release/ams_mitm.kip /save/ams_mitm-diagnostico.kip
+          cd /save
+          echo "ams_mitm-diagnostico.kip: commit $GITHUB_SHA, run $GITHUB_RUN_ID, usbloader-mitm.yml" >> BUILD.txt
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add . && git commit -q -m "ams_mitm de diagnostico (GPLv2), run $GITHUB_RUN_ID" && git push -q origin usbloader-build

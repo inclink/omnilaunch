@@ -1,0 +1,132 @@
+diff --git a/src/ams_mitm/usbl/ncm/usbl_ncm_mitm_service.cpp b/src/ams_mitm/usbl/ncm/usbl_ncm_mitm_service.cpp
+index 7a6c7f2..4eecca4 100644
+--- a/src/ams_mitm/usbl/ncm/usbl_ncm_mitm_service.cpp
++++ b/src/ams_mitm/usbl/ncm/usbl_ncm_mitm_service.cpp
+@@ -18,12 +18,68 @@
+ #include "../usbl_content_api.hpp"
+ #include "../usbl_log.hpp"
+ 
++namespace ams::sf::hipc {
++
++    extern void (*g_mitm_install_trace)(sm::ServiceName, int);
++
++}
++
+ namespace ams::mitm::usbl {
+ 
+     namespace {
+ 
+         constexpr sm::ServiceName NcmServiceName = sm::ServiceName::Encode("ncm");
+ 
++        constinit std::atomic<bool> g_enabled = false;
++
++        /* Diagnostics of a boot that hangs here. The steps are only noted; a thread of its own writes them, and lets the
++         * rest of the system reach ncm without the mitm when the install does not finish. */
++        enum Step { Step_None, Step_Installed, Step_QueryRegistered, Step_DeclarationCleared, Step_ServerReady, Step_ThreadsRunning };
++        constinit std::atomic<int> g_step = Step_None;
++        constinit std::atomic<s64> g_step_ms[Step_ThreadsRunning + 1] = {};
++        constinit std::atomic<u32> g_query_count = 0, g_accept_begin_count = 0, g_accept_count = 0;
++        constinit std::atomic<u64> g_last_query = 0, g_last_accept = 0;
++
++        constexpr size_t WatchStackSize = 16_KB;
++        alignas(os::ThreadStackAlignment) constinit u8 g_watch_stack[WatchStackSize];
++        constinit os::ThreadType g_watch_thread;
++
++        void SetStep(int step) {
++            g_step_ms[step] = os::ConvertToTimeSpan(os::GetSystemTick()).GetMilliSeconds();
++            g_step = step;
++        }
++
++        void OnMitmInstallStep(sm::ServiceName name, int step) {
++            if (name == NcmServiceName) {
++                SetStep(step);
++            }
++        }
++
++        void WatchThreadFunction(void *) {
++            constexpr int RescueSecond = 8, LastSecond = 60;
++            for (int second = 0; second <= LastSecond; ++second) {
++                if (second <= 15 || second % 5 == 0) {
++                    Log("watch %d s: step %d (%" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "), queries %u last %016" PRIx64 ", accepts %u/%u last %016" PRIx64,
++                        second, g_step.load(), g_step_ms[1].load(), g_step_ms[2].load(), g_step_ms[3].load(), g_step_ms[4].load(), g_step_ms[5].load(),
++                        g_query_count.load(), g_last_query.load(), g_accept_count.load(), g_accept_begin_count.load(), g_last_accept.load());
++                }
++                if (second == RescueSecond && g_step < Step_ThreadsRunning) {
++                    const int step = g_step;
++                    Log("watch: rescue at step %d", step);
++                    g_enabled = false;
++                    if (step >= Step_Installed) {
++                        const Result result = sm::mitm::UninstallMitm(NcmServiceName);
++                        Log("watch: uninstall 2%03d-%04d", result.GetModule(), result.GetDescription());
++                    }
++                    if (step < Step_DeclarationCleared) {
++                        const Result result = sm::mitm::ClearFutureMitm(NcmServiceName);
++                        Log("watch: clear 2%03d-%04d", result.GetModule(), result.GetDescription());
++                    }
++                }
++                os::SleepThread(TimeSpan::FromSeconds(1));
++            }
++        }
++
+         struct ServerOptions {
+             /* At least ncm's own (0x400): a mitm session takes the real service's, and aborts on a smaller one. */
+             static constexpr size_t PointerBufferSize   = 0x400;
+@@ -47,8 +103,12 @@ namespace ams::mitm::usbl {
+             AMS_UNUSED(port_index);
+             std::shared_ptr<::Service> fsrv;
+             sm::MitmProcessInfo client_info;
++            ++g_accept_begin_count;
+             server->AcknowledgeMitmSession(std::addressof(fsrv), std::addressof(client_info));
+-            R_RETURN(this->AcceptMitmImpl(server, sf::CreateSharedObjectEmplaced<impl::INcmMitmInterface, NcmMitmService>(decltype(fsrv)(fsrv), client_info), fsrv));
++            g_last_accept = client_info.program_id.value;
++            const Result result = this->AcceptMitmImpl(server, sf::CreateSharedObjectEmplaced<impl::INcmMitmInterface, NcmMitmService>(decltype(fsrv)(fsrv), client_info), fsrv);
++            ++g_accept_count;
++            R_RETURN(result);
+         }
+ 
+         /* A content read from a drive is slow: the other threads keep answering Has for ns meanwhile. */
+@@ -57,7 +117,6 @@ namespace ams::mitm::usbl {
+         alignas(os::ThreadStackAlignment) constinit u8 g_server_thread_stacks[ServerThreadCount][ServerThreadStackSize];
+         constinit os::ThreadType g_server_threads[ServerThreadCount];
+ 
+-        constinit std::atomic<bool> g_enabled = false;
+         /* DeclareNcmMitm runs before the log can be written: its result is logged once the mitm starts. */
+         constinit Result g_declare_result = ResultSuccess();
+ 
+@@ -73,6 +132,8 @@ namespace ams::mitm::usbl {
+     }
+ 
+     bool NcmMitmService::ShouldMitm(const sm::MitmProcessInfo &client_info) {
++        ++g_query_count;
++        g_last_query = client_info.program_id.value;
+         return g_enabled && client_info.program_id != ncm::AtmosphereProgramId::Mitm;
+     }
+ 
+@@ -193,12 +254,26 @@ namespace ams::mitm::usbl {
+         if (enabled && R_FAILED(g_declare_result)) {
+             Log("ncm mitm: not declared early (ns may reach ncm first): 2%03d-%04d", g_declare_result.GetModule(), g_declare_result.GetDescription());
+         }
+-        R_ABORT_UNLESS((g_server_manager.RegisterMitmServer<NcmMitmService>(0, NcmServiceName)));
++        bool has_service = false, has_mitm = false;
++        const Result service_result = sm::HasService(std::addressof(has_service), NcmServiceName);
++        const Result mitm_result = sm::mitm::HasMitm(std::addressof(has_mitm), NcmServiceName);
++        Log("ncm mitm: about to install; ncm there %d (%d), already intercepted %d (%d)", has_service, R_SUCCEEDED(service_result), has_mitm, R_SUCCEEDED(mitm_result));
++        sf::hipc::g_mitm_install_trace = OnMitmInstallStep;
++        R_ABORT_UNLESS(os::CreateThread(std::addressof(g_watch_thread), WatchThreadFunction, nullptr, g_watch_stack, sizeof(g_watch_stack), AMS_GET_SYSTEM_THREAD_PRIORITY(mitm_usbl, IpcServer)));
++        os::StartThread(std::addressof(g_watch_thread));
++
++        if (const Result result = g_server_manager.RegisterMitmServer<NcmMitmService>(0, NcmServiceName); R_FAILED(result)) {
++            Log("ncm mitm: install failed 2%03d-%04d, going on without it", result.GetModule(), result.GetDescription());
++            R_DISCARD(sm::mitm::ClearFutureMitm(NcmServiceName));
++            return;
++        }
++        SetStep(Step_ServerReady);
+         for (size_t i = 0; i < ServerThreadCount; ++i) {
+             R_ABORT_UNLESS(os::CreateThread(g_server_threads + i, ServerThreadFunction, nullptr, g_server_thread_stacks[i], ServerThreadStackSize, AMS_GET_SYSTEM_THREAD_PRIORITY(mitm_usbl, IpcServer)));
+             os::SetThreadNamePointer(g_server_threads + i, AMS_GET_SYSTEM_THREAD_NAME(mitm_usbl, IpcServer));
+             os::StartThread(g_server_threads + i);
+         }
++        SetStep(Step_ThreadsRunning);
+     }
+ 
+ }

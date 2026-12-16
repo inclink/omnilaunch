@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Puts together Atmosphère 1.12.2 with USB Loader NX and Xenosphere.
+
+    make_package.py --ams ATMOSPHERE.zip --xeno XENOSPHERE.zip --uln USB-LOADER-NX.zip
+                    --loader loader-uln-xeno.kip --out FOLDER
+
+The base is the official package3. Only three of its parts change:
+  mesosphere  Xenosphere's kernel, byte for byte from its zip
+  ams_mitm    USB Loader NX's module, byte for byte from its zip
+  Loader      built by .github/workflows/usbloader-loader.yml (both projects)
+stratosphere.romfs and every Hekate file stay as they are on the card.
+"""
+import argparse
+import hashlib
+import os
+import struct
+import zipfile
+
+HEADER = struct.Struct('<IIBBBBI16s')
+META = struct.Struct('<8sII32s')
+KIP, EMUMMC = 6, 8
+AREA, AREA_END, METAS = 0x100000, 0x400000, 0x400
+
+# Off at first: with it on, every SD access of Vista and RetroArch goes through
+# ams.mitm, which is where the memory is short.
+CONFIG = '[format]\nversion = 1\n\n[usbloadernx]\nhomebrew_access = 0\n'
+
+
+def parse(data):
+    assert data[:4] == b'PK31', 'not a package3'
+    table, count = struct.unpack_from('<II', data, 0x2C)
+    parts = []
+    for i in range(count):
+        off, size, kind, a, b, c, d, name = HEADER.unpack_from(data, table + 32 * i)
+        parts.append(dict(i=i, off=off, size=size, kind=kind, extra=(a, b, c, d),
+                          name=name.rstrip(b'\0').decode(), blob=bytes(data[off:off + size])))
+    return table, {p['name']: p for p in parts}
+
+
+def build(base, kernel, kips):
+    data = bytearray(base)
+    table, parts = parse(data)
+    meso = parts['mesosphere']
+    assert len(kernel) == meso['size'], 'kernel of another size'
+    data[meso['off']:meso['off'] + len(kernel)] = kernel
+    ordered = [p for p in parts.values() if p['kind'] == EMUMMC]
+    ordered += sorted((p for p in parts.values() if p['kind'] == KIP), key=lambda p: p['off'])
+    assert ordered[0]['off'] == AREA
+    for name, blob in kips.items():
+        assert parts[name]['kind'] == KIP and blob[0x10:0x18] == parts[name]['blob'][0x10:0x18], name
+        parts[name]['blob'] = blob
+    data[AREA:AREA_END] = b'\xCC' * (AREA_END - AREA)
+    at = AREA
+    for i, p in enumerate(ordered):
+        blob = p['blob']
+        assert at + len(blob) <= AREA_END, 'the KIPs do not fit'
+        data[at:at + len(blob)] = blob
+        program = bytes(data[METAS + META.size * i:][:8])
+        assert program == blob[0x10:0x18], p['name']
+        META.pack_into(data, METAS + META.size * i, program, at - AREA, len(blob), hashlib.sha256(blob).digest())
+        HEADER.pack_into(data, table + 32 * p['i'], at, len(blob), p['kind'], *p['extra'], p['name'].encode())
+        at = (at + len(blob) + 15) & ~15
+    return bytes(data)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    for name in ('ams', 'xeno', 'uln', 'loader', 'out'):
+        ap.add_argument('--' + name, required=True)
+    args = ap.parse_args()
+    read = lambda path, name: zipfile.ZipFile(path).read(name)
+    base = read(args.ams, 'atmosphere/package3')
+    kernel = read(args.xeno, 'atmosphere/mesosphere.bin')
+    uln = read(args.uln, 'usb-loader-nx/SD/atmosphere/package3')
+    assert parse(read(args.xeno, 'atmosphere/package3'))[1]['mesosphere']['blob'] == kernel
+
+    # The method is right if it gives back the official file and Xenosphere's own.
+    official = parse(base)[1]
+    xeno = read(args.xeno, 'atmosphere/package3')
+    assert build(base, official['mesosphere']['blob'], {}) == base, 'cannot rebuild the official package3'
+    assert build(base, kernel, {'Loader': parse(xeno)[1]['Loader']['blob']}) == xeno, "cannot rebuild Xenosphere's package3"
+
+    new = {'Loader': open(args.loader, 'rb').read(), 'ams_mitm': parse(uln)[1]['ams_mitm']['blob']}
+    result = build(base, kernel, new)
+    for name, part in parse(result)[1].items():
+        same = part['blob'] == official[name]['blob']
+        assert same == (name not in ('mesosphere', 'Loader', 'ams_mitm')), name
+        print('%-16s %s %s' % (name, hashlib.sha256(part['blob']).hexdigest()[:16], '' if same else '<- changed'))
+
+    files = {
+        'atmosphere/package3': result,
+        'atmosphere/mesosphere.bin': kernel,
+        'usbloadernx/config.ini': CONFIG.encode(),
+        'usbloadernx/templates/config.ini': read(args.uln, 'usb-loader-nx/SD/usbloadernx/templates/config.ini'),
+        'switch/USBLoaderNX-Manager.nro': read(args.uln, 'usb-loader-nx/SD/switch/USBLoaderNX-Manager.nro'),
+    }
+    for name, blob in files.items():
+        path = os.path.join(args.out, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as f:
+            f.write(blob)
+        print(hashlib.sha256(blob).hexdigest(), name)
+
+
+if __name__ == '__main__':
+    main()

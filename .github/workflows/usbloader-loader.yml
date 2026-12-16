@@ -25,7 +25,7 @@ env:
 jobs:
   loader:
     runs-on: ubuntu-latest
-    container: devkitpro/devkita64:20260219
+    container: mirror.gcr.io/devkitpro/devkita64:20260219 # Docker Hub, through Google's public mirror (429 on shared runners)
     steps:
       - name: Sources
         shell: bash

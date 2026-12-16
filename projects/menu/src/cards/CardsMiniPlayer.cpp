@@ -380,6 +380,7 @@ void CardsHomeActivity::drawMusicScreen(nxui::Renderer& ren) {
             // once; only these icons are loaded while it is up.
             if (pool.size() > 18) pool.resize(18);
             m_idleTex = std::move(pool);
+            m_idleFade.assign(m_idleTex.size(), 0.f);
         }
         std::vector<const nxui::Texture*> rows[2];
         {
@@ -394,37 +395,32 @@ void CardsHomeActivity::drawMusicScreen(nxui::Renderer& ren) {
                 rows[k++ % 2].push_back(t && t->valid() ? t : nullptr);
             }
         }
-        // Each picture whole, at its own shape (box art tall, tiles square):
-        // no square crop, so nothing looks zoomed in. Wide art is left out.
+        // Square icons in fixed places: one still loading keeps its place empty
+        // and fades in there, so the rows never jump. The space after the last
+        // one is part of the pattern: the first one does not touch it.
         constexpr float kS = 184.f, kGap = 18.f, kTop = 16.f;
+        const float fadeStep = std::clamp(m_time - m_idleDrawAt, 0.f, 0.1f) / 0.45f;
+        m_idleDrawAt = m_time;
+        m_idleFade.resize(m_idleTex.size(), 0.f);
         for (int row = 0; row < 2; ++row) {
-            std::vector<std::pair<const nxui::Texture*, float>> pics; // picture, width
-            float span = 0.f;
-            for (const auto* t : rows[row]) {
-                if (!t || !t->valid()) continue;
-                const float aspect = static_cast<float>(t->width()) / std::max(1.f, static_cast<float>(t->height()));
-                if (aspect > 1.25f) continue;
-                const float w = kS * std::clamp(aspect, 0.55f, 1.f);
-                pics.push_back({t, w});
-                span += w + kGap;
+            const std::size_t n = rows[row].size();
+            if (n == 0) continue;
+            for (std::size_t i = 0; i < n; ++i) {
+                float& k = m_idleFade[i * 2 + static_cast<std::size_t>(row)];
+                k = rows[row][i] ? std::min(1.f, k + fadeStep) : 0.f;
             }
-            if (pics.empty()) continue;
-            if (!pics.empty())
-                span -= kGap; // no trailing gap in the repeated pattern
+            const float span = static_cast<float>(n) * (kS + kGap);
             const float y = kTop + static_cast<float>(row) * (kS + kGap);
             const float dir = row == 0 ? -1.f : 1.f;
             float off = std::fmod(m_time * 14.f * dir, span);
             if (off > 0.f) off -= span;
-            for (float x = off; x < 1280.f; x += span) {
-                float cx = x;
-                for (std::size_t i = 0; i < pics.size(); ++i) {
-                    const auto& [tex, w] = pics[i];
-                    if (cx + w >= 0.f && cx <= 1280.f)
-                        CardsChrome::drawCover(ren, tex, {cx, y, w, kS}, 16.f, {1.f, 1.f, 1.f, 0.28f * a});
-                    cx += w;
-                    if (i + 1 < pics.size()) cx += kGap;
+            for (float x = off; x < 1280.f; x += span)
+                for (std::size_t i = 0; i < n; ++i) {
+                    const float cx = x + static_cast<float>(i) * (kS + kGap);
+                    const float k = m_idleFade[i * 2 + static_cast<std::size_t>(row)];
+                    if (k > 0.f && cx + kS >= 0.f && cx <= 1280.f)
+                        CardsChrome::drawCover(ren, rows[row][i], {cx, y, kS, kS}, 16.f, {1.f, 1.f, 1.f, 0.28f * a * k});
                 }
-            }
         }
         // A short shade just under the lower row (it barely touches it).
         const float rowsBottom = kTop + 2.f * kS + kGap;

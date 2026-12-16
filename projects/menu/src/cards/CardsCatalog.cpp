@@ -23,11 +23,7 @@ namespace cards {
 
 namespace {
 bool isPsVitaTitle(const AppEntry& app) {
-    return pages::isPsVitaName(app.title) || pages::isPsVitaName(app.englishTitle);
-}
-
-std::string romSubdirectory(const std::string& root, const char* subdirectory) {
-    return root + (root.empty() || root.back() == '/' ? "" : "/") + subdirectory;
+    return pages::isPsVitaTitle(app.titleId, app.title, app.englishTitle);
 }
 
 std::vector<HomebrewApp> scanHomebrewDirectory(const std::string& root, int maxDepth,
@@ -77,6 +73,7 @@ void CardsCatalog::startLoad(AppListLoader& loader, nxui::ThreadPool& pool, cons
         m_retroPagesLoaded = true;
         loadRetroPages();
     }
+    pages::loadVistaShortcuts(); // a short folder listing
     refreshPageFiles(pool, config);
 }
 
@@ -134,9 +131,18 @@ void CardsCatalog::refreshPageFiles(nxui::ThreadPool& pool, const AppConfig& con
         m_fileFuture = pool.submit([result, romsBasePath] {
 #ifdef SWITCHU_MENU
             result->homebrew = scanHomebrew("sdmc:/switch/OmniLaunch/OmniLaunch.nro", false);
-            result->threeDs = scanHomebrewDirectory(romSubdirectory(romsBasePath, "3ds"), 1);
-            result->psVita = scanHomebrewDirectory(romSubdirectory(romsBasePath, "Psvita"), 0, "roms");
             std::error_code ec;
+            // Ready to drop the 3DS .nro files in.
+            std::filesystem::create_directories(pages::threeDsFolders(romsBasePath).front(), ec);
+            ec.clear();
+            for (const auto& folder : pages::threeDsFolders(romsBasePath))
+                for (auto& hb : scanHomebrewDirectory(folder, 1))
+                    result->threeDs.push_back(std::move(hb));
+            // One kept inside /switch is a 3DS game, not a homebrew as well.
+            std::erase_if(result->homebrew, [&romsBasePath](const HomebrewApp& hb) {
+                return pages::isThreeDsPath(hb.path, romsBasePath);
+            });
+            result->psVita = scanHomebrewDirectory(pages::psVitaFolder(romsBasePath), 0, "roms");
             if (std::filesystem::exists(pages::kTikTokNro, ec)) result->tiktok = pages::kTikTokNro;
             result->browser = home::installedBrowserPath();
 #endif

@@ -297,10 +297,19 @@ void CardsHomeActivity::startGalleryDelete() {
     }
 }
 
-void CardsHomeActivity::stopGalleryVideo() {
+void CardsHomeActivity::closeGalleryPlayer() {
+    m_audio.setExternalSource({}); // before the player goes: it reads from it
     if (m_galleryVideoPlayer) {
         m_galleryVideoPlayer->close();
         m_galleryVideoPlayer.reset();
+    }
+}
+
+void CardsHomeActivity::stopGalleryVideo() {
+    closeGalleryPlayer();
+    if (m_galleryPausedMusic) {
+        m_galleryPausedMusic = false;
+        m_audio.resume(); // the music that was playing before the video
     }
 }
 
@@ -383,12 +392,22 @@ void CardsHomeActivity::openSharePreview(int index) {
     m_sharePreviewFailed = false;
     const auto& shot = m_shots[static_cast<std::size_t>(index)];
     if (shot.video) {
-        stopGalleryVideo();
+        closeGalleryPlayer(); // from one video to the next the music stays paused
         m_galleryVideoPlayer = std::make_shared<switchu::video::VideoPlayer>();
-        if (!m_galleryVideoPlayer->open(shot.path, false, false)) {
-            m_galleryVideoPlayer.reset();
+        if (!m_galleryVideoPlayer->open(shot.path, false, true)) {
+            stopGalleryVideo();
             m_sharePreviewFailed = true;
+            return;
         }
+        if (m_audio.isPlaying() && !m_audio.isPaused()) {
+            m_audio.pause();
+            m_galleryPausedMusic = true;
+        }
+        // The player's volume, read here (the sound runs on its own thread).
+        const float gain = std::clamp(m_core.config().playerVolume, 0.f, 1.f);
+        m_audio.setExternalSource([player = m_galleryVideoPlayer.get(), gain](Sint16* out, int frames) {
+            player->mixAudio(out, frames, gain);
+        });
         return;
     }
     stopGalleryVideo();

@@ -30,6 +30,16 @@ bool togglePage(Prefs& prefs, int page);
 void setOptionalPageAvailable(int page, bool available);
 bool optionalPageAvailable(int page);
 bool isPsVitaName(const std::string& name);
+// The games Vista (PS Vita on the Switch) put on the HOME menu: it leaves one
+// file per shortcut, named after its title id. Read from the SD card.
+void loadVistaShortcuts();
+// An installed title of the PS Vita tab: a Vista shortcut, or one named so.
+bool isPsVitaTitle(std::uint64_t id, const std::string& title, const std::string& englishTitle);
+// The folders whose .nro files are PS Vita / 3DS games.
+std::string psVitaFolder(const std::string& romsBase);
+std::vector<std::string> threeDsFolders(const std::string& romsBase);
+bool isPsVitaPath(const std::string& path, const std::string& romsBase);
+bool isThreeDsPath(const std::string& path, const std::string& romsBase);
 
 /// `ids` reordered: those listed in `order` first, in that order; the rest
 /// after them, keeping their relative order (stable).

@@ -2370,7 +2370,8 @@
     "share_sent": "Sent to",
     "share_declined": "declined the files",
     "share_busy": "is busy with another transfer",
-    "share_failed": "Could not send"
+    "share_failed": "Could not send",
+    "set_music_section": "Music"
   },
   "news": {
     "empty_title": "No news",

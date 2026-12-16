@@ -1341,7 +1341,7 @@
     "update_later": "Más tarde",
     "update_install": "Actualizar",
     "update_downloading": "Descargando actualización...",
-       "update_applying": "Aplicando actualización...",
+    "update_applying": "Aplicando actualización...",
     "update_done": "Actualización descargada. Reinicia la consola para aplicarla. El primer arranque puede tardar cerca de medio minuto.",
     "update_failed": "No se pudo descargar la actualización.",
     "update_up_to_date": "OmniLaunch está actualizado.",
@@ -2342,7 +2342,10 @@
     "share_sent": "Enviado a",
     "share_declined": "rechazó los archivos",
     "share_busy": "está ocupado con otra transferencia",
-    "share_failed": "No se pudo enviar"
+    "share_failed": "No se pudo enviar",
+    "set_music_screen_30fps": "30 FPS en la pantalla de música",
+    "set_music_screen_30fps_desc": "Ahorra batería mientras se muestra la pantalla de música",
+    "set_music_section": "Música"
   },
   "news": {
     "empty_title": "Sin noticias",

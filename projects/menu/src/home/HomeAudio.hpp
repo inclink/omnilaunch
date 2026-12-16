@@ -4,6 +4,7 @@
 #include "core/Config.hpp"
 #include "core/ThemePreset.hpp"
 #include <nxui/core/ThreadPool.hpp>
+#include <chrono>
 #include <future>
 
 namespace home {
@@ -38,7 +39,8 @@ public:
     bool playHomeTrack(int index, const AppConfig& config);
     void playThemeTrack(const std::vector<TrackInfo>& themes, int index);
     void finishUserSession(const AppConfig& config, const std::vector<ThemePreset>& themes);
-    void update(const AppConfig& config, const std::vector<ThemePreset>& themes);
+    // mayPlay: the HOME is in front and unlocked, so silence there is a fault.
+    void update(const AppConfig& config, const std::vector<ThemePreset>& themes, bool mayPlay = false);
     // Unlock/wake restoration: resume what lock suspended, or restart only the
     // automatic theme queue. A stopped user session is never restarted here.
     void resumeAfterLock(const AppConfig& config);
@@ -78,6 +80,9 @@ public:
 
 private:
     std::string m_assets;
+    // Menu music that stopped without anyone pausing it is started again.
+    std::chrono::steady_clock::time_point m_silentSince{}, m_soundSince{};
+    int m_restarts = 0;
 };
 
 } // namespace home

@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <future>
 #include <mutex>
 #include <string>
@@ -106,10 +107,18 @@ public:
     void setSpectrumWanted(bool wanted) { m_vizWanted.store(wanted, std::memory_order_relaxed); }
     float bassLevel() const;
 
+    /// Sound from outside the mixer (a video of the gallery): called on the
+    /// audio thread to ADD its samples to the output. Empty = none. Once this
+    /// returns, the previous one is no longer running.
+    void setExternalSource(std::function<void(Sint16* out, int frames)> source);
+
 private:
     static std::atomic<AudioManager*> s_instance;
     static void onTrackFinished();
     static void postMixCallback(void* udata, Uint8* stream, int len);
+
+    std::mutex m_externalMutex;
+    std::function<void(Sint16*, int)> m_external;
 
     void applyMusicVolume();
     void rebuildShuffleOrderLocked();

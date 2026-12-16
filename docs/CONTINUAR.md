@@ -101,17 +101,19 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 | 48 | ced943c / 8411136 | Caché de compilación; pantalla de música con 18 juegos fijos y sin huecos; la isla no salta al enviar (builds 53–54) |
 | 49 | 7a94a4f | Galería: imágenes recibidas, agrupación por fecha, filtros, zoom, navegación, borrado y envío múltiple (build 69) |
 
+| 50 | ver `git log` («Ronda A») | Ajustes recuperados (onda, movimiento, animaciones, reloj 24 h, imagen de fondo); pantalla de música sin saltos y 30 FPS apagado; la música de fondo vuelve sola; videos de la Galería con sonido; PS Vita por los accesos de Vista; carpeta `Nintendo 3DS` |
+
 ## Pendientes (en orden)
 
 Plan armado el 2026-12-15 con la lista de mejoras del dueño. Cada ronda va en un chat nuevo (regla 7).
 Al empezar una ronda: explicar en corto qué se va a cambiar y esperar su «sí» en bloque (regla 2).
 El orden evita tocar dos veces el mismo código: primero lo que otras rondas usan.
 
-**Ronda A — revisión y arreglos rápidos**
-1. Revisar lo que hizo Copilot (galería, `VideoPlayer`, música, pestañas Vita/3DS, arreglos de build) y contarle al dueño qué cambió y qué se podría mejorar. Incluye la pantalla de música: ya no deja huecos, revisar si se puede pulir.
-2. `cards.musicScreen30Fps` **desactivado por defecto** (hoy `true` en `core/Config.hpp`). Más adelante él verá un modo de ahorro de batería.
-3. **La música de fondo no vuelve** tras poner y quitar una canción: el menú queda en silencio hasta entrar y salir de un juego.
-4. **Juegos de Sonic (Mania, Origins) no se pausan con HOME**: siguen corriendo de fondo. Revisar el manejo de HOME en el daemon.
+**Ronda A — hecha** (ronda 50). Falta que el dueño la pruebe en su consola. Lo de Sonic lo dejó para el final.
+- **PS Vita:** usa **Vista** (github.com/aks796/Vista). Sus accesos son títulos instalados (`05…`) y deja
+  `sdmc:/switch/vista/forwarders/<title id>.cfg` por cada uno; el menú lee esa lista (`pages::loadVistaShortcuts`).
+- **3DS:** una app de su PC compila un `.nro` por juego y él lo copia a mano a `sdmc:/roms/Nintendo 3DS` (el menú crea la carpeta).
+  También se leen `roms/3ds`, `sdmc:/Nintendo 3DS` y `sdmc:/switch/Nintendo 3DS`.
 
 **Ronda B — carpeta propia y sonido** (va antes que lo demás: crea la carpeta que usan las otras)
 1. Una carpeta propia con subcarpetas para todo lo local: música de fondo, sonidos de notificación, imágenes, etc. Proponerle la ruta y los nombres antes de crearla; mover lo existente sin romper nada.
@@ -140,6 +142,10 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 - Proponerle el diseño antes (cómo se emparejan sus dos consolas, por LocalSend en la misma Wi-Fi, y cómo se instala del otro lado).
 
 **Al final**
+- **Sonic (Mania, Origins) no se pausa con HOME.** El daemon solo le quita la pantalla; congelarlo depende del sistema y del modo que pide el juego
+  (hay reportes de lo mismo en consolas normales). Idea propuesta: opción por juego «Congelar al salir a HOME» en el menú +, activada solo en esos dos,
+  con `svcSetProcessActivity` desde el daemon (el permiso ya está en `daemon.json`). Descongelar **siempre** antes de volver al juego, cerrarlo o apagar.
+  Es delicado: probarlo con el log del daemon.
 - Buscar errores y optimizar el código.
 
 **Siguen pendientes de antes**

@@ -2,11 +2,15 @@
 #include "cards/RetroSystems.hpp"
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
+#include <filesystem>
+#include <system_error>
 
 namespace cards::pages {
 
 namespace {
 std::vector<int> g_optionalPages;
+std::vector<std::uint64_t> g_vistaTitles; // render thread only
 }
 
 std::vector<int> shown(const Prefs& prefs) {
@@ -92,12 +96,70 @@ bool optionalPageAvailable(int page) {
 }
 
 bool isPsVitaName(const std::string& name) {
-    std::string lowered = name;
-    std::transform(lowered.begin(), lowered.end(), lowered.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return lowered.find("vita") != std::string::npos ||
-           lowered.find("vista") != std::string::npos ||
-           lowered.find("xenosphere") != std::string::npos;
+    // Whole words only: "Vitality" or "Buenavista" are not PS Vita.
+    static const char* const kWords[] = {"vita", "psvita", "vista", "vita3k", "vita2hos", "xenosphere"};
+    std::string word;
+    for (std::size_t i = 0; i <= name.size(); ++i) {
+        const unsigned char c = i < name.size() ? static_cast<unsigned char>(name[i]) : ' ';
+        if (std::isalnum(c) || c >= 0x80) { // accented letters are part of the word
+            word += static_cast<char>(std::tolower(c));
+            continue;
+        }
+        for (const char* w : kWords)
+            if (word == w) return true;
+        word.clear();
+    }
+    return false;
+}
+
+void loadVistaShortcuts() {
+    g_vistaTitles.clear();
+    // The second folder is the name it had before.
+    for (const char* dir : {"sdmc:/switch/vista/forwarders", "sdmc:/switch/vita3k32/forwarders"}) {
+        std::error_code ec;
+        for (auto it = std::filesystem::directory_iterator(dir, ec);
+             !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+            const std::string name = it->path().filename().string();
+            if (name.size() != 20 || name.compare(16, 4, ".cfg") != 0) continue;
+            char* end = nullptr;
+            const std::string hex = name.substr(0, 16);
+            const std::uint64_t id = std::strtoull(hex.c_str(), &end, 16);
+            if (id != 0 && end == hex.c_str() + 16) g_vistaTitles.push_back(id);
+        }
+    }
+}
+
+bool isPsVitaTitle(std::uint64_t id, const std::string& title, const std::string& englishTitle) {
+    return isForwarderId(id) && !isHomebrewId(id) &&
+           (std::find(g_vistaTitles.begin(), g_vistaTitles.end(), id) != g_vistaTitles.end() ||
+            isPsVitaName(title) || isPsVitaName(englishTitle));
+}
+
+std::string psVitaFolder(const std::string& romsBase) { return romsBase + "/Psvita"; }
+
+std::vector<std::string> threeDsFolders(const std::string& romsBase) {
+    return {romsBase + "/Nintendo 3DS", romsBase + "/3ds", "sdmc:/Nintendo 3DS", "sdmc:/switch/Nintendo 3DS"};
+}
+
+namespace {
+// The card's file system ignores case, so the folder may be written any way.
+bool insideFolder(const std::string& path, const std::string& folder) {
+    if (path.size() <= folder.size() + 1 || path[folder.size()] != '/') return false;
+    return std::equal(folder.begin(), folder.end(), path.begin(), [](unsigned char a, unsigned char b) {
+        return std::tolower(a) == std::tolower(b);
+    });
+}
+} // namespace
+
+bool isPsVitaPath(const std::string& path, const std::string& romsBase) {
+    const std::string folder = psVitaFolder(romsBase);
+    return insideFolder(path, folder) && path.find('/', folder.size() + 1) == std::string::npos;
+}
+
+bool isThreeDsPath(const std::string& path, const std::string& romsBase) {
+    const auto folders = threeDsFolders(romsBase);
+    return std::any_of(folders.begin(), folders.end(),
+                       [&path](const std::string& f) { return insideFolder(path, f); });
 }
 
 std::size_t rank(const std::vector<std::uint64_t>& order, std::uint64_t id) {

@@ -322,7 +322,7 @@ std::vector<TrackInfo> HomeAudio::scanCustomBgmTracks(const AppConfig& config) {
 
 bool HomeAudio::reloadMusicTracks(const AppConfig& config, const std::vector<ThemePreset>& themes) {
     const bool wasPlaying = audio.isPlaying();
-    const bool wasPaused = audio.isPaused();
+    bool wasPaused = audio.isPaused();
     std::vector<TrackInfo> desired;
     audio.setShuffle(config.customBgmShuffle);
     audio.setRepeat(config.bgmRepeat);
@@ -408,6 +408,7 @@ bool HomeAudio::reloadMusicTracks(const AppConfig& config, const std::vector<The
         audio.clearTracks();
         queue = Queue::Home;
         audio.setStopAtQueueEnd(false);
+        wasPaused = false; // that pause was the lost song's, not the menu music's
     } else if (queue == Queue::Themes) {
         if (audio.trackCount() > 0)
             return false;
@@ -444,13 +445,39 @@ bool HomeAudio::reloadMusicTracks(const AppConfig& config, const std::vector<The
     return true;
 }
 
-void HomeAudio::update(const AppConfig& config, const std::vector<ThemePreset>& themes) {
+void HomeAudio::update(const AppConfig& config, const std::vector<ThemePreset>& themes, bool mayPlay) {
     // Preset loading owns queue and library state until its worker completes.
     if (loadFuture.valid())
         return;
     audio.update();
     if (audio.takeQueueEnded() && queue == Queue::User)
         finishUserSession(config, themes);
+
+    // Nobody paused it and it is not playing: start it again, a few times at
+    // most (a file that cannot be played must not be retried forever).
+    using Clock = std::chrono::steady_clock;
+    const auto now = Clock::now();
+    if (!mayPlay || !config.musicEnabled || queue != Queue::Home || audio.isPaused() || audio.trackCount() == 0) {
+        m_silentSince = m_soundSince = {};
+        return;
+    }
+    if (audio.isPlaying()) {
+        m_silentSince = {};
+        if (m_soundSince == Clock::time_point{})
+            m_soundSince = now;
+        else if (now - m_soundSince > std::chrono::seconds(20))
+            m_restarts = 0;
+        return;
+    }
+    m_soundSince = {};
+    if (m_silentSince == Clock::time_point{}) {
+        m_silentSince = now;
+    } else if (m_restarts < 3 && now - m_silentSince > std::chrono::seconds(2)) {
+        ++m_restarts;
+        m_silentSince = {};
+        DebugLog::log("[audio] menu music was silent; starting it again (%d/3)", m_restarts);
+        audio.play();
+    }
 }
 
 void HomeAudio::resumeAfterLock(const AppConfig& config) {
@@ -492,15 +519,14 @@ void HomeAudio::finishUserSession(const AppConfig& config, const std::vector<The
         audio.stop();
         return;
     }
-    // A user who paused before deleting the song keeps the paused intent: the
-    // theme queue is prepared but not started.
-    const bool wasPaused = audio.isPaused();
+    // The song is over, paused or not: the menu music comes back (OmniLaunch-Mod:
+    // a song paused and then deleted left the menu silent until the next game).
     audio.stop();
     audio.clearTracks();
     queue = Queue::Home;
     audio.setStopAtQueueEnd(false);
     reloadMusicTracks(config, themes);
-    if (config.musicEnabled && !wasPaused)
+    if (config.musicEnabled)
         audio.play();
 }
 

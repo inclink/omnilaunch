@@ -22,6 +22,8 @@ struct AVBufferRef;
 struct AVPacket;
 struct AVFrame;
 struct SwsContext;
+struct _SDL_AudioStream;
+typedef struct _SDL_AudioStream SDL_AudioStream;
 
 namespace switchu::video {
 
@@ -44,6 +46,11 @@ public:
 
     // Advance video state and upload the most recent decoded frame to GPU
     void tick(nxui::GpuDevice& gpu, nxui::Renderer& ren);
+
+    // The video's own sound (only when opened with audio = true): adds `frames`
+    // 16-bit stereo samples at the mixer's rate to `out`, in step with the
+    // picture. Called on the audio thread.
+    void mixAudio(int16_t* out, int frames, float gain);
 
     void setPaused(bool paused);
     bool isPaused() const;
@@ -99,6 +106,20 @@ private:
     AVCodecContext* m_dec = nullptr;
     AVBufferRef* m_hwDeviceCtx = nullptr;
     int m_streamIdx = -1;
+
+    // Sound. The worker decodes into m_audioStream (which converts to the
+    // mixer's rate) a few seconds ahead; the audio thread takes it from there.
+    void openAudio();
+    void decodeAudio(AVPacket* pkt, AVFrame* frame);
+    void resetAudio();
+    AVCodecContext* m_audioDec = nullptr;
+    int m_audioIdx = -1;
+    std::mutex m_audioMutex;                 // guards the four below
+    SDL_AudioStream* m_audioStream = nullptr;
+    int m_audioRate = 0;                     // the mixer's
+    double m_audioNext = -1.0;               // time of the next sample to play; < 0: none decoded yet
+    std::vector<int16_t> m_audioChunk;       // audio thread's work buffer
+    std::vector<float> m_audioPcm;           // worker's work buffer
 
     SwsContext* m_sws = nullptr;
 

@@ -213,7 +213,8 @@ bool AppConfig::load() {
         readJsonOpt(c, "autoUpdateCheck", cards.autoUpdateCheck);
         readJsonOpt(c, "noticeLed", cards.noticeLed);
         readJsonOpt(c, "musicScreen", cards.musicScreen);
-        readJsonOpt(c, "musicScreen30Fps", cards.musicScreen30Fps);
+        // New name: the old one was saved as "true" on its own (it was the default).
+        readJsonOpt(c, "musicScreenSave30", cards.musicScreen30Fps);
         readJsonOpt(c, "accent", cards.accent);
         readJsonOpt(c, "glass", cards.glass);
         readJsonOpt(c, "haze", cards.haze);
@@ -574,7 +575,7 @@ bool AppConfig::save() const {
         c["autoUpdateCheck"] = cards.autoUpdateCheck;
         c["noticeLed"] = cards.noticeLed;
         c["musicScreen"] = cards.musicScreen;
-        c["musicScreen30Fps"] = cards.musicScreen30Fps;
+        c["musicScreenSave30"] = cards.musicScreen30Fps;
         c["accent"] = cards.accent;
         c["glass"] = cards.glass;
         c["haze"] = cards.haze;

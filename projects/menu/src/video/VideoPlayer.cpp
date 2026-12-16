@@ -6,8 +6,11 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/hwcontext.h>
 #include <libavutil/pixfmt.h>
+#include <libavutil/samplefmt.h>
 #include <libswscale/swscale.h>
 }
+
+#include <SDL2/SDL_mixer.h>
 
 #include <algorithm>
 #include <chrono>
@@ -271,6 +274,116 @@ void VideoPlayer::seek(double seconds) {
     m_seekReq.store(true, std::memory_order_release);
 }
 
+// A video without sound, or one whose sound cannot be decoded, still plays.
+void VideoPlayer::openAudio() {
+    int rate = 0, channels = 0;
+    Uint16 format = 0;
+    if (!Mix_QuerySpec(&rate, &format, &channels) || format != AUDIO_S16SYS || channels != 2)
+        return;
+    const int idx = av_find_best_stream(m_fmt, AVMEDIA_TYPE_AUDIO, -1, m_streamIdx, nullptr, 0);
+    if (idx < 0)
+        return;
+    const AVCodecParameters* par = m_fmt->streams[idx]->codecpar;
+    const AVCodec* codec = avcodec_find_decoder(par->codec_id);
+    if (!codec || par->sample_rate <= 0)
+        return;
+    m_audioDec = avcodec_alloc_context3(codec);
+    if (!m_audioDec)
+        return;
+    if (avcodec_parameters_to_context(m_audioDec, par) < 0 || avcodec_open2(m_audioDec, codec, nullptr) < 0) {
+        DebugLog::log("[video] sound could not be opened (codec %d)", static_cast<int>(par->codec_id));
+        avcodec_free_context(&m_audioDec);
+        return;
+    }
+    SDL_AudioStream* stream = SDL_NewAudioStream(AUDIO_F32SYS, 2, par->sample_rate, AUDIO_S16SYS, 2, rate);
+    if (!stream) {
+        avcodec_free_context(&m_audioDec);
+        return;
+    }
+    m_audioIdx = idx;
+    std::lock_guard<std::mutex> lk(m_audioMutex);
+    m_audioStream = stream;
+    m_audioRate = rate;
+    m_audioNext = -1.0;
+    DebugLog::log("[video] sound: %d Hz -> %d Hz", par->sample_rate, rate);
+}
+
+void VideoPlayer::resetAudio() {
+    if (m_audioDec) avcodec_flush_buffers(m_audioDec);
+    std::lock_guard<std::mutex> lk(m_audioMutex);
+    if (m_audioStream) SDL_AudioStreamClear(m_audioStream);
+    m_audioNext = -1.0;
+}
+
+void VideoPlayer::decodeAudio(AVPacket* pkt, AVFrame* frame) {
+    if (!m_audioDec || avcodec_send_packet(m_audioDec, pkt) < 0)
+        return;
+    const AVStream* as = m_fmt->streams[m_audioIdx];
+    const AVStream* vs = m_fmt->streams[m_streamIdx];
+    const double start = vs->start_time != AV_NOPTS_VALUE
+        ? static_cast<double>(vs->start_time) * av_q2d(vs->time_base) : 0.0;
+    while (avcodec_receive_frame(m_audioDec, frame) == 0) {
+        const int n = frame->nb_samples;
+        const int ch = frame->ch_layout.nb_channels;
+        // The AAC decoder gives one float plane per channel.
+        if (frame->format == AV_SAMPLE_FMT_FLTP && n > 0 && ch > 0) {
+            const auto* left = reinterpret_cast<const float*>(frame->extended_data[0]);
+            const auto* right = ch > 1 ? reinterpret_cast<const float*>(frame->extended_data[1]) : left;
+            m_audioPcm.resize(static_cast<size_t>(n) * 2);
+            for (int i = 0; i < n; ++i) {
+                m_audioPcm[static_cast<size_t>(i) * 2] = left[i];
+                m_audioPcm[static_cast<size_t>(i) * 2 + 1] = right[i];
+            }
+            std::lock_guard<std::mutex> lk(m_audioMutex);
+            if (m_audioStream &&
+                SDL_AudioStreamPut(m_audioStream, m_audioPcm.data(), n * 2 * static_cast<int>(sizeof(float))) == 0 &&
+                m_audioNext < 0.0) {
+                const double pts = frame->best_effort_timestamp != AV_NOPTS_VALUE
+                    ? static_cast<double>(frame->best_effort_timestamp) * av_q2d(as->time_base) - start : clockNow();
+                m_audioNext = std::max(0.0, pts);
+            }
+        }
+        av_frame_unref(frame);
+    }
+}
+
+void VideoPlayer::mixAudio(int16_t* out, int frames, float gain) {
+    if (!out || frames <= 0 || m_paused.load(std::memory_order_relaxed) || m_seekReq.load(std::memory_order_relaxed))
+        return;
+    const double now = clockNow();
+    std::lock_guard<std::mutex> lk(m_audioMutex);
+    if (!m_audioStream || m_audioNext < 0.0)
+        return;
+    constexpr int kFrameBytes = 2 * static_cast<int>(sizeof(int16_t));
+    constexpr double kMaxDrift = 0.12; // seconds; under this nobody notices
+    if (m_audioNext > now + kMaxDrift)
+        return; // ahead of the picture: wait for it
+    if (m_audioNext < now - kMaxDrift) {
+        // Behind (a seek, or a slow card): drop what is already past.
+        int skip = static_cast<int>((now - m_audioNext) * m_audioRate);
+        m_audioChunk.resize(2048 * 2);
+        while (skip > 0) {
+            const int got = SDL_AudioStreamGet(m_audioStream, m_audioChunk.data(), std::min(skip, 2048) * kFrameBytes);
+            if (got <= 0)
+                break;
+            skip -= got / kFrameBytes;
+            m_audioNext += static_cast<double>(got / kFrameBytes) / m_audioRate;
+        }
+        if (skip > 0)
+            return;
+    }
+    m_audioChunk.resize(static_cast<size_t>(frames) * 2);
+    const int got = SDL_AudioStreamGet(m_audioStream, m_audioChunk.data(), frames * kFrameBytes);
+    if (got <= 0)
+        return;
+    const int samples = got / static_cast<int>(sizeof(int16_t));
+    for (int i = 0; i < samples; ++i)
+        out[i] = static_cast<int16_t>(std::clamp(
+            static_cast<int>(out[i]) + static_cast<int>(static_cast<float>(m_audioChunk[static_cast<size_t>(i)]) * gain),
+            -32768, 32767));
+    m_audioNext += static_cast<double>(got / kFrameBytes) / m_audioRate;
+}
+
 void VideoPlayer::doSeek(double seconds) {
     if (!m_fmt || m_streamIdx < 0) return;
     const AVStream* vs = m_fmt->streams[m_streamIdx];
@@ -278,6 +391,7 @@ void VideoPlayer::doSeek(double seconds) {
     const int64_t ts = start + static_cast<int64_t>(seconds / av_q2d(vs->time_base));
     av_seek_frame(m_fmt, m_streamIdx, ts, AVSEEK_FLAG_BACKWARD);
     if (m_dec) avcodec_flush_buffers(m_dec);
+    resetAudio();
     m_skipUntil = seconds;
     clockSet(seconds);
     m_ended.store(false, std::memory_order_relaxed);
@@ -461,6 +575,9 @@ bool VideoPlayer::openStreams() {
         b.height = m_height;
     }
 
+    if (m_audio)
+        openAudio();
+
     // Playback starts when the stream is ready, not when it was requested.
     clockSet(0.0);
     return !m_stop.load(std::memory_order_acquire);
@@ -480,6 +597,18 @@ void VideoPlayer::close() {
         m_thread.join();
     }
 #endif
+
+    {
+        std::lock_guard<std::mutex> lk(m_audioMutex);
+        if (m_audioStream) {
+            SDL_FreeAudioStream(m_audioStream);
+            m_audioStream = nullptr;
+        }
+        m_audioNext = -1.0;
+    }
+    if (m_audioDec)
+        avcodec_free_context(&m_audioDec);
+    m_audioIdx = -1;
 
     if (m_sws) {
         sws_freeContext(m_sws);
@@ -565,6 +694,7 @@ void VideoPlayer::decodeLoop() {
     AVPacket* pkt = av_packet_alloc();
     AVFrame* decFrame = av_frame_alloc();
     AVFrame* swFrame = av_frame_alloc();
+    AVFrame* audioFrame = av_frame_alloc();
     std::deque<AVPacket*> vq;
 
     bool readEof = false;
@@ -591,7 +721,7 @@ void VideoPlayer::decodeLoop() {
         readEof = decEof = drainSent = false;
     };
 
-    while (pkt && decFrame && swFrame && !m_stop.load(std::memory_order_acquire)) {
+    while (pkt && decFrame && swFrame && audioFrame && !m_stop.load(std::memory_order_acquire)) {
         if (m_seekReq.exchange(false)) {
             clearQueue();
             doSeek(m_seekTo.load());
@@ -612,6 +742,8 @@ void VideoPlayer::decodeLoop() {
                     av_packet_unref(pkt);
                 }
             } else {
+                if (m_audioDec && pkt->stream_index == m_audioIdx)
+                    decodeAudio(pkt, audioFrame);
                 av_packet_unref(pkt);
             }
         }
@@ -787,7 +919,8 @@ void VideoPlayer::decodeLoop() {
                 continue;
 
             // Precision sleep until presentation timestamp
-            while (clockNow() < framePts - 0.003 && !m_stop.load(std::memory_order_relaxed)) {
+            while (clockNow() < framePts - 0.003 && !m_stop.load(std::memory_order_relaxed) &&
+                   !m_seekReq.load(std::memory_order_relaxed)) {
 #if defined(__SWITCH__)
                 svcSleepThread(500'000); // 0.5ms
 #else
@@ -821,6 +954,7 @@ void VideoPlayer::decodeLoop() {
     }
 
     for (AVPacket* q : vq) av_packet_free(&q);
+    av_frame_free(&audioFrame);
     av_frame_free(&swFrame);
     av_frame_free(&decFrame);
     av_packet_free(&pkt);

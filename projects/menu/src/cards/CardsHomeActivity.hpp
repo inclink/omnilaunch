@@ -131,6 +131,8 @@ private:
     int m_idlePrevPage = -1; // the page left for the music screen's games
     bool m_pageQuiet = false;
     std::vector<std::pair<std::uint64_t, int>> m_idleTex; // the pictures behind it (id, 0 cover / 1 tile), shuffled each time
+    std::vector<float> m_idleFade; // how far each of them has faded in
+    float m_idleDrawAt = 0.f;
     std::unique_ptr<nxui::Texture> m_defaultBgTex;
     void loadDefaultBackground();
     void openDefaultBgPicker();
@@ -307,6 +309,8 @@ private:
     std::shared_ptr<nxui::DecodedImage> m_sharePreviewImg;
     std::unique_ptr<nxui::Texture> m_sharePreviewTex;
     std::shared_ptr<switchu::video::VideoPlayer> m_galleryVideoPlayer;
+    bool m_galleryPausedMusic = false; // the music was playing when the video opened
+    void closeGalleryPlayer();         // the player only; the music stays as it is
     std::map<int, ShareThumb> m_shareThumbs;
     std::shared_ptr<localsend::SendJob> m_sendJob;
     std::future<void> m_sendFuture;

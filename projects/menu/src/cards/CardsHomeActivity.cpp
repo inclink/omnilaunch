@@ -12,6 +12,7 @@
 #include "cards/CardsAchievements.hpp"
 #include "cards/CardsPages.hpp"
 #include "core/ButtonGlyph.hpp"
+#include "video/VideoPlayer.hpp"
 #include "core/DebugLog.hpp"
 #include "core/FrameProbe.hpp"
 #include "core/LeaveFrameCache.hpp"
@@ -664,6 +665,8 @@ bool CardsHomeActivity::onCreate() {
         if (m_userSelect)
             m_userSelect->hide();
         m_sheet.close();
+        if (m_galleryVideoPlayer)
+            m_galleryVideoPlayer->setPaused(true); // no sound behind the lock screen
         if (m_quick && m_quick->isActive())
             m_quick->hide();
         if (m_text && m_text->isActive())
@@ -866,6 +869,7 @@ bool CardsHomeActivity::onCreate() {
 void CardsHomeActivity::onDestroy() {
     DebugLog::log("[cards] activity destroy");
     app().setPresent30Fps(false);
+    stopGalleryVideo(); // the mixer outlives this view and reads from it
     m_leaveCapturePending = false;
     m_leaveCaptureAfter = {};
     m_leavePreviewSuspendedTitleId = 0;
@@ -1235,8 +1239,7 @@ void CardsHomeActivity::onUpdate(float dt) {
             const auto& installed = m_catalog.all();
             const auto found = std::find_if(installed.begin(), installed.end(),
                 [want](const AppEntry& app) { return app.titleId == want; });
-            if (found != installed.end() && pages::isForwarderId(want) &&
-                (pages::isPsVitaName(found->title) || pages::isPsVitaName(found->englishTitle)) &&
+            if (found != installed.end() && pages::isPsVitaTitle(want, found->title, found->englishTitle) &&
                 m_page != AppConfig::CardsPrefs::kPsVita &&
                 !m_core.config().cards.pageHidden(AppConfig::CardsPrefs::kPsVita)) {
                 m_page = AppConfig::CardsPrefs::kPsVita;
@@ -1373,7 +1376,8 @@ void CardsHomeActivity::onUpdate(float dt) {
 
     nxui::AnimationManager::instance().update(dt);
     finishAudioLoad();
-    m_core.audioServices().update(m_core.config(), {});
+    m_core.audioServices().update(m_core.config(), {},
+                                  m_audioStarted && !m_lock.isLocked() && !m_leaving && !m_launching);
     m_status.musicPlaying = m_audio.isPlaying() && !m_audio.isPaused();
     {
         const bool playerSong = m_status.musicPlaying && m_core.audioServices().queue != home::HomeAudio::Queue::Home;
@@ -3783,15 +3787,20 @@ void CardsHomeActivity::goToLastGame() {
                 const int pp = retro::portPage(m_core.launcher().runningHomebrew());
                 if (pp >= 0) where.push_back(pp);
                 const std::string runningPath = m_core.launcher().runningHomebrew();
-                const std::string threeDsPath = m_core.config().romsBasePath + "/3ds/";
-                const std::string vitaPath = m_core.config().romsBasePath + "/Psvita/";
-                if (runningPath.rfind(threeDsPath, 0) == 0)
+                const std::string& romsBase = m_core.config().romsBasePath;
+                if (pages::isThreeDsPath(runningPath, romsBase))
                     where.push_back(AppConfig::CardsPrefs::k3ds);
-                else if (runningPath.rfind(vitaPath, 0) == 0 ||
+                else if (pages::isPsVitaPath(runningPath, romsBase) ||
                          pages::isPsVitaName(std::filesystem::path(runningPath).stem().string()))
                     where.push_back(AppConfig::CardsPrefs::kPsVita);
                 where.push_back(AppConfig::CardsPrefs::kHomebrew);
             }
+            if (!pages::isHomebrewId(rid) && !retro::isRomId(rid))
+                for (const auto& app : m_catalog.all())
+                    if (app.titleId == rid && pages::isPsVitaTitle(rid, app.title, app.englishTitle)) {
+                        where.push_back(AppConfig::CardsPrefs::kPsVita);
+                        break;
+                    }
             where.push_back(pages::isForwarderId(rid) && !pages::isHomebrewId(rid) ? AppConfig::CardsPrefs::kHomebrew
                                                                                      : AppConfig::CardsPrefs::kGames);
             for (int p : where) {

@@ -144,6 +144,11 @@ void AudioManager::postMixCallback(void* udata, Uint8* stream, int len) {
     auto* self = static_cast<AudioManager*>(udata);
     if (!self || len <= 0)
         return;
+    {
+        std::lock_guard<std::mutex> lk(self->m_externalMutex);
+        if (self->m_external)
+            self->m_external(reinterpret_cast<Sint16*>(stream), len / 4); // 16-bit stereo
+    }
     if (!self->m_vizWanted.load(std::memory_order_relaxed)) {
         if (self->m_vizCount != 0) {
             std::lock_guard<std::mutex> lk(self->m_vizMutex);
@@ -208,6 +213,11 @@ float AudioManager::bassLevel() const {
     float bass = 0.f;
     for (int i = 0; i < 8; ++i) bass += spec[i];
     return bass / 8.f;
+}
+
+void AudioManager::setExternalSource(std::function<void(Sint16*, int)> source) {
+    std::lock_guard<std::mutex> lk(m_externalMutex);
+    m_external = std::move(source);
 }
 
 void AudioManager::rebuildShuffleOrderLocked() {

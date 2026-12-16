@@ -8,15 +8,15 @@
 
 namespace switchu::daemon::app {
 
-static AppletApplication g_app = {};
-static bool g_running = false;
-static bool g_hasForeground = false;
-static uint64_t g_suspendedTitleId = 0;
-static bool g_lastLaunchAcceptsUser = true;
-static bool g_lastLaunchNeedsUser = true;
-static uint8_t g_lastStartupUserAccount = 1;
-static uint8_t g_lastStartupUserAccountOption = 0;
-static uint64_t g_lastFinishedTick = 0;
+inline AppletApplication g_app = {};
+inline bool g_running = false;
+inline bool g_hasForeground = false;
+inline uint64_t g_suspendedTitleId = 0;
+inline bool g_lastLaunchAcceptsUser = true;
+inline bool g_lastLaunchNeedsUser = true;
+inline uint8_t g_lastStartupUserAccount = 1;
+inline uint8_t g_lastStartupUserAccountOption = 0;
+inline uint64_t g_lastFinishedTick = 0;
 
 enum class TerminatePhase : uint8_t {
     Idle,
@@ -40,19 +40,19 @@ struct TerminateTiming {
     bool forced = false;
 };
 
-static TerminatePhase g_terminatePhase = TerminatePhase::Idle;
-static TerminateTiming g_terminateTiming{};
-static uint64_t g_terminateDeadlineTick = 0;
+inline TerminatePhase g_terminatePhase = TerminatePhase::Idle;
+inline TerminateTiming g_terminateTiming{};
+inline uint64_t g_terminateDeadlineTick = 0;
 static constexpr uint64_t kTerminateGraceNs = 15'000'000'000ULL;
 // Set by beginTerminateWithin() for the next terminate only; 0 = the usual grace.
-static uint64_t g_terminateGraceOverrideNs = 0;
+inline uint64_t g_terminateGraceOverrideNs = 0;
 #ifdef SWITCHU_TERMINATION_QUEUE_TEST
 enum class TerminateDiagnosticMode : uint8_t {
     None,
     HoldForSleepWake,
     ForceAtDeadline,
 };
-static TerminateDiagnosticMode g_terminateDiagnosticMode = TerminateDiagnosticMode::None;
+inline TerminateDiagnosticMode g_terminateDiagnosticMode = TerminateDiagnosticMode::None;
 // A human needs enough time to open Power > Sleep after selecting the close
 // action. Release before the unchanged 15-second production force deadline.
 static constexpr uint64_t kTerminateSleepWakeHoldNs = 12'000'000'000ULL;
@@ -169,7 +169,7 @@ struct PreparedLaunch {
     PreflightTiming timing{};
 };
 
-static PreparedLaunch g_prepared{};
+inline PreparedLaunch g_prepared{};
 static constexpr uint64_t kPreparedLaunchMaxAgeNs = 5'000'000'000ULL;
 #ifdef SWITCHU_PREFLIGHT_EDGE_TEST
 static constexpr Result kPreflightEdgeSyntheticCreateFailure =
@@ -193,15 +193,15 @@ enum class PreflightDiagnosticCase : uint8_t {
     Count,
 };
 
-static uint32_t g_preflightDiagnosticSequence = 0;
-static uint32_t g_preflightDiagnosticActiveSequence = 0;
-static PreflightDiagnosticCase g_preflightDiagnosticCase =
+inline uint32_t g_preflightDiagnosticSequence = 0;
+inline uint32_t g_preflightDiagnosticActiveSequence = 0;
+inline PreflightDiagnosticCase g_preflightDiagnosticCase =
     PreflightDiagnosticCase::BaselineHit;
-static PreflightRejectReason g_preflightDiagnosticExpectedReason =
+inline PreflightRejectReason g_preflightDiagnosticExpectedReason =
     PreflightRejectReason::None;
-static bool g_preflightDiagnosticForceMetadataMissing = false;
+inline bool g_preflightDiagnosticForceMetadataMissing = false;
 
-static inline const char* preflightDiagnosticCaseName(PreflightDiagnosticCase value) {
+inline const char* preflightDiagnosticCaseName(PreflightDiagnosticCase value) {
     switch (value) {
     case PreflightDiagnosticCase::BaselineHit:           return "baseline-hit";
     case PreflightDiagnosticCase::MissingPreparation:    return "missing-preparation";
@@ -216,7 +216,7 @@ static inline const char* preflightDiagnosticCaseName(PreflightDiagnosticCase va
     return "unknown";
 }
 
-static inline void injectPreflightDiagnosticFault() {
+inline void injectPreflightDiagnosticFault() {
     const uint32_t caseCount = static_cast<uint32_t>(PreflightDiagnosticCase::Count);
     g_preflightDiagnosticActiveSequence = ++g_preflightDiagnosticSequence;
     g_preflightDiagnosticCase = static_cast<PreflightDiagnosticCase>(
@@ -280,7 +280,7 @@ inline bool startupUserRequiresInteractiveSelection(uint8_t account, uint8_t opt
     return account == 1 && option == 0;
 }
 
-static inline uint64_t ensureSaveData(uint64_t app_id, uint64_t owner_id,
+inline uint64_t ensureSaveData(uint64_t app_id, uint64_t owner_id,
                                       AccountUid user_id, FsSaveDataType type,
                                       FsSaveDataSpaceId space_id,
                                       uint64_t save_size, uint64_t journal_size,
@@ -342,7 +342,7 @@ static inline uint64_t ensureSaveData(uint64_t app_id, uint64_t owner_id,
 // creation metadata must be empty; giving it the thumbnail metadata used by
 // account/device saves makes fs reject the request (0x402 on affected titles).
 // Use libnx's dedicated wrapper so its exact FS contract stays in one place.
-static inline uint64_t ensureTemporaryStorage(uint64_t app_id, uint64_t owner_id,
+inline uint64_t ensureTemporaryStorage(uint64_t app_id, uint64_t owner_id,
                                               uint64_t storage_size,
                                               bool* outSuccess,
                                               SaveEnsureTrace* outTrace) {
@@ -386,14 +386,14 @@ static inline uint64_t ensureTemporaryStorage(uint64_t app_id, uint64_t owner_id
     return armGetSystemTick() - startTick;
 }
 
-static inline void resetLaunchMetadata() {
+inline void resetLaunchMetadata() {
     g_lastLaunchAcceptsUser = true;
     g_lastLaunchNeedsUser = true;
     g_lastStartupUserAccount = 1;
     g_lastStartupUserAccountOption = 0;
 }
 
-static inline void applyLaunchMetadata(const switchu::control_cache::Meta& meta) {
+inline void applyLaunchMetadata(const switchu::control_cache::Meta& meta) {
     g_lastStartupUserAccount = meta.startup_user_account;
     g_lastStartupUserAccountOption = meta.startup_user_account_option;
     g_lastLaunchAcceptsUser = g_lastStartupUserAccount != 0;
@@ -401,7 +401,7 @@ static inline void applyLaunchMetadata(const switchu::control_cache::Meta& meta)
                                                                     g_lastStartupUserAccountOption);
 }
 
-static inline bool ensureApplicationSaveDataFromMeta(
+inline bool ensureApplicationSaveDataFromMeta(
     uint64_t title_id, AccountUid uid,
     const switchu::control_cache::Meta& meta,
     LaunchTiming* timing) {
@@ -458,7 +458,7 @@ static inline bool ensureApplicationSaveDataFromMeta(
     return accountOk && deviceOk && temporaryOk && cacheOk && bcatOk;
 }
 
-static inline bool ensureApplicationSaveData(
+inline bool ensureApplicationSaveData(
     uint64_t title_id, AccountUid uid, LaunchTiming* timing,
     switchu::control_cache::Meta* outMeta = nullptr,
     bool* outMetaLoaded = nullptr) {
@@ -481,7 +481,7 @@ static inline bool ensureApplicationSaveData(
     return ensureApplicationSaveDataFromMeta(title_id, uid, meta, timing);
 }
 
-static inline Result touchApplication(uint64_t title_id, LaunchTiming* timing) {
+inline Result touchApplication(uint64_t title_id, LaunchTiming* timing) {
     if (timing)
         timing->touchStartTick = armGetSystemTick();
     const Result rc = nsTouchApplication(title_id);
@@ -520,13 +520,13 @@ inline void prepare(uint64_t title_id, AccountUid uid,
     g_prepared.timing.complete = R_SUCCEEDED(touchRc) && metaLoaded && savesOk;
 }
 
-static inline bool preparedLaunchFresh(uint64_t nowTick) {
+inline bool preparedLaunchFresh(uint64_t nowTick) {
     return g_prepared.timing.workEndTick != 0
         && nowTick >= g_prepared.timing.workEndTick
         && armTicksToNs(nowTick - g_prepared.timing.workEndTick) <= kPreparedLaunchMaxAgeNs;
 }
 
-static inline void copyPreparedWork(LaunchTiming* dst, const LaunchTiming& src) {
+inline void copyPreparedWork(LaunchTiming* dst, const LaunchTiming& src) {
     if (!dst)
         return;
     dst->touchStartTick = src.touchStartTick;
@@ -871,7 +871,7 @@ inline Result beginTerminateWithin(uint64_t graceNs) {
     return rc;
 }
 
-static inline uint64_t terminateTickDeltaUs(uint64_t start, uint64_t end) {
+inline uint64_t terminateTickDeltaUs(uint64_t start, uint64_t end) {
     if (start == 0 || end == 0 || end < start)
         return 0;
     return armTicksToNs(end - start) / 1'000ULL;

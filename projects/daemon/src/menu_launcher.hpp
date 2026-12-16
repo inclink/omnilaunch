@@ -13,24 +13,24 @@ namespace switchu::daemon::menu_la {
 
 static constexpr AppletId kMenuAppletId = AppletId_LibraryAppletPhotoViewer;
 static constexpr bool kEnableExternalContentLaunch = true;
-static AppletHolder g_holder = {};
-static bool g_active = false;
-static bool g_holderCreated = false;
-static bool g_externalRegistered = false;
-static LibAppletExitReason g_lastExitReason = LibAppletExitReason_Normal;
-static uint64_t g_lastFinishedTick = 0;
+inline AppletHolder g_holder = {};
+inline bool g_active = false;
+inline bool g_holderCreated = false;
+inline bool g_externalRegistered = false;
+inline LibAppletExitReason g_lastExitReason = LibAppletExitReason_Normal;
+inline uint64_t g_lastFinishedTick = 0;
 // Incremented every time a menu process is started, so the boot guard can tell
 // one run from the next without hooking each of the launch call sites.
-static uint32_t g_startSerial = 0;
+inline uint32_t g_startSerial = 0;
 // Set by checkFinished() when a MenuClosing message was still queued from the
 // menu when it exited. handleMenuCommand() pops one message per main-loop tick,
 // and MenuClosing is sent at the very end of the menu's teardown, so it can be
 // unread by the time the holder reports finished and is closed.
-static bool g_closingSeenAtExit = false;
-static bool g_finishedJoined = false;
+inline bool g_closingSeenAtExit = false;
+inline bool g_finishedJoined = false;
 // Consecutive finished-holder drain slices that ended in an unexpected pop
 // error. Bounded by DrainRetryPolicy; reset whenever the holder is closed.
-static DrainRetryPolicy g_drainRetry{};
+inline DrainRetryPolicy g_drainRetry{};
 
 struct MenuLaunchTrace {
     uint64_t originTick = 0;
@@ -49,7 +49,7 @@ struct MenuLaunchTrace {
     uint64_t switchCreateStartTick = 0;
 };
 
-static MenuLaunchTrace g_launchTrace{};
+inline MenuLaunchTrace g_launchTrace{};
 
 inline const MenuLaunchTrace& launchTrace() { return g_launchTrace; }
 inline uint64_t lastFinishedTick() { return g_lastFinishedTick; }

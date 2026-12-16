@@ -61,7 +61,12 @@ extern "C" {
     // always set this (to time:a) and has always had real timestamps.
     TimeServiceType __nx_time_service_type = TimeServiceType_System;
 
-    size_t __nx_heap_size = 0x800000;
+    // Two megabytes, the smallest size the kernel accepts. This is newlib's own
+    // heap, and almost nothing uses it: libstratosphere defines malloc, free and
+    // the rest, so every allocation in this process comes out of g_amsHeap
+    // (ecs.cpp). The "[mem]" log lines put its high-water mark at 4 KB. It was
+    // eight, taken from the System pool, which had 7 MB free on firmware 22.5.
+    size_t __nx_heap_size = 0x200000;
 }
 
 // The controller applet is handed the npad configuration of whoever launches

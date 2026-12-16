@@ -32,6 +32,15 @@ En «Acerca de» se llama **Prisma HOME**. El fork es `inclink/omnilaunch`.
    - En la última ronda pidió revisar dos veces antes de subir.
 6. Quitar o mover cosas solo cuando él lo pide.
    - Si algo es ambiguo, preguntar con una sola pregunta corta.
+7. **Ahorrar uso: un chat por ronda.** Cada mensaje relee todo el chat, así que un chat largo gasta mucho más.
+   - El dueño manda todo lo de la ronda junto, en una lista. Aprueba en bloque («sí a todo menos el 3»).
+   - Rondas de unos 3 a 6 puntos. Si su lista trae más, partirla en rondas y anotarlas en «Pendientes».
+   - Abrir solo las partes del código que hagan falta, sin narrar cada paso.
+   - **El asistente avisa** cuando conviene pasar a un chat nuevo: al terminar una ronda, o antes si el chat ya va largo
+     (mucho código leído, varias builds, muchos mensajes). Antes de avisar, deja este archivo al día y subido, y le da
+     al dueño la frase para el chat nuevo:
+     `Agrega el repositorio inclink/omnilaunch, lee docs/CONTINUAR.md y sigue con <la siguiente ronda>`
+   - Sus faltas de ortografía no importan: escribe rápido y se le entiende.
 
 ## Flujo de cada ronda
 

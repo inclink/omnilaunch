@@ -189,7 +189,9 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
   Los títulos salen de `switchu/nexus_usb.hpp` (`title_map.bin` y `usb_badges`).
 - Sin probar en consola. Nexus no documenta cómo saber si el disco está conectado ni su espacio libre; verlo cuando lo instale.
 
-**Ronda E — pasar un juego a su otra Switch** (en curso; diseño aprobado por el dueño el 2026-12-16: «sí a todo»)
+**Ronda E — pasar un juego a su otra Switch** (**EN PAUSA**; diseño aprobado por el dueño el 2026-12-16: «sí a todo»)
+- **En pausa desde el 2026-12-16:** el dueño no está en casa y no tiene su otra Switch. No seguir con la parte 2 hasta que pruebe la parte 1 (build 84) y lo pida.
+  Mientras, es normal que el menú + no tenga la opción de enviar.
 - **Parte 1 — hecha** (build 84): emparejar y prueba de velocidad. Ajustes › Internet › Mi otra Switch. Falta que el dueño la pruebe en sus dos consolas.
   - `projects/share`: `Link.cpp` (protocolo), `main.cpp` (módulo), `X25519.hpp`. Daemon: `share_control.hpp`. Menú: `CardsOtherSwitch.cpp`.
   - La red va en un módulo aparte, no en el daemon (regla que ya traía el código con el notificador): si falla, el HOME no se cae, y usa su propia memoria.
@@ -205,7 +207,7 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
   - Se pausa con un juego al frente en cualquiera de las dos, retoma si se cae el Wi-Fi, y si se cancela borra lo incompleto. Verificar cada parte (SHA-256) antes de registrarla.
   - No dormir mientras envía (`idleSleepAllowed`). Hoy el módulo se apaga con un juego al frente, al dormir y al cerrar la pantalla: hay que cambiarlo para envíos largos.
 
-**Al final**
+**Siguiente: Sonic y limpieza** (el dueño pidió seguir con el siguiente paso al pausar la Ronda E; explicarle el cambio y esperar su «sí»)
 - **Sonic (Mania, Origins) no se pausa con HOME.** El daemon solo le quita la pantalla; congelarlo depende del sistema y del modo que pide el juego
   (hay reportes de lo mismo en consolas normales). Idea propuesta: opción por juego «Congelar al salir a HOME» en el menú +, activada solo en esos dos,
   con `svcSetProcessActivity` desde el daemon (el permiso ya está en `daemon.json`). Descongelar **siempre** antes de volver al juego, cerrarlo o apagar.

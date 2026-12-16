@@ -50,16 +50,6 @@ public:
               const std::vector<std::uint64_t>& wanted, const std::vector<std::uint64_t>& keep,
               std::uint64_t focused, float now, int uploadBudget, bool requestFocused = true);
 
-    /// Page snapshot (CardsSnapshot): shows a saved cover at once, without
-    /// fade, until the fresh decode replaces it. Ignored when the title has a
-    /// cover already, has none, or is set to show its icon.
-    /// Returns true when a texture was uploaded.
-    bool adoptSnapshotCover(nxui::GpuDevice& gpu, nxui::Renderer& ren, const SnapItem& item, float now);
-    enum class SnapState { None, Pending, Ready };
-    /// Whether the title's cover can go into a snapshot: Ready (fresh decode,
-    /// `out` set), Pending (not decoded from its source yet) or None.
-    SnapState coverSnapshot(std::uint64_t titleId, std::shared_ptr<const SnapItem>& out) const;
-
     void setConfig(const AppConfig* config) { m_config = config; }
     const nxui::Texture* logo(std::uint64_t titleId) const;
     /// Teardown: cancels and waits for every decode, then drops all textures.
@@ -69,8 +59,6 @@ public:
     /// its own buffers and is collected by pump() once it ends; its result is
     /// discarded.
     void invalidate();
-    /// Changes on every invalidate(): saved images of covers are out of date.
-    unsigned generation() const { return m_generation; }
 
     /// Path helpers (also used for "has a cover" decisions). Empty if none.
     static std::string coverPath(std::uint64_t titleId);
@@ -86,15 +74,12 @@ private:
         bool missing = false;
         int retries = 0;      // decodes refused for lack of memory
         float retryAt = 0.f;  // not asked again before this
-        bool fresh = false; // tex decoded from its source (not the snapshot)
-        std::shared_ptr<const SnapItem> snap; // covers: pixels for the next snapshot
     };
     struct Job {
         std::uint64_t titleId = 0;
         int kind = 0; // 0 cover, 1 background, 2 logo
         std::shared_ptr<nxui::DecodedImage> image;
         std::shared_ptr<nxui::DecodedImage> blur; // backgrounds only
-        std::shared_ptr<SnapItem> snap;
         std::shared_ptr<std::atomic<bool>> cancelled;
         std::future<void> future;
     };
@@ -106,7 +91,6 @@ private:
     std::unordered_map<std::uint64_t, Slot> m_backgrounds;
     std::unordered_map<std::uint64_t, Slot> m_logos;
     const AppConfig* m_config = nullptr;
-    unsigned m_generation = 0;
     float m_now = 0.f;
     std::vector<Job> m_jobs;
     std::vector<std::future<void>> m_retired; // cancelled by invalidate(), not yet finished

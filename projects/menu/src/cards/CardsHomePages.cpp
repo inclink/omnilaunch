@@ -86,15 +86,14 @@ void CardsHomeActivity::pumpPageSnapshot(int first, int last, int landFirst, int
     // ones are on screen while a large page file is still being read.
     const std::size_t before = m_snapItems.size();
     if (m_snapCache.take(page, m_snapItems)) {
+        // Files saved by older builds also hold covers; the row draws none.
+        m_snapItems.erase(std::remove_if(m_snapItems.begin() + static_cast<std::ptrdiff_t>(before), m_snapItems.end(),
+                                         [](const SnapItem& it) { return it.kind != 0; }),
+                          m_snapItems.end());
         // Also kept for the next save of the page: a card not decoded again
         // this session is written back with its saved images, not dropped.
         m_snapKept.insert(m_snapKept.end(), m_snapItems.begin() + static_cast<std::ptrdiff_t>(before),
                           m_snapItems.end());
-        // Portraits determine the card face. Upload them before square icons
-        // so the per-frame budget cannot expose an avoidable icon-only frame.
-        std::stable_sort(m_snapItems.begin(), m_snapItems.end(), [](const SnapItem& a, const SnapItem& b) {
-            return a.kind > b.kind;
-        });
     }
     // Kept until the catalogue is in: its first load drops every icon texture
     // (CardsCatalog::poll -> releaseAll), and the saved icons go back on then.
@@ -103,15 +102,8 @@ void CardsHomeActivity::pumpPageSnapshot(int first, int last, int landFirst, int
         for (const auto& item : m_snapItems) {
             if (uploads >= 8)
                 break; // the rest next frame
-            if (item.kind == 0) {
-                if (m_catalog.adoptSnapshotIcon(app().gpu(), app().renderer(), item) > 0)
-                    ++uploads;
-            } else if (const int idx = m_catalog.indexOf(item.titleId); idx >= 0) {
-                const auto& card = m_catalog.at(idx);
-                if (!card.system && !card.needsDownload &&
-                    m_art.adoptSnapshotCover(app().gpu(), app().renderer(), item, m_time))
-                    ++uploads;
-            }
+            if (m_catalog.adoptSnapshotIcon(app().gpu(), app().renderer(), item) > 0)
+                ++uploads;
         }
         if (uploads < 8 && !m_catalog.loading())
             m_snapItems.clear(); // every image placed or not on this page
@@ -144,11 +136,6 @@ void CardsHomeActivity::pumpPageSnapshot(int first, int last, int landFirst, int
             firstPendingKind = kind;
         }
     };
-    // Saved covers may be stale after a live art change (CardsArt::invalidate).
-    if (m_snapKeptArtGen != m_art.generation()) {
-        m_snapKeptArtGen = m_art.generation();
-        std::erase_if(m_snapKept, [](const SnapItem& it) { return it.kind == 1; });
-    }
     const auto kept = [this](std::uint64_t id, std::uint8_t kind) -> const SnapItem* {
         for (const auto& it : m_snapKept)
             if (it.titleId == id && it.kind == kind)
@@ -187,16 +174,6 @@ void CardsHomeActivity::pumpPageSnapshot(int first, int last, int landFirst, int
             items.push_back(*k);
         else if (!card.iconFailed && window)
             notePending(card.app.titleId, 0);
-        if (card.system || card.needsDownload)
-            continue;
-        std::shared_ptr<const SnapItem> cover;
-        const auto state = m_art.coverSnapshot(card.app.titleId, cover);
-        if (state == CardsArt::SnapState::Ready)
-            items.push_back(*cover);
-        else if (const SnapItem* k = state == CardsArt::SnapState::Pending ? kept(card.app.titleId, 1) : nullptr)
-            items.push_back(*k);
-        else if (state == CardsArt::SnapState::Pending && window)
-            notePending(card.app.titleId, 1);
     }
     m_snapCache.offer(m_core.threadPool(), page, std::move(items), pending, firstPending, firstPendingKind);
 }
@@ -249,15 +226,30 @@ void CardsHomeActivity::ensureVisibleIcons() {
     if (landFirst >= 0) // queues decodes only; the visible window keeps upload priority
         m_catalog.pumpIcons(app().gpu(), app().renderer(), m_core.threadPool(), landFirst, landLast, 4, 0);
     switchu::menu::frame_probe::mark("cards-icon-upload");
+    // The focused title's background is asked for once the focus rests a
+    // moment (fast scrolling passes titles without decoding their art).
+    const bool focusRests = m_lock.isLocked() || m_time - m_bgChangedAt >= 0.14f || m_bgChangedAt <= 0.f;
+    // Covers: the tiles show the square icon, so only a few are needed -- the
+    // focused title and its neighbours (launch animation, + menu) and the one
+    // of the install dialog. Every card of the window used to decode and
+    // upload one that was never drawn (for a ROM, the same file as its icon,
+    // twice): changing to a tab with many games dropped frames.
+    constexpr int kCoverReach = 2;
     std::vector<std::uint64_t> wanted, keep;
-    for (int i = std::max(0, first); i <= std::min(m_catalog.count() - 1, last); ++i)
-        if (!m_catalog.at(i).system)
-            wanted.push_back(m_catalog.at(i).app.titleId);
-    if (landFirst >= 0)
-        for (int i = landFirst; i <= std::min(m_catalog.count() - 1, landLast); ++i)
-            if (!m_catalog.at(i).system &&
-                std::find(wanted.begin(), wanted.end(), m_catalog.at(i).app.titleId) == wanted.end())
-                wanted.push_back(m_catalog.at(i).app.titleId);
+    const auto want = [&](int i) {
+        if (i < 0 || i >= m_catalog.count() || m_catalog.at(i).system) return;
+        const std::uint64_t id = m_catalog.at(i).app.titleId;
+        if (std::find(wanted.begin(), wanted.end(), id) == wanted.end()) wanted.push_back(id);
+    };
+    if (focusRests) {
+        want(m_selected);
+        for (int d = 1; d <= kCoverReach; ++d) {
+            want(m_selected + d);
+            want(m_selected - d);
+        }
+    }
+    if (m_installDlgId != 0)
+        want(m_catalog.indexOf(m_installDlgId));
     // A small catalogue keeps every cover it has decoded (about 1 MB each).
     // Dropping those beyond three cards meant that scrolling to the end and
     // back showed each card with its icon until its cover was decoded again.
@@ -273,9 +265,6 @@ void CardsHomeActivity::ensureVisibleIcons() {
     if (m_lock.isLocked())
         if (const std::uint64_t running = lockArtId())
             bg = running;
-    // The focused title's background is asked for once the focus rests a
-    // moment (fast scrolling passes titles without decoding their art).
-    const bool focusRests = m_lock.isLocked() || m_time - m_bgChangedAt >= 0.14f || m_bgChangedAt <= 0.f;
     m_art.pump(app().gpu(), app().renderer(), m_core.threadPool(), wanted, keep, bg, m_time, 1, focusRests);
 }
 

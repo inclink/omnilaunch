@@ -21,8 +21,6 @@ constexpr int kCoverMaxSide = 512;
 // full size (capping the long side at 1280 left them 413 px tall, then blown up
 // to 720). Only the focused title's background stays resident.
 constexpr int kBackgroundMaxSide = 1920;
-// Snapshot covers only bridge the first frames; 320 px keeps a page file small.
-constexpr int kSnapCoverMaxSide = 320;
 
 bool isFile(const std::string& path) {
     struct stat st{};
@@ -174,8 +172,7 @@ void CardsArt::request(nxui::ThreadPool& pool, std::uint64_t titleId, int kind) 
     // decodes still finishing count against the same budget.
     if (m_jobs.size() + m_retired.size() >= 16) return;
     auto& slot = (kind == 2 ? m_logos : kind == 1 ? m_backgrounds : m_covers)[titleId];
-    // A snapshot cover is decoded again from its source, and replaced.
-    if ((slot.tex && slot.fresh) || slot.requested || slot.missing || m_now < slot.retryAt)
+    if (slot.tex || slot.requested || slot.missing || m_now < slot.retryAt)
         return;
     slot.requested = true;
     Job job;
@@ -183,20 +180,17 @@ void CardsArt::request(nxui::ThreadPool& pool, std::uint64_t titleId, int kind) 
     job.kind = kind;
     job.image = std::make_shared<nxui::DecodedImage>();
     job.cancelled = std::make_shared<std::atomic<bool>>(false);
-    if (kind == 0)
-        job.snap = std::make_shared<SnapItem>();
     if (kind == 1)
         job.blur = std::make_shared<nxui::DecodedImage>();
     auto image = job.image;
     auto blur = job.blur;
-    auto snap = job.snap;
     auto cancelled = job.cancelled;
     const auto contains = [titleId](const std::vector<std::uint64_t>& list) {
         return std::find(list.begin(), list.end(), titleId) != list.end();
     };
     const bool coverBg = m_config && contains(m_config->cards.coverBackgroundTitles);
     try {
-        job.future = pool.submit([image, blur, snap, cancelled, titleId, kind, coverBg]() {
+        job.future = pool.submit([image, blur, cancelled, titleId, kind, coverBg]() {
             if (cancelled->load())
                 return;
             std::string path = kind == 2 ? SteamGridDbManager::validLogoPath(titleId)
@@ -205,11 +199,8 @@ void CardsArt::request(nxui::ThreadPool& pool, std::uint64_t titleId, int kind) 
             if (path.empty() || cancelled->load())
                 return;
             *image = nxui::Texture::decodeFile(path, kind == 1 ? kBackgroundMaxSide : kCoverMaxSide);
-            // Cover pixels for the page snapshot, reduced and made off the UI thread.
             if (blur && image->valid() && !cancelled->load())
                 makeBlur(*image, *blur);
-            if (snap && image->valid() && !cancelled->load())
-                *snap = makeSnapItem(titleId, 1, image->rgba.data(), image->width, image->height, kSnapCoverMaxSide);
         });
     } catch (...) {
         slot.requested = false; // pool shutting down
@@ -267,20 +258,14 @@ void CardsArt::pump(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::ThreadPool&
         if (it->image->valid()) {
             auto tex = std::make_unique<nxui::Texture>();
             if (tex->loadFromDecoded(gpu, ren, *it->image)) {
-                if (!slot.tex)
-                    slot.shownAt = now; // replacing a snapshot cover: no second fade
+                slot.shownAt = now;
                 slot.tex = std::move(tex);
-                slot.fresh = true;
                 if (it->blur && it->blur->valid()) {
                     auto soft = std::make_unique<nxui::Texture>();
                     if (soft->loadFromDecoded(gpu, ren, *it->blur))
                         slot.blur = std::move(soft);
                 }
-                if (it->snap && it->snap->rgba)
-                    slot.snap = it->snap;
             } else {
-                slot.tex.reset();
-                slot.snap.reset();
                 slot.missing = true;
             }
             --uploadBudget;
@@ -290,9 +275,6 @@ void CardsArt::pump(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::ThreadPool&
             ++slot.retries;
             slot.retryAt = now + 1.5f * static_cast<float>(slot.retries);
         } else {
-            // No cover any more: a snapshot cover must not stay.
-            slot.tex.reset();
-            slot.snap.reset();
             slot.missing = true;
         }
         it = m_jobs.erase(it);
@@ -350,40 +332,6 @@ void CardsArt::pump(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::ThreadPool&
         else ++it;
 }
 
-bool CardsArt::adoptSnapshotCover(nxui::GpuDevice& gpu, nxui::Renderer& ren, const SnapItem& item, float now) {
-    if (item.kind != 1 || !item.rgba)
-        return false;
-    if (m_config && std::find(m_config->cards.iconTitles.begin(), m_config->cards.iconTitles.end(), item.titleId) !=
-                        m_config->cards.iconTitles.end())
-        return false; // this card shows its icon, not a cover
-    auto& slot = m_covers[item.titleId];
-    if (slot.tex || slot.missing)
-        return false;
-    auto tex = std::make_unique<nxui::Texture>();
-    if (!tex->loadFromPixels(gpu, ren, item.rgba->data(), item.w, item.h))
-        return false;
-    slot.tex = std::move(tex);
-    slot.fresh = false;
-    slot.shownAt = now - 10.f; // already "faded in": the card opens with its cover
-    return true;
-}
-
-CardsArt::SnapState CardsArt::coverSnapshot(std::uint64_t titleId, std::shared_ptr<const SnapItem>& out) const {
-    if (m_config && std::find(m_config->cards.iconTitles.begin(), m_config->cards.iconTitles.end(), titleId) !=
-                        m_config->cards.iconTitles.end())
-        return SnapState::None;
-    const auto it = m_covers.find(titleId);
-    if (it == m_covers.end())
-        return SnapState::Pending;
-    const Slot& slot = it->second;
-    if (slot.missing)
-        return SnapState::None;
-    if (!slot.tex || !slot.fresh || !slot.snap)
-        return SnapState::Pending;
-    out = slot.snap;
-    return SnapState::Ready;
-}
-
 const nxui::Texture* CardsArt::logo(std::uint64_t titleId) const {
     const auto it = m_logos.find(titleId);
     return it == m_logos.end() ? nullptr : it->second.tex.get();
@@ -407,7 +355,6 @@ void CardsArt::releaseAll() {
 }
 
 void CardsArt::invalidate() {
-    ++m_generation;
     for (auto& j : m_jobs) {
         if (j.cancelled)
             j.cancelled->store(true);

@@ -120,7 +120,9 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 
 | 58 | ver `git log` («Ronda F») | Galería: A ve o reproduce, Y elige, X envía, − borra; álbumes separados y filtro por juego (build 85) |
 
-| 59 | ver `git log` («Ronda G») | Menú ordenado por temas, sin cambios visibles (build 86). Falta el daemon |
+| 59 | ver `git log` («Ronda G») | Menú ordenado por temas, sin cambios visibles (build 86; el dueño la probó bien) |
+
+| 60 | ver `git log` («Ronda G, parte 2» y «Pestañas con muchos juegos») | Daemon ordenado por temas; las pestañas ya no cargan portadas que no se dibujan (build 88; la 87 se canceló) |
 
 ## Pendientes (en orden)
 
@@ -219,15 +221,19 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 - **`textMid` escribe desde `x`, no centra.** Para centrar: restar la mitad de `measure`.
 - **Para revisar:** en el log del menú, `[gallery] N listed by the console, N captures with their game, N titles`.
 
-**Ronda G — Ordenar el código** (a la mitad; sin cambiar nada de lo que se ve ni cómo funciona)
-- **Parte 1, menú: hecha** (ronda 59, build 86). Falta que el dueño la pruebe en su consola.
+**Ronda G — Ordenar el código: hecha** (sin cambiar nada de lo que se ve ni cómo funciona)
+- **Parte 1, menú: hecha** (ronda 59, build 86). El dueño la probó bien el 2026-12-16; solo notó lentitud al pasar entre SNES y Arcade (ver abajo).
   `CardsHomeActivity.cpp` y `CardsHomeSheets.cpp` quedaron repartidos en `CardsHome*.cpp` y `CardsSettings*.cpp` (ver «Dónde está cada cosa»).
   La clase sigue siendo una sola (`CardsHomeActivity.hpp`). Lo que usan varios de esos archivos va en `CardsHomeShared.hpp`.
-- **Parte 2, daemon: aprobada por el dueño, pendiente.** **No empezar hasta que confirme que la build del menú va bien.** Es lo más delicado: si falla, no hay HOME.
-  - Partir `daemon/src/main.cpp` (3563 líneas) en energía y dormir, reloj, lista de juegos, mensajes con el menú y protección de arranque.
-  - Sus variables `static` se usan entre temas: declararlas en un encabezado común (`extern`) y definirlas una sola vez. `main()` y `mainLoop` se quedan.
+- **Parte 2, daemon: hecha** (ronda 60, build 88). Falta que el dueño la pruebe en su consola (ver «Dónde está cada cosa (daemon)»).
+  - **Ojo:** `menu_launcher.hpp` y `app_manager.hpp` guardan estado (qué juego está abierto, si el menú vive). Sus variables son `inline`:
+    con `static`, cada archivo tendría su propia copia y nada avisaría al compilar.
+- **Lentitud entre SNES y Arcade** (modo TV, ronda 60, build 88). Falta que el dueño confirme que se quitó; **la causa se dedujo del código, no se midió**.
+  - Cada tarjeta de la fila cargaba también su portada grande, que la fila nunca dibuja (en una ROM, el mismo archivo del ícono, leído dos veces).
+    Ahora solo se carga la del juego enfocado y dos a cada lado (animación de abrir y menú +). La imagen guardada de cada pestaña (`cards_page<N>.snap`) ya solo lleva íconos.
+  - Si sigue lento: repetirlo en la TV y leer `config/OmniLaunch/perf.log` («slow frame»; el registro está siempre activo). Seguir en la Ronda I.
 - **Cómo revisar un movimiento así:** comparar las líneas del original con las de los archivos nuevos (no debe faltar ninguna) y luego el código compilado
-  de cada función (`objdump`), además de `hostcheck.sh` y `linkcheck.sh`.
+  de cada función (`-S -O0 -fno-pie`), además de `hostcheck.sh` y `linkcheck.sh`.
 
 **Ronda H — Seguridad** (de la auditoría del dueño, `OmniLaunch_Traspaso_Claude.md` del 2026-12-14, comparada con el código el 2026-12-16)
 - Actualizador (`CardsSystemUpdate.cpp`): instala aunque el release no traiga `digest`, y acepta cualquier `.zip`. Exigir el digest y el nombre `OmniLaunch.zip`.
@@ -282,6 +288,17 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsMotion.hpp`: la regla única de entrada y salida de ventanas.
 - `core/Config.{hpp,cpp}`: opciones (`cards.*`).
 - Textos en `romfs/i18n/es-ES.json` y `en-US.json`: JSON anidado; editarlo con `json.load` / `json.dump(indent=2, ensure_ascii=False)`.
+
+## Dónde está cada cosa (daemon, `projects/daemon/src/`)
+
+- `main.cpp`: arranque de servicios (`__appInit`), hilo de eventos, `mainLoop` y `main()`.
+- `daemon_state.hpp`: lo que comparten los archivos (variables `extern` y funciones). `daemon_state.cpp`: esas variables, definidas una sola vez.
+- `power.cpp`: apagar, reiniciar, dormir (`requestSleep`) y velocidades del procesador al cerrar un juego.
+- `clock.cpp`: fecha y hora.
+- `app_catalog.cpp`: lista de juegos instalados y el hilo que guarda nombres e íconos.
+- `menu_messages.cpp`: avisos al menú, botón HOME, batería, mensajes del sistema y órdenes del menú (`processMenuStorage`).
+- `launch_actions.cpp`: abrir juegos, homebrew y applets del sistema.
+- `boot_protection.cpp`: protección de arranque y vigilancia de que el menú responda.
 
 ## Leer la consola (si hace falta)
 

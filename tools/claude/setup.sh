@@ -8,6 +8,10 @@ H=/home/claude
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 sudo_() { if command -v sudo >/dev/null 2>&1; then sudo "$@"; else "$@"; fi; }
 command -v aarch64-linux-gnu-g++ >/dev/null || { sudo_ apt-get update -q; sudo_ apt-get install -y -q g++-aarch64-linux-gnu; }
+# Headers of the libraries the menu includes (a fresh box has none of them).
+[ -f /usr/include/SDL2/SDL_mixer.h ] && [ -f /usr/include/nlohmann/json.hpp ] || { sudo_ apt-get update -q
+  sudo_ apt-get install -y -q libsdl2-mixer-dev libsdl2-ttf-dev nlohmann-json3-dev libfmt-dev libcurl4-openssl-dev \
+    libavcodec-dev libavformat-dev libswscale-dev libswresample-dev zlib1g-dev; }
 mkdir -p $H/tools $H/gen $H/stubs/sys
 cp "$REPO"/tools/claude/hostcheck.sh "$REPO"/tools/claude/linkcheck.sh $H/tools/
 cp "$REPO"/tools/claude/gen/* $H/gen/

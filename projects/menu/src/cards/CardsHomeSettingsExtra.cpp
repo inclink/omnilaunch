@@ -7,6 +7,7 @@
 #include "cards/CardsHomeActivity.hpp"
 #include "bluetooth/BluetoothManager.hpp"
 #include "core/DebugLog.hpp"
+#include "core/PrismaFolder.hpp"
 #include "home/HomeCore.hpp"
 #include "settings/SystemPrefs.hpp"
 #include "widgets/OverlayDialog.hpp"
@@ -89,8 +90,19 @@ void CardsHomeActivity::openWallpaperSheet() {
     none.onA = [choose]() { choose(std::string()); };
     s.rows.push_back(std::move(none));
     std::error_code ec;
-    std::filesystem::create_directories(kWallDir, ec); // so the folder shows up over MTP
     std::vector<std::string> files = listWallpapers();
+    // And the pictures of Prisma HOME/Imagenes (OmniLaunch-Mod).
+    for (const char* dir : {prisma::kImages, prisma::kOldImages}) {
+        std::vector<std::string> own;
+        for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            std::error_code e;
+            if (it->is_regular_file(e) && isPicture(it->path()))
+                own.push_back(it->path().string());
+        }
+        ec.clear();
+        std::sort(own.begin(), own.end());
+        files.insert(files.end(), own.begin(), own.end());
+    }
     if (files.size() > kWallMax)
         files.resize(kWallMax);
     for (const auto& path : files) {
@@ -103,13 +115,72 @@ void CardsHomeActivity::openWallpaperSheet() {
     if (files.empty()) {
         Row hint;
         hint.label = tr.tr("cards.wall_none", "No pictures yet");
-        hint.detail = tr.tr("cards.wall_none_desc", "Copy JPG or PNG files to config/OmniLaunch/backgrounds");
+        hint.detail = tr.tr("cards.wall_none_desc", "Copy JPG or PNG files to Prisma HOME/Imagenes");
         hint.enabled = false;
         s.rows.push_back(std::move(hint));
     }
     std::vector<CardsSheet::Section> sections;
     sections.push_back(std::move(s));
     openSubSheet(tr.tr("cards.set_wallpaper", "Background picture"), std::move(sections));
+}
+
+// ── Background music of the menu (OmniLaunch-Mod) ───────────────────────────
+void CardsHomeActivity::openMenuMusicSheet() {
+    using Row = CardsSheet::Row;
+    auto& tr = nxui::I18n::instance();
+    CardsSheet::Section s{tr.tr("cards.set_menu_music", "Background music"), {}, "music",
+                          nxui::Color(0.95f, 0.35f, 0.6f)};
+    // Applies now when the menu music is what plays; with the owner's own
+    // song on, the new list waits for it to end.
+    auto changed = [this]() {
+        saveConfig("cards menu music");
+        auto& svc = m_core.audioServices();
+        if (!m_audioStarted || svc.queue != home::HomeAudio::Queue::Home)
+            return;
+        svc.reloadMusicTracks(m_core.config(), {});
+        if (m_core.config().musicEnabled && !m_audio.isPlaying())
+            m_audio.play();
+    };
+    Row def;
+    def.label = tr.tr("cards.menu_music_default", "Default");
+    def.toggle = [this]() { return m_core.config().menuTracks.empty(); };
+    def.onA = [this, changed]() {
+        if (m_core.config().menuTracks.empty())
+            return;
+        m_core.config().menuTracks.clear();
+        changed();
+    };
+    s.rows.push_back(std::move(def));
+    const auto songs = home::HomeAudio::menuMusicChoices(m_core.config());
+    for (const auto& song : songs) {
+        Row r;
+        r.label = song.title;
+        const std::string path = song.path;
+        r.toggle = [this, path]() {
+            const auto& v = m_core.config().menuTracks;
+            return std::find(v.begin(), v.end(), path) != v.end();
+        };
+        r.onA = [this, path, changed]() {
+            auto& v = m_core.config().menuTracks;
+            const auto it = std::find(v.begin(), v.end(), path);
+            if (it != v.end())
+                v.erase(it);
+            else
+                v.push_back(path);
+            changed();
+        };
+        s.rows.push_back(std::move(r));
+    }
+    if (songs.empty()) {
+        Row hint;
+        hint.label = tr.tr("cards.menu_music_none", "No songs yet");
+        hint.detail = tr.tr("cards.menu_music_none_desc", "Copy MP3, OGG or WAV files to Prisma HOME/Musica de fondo");
+        hint.enabled = false;
+        s.rows.push_back(std::move(hint));
+    }
+    std::vector<CardsSheet::Section> sections;
+    sections.push_back(std::move(s));
+    openSubSheet(tr.tr("cards.set_menu_music", "Background music"), std::move(sections));
 }
 
 void CardsHomeActivity::waitWallpaper() {

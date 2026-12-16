@@ -3,6 +3,7 @@
 // Wi-Fi; each transfer is shown and must be accepted, then every file goes to
 // its folder (music, homebrew, pictures, downloads). See localsend/.
 
+#include "core/PrismaFolder.hpp"
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsMotion.hpp"
 #include "cards/CardsLayout.hpp"
@@ -39,7 +40,9 @@ std::string sizeText(std::uint64_t bytes) {
 std::string folderOf(const std::string& dest) {
     std::string p = dest.rfind("sdmc:", 0) == 0 ? dest.substr(5) : dest;
     const std::size_t slash = p.find_last_of('/');
-    return slash == std::string::npos || slash == 0 ? "/" : p.substr(0, slash);
+    p = slash == std::string::npos || slash == 0 ? "/" : p.substr(0, slash);
+    const std::string own = std::string(prisma::kRoot).substr(5) + "/";
+    return p.rfind(own, 0) == 0 ? p.substr(own.size()) : p; // "Musica", not the whole path
 }
 } // namespace
 
@@ -204,8 +207,7 @@ void CardsHomeActivity::pollReceive() {
         bool music = false, homebrew = false;
         for (const auto& f : st.files) {
             if (!f.done) continue;
-            const std::string folder = folderOf(f.dest);
-            music |= folder == "/music";
+            music |= f.dest.rfind(std::string(prisma::kMusic) + "/", 0) == 0;
             homebrew |= f.dest.size() > 4 && f.dest.compare(f.dest.size() - 4, 4, ".nro") == 0;
         }
         // New songs show up in the player, new homebrew on its page, at once.
@@ -362,7 +364,7 @@ void CardsHomeActivity::drawReceive(nxui::Renderer& ren) {
     // Where things go: one quiet line at the bottom.
     {
         const std::string where = tr.tr("cards.receive_where",
-            "Music: /music     Homebrew: /switch     Pictures: /imagenes     Other: /descargas");
+            "In Prisma HOME: Musica, Imagenes and Descargas     Homebrew: /switch");
         const std::string fitWhere = m_chrome.fit(sf, where, 1000.f);
         m_chrome.textMid(ren, sf, fitWhere, 640.f - sf.measure(fitWhere).x * 0.5f, 628.f,
                          nxui::Color(1.f, 1.f, 1.f, 0.38f * in));

@@ -1,4 +1,5 @@
-#include "Config.hpp"
+#include "core/Config.hpp"
+#include "core/PrismaFolder.hpp"
 #include <cstdlib>
 #include <cstdio>
 #include "FolderStore.hpp"
@@ -93,6 +94,7 @@ bool AppConfig::load() {
     readJsonOpt(j, "waveStyle", waveStyle);
     waveStyle = std::clamp(waveStyle, 0, 4);
     readJsonOpt(j, "defaultBgPicture", defaultBgPicture);
+    defaultBgPicture = prisma::movedPath(defaultBgPicture); // files moved to the Prisma HOME folder
     readJsonOpt(j, "romsBasePath", romsBasePath);
     waveOpacity = std::clamp(waveOpacity, 5, 100);
     waveColor = std::clamp(waveColor, 0, 5);
@@ -103,7 +105,7 @@ bool AppConfig::load() {
         for (const auto& v : j["musicFavorites"]) if (v.is_string()) musicFavorites.push_back(v.get<std::string>());
     menuTracks.clear();
     if (j.contains("menuTracks") && j["menuTracks"].is_array())
-        for (const auto& v : j["menuTracks"]) if (v.is_string()) menuTracks.push_back(v.get<std::string>());
+        for (const auto& v : j["menuTracks"]) if (v.is_string()) menuTracks.push_back(prisma::movedPath(v.get<std::string>()));
     musicPlays.clear();
     if (j.contains("musicPlays") && j["musicPlays"].is_object())
         for (auto it = j["musicPlays"].begin(); it != j["musicPlays"].end(); ++it)
@@ -212,6 +214,7 @@ bool AppConfig::load() {
         readJsonOpt(c, "topUser", cards.topUser);
         readJsonOpt(c, "autoUpdateCheck", cards.autoUpdateCheck);
         readJsonOpt(c, "noticeLed", cards.noticeLed);
+        readJsonOpt(c, "noticeSound", cards.noticeSound);
         readJsonOpt(c, "musicScreen", cards.musicScreen);
         // New name: the old one was saved as "true" on its own (it was the default).
         readJsonOpt(c, "musicScreenSave30", cards.musicScreen30Fps);
@@ -275,6 +278,7 @@ bool AppConfig::load() {
         readJsonOpt(c, "sounds", cards.sounds);
         readJsonOpt(c, "perfLog", cards.perfLog);
         readJsonOpt(c, "wallpaper", cards.wallpaper);
+        cards.wallpaper = prisma::movedPath(cards.wallpaper);
         readJsonOpt(c, "shuffleWall", cards.shuffleWall);
     }
     cards.normalize();
@@ -574,6 +578,7 @@ bool AppConfig::save() const {
         c["topUser"] = cards.topUser;
         c["autoUpdateCheck"] = cards.autoUpdateCheck;
         c["noticeLed"] = cards.noticeLed;
+        c["noticeSound"] = cards.noticeSound;
         c["musicScreen"] = cards.musicScreen;
         c["musicScreenSave30"] = cards.musicScreen30Fps;
         c["accent"] = cards.accent;

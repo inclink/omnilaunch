@@ -55,7 +55,7 @@ void CardsHomeActivity::handleMiniPlayerInput() {
     auto& in = app().input();
     using B = nxui::Button;
     auto& service = m_core.audioServices();
-    const bool local = service.queue != home::HomeAudio::Queue::Home && m_audio.isPlaying();
+    const bool local = service.song().any;
     // The buttons that opened it must be let go first.
     if (m_time - m_miniOpenAt < 0.15f) {
         m_miniTouchedAt = m_time;
@@ -91,7 +91,7 @@ void CardsHomeActivity::handleMiniPlayerInput() {
             cfg.customBgmShuffle = m_audio.isShuffle();
             break;
         case 1:
-            if (local) m_audio.previousTrack();
+            if (local && (!service.hasParked() || service.unpark(m_core.config(), true))) m_audio.previousTrack();
             break;
         case 2:
             if (!local) {
@@ -99,11 +99,12 @@ void CardsHomeActivity::handleMiniPlayerInput() {
                 openMusicSheet(); // nothing of yours playing: choose a song
                 return;
             }
-            if (m_audio.isPaused()) m_audio.resume();
+            if (service.hasParked()) service.unpark(m_core.config(), true); // where it was
+            else if (m_audio.isPaused()) m_audio.resume();
             else m_audio.pause();
             break;
         case 3:
-            if (local) m_audio.nextTrack();
+            if (local && (!service.hasParked() || service.unpark(m_core.config(), true))) m_audio.nextTrack();
             break;
         case 4:
             // Off -> the whole list -> this song -> off (as the Music app).
@@ -173,12 +174,13 @@ void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
     const float a = std::clamp(k, 0.f, 1.f); // fades
 
     auto& service = m_core.audioServices();
-    const bool local = service.queue != home::HomeAudio::Queue::Home && m_audio.isPlaying();
-    const bool paused = local && m_audio.isPaused();
+    const auto song = service.song(); // paused, it is still shown here while the menu music plays
+    const bool local = song.any;
+    const bool paused = song.paused;
     auto& tr = nxui::I18n::instance();
 
     // The song's cover: decoded on the pool, uploaded here.
-    const std::string path = local ? m_audio.currentTrackPath() : std::string();
+    const std::string& path = song.path;
     if (path != m_miniCoverFor &&
         !(m_miniCoverJob.valid() && m_miniCoverJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready)) {
         m_miniCoverFor = path;
@@ -262,11 +264,11 @@ void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
         titleW = std::max(60.f, hx - 16.f - tx);
     }
     if (local) {
-        m_chrome.textMarquee(ren, tf, m_audio.currentTrackTitle(), tx, y + 36.f, titleW, white);
+        m_chrome.textMarquee(ren, tf, song.title, tx, y + 36.f, titleW, white);
         m_chrome.textMid(ren, sf, paused ? tr.tr("cards.mini_paused", "Paused") : tr.tr("cards.mini_playing", "Playing"),
                          tx, y + 64.f, dim);
         // Progress.
-        const double pos = m_audio.trackPositionSeconds(), dur = m_audio.trackDurationSeconds();
+        const double pos = song.position, dur = song.duration;
         const float p = dur > 0.0 ? static_cast<float>(std::clamp(pos / dur, 0.0, 1.0)) : 0.f;
         const float by = y + 88.f;
         ren.drawRoundedRect({tx, by, tw, 4.f}, {1.f, 1.f, 1.f, 0.16f * a}, 2.f);

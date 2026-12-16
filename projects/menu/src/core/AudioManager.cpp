@@ -102,6 +102,7 @@ bool AudioManager::initialize() {
         return false;
     }
     Mix_AllocateChannels(8);
+    Mix_ReserveChannels(1); // channel 0: the notice sound, never taken by an effect
     Mix_SetPostMix(postMixCallback, this);
     m_initialized = true;
     setVolume(m_volume);
@@ -117,6 +118,11 @@ void AudioManager::shutdown() {
     dropPreload();
     Mix_HaltMusic();
     Mix_HaltChannel(-1);
+    {
+        std::lock_guard<std::mutex> lk(m_noticeMutex);
+        if (m_notice) Mix_FreeChunk(m_notice);
+        m_notice = nullptr;
+    }
     Mix_CloseAudio();
     m_initialized = false;
     m_playing.store(false);
@@ -749,7 +755,7 @@ void AudioManager::update() {
 }
 
 void AudioManager::applyMusicVolume() {
-    Mix_VolumeMusic((int)(m_volume * m_musicFade * MIX_MAX_VOLUME));
+    Mix_VolumeMusic((int)(m_volume * m_musicFade * m_duck * MIX_MAX_VOLUME));
 }
 
 void AudioManager::setVolume(float vol) {
@@ -760,6 +766,47 @@ void AudioManager::setVolume(float vol) {
 void AudioManager::setMusicFade(float fade) {
     m_musicFade = std::clamp(fade, 0.f, 1.f);
     applyMusicVolume();
+}
+
+void AudioManager::setDuck(float duck) {
+    m_duck = std::clamp(duck, 0.f, 1.f);
+    applyMusicVolume();
+}
+
+namespace {
+constexpr int kNoticeChannel = 0;
+}
+
+void AudioManager::loadNotice(const std::string& path) {
+    Mix_Chunk* chunk = nullptr;
+    if (!path.empty()) {
+        // The whole sound is decoded in memory: a song put there by mistake
+        // must not fill it (1 MB of MP3 is about a minute).
+        std::error_code ec;
+        const auto size = std::filesystem::file_size(path, ec);
+        const bool wav = path.size() > 4 && (path[path.size() - 3] == 'w' || path[path.size() - 3] == 'W');
+        if (ec || size > (wav ? 8u : 1u) * 1024u * 1024u)
+            DebugLog::log("[audio] notice sound too big or unreadable: %s", path.c_str());
+        else if (!(chunk = Mix_LoadWAV(path.c_str())))
+            DebugLog::log("[audio] notice sound not loaded: %s (%s)", path.c_str(), Mix_GetError());
+    }
+    std::lock_guard<std::mutex> lk(m_noticeMutex);
+    if (m_notice)
+        Mix_FreeChunk(m_notice); // stops it first when it is sounding
+    m_notice = chunk;
+}
+
+bool AudioManager::playNotice(float volume) {
+    std::lock_guard<std::mutex> lk(m_noticeMutex);
+    if (!m_notice)
+        return false;
+    Mix_VolumeChunk(m_notice, (int)(std::clamp(volume, 0.f, 1.f) * MIX_MAX_VOLUME));
+    return Mix_PlayChannel(kNoticeChannel, m_notice, 0) >= 0;
+}
+
+void AudioManager::fadeOutNotice(int ms) {
+    if (m_initialized)
+        Mix_FadeOutChannel(kNoticeChannel, ms);
 }
 
 // Registers the path only. The wav decodes on the first play (issue #2

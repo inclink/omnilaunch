@@ -418,6 +418,9 @@ void CardsHomeActivity::activateTop() {
 void CardsHomeActivity::openMusicSheet() {
     // The service worker publishes its library and queue before the sheet reads.
     m_core.audioServices().waitForLoad();
+    // A song paused earlier is the one this player shows, ready to go on.
+    if (m_audioStarted)
+        m_core.audioServices().unpark(m_core.config(), false);
     m_audio.playSfx(Sfx::ModalShow);
     // Songs downloaded or deleted since the list was built (YouTube store,
     // MTP) appear here; the playing song keeps playing.
@@ -2567,10 +2570,17 @@ void CardsHomeActivity::openQuickSettings() {
                 showToast(nxui::I18n::instance().tr("cards.bluetooth_failed", "Bluetooth change failed"));
         };
         cbs.musicTitle = [this]() {
-            return m_audio.isPlaying() ? m_audio.currentTrackTitle() : std::string();
+            const auto song = m_core.audioServices().song(); // the owner's, paused or not, before the menu's
+            return song.any ? song.title : m_audio.isPlaying() ? m_audio.currentTrackTitle() : std::string();
         };
-        cbs.musicPlaying = [this]() { return m_audio.isPlaying() && !m_audio.isPaused(); };
+        cbs.musicPlaying = [this]() {
+            return !m_core.audioServices().hasParked() && m_audio.isPlaying() && !m_audio.isPaused();
+        };
         cbs.onMusicToggle = [this]() {
+            if (m_core.audioServices().hasParked()) {
+                m_core.audioServices().unpark(m_core.config(), true);
+                return;
+            }
             if (!m_audio.isPlaying()) {
                 m_core.config().musicEnabled = true;
                 m_audio.play();
@@ -2579,6 +2589,8 @@ void CardsHomeActivity::openQuickSettings() {
             }
         };
         cbs.onMusicSkip = [this](int dir) {
+            if (m_core.audioServices().hasParked())
+                m_core.audioServices().unpark(m_core.config(), true);
             if (dir < 0) m_audio.previousTrack();
             else m_audio.nextTrack();
         };
@@ -3182,6 +3194,51 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             saveConfig("cards notice led");
         };
         s.rows.push_back(std::move(led));
+        // The owner's notice sound: one file in Prisma HOME/Sonidos.
+        m_core.audioServices().refreshNotice(m_core.threadPool());
+        Row tone;
+        tone.label = i18n.tr("cards.set_notice_sound", "Notice sound");
+        tone.detail = i18n.tr("cards.set_notice_sound_desc", "Plays when a notice appears; the music gets quieter meanwhile");
+        tone.toggle = [this]() { return m_core.config().cards.noticeSound; };
+        tone.onChange = [this](int) {
+            auto& c = m_core.config().cards;
+            c.noticeSound = !c.noticeSound;
+            saveConfig("cards notice sound");
+        };
+        s.rows.push_back(std::move(tone));
+        Row file;
+        file.label = i18n.tr("cards.set_notice_file", "Try the sound");
+        file.detail = i18n.tr("cards.set_notice_file_desc", "Put one WAV, OGG or MP3 in Prisma HOME/Sonidos (short, up to 1 MB)");
+        file.value = [this]() {
+            const std::string p = m_core.audioServices().noticePath();
+            return p.empty() ? nxui::I18n::instance().tr("cards.notice_no_file", "No file")
+                             : std::filesystem::path(p).stem().string();
+        };
+        file.onA = [this]() {
+            if (!m_audio.playNotice(m_core.config().sfxVolume)) {
+                auto& svc = m_core.audioServices();
+                if (!svc.noticePath().empty())
+                    showToast(nxui::I18n::instance().tr("cards.notice_bad_file", "That sound cannot be used: try a short WAV"));
+                svc.refreshNotice(m_core.threadPool());
+                return;
+            }
+            m_noticeSoundAt = m_time;
+            m_noticeSounding = true;
+            m_noticeDuckUntil = m_time + 3.f;
+        };
+        s.rows.push_back(std::move(file));
+        Row bgm;
+        bgm.label = i18n.tr("cards.set_menu_music", "Background music");
+        bgm.detail = i18n.tr("cards.set_menu_music_desc", "The songs that play in the menu");
+        bgm.value = [this]() {
+            auto& t = nxui::I18n::instance();
+            const auto& v = m_core.config().menuTracks;
+            return v.empty() ? t.tr("cards.menu_music_default", "Default")
+                 : v.size() == 1 ? std::filesystem::path(v.front()).stem().string()
+                                 : std::to_string(v.size()) + " " + t.tr("cards.menu_music_count", "songs");
+        };
+        bgm.onA = [this]() { openMenuMusicSheet(); };
+        s.rows.push_back(std::move(bgm));
         all["sound"] = std::move(s);
     }
     { // Console: the system pages that own network and controllers.
@@ -3729,6 +3786,13 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         };
         section("music", i18n.tr("cards.set_music_section", "Music"), "music");
         section("display", i18n.tr("cards.set_display", "Screen"), "moon");
+        section("notices", i18n.tr("cards.set_notices", "Notifications"), "bell");
+        // Notifications: sound, vibration and light, each on its own.
+        move("sound", i18n.tr("cards.set_notice_sound", "Notice sound"), "notices");
+        move("sound", i18n.tr("cards.set_notice_file", "Try the sound"), "notices");
+        move("sound", i18n.tr("cards.set_rumble", "Vibrate for notices"), "notices");
+        move("sound", i18n.tr("cards.set_notice_led", "HOME button light for notices"), "notices");
+        move("sound", i18n.tr("cards.set_menu_music", "Background music"), "music");
         // Music: what plays, how, and the wave.
         move("sound", i18n.tr("cards.set_shuffle", "Shuffle"), "music");
         move("sound", i18n.tr("cards.set_repeat", "Repeat song"), "music");
@@ -3757,13 +3821,13 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         all["bluetooth"].icon = "bluetooth";
         all["console"].icon = "gear";
         all["look"].icon = "sun";
-        all["sound"].title = i18n.tr("cards.set_sound_section", "Sounds and vibration"); // menu music, sounds, rumble
+        all["sound"].title = i18n.tr("cards.set_sound", "Sound"); // menu music on/off, volumes, interface sounds
         all["sound"].icon = "speaker";
         for (auto it = all.begin(); it != all.end();)
             it = it->second.rows.empty() ? all.erase(it) : std::next(it);
     }
     // One fixed, tidy order (OmniLaunch-Mod), as a phone's settings.
-    static const char* kKeys[] = {"tabs", "home", "look", "display", "music", "sound", "images", "internet",
+    static const char* kKeys[] = {"tabs", "home", "look", "display", "music", "sound", "notices", "images", "internet",
                                   "bluetooth", "console", "updates", "about"};
     auto& order = m_core.config().cards.settingsOrder;
     std::vector<std::string> fixed;

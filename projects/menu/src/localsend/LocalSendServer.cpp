@@ -1,4 +1,5 @@
 #include "localsend/LocalSendServer.hpp"
+#include "core/PrismaFolder.hpp"
 #include "core/DebugLog.hpp"
 #include "services/NetRuntime.hpp"
 
@@ -176,11 +177,11 @@ std::string Server::destinationFor(const std::string& rawName) {
     const std::string ext = dot == std::string::npos || dot == 0 ? std::string() : lower(name.substr(dot));
     if (ext == ".nro")
         return "sdmc:/switch/" + stem + "/" + stem + ".nro"; // a newer copy replaces the old one
-    std::string dir = "sdmc:/descargas/";
+    std::string dir = std::string(prisma::kDownloads) + "/";
     if (ext == ".mp3" || ext == ".ogg" || ext == ".wav" || ext == ".flac" || ext == ".m4a")
-        dir = "sdmc:/music/";
+        dir = std::string(prisma::kMusic) + "/";
     else if (ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" || ext == ".gif" || ext == ".bmp")
-        dir = "sdmc:/imagenes/";
+        dir = std::string(prisma::kImages) + "/";
     std::string path = dir + name;
     for (int n = 1; exists(path) && n < 1000; ++n)
         path = dir + stem + " (" + std::to_string(n) + ")" + (dot == std::string::npos || dot == 0 ? "" : name.substr(dot));

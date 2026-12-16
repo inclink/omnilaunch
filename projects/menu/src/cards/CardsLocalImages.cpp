@@ -1,10 +1,11 @@
-// Background from the SD card (OmniLaunch-Mod): pick a picture from /imagenes
+// Background from the SD card (OmniLaunch-Mod): pick a picture from Prisma HOME/Imagenes
 // (where Receive files puts them) as the background of any card, including
 // the System tiles. It is stored where downloaded backgrounds go.
 
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsArt.hpp"
 #include "core/DebugLog.hpp"
+#include "core/PrismaFolder.hpp"
 #include "home/HomeCore.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
 #include <nxui/core/I18n.hpp>
@@ -19,7 +20,7 @@ void CardsHomeActivity::openLocalImagePicker(std::uint64_t titleId, bool icon) {
     auto& tr = nxui::I18n::instance();
     std::vector<std::string> files;
     std::error_code ec;
-    for (const char* dir : {"sdmc:/imagenes", "sdmc:/switch/OmniLaunch/wallpapers"}) {
+    for (const char* dir : {prisma::kImages, prisma::kOldImages, prisma::kOldWallpapers}) {
         if (!std::filesystem::is_directory(dir, ec)) { ec.clear(); continue; }
         for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
             if (ec) break;
@@ -55,7 +56,7 @@ void CardsHomeActivity::openLocalImagePicker(std::uint64_t titleId, bool icon) {
     if (files.empty()) {
         Row empty;
         empty.label = tr.tr("cards.bg_sd_empty", "No pictures yet");
-        empty.detail = tr.tr("cards.bg_sd_empty_desc", "Put JPG or PNG files in the imagenes folder, or send them with Receive files");
+        empty.detail = tr.tr("cards.bg_sd_empty_desc", "Put JPG or PNG files in Prisma HOME/Imagenes, or send them with Receive files");
         empty.enabled = false;
         sec.rows.push_back(std::move(empty));
     }
@@ -116,7 +117,7 @@ void CardsHomeActivity::openLocalIconPicker(std::uint64_t titleId, const std::ve
     if (files.empty()) {
         Row empty;
         empty.label = tr.tr("cards.bg_sd_empty", "No pictures yet");
-        empty.detail = tr.tr("cards.bg_sd_empty_desc", "Put JPG or PNG files in the imagenes folder, or send them with Receive files");
+        empty.detail = tr.tr("cards.bg_sd_empty_desc", "Put JPG or PNG files in Prisma HOME/Imagenes, or send them with Receive files");
         empty.enabled = false;
         sec.rows.push_back(std::move(empty));
     }
@@ -160,7 +161,7 @@ void CardsHomeActivity::openDefaultBgPicker() {
     sec.rows.push_back(std::move(blue));
     std::error_code ec;
     std::vector<std::string> files;
-    for (const char* dir : {"sdmc:/imagenes", "sdmc:/switch/OmniLaunch/wallpapers"}) {
+    for (const char* dir : {prisma::kImages, prisma::kOldImages, prisma::kOldWallpapers}) {
         if (!std::filesystem::is_directory(dir, ec)) { ec.clear(); continue; }
         for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
             if (ec) break;
@@ -186,7 +187,7 @@ void CardsHomeActivity::openDefaultBgPicker() {
     if (files.empty()) {
         Row empty;
         empty.label = tr.tr("cards.bg_sd_empty", "No pictures yet");
-        empty.detail = tr.tr("cards.bg_sd_empty_desc", "Put JPG or PNG files in the imagenes folder, or send them with Receive files");
+        empty.detail = tr.tr("cards.bg_sd_empty_desc", "Put JPG or PNG files in Prisma HOME/Imagenes, or send them with Receive files");
         empty.enabled = false;
         sec.rows.push_back(std::move(empty));
     }

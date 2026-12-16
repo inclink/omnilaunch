@@ -1,4 +1,5 @@
 
+#include "core/PrismaFolder.hpp"
 #include "core/IconPack.hpp"
 #include <nxui/Activity.hpp>
 #include <nxui/core/I18n.hpp>
@@ -242,6 +243,9 @@ extern "C" void __appInit(void) {
     // still rotates, which is what it is for.
     switchu::FileLog::open("menu", switchu::FileLog::MENU_ROTATE_BYTES);
     DebugLog::openFileLog();
+    // OmniLaunch-Mod: the owner's files in one folder, before anything reads them.
+    prisma::prepareFolders();
+
     DebugLog::log("[menu] __appInit complete (sd mount: 0x%X)", rc);
 
     // A library applet's managed layer is left at 1280x720 by libnx, so docked

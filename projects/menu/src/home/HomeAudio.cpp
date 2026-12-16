@@ -1,4 +1,5 @@
 #include "home/HomeAudio.hpp"
+#include "core/PrismaFolder.hpp"
 #include "core/DebugLog.hpp"
 #include <algorithm>
 #include <cctype>
@@ -77,6 +78,7 @@ HomeAudio::HomeAudio() {
 
 void HomeAudio::shutdown() {
     waitForLoad();
+    if (m_noticeJob.valid()) m_noticeJob.wait();
     // Speech owns mixer chunks/channels: release them while the mixer lives.
     accessibility.shutdown();
     audio.shutdown();
@@ -129,6 +131,8 @@ void HomeAudio::startClassic(nxui::ThreadPool& pool, const AppConfig& config,
         audio.initialize();
         availablePresets = scanAvailablePresets();
         loadSoundPreset(resolveSoundPresetId(config.soundPreset, themes), config, themes);
+        if (!config.safeMode())
+            loadNoticeFile(prisma::noticeSound());
     });
 }
 
@@ -247,21 +251,17 @@ void HomeAudio::loadSoundPreset(const std::string& preset, const AppConfig& conf
     reloadMusicTracks(config, themes);
 }
 
-// OmniLaunch-Mod: the owner's songs live in /music at the root of the SD card
-// (easy to find, and where "Receive files" puts them). The old folder is still
-// read so nothing already copied there disappears.
-constexpr const char* kCustomMusicDir = "sdmc:/music";
-constexpr const char* kLegacyMusicDir = "sdmc:/config/OmniLaunch/music";
+// OmniLaunch-Mod: the owner's songs live in Prisma HOME/Musica (where "Receive
+// files" puts them). The old folders are still read: a song whose name was
+// already taken stays there.
+constexpr const char* kMusicDirs[] = {prisma::kMusic, prisma::kOldMusic, prisma::kOldConfigMusic};
 
 std::vector<TrackInfo> HomeAudio::scanCustomBgmTracks(const AppConfig& config) {
     if (config.safeMode())   // boot-guard safe mode: no third-party audio
         return {};
     std::vector<TrackInfo> tracks;
     std::error_code ec;
-    std::filesystem::create_directories(kCustomMusicDir, ec);
-    ec.clear();
-
-    for (const char* dir : {kCustomMusicDir, kLegacyMusicDir}) {
+    for (const char* dir : kMusicDirs) {
     if (!std::filesystem::is_directory(dir, ec)) {
         ec.clear();
         continue;
@@ -339,18 +339,18 @@ bool HomeAudio::reloadMusicTracks(const AppConfig& config, const std::vector<The
 
     // Automatic background playback is independent of legacy source order.
     // The downloaded library is available only through explicit selection.
-    if (themeMusicAllowed) {
-        for (std::size_t t = 0; t < themeMusicTracks.size(); ++t)
-            desired.push_back(themeTrack(t));
-        loaded = !desired.empty();
-    }
-    // OmniLaunch-Mod: songs the owner chose (in the player) as the menu's
-    // background music come before the preset's own.
-    if (!loaded && !config.menuTracks.empty()) {
+    // OmniLaunch-Mod: the songs the owner chose as background music (Settings
+    // or the player) come first, then the theme's, then the preset's own.
+    {
         std::error_code ec;
         for (const auto& path : config.menuTracks)
             if (std::filesystem::is_regular_file(path, ec))
                 desired.push_back({path, std::filesystem::path(path).stem().string()});
+        loaded = !desired.empty();
+    }
+    if (!loaded && themeMusicAllowed) {
+        for (std::size_t t = 0; t < themeMusicTracks.size(); ++t)
+            desired.push_back(themeTrack(t));
         loaded = !desired.empty();
     }
     // Fallback to Preset Music if nothing loaded and mode allows it
@@ -387,6 +387,9 @@ bool HomeAudio::reloadMusicTracks(const AppConfig& config, const std::vector<The
 
     homeTracks = customBgmTracks;
     ++libraryGen;
+    if (m_parked.any && std::none_of(homeTracks.begin(), homeTracks.end(),
+                                     [this](const TrackInfo& t) { return t.path == m_parked.path; }))
+        m_parked = {}; // the paused song is gone from the card
     // Rebuilding either library must not replace an explicitly selected queue.
     if (queue == Queue::User) {
         const std::string selected = audio.currentTrackPath();
@@ -445,13 +448,27 @@ bool HomeAudio::reloadMusicTracks(const AppConfig& config, const std::vector<The
     return true;
 }
 
-void HomeAudio::update(const AppConfig& config, const std::vector<ThemePreset>& themes, bool mayPlay) {
+void HomeAudio::update(const AppConfig& config, const std::vector<ThemePreset>& themes, bool mayPlay,
+                       bool mayPark) {
     // Preset loading owns queue and library state until its worker completes.
     if (loadFuture.valid())
         return;
     audio.update();
     if (audio.takeQueueEnded() && queue == Queue::User)
         finishUserSession(config, themes);
+
+    // The owner's song is paused: a moment later the menu music takes over.
+    {
+        const auto t = std::chrono::steady_clock::now();
+        if (!mayPark || !config.musicEnabled || queue != Queue::User || !audio.isPlaying() || !audio.isPaused())
+            m_pausedSince = {};
+        else if (m_pausedSince == std::chrono::steady_clock::time_point{})
+            m_pausedSince = t;
+        else if (t - m_pausedSince > std::chrono::milliseconds(800)) {
+            m_pausedSince = {};
+            park(config, themes);
+        }
+    }
 
     // Nobody paused it and it is not playing: start it again, a few times at
     // most (a file that cannot be played must not be retried forever).
@@ -552,7 +569,7 @@ std::string HomeAudio::themeTrackTitle(const std::string& themeName, const std::
 }
 
 bool HomeAudio::isCustomTrack(const std::string& path) {
-    for (const char* dir : {kCustomMusicDir, kLegacyMusicDir}) {
+    for (const char* dir : kMusicDirs) {
         const std::string prefix = std::string(dir) + "/";
         if (path.size() > prefix.size() && path.rfind(prefix, 0) == 0
             && path.find("..") == std::string::npos && path.find('\\') == std::string::npos
@@ -586,20 +603,19 @@ constexpr const char* kPlayerSessionFile = "sdmc:/config/OmniLaunch/player_sessi
 void HomeAudio::saveUserSession() const {
     std::error_code ec;
     std::filesystem::remove(kPlayerSessionFile, ec);
-    if (queue != Queue::User || !audio.isPlaying())
-        return;
-    const std::string path = audio.currentTrackPath();
-    if (path.empty())
+    const Song s = queue == Queue::Themes ? Song{} : song();
+    if (!s.any || s.path.empty())
         return;
     nlohmann::json j;
-    j["track"] = path;
-    j["pos"] = audio.trackPositionSeconds();
-    j["paused"] = audio.isPaused();
+    j["track"] = s.path;
+    j["pos"] = s.position;
+    j["len"] = s.duration;
+    j["paused"] = s.paused;
     j["at"] = static_cast<long long>(std::time(nullptr));
     std::ofstream out(kPlayerSessionFile, std::ios::trunc);
     if (out)
         out << j.dump();
-    DebugLog::log("[audio] player session saved: %s @%.1f", path.c_str(), audio.trackPositionSeconds());
+    DebugLog::log("[audio] player session saved: %s @%.1f", s.path.c_str(), s.position);
 }
 
 bool HomeAudio::restoreUserSession(const AppConfig& config) {
@@ -613,7 +629,7 @@ bool HomeAudio::restoreUserSession(const AppConfig& config) {
     std::filesystem::remove(kPlayerSessionFile, ec);
     if (!j.is_object())
         return false;
-    const std::string path = j.value("track", std::string());
+    const std::string path = prisma::movedPath(j.value("track", std::string()));
     const double pos = j.value("pos", 0.0);
     const bool paused = j.value("paused", false);
     const long long at = j.value("at", 0LL);
@@ -626,14 +642,113 @@ bool HomeAudio::restoreUserSession(const AppConfig& config) {
         if (homeTracks[i].path == path) { index = static_cast<int>(i); break; }
     if (index < 0)
         return false;
+    if (paused) {
+        // It comes back set aside: ready to resume, with the menu music on.
+        const auto& t = homeTracks[static_cast<std::size_t>(index)];
+        m_parked = {true, true, t.path, t.title, pos, j.value("len", 0.0)};
+        DebugLog::log("[audio] player session restored: %s @%.1f (paused)", path.c_str(), pos);
+        return false;
+    }
     if (!playHomeTrack(index, config))
         return false;
     audio.setVolume(config.playerVolume);
     audio.seekTo(pos);
-    if (paused)
-        audio.pause();
-    DebugLog::log("[audio] player session restored: %s @%.1f%s", path.c_str(), pos, paused ? " (paused)" : "");
+    DebugLog::log("[audio] player session restored: %s @%.1f", path.c_str(), pos);
     return true;
+}
+
+HomeAudio::Song HomeAudio::song() const {
+    if (m_parked.any)
+        return m_parked;
+    Song s;
+    if (queue == Queue::Home || !audio.isPlaying())
+        return s;
+    s.any = true;
+    s.paused = audio.isPaused();
+    s.path = audio.currentTrackPath();
+    s.title = audio.currentTrackTitle();
+    s.position = audio.trackPositionSeconds();
+    s.duration = audio.trackDurationSeconds();
+    return s;
+}
+
+void HomeAudio::park(const AppConfig& config, const std::vector<ThemePreset>& themes) {
+    const Song s = song();
+    if (!s.any || s.path.empty())
+        return;
+    finishUserSession(config, themes); // the menu music starts
+    m_parked = s;
+    DebugLog::log("[audio] paused song set aside: %s @%.1f", s.path.c_str(), s.position);
+}
+
+bool HomeAudio::unpark(const AppConfig& config, bool play) {
+    waitForLoad();
+    if (!m_parked.any)
+        return false;
+    const Song s = m_parked;
+    m_parked = {};
+    const auto it = std::find_if(homeTracks.begin(), homeTracks.end(),
+                                 [&](const TrackInfo& t) { return t.path == s.path; });
+    if (it == homeTracks.end() || !playHomeTrack(static_cast<int>(it - homeTracks.begin()), config)) {
+        if (queue == Queue::User)
+            finishUserSession(config, {}); // unreadable now: back to the menu music
+        return false;
+    }
+    audio.setVolume(config.playerVolume);
+    audio.seekTo(s.position);
+    if (!play)
+        audio.pause();
+    return true;
+}
+
+std::vector<TrackInfo> HomeAudio::menuMusicChoices(const AppConfig& config) {
+    std::vector<TrackInfo> out;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(prisma::kMenuMusic, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e;
+        if (!it->is_regular_file(e) || e)
+            continue;
+        std::string ext = it->path().extension().string();
+        std::transform(ext.begin(), ext.end(), ext.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const std::string title = it->path().stem().string();
+        if (!title.empty() && title[0] != '.' && (ext == ".mp3" || ext == ".ogg" || ext == ".wav"))
+            out.push_back({it->path().string(), title});
+    }
+    for (const auto& path : config.menuTracks) {
+        std::error_code e;
+        if (std::none_of(out.begin(), out.end(), [&](const TrackInfo& t) { return t.path == path; }) &&
+            std::filesystem::is_regular_file(path, e))
+            out.push_back({path, std::filesystem::path(path).stem().string()});
+    }
+    std::sort(out.begin(), out.end(), [](const TrackInfo& a, const TrackInfo& b) {
+        return a.title != b.title ? a.title < b.title : a.path < b.path;
+    });
+    return out;
+}
+
+void HomeAudio::loadNoticeFile(const std::string& path) {
+    audio.loadNotice(path);
+    std::lock_guard<std::mutex> lk(m_noticeMutex);
+    m_noticePath = path;
+}
+
+std::string HomeAudio::noticePath() const {
+    std::lock_guard<std::mutex> lk(m_noticeMutex);
+    return m_noticePath;
+}
+
+void HomeAudio::refreshNotice(nxui::ThreadPool& pool) {
+    if (!started || (m_noticeJob.valid() && m_noticeJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready))
+        return;
+    const std::string path = prisma::noticeSound();
+    if (path == noticePath())
+        return;
+    try {
+        m_noticeJob = pool.submit([this, path] { loadNoticeFile(path); });
+    } catch (...) {
+        // Pool shutting down: the next start loads it.
+    }
 }
 
 bool HomeAudio::playHomeTrack(int index, const AppConfig& config) {
@@ -642,6 +757,7 @@ bool HomeAudio::playHomeTrack(int index, const AppConfig& config) {
         return false;
     // Refresh the selected queue on explicit action so indices cannot refer to
     // an older library snapshot after downloads or deletions.
+    m_parked = {};
     queue = Queue::User;
     audio.stop();
     audio.clearTracks();
@@ -659,6 +775,7 @@ bool HomeAudio::playHomeTrack(int index, const AppConfig& config) {
 void HomeAudio::playThemeTrack(const std::vector<TrackInfo>& themes, int index) {
     if (index < 0 || index >= static_cast<int>(themes.size()))
         return;
+    m_parked = {};
     const auto current = audio.tracks();
     const bool same = queue == Queue::Themes && current.size() == themes.size() &&
         std::equal(current.begin(), current.end(), themes.begin(),

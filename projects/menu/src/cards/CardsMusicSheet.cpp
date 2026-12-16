@@ -421,7 +421,7 @@ void CardsMusicSheet::controlAction(int col, home::HomeAudio& service, AppConfig
         if (service.queue == home::HomeAudio::Queue::Home) {
             if (listTracks(service).empty()) {
                 m_toast = nxui::I18n::instance().tr("cards.music_empty_hint",
-                                                    "Copy MP3 files to the music folder of the SD card, or send them with Receive files.");
+                                                    "Copy MP3 files to Prisma HOME/Musica on the SD card, or send them with Receive files.");
                 m_toastTime = 3.f;
             } else {
                 playRow(std::max(0, m_row), service, config);
@@ -1119,7 +1119,7 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
                 : m_list == List::Albums
                 ? i18n.tr("cards.music_albums_empty", "Put your songs in folders inside the music folder: each folder is an album.")
                 : i18n.tr("cards.music_empty_hint",
-                          "Copy MP3 files to the music folder of the SD card, or send them with Receive files.");
+                          "Copy MP3 files to Prisma HOME/Musica on the SD card, or send them with Receive files.");
             float ly = kListTop + 40.f;
             for (const auto& line : chrome.wrap(sf, msg, kListW - 40.f, 3)) {
                 chrome.textMid(ren, sf, line, kListX + 20.f + slide, ly, muted.withAlpha(al));

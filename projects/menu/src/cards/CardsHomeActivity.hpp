@@ -331,6 +331,11 @@ private:
     void handleShareInput();
     void drawShare(nxui::Renderer& ren);
     float m_noticeLedUntil = -10.f;
+    float m_noticeSoundAt = -10.f;   // the owner's notice sound: last time it played
+    float m_noticeDuckUntil = -10.f; // the music stays low until then
+    bool m_noticeSounding = false;
+    void playNoticeSound(float until);
+    void updateNoticeSound(float dt);
     float m_miniTouchedAt = 0.f; // the mini player closes after a while untouched
     void drawToast(nxui::Renderer& ren);
     float m_toastAt = -10.f, m_toastChangedAt = -10.f, m_toastFromW = 0.f, m_toastW = 0.f, m_toastBumpAt = -10.f;
@@ -411,6 +416,7 @@ private:
     void openSettingsAt(int section, int row);
     void openSubSheet(std::string title, std::vector<CardsSheet::Section> sections);
     void openWallpaperSheet();
+    void openMenuMusicSheet(); // the songs of the menu (Settings > Music)
     void openBluetoothAudioSheet();
     std::vector<CardsSheet::Section> bluetoothAudioSections();
     void pumpBluetoothAudioSheet();

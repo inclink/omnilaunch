@@ -625,11 +625,15 @@ bool CardsHomeActivity::onCreate() {
     });
     m_lock.setDim(m_core.config().cards.lockDim / 100.f);
     m_lock.setMediaControl([this](int action) {
-        if (m_core.audioServices().queue == home::HomeAudio::Queue::Home)
+        auto& service = m_core.audioServices();
+        if (!service.song().any)
+            return;
+        const bool wasParked = service.hasParked();
+        if (wasParked && !service.unpark(m_core.config(), true))
             return;
         if (action < 0) m_audio.previousTrack();
         else if (action > 0) m_audio.nextTrack();
-        else m_audio.togglePlayPause();
+        else if (!wasParked) m_audio.togglePlayPause();
         m_audio.playSfx(Sfx::Navigate);
     });
     m_lock.setInfo([this]() {
@@ -637,12 +641,10 @@ bool CardsHomeActivity::onCreate() {
         info.batteryPercent = m_status.batteryPercent;
         info.charging = m_status.charging;
         // The owner's own song (not the automatic menu music).
-        const auto& audioSvc = m_core.audioServices();
-        if (audioSvc.queue != home::HomeAudio::Queue::Home && m_audio.isPlaying()) {
-            info.musicTitle = m_audio.currentTrackTitle();
-            info.musicPaused = m_audio.isPaused();
-            const double len = m_audio.trackDurationSeconds();
-            info.musicProgress = len > 0.0 ? static_cast<float>(m_audio.trackPositionSeconds() / len) : -1.f;
+        if (const auto song = m_core.audioServices().song(); song.any) {
+            info.musicTitle = song.title;
+            info.musicPaused = song.paused;
+            info.musicProgress = song.duration > 0.0 ? static_cast<float>(song.position / song.duration) : -1.f;
         }
 #ifdef SWITCHU_MENU
         const std::uint64_t running = runningCardId();
@@ -880,6 +882,7 @@ void CardsHomeActivity::onDestroy() {
     // The mixer is shared: hand Classic its own sound and shuffle settings
     // back, since its audio restore skips an already loaded mixer.
     m_audio.setSfxVolume(m_core.config().sfxVolume);
+    m_audio.setDuck(1.f);
     m_audio.setShuffle(m_core.config().customBgmShuffle);
 #ifdef SWITCHU_MENU
     auto& closingTrace = m_core.closingTrace();
@@ -1377,7 +1380,10 @@ void CardsHomeActivity::onUpdate(float dt) {
     nxui::AnimationManager::instance().update(dt);
     finishAudioLoad();
     m_core.audioServices().update(m_core.config(), {},
-                                  m_audioStarted && !m_lock.isLocked() && !m_leaving && !m_launching);
+                                  m_audioStarted && !m_lock.isLocked() && !m_leaving && !m_launching,
+                                  m_audioStarted && !m_lock.isLocked() && !m_leaving && !m_launching &&
+                                      !m_musicSheet.isOpen() && !m_galleryPausedMusic);
+    updateNoticeSound(dt);
     m_status.musicPlaying = m_audio.isPlaying() && !m_audio.isPaused();
     {
         const bool playerSong = m_status.musicPlaying && m_core.audioServices().queue != home::HomeAudio::Queue::Home;
@@ -1422,9 +1428,9 @@ void CardsHomeActivity::onUpdate(float dt) {
             m_audio.setVolume(want);
     }
     {
-        const bool local = m_core.audioServices().queue != home::HomeAudio::Queue::Home && m_audio.isPlaying();
-        m_status.localSong = local ? m_audio.currentTrackTitle() : std::string();
-        m_status.localPaused = local && m_audio.isPaused();
+        const auto song = m_core.audioServices().song();
+        m_status.localSong = song.title;
+        m_status.localPaused = song.paused;
     }
     switchu::menu::frame_probe::mark("cards-audio");
     pollPlaytime();
@@ -2107,10 +2113,9 @@ void CardsHomeActivity::updateStatus(float dt) {
     m_status.avatar = m_avatar.get();
     m_status.musicPlaying = m_audio.isPlaying() && !m_audio.isPaused();
     {
-        const bool playerSong = m_audio.isPlaying() &&
-                                m_core.audioServices().queue != home::HomeAudio::Queue::Home;
-        m_status.localSong = playerSong ? m_audio.currentTrackTitle() : std::string();
-        m_status.localPaused = playerSong && m_audio.isPaused();
+        const auto song = m_core.audioServices().song();
+        m_status.localSong = song.title;
+        m_status.localPaused = song.paused;
     }
 }
 
@@ -2368,6 +2373,37 @@ void CardsHomeActivity::showToast(const std::string& text, const char* icon) {
     m_toast = text;
     m_toastIcon = icon ? icon : "";
     m_toastUntil = m_time + std::clamp(1.8f + 0.03f * static_cast<float>(text.size()), 2.2f, 4.5f);
+    playNoticeSound(m_toastUntil);
+}
+
+// The owner's notice sound (OmniLaunch-Mod): with every island and every
+// notice that also taps the controller. The music sinks until `until`.
+void CardsHomeActivity::playNoticeSound(float until) {
+    const auto& c = m_core.config();
+    if (!c.cards.noticeSound || !m_audioStarted || m_lock.isLocked() || m_leaving || m_launching)
+        return;
+    // A notice often taps and shows its island at once: one sound for both.
+    if (m_time - m_noticeSoundAt >= 0.6f) {
+        if (!m_audio.playNotice(c.sfxVolume))
+            return;
+        m_noticeSoundAt = m_time;
+        m_noticeSounding = true;
+    }
+    m_noticeDuckUntil = std::max(m_noticeDuckUntil, until);
+}
+
+void CardsHomeActivity::updateNoticeSound(float dt) {
+    const bool under = m_time < m_noticeDuckUntil;
+    if (!under && m_noticeSounding) {
+        m_noticeSounding = false;
+        m_audio.fadeOutNotice(450); // a long file ends with the island
+    }
+    const float want = under ? 0.35f : 1.f;
+    const float now = m_audio.duck();
+    if (now == want)
+        return;
+    const float step = dt * (under ? 5.f : 0.8f); // down at once, back up slowly
+    m_audio.setDuck(under ? std::max(want, now - step) : std::min(want, now + step));
 }
 
 void CardsHomeActivity::moveSelection(int delta) {
@@ -3752,6 +3788,7 @@ void CardsHomeActivity::openPinOptions(int i) {
 void CardsHomeActivity::notifyBuzz() {
     if (m_core.config().rumbleNotify && !m_lock.isLocked())
         m_rumble.notify(m_time);
+    playNoticeSound(m_time + 2.2f);
 }
 
 bool CardsHomeActivity::atLastGame() const {

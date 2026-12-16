@@ -103,6 +103,8 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 
 | 50 | ver `git log` («Ronda A») | Ajustes recuperados (onda, movimiento, animaciones, reloj 24 h, imagen de fondo); pantalla de música sin saltos y 30 FPS apagado; la música de fondo vuelve sola; videos de la Galería con sonido; PS Vita por los accesos de Vista; carpeta `Nintendo 3DS` |
 
+| 51 | ver `git log` («Ronda B») | Carpeta `Prisma HOME`; lista de músicas de fondo; sonido de notificación; sección Notificaciones; al pausar una canción vuelve la música del menú |
+
 ## Pendientes (en orden)
 
 Plan armado el 2026-12-15 con la lista de mejoras del dueño. Cada ronda va en un chat nuevo (regla 7).
@@ -115,11 +117,15 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 - **3DS:** una app de su PC compila un `.nro` por juego y él lo copia a mano a `sdmc:/roms/Nintendo 3DS` (el menú crea la carpeta).
   También se leen `roms/3ds`, `sdmc:/Nintendo 3DS` y `sdmc:/switch/Nintendo 3DS`.
 
-**Ronda B — carpeta propia y sonido** (va antes que lo demás: crea la carpeta que usan las otras)
-1. Una carpeta propia con subcarpetas para todo lo local: música de fondo, sonidos de notificación, imágenes, etc. Proponerle la ruta y los nombres antes de crearla; mover lo existente sin romper nada.
-2. **Varias músicas de fondo**: lista para elegir en Ajustes.
-3. **Sonido en las notificaciones** (isla): el archivo lo pone él en la carpeta. Baja un poco la música mientras suena y la regresa al irse.
-4. En Ajustes: activar o desactivar por separado el sonido, la vibración y la luz HOME de los avisos.
+**Ronda B — hecha** (ronda 51). Falta que el dueño la pruebe en su consola.
+- **Carpeta propia:** `sdmc:/Prisma HOME/` con `Musica`, `Musica de fondo`, `Sonidos`, `Imagenes` y `Descargas` (sin acentos a propósito).
+  Rutas y mudanza en `core/PrismaFolder.{hpp,cpp}`; usar siempre esas constantes. Al arrancar mueve `/music`, `config/OmniLaunch/music`,
+  `/imagenes`, `switch/OmniLaunch/wallpapers` y `/descargas`. Nunca borra ni reemplaza archivos: si el nombre ya existe, el viejo se queda en su
+  carpeta, que se sigue leyendo. `config/OmniLaunch/backgrounds` no se movió (la usa el fondo aleatorio); la lista de fondos lee ambas.
+- **Música de fondo:** Ajustes › Música (`openMenuMusicSheet`, guarda en `menuTracks`). Lo elegido va antes que la música del tema.
+- **Sonido de notificación:** un solo archivo, el primero por nombre de `Sonidos` (`playNoticeSound`). Canal 0 del mezclador reservado; la música baja con `setDuck`.
+- **Canción en pausa:** solo hay un reproductor de música, así que la canción pausada se guarda aparte (`HomeAudio::park` / `unpark`) y suena la del menú.
+  Las pantallas deben leer la canción del dueño con `HomeAudio::song()`, no con `queue`.
 
 **Ronda C — arte de los juegos, una sola regla**
 1. Que todas las pestañas de juegos (Switch y ROMs) usen **la misma lógica** del menú + que ya funciona en Switch: icono, portada, fondo y logo. Sin parches por pestaña. Hoy en ROMs solo baja la portada y no hay opción de icono.
@@ -173,6 +179,7 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 - `CardsShare.cpp`: enviar capturas.
 - `CardsSystemUpdate.cpp`: actualizador.
 - `CardsLibrary.cpp`: biblioteca (cascada al entrar).
+- `CardsHomeSettingsExtra.cpp`: sub-hojas de Ajustes (imagen de fondo, música de fondo, hora).
 - `CardsMotion.hpp`: la regla única de entrada y salida de ventanas.
 - `core/Config.{hpp,cpp}`: opciones (`cards.*`).
 - Textos en `romfs/i18n/es-ES.json` y `en-US.json`: JSON anidado; editarlo con `json.load` / `json.dump(indent=2, ensure_ascii=False)`.

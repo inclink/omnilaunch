@@ -27,6 +27,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include "core/PrismaFolder.hpp"
 #include <cstdio>
 #include <ctime>
 #include <exception>
@@ -36,7 +37,6 @@ namespace cards {
 
 namespace {
 constexpr const char* kAlbum = "sdmc:/Nintendo/Album";
-constexpr const char* kReceivedImages = "sdmc:/imagenes";
 constexpr int kCols = 4;
 constexpr float kTileW = 270.f, kTileH = 152.f, kGap = 18.f;
 constexpr float kGridX = (1280.f - (kTileW * kCols + kGap * (kCols - 1))) * 0.5f;
@@ -186,7 +186,8 @@ void CardsHomeActivity::openShare(bool albumMode) {
                 }
             };
             scan(kAlbum, false);
-            scan(kReceivedImages, true);
+            scan(prisma::kImages, true);
+            scan(prisma::kOldImages, true); // any that could not be moved
             std::sort(out.begin(), out.end(), [](const ShareShot& a, const ShareShot& b) {
                 if (a.date != b.date) return a.date > b.date;
                 if (a.name != b.name) return a.name > b.name;

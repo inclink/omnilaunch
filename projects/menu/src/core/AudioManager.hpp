@@ -65,6 +65,16 @@ public:
     void setMusicFade(float fade);
     float musicFade() const { return m_musicFade; }
 
+    // OmniLaunch-Mod: the notice sound. Its own channel and volume; the music
+    // sinks under it (setDuck 0..1, on top of the volume and the fade).
+    void setDuck(float duck);
+    float duck() const { return m_duck; }
+    /// Decodes the file (call it off the UI thread). Empty path = no sound.
+    void loadNotice(const std::string& path);
+    /// Plays it from the start. False when there is none or it cannot play.
+    bool playNotice(float volume);
+    void fadeOutNotice(int ms);
+
     void setShuffle(bool shuffle);
     bool isShuffle() const;
     void setRepeat(bool repeat);
@@ -156,6 +166,9 @@ private:
     std::unordered_map<std::string, double> m_durationCache; // path -> seconds, under m_trackMutex
     float m_volume  = 0.5f;
     float m_musicFade = 1.f;
+    float m_duck = 1.f;
+    std::mutex m_noticeMutex;
+    Mix_Chunk* m_notice = nullptr;
     std::atomic<bool> m_playing{false};
     std::atomic<bool> m_paused{false};
     std::atomic<bool> m_trackFinished{false};

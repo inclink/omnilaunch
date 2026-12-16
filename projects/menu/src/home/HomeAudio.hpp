@@ -6,6 +6,7 @@
 #include <nxui/core/ThreadPool.hpp>
 #include <chrono>
 #include <future>
+#include <mutex>
 
 namespace home {
 
@@ -40,7 +41,29 @@ public:
     void playThemeTrack(const std::vector<TrackInfo>& themes, int index);
     void finishUserSession(const AppConfig& config, const std::vector<ThemePreset>& themes);
     // mayPlay: the HOME is in front and unlocked, so silence there is a fault.
-    void update(const AppConfig& config, const std::vector<ThemePreset>& themes, bool mayPlay = false);
+    // mayPark: nothing on screen needs the paused song loaded (see Parked).
+    void update(const AppConfig& config, const std::vector<ThemePreset>& themes, bool mayPlay = false,
+                bool mayPark = false);
+
+    // OmniLaunch-Mod: the owner's song as every view shows it, loaded or not.
+    // There is one music stream, so a paused song used to keep the menu music
+    // out for good. Now it is set aside (path and position) and the menu music
+    // plays; resuming loads it again where it was.
+    struct Song {
+        bool any = false;
+        bool paused = false;
+        std::string path, title;
+        double position = 0.0, duration = 0.0;
+    };
+    Song song() const;
+    bool hasParked() const { return m_parked.any; }
+    /// Puts the set-aside song back in the mixer, playing or still paused.
+    bool unpark(const AppConfig& config, bool play);
+    /// Songs of the menu-music folder plus any chosen from elsewhere, by title.
+    static std::vector<TrackInfo> menuMusicChoices(const AppConfig& config);
+    /// Loads the notice sound again when the file in the folder is another one.
+    void refreshNotice(nxui::ThreadPool& pool);
+    std::string noticePath() const;
     // Unlock/wake restoration: resume what lock suspended, or restart only the
     // automatic theme queue. A stopped user session is never restarted here.
     void resumeAfterLock(const AppConfig& config);
@@ -79,7 +102,15 @@ public:
     Queue queue = Queue::Home;
 
 private:
+    void park(const AppConfig& config, const std::vector<ThemePreset>& themes);
+    void loadNoticeFile(const std::string& path);
+
     std::string m_assets;
+    Song m_parked;
+    std::chrono::steady_clock::time_point m_pausedSince{};
+    mutable std::mutex m_noticeMutex;
+    std::string m_noticePath;
+    std::future<void> m_noticeJob;
     // Menu music that stopped without anyone pausing it is started again.
     std::chrono::steady_clock::time_point m_silentSince{}, m_soundSince{};
     int m_restarts = 0;

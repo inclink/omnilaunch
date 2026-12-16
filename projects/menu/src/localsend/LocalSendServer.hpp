@@ -7,7 +7,7 @@
 // peer announces). Nothing is accepted without the owner: an incoming
 // transfer waits for accept() / reject() from the UI thread. Received files
 // are put where they belong: music in /music, homebrew in /switch/<name>/,
-// pictures in /imagenes, anything else in /descargas.
+// pictures and anything else in their "Prisma HOME" folders.
 //
 // Local network only, no internet, no TLS. The server runs on its own threads
 // and is stopped (and joined) by stop() or the destructor.

@@ -135,8 +135,9 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 - **Ajustes**: rediseño de aspecto y funciones.
 - **Seguridad**: el dueño tiene un MD con recomendaciones de otra sesión; pedírselo.
 
-**Por platicar con el dueño (no aprobado)**
-- **Compartir un juego instalado por +** a otra Switch: pasar a otra persona una copia mientras él conserva el cartucho no es una copia legal propia (regla 4), así que no se hace. Si se trata de otra consola suya, platicarlo antes.
+**Ronda E — pasar un juego a su otra Switch** (aclarado por el dueño: tiene dos consolas suyas, siempre con sus propias copias)
+- Opción «Enviar a mi otra Switch» en el menú +, junto a «Instalar» del cartucho, para no tener que conectar la consola a la PC.
+- Proponerle el diseño antes (cómo se emparejan sus dos consolas, por LocalSend en la misma Wi-Fi, y cómo se instala del otro lado).
 
 **Al final**
 - Buscar errores y optimizar el código.

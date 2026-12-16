@@ -210,20 +210,21 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 - **Regla para cualquier cambio de arranque:** antes, respaldo completo de `atmosphere`, `bootloader` y la raíz hecho y verificado por el asistente. No tocar los archivos de Hekate (`bootloader/sys`, `payload.bin`, `update.bin`):
   el `nyx.bin` de Nexus le cambió la apariencia y no le gustó.
 - **Ojo con la memoria:** el paquete de Nexus falló al arrancar por un límite de recursos, y USB Loader NX también vive dentro de `ams.mitm`. Medir y comparar antes de entregarlo; probar primero sin módulos extra.
-- **Avance del 2026-12-16 (rama `usbloader-xenosphere`; nada instalado ni publicado todavía):**
+- **Avance del 2026-12-16 (rama `usbloader-xenosphere`; `package3` armado y verificado, **sin instalar**):**
   - **Memoria, medida:** en 22.5.0 el kernel da 7 MB extra a los módulos (40 MB desde 23.0, donde lo probó su autor). Los `[mem]` de su consola marcan `system free` 7–8 MB
     y el `ams_mitm` de USB Loader NX ocupa 6.2 MB más que el oficial. Tal cual quedaría cerca de 1 MB: **no instalarlo sin liberar memoria antes**.
   - **De dónde sale:** el daemon reservaba 8 MB de heap de newlib que casi no usa (`malloc` es el de libstratosphere, 1 MB en `ecs.cpp`; pico medido 4 KB). La rama lo baja a 2 MB
-    (mínimo del kernel): libera 6 MB. Compiló bien (run 49906511291), sin probar en consola. Publicarlo en `master` necesita el «sí» del dueño.
+    (mínimo del kernel): libera 6 MB. Publicado como **build 91** con el «sí» del dueño. Falta probarlo en consola.
   - **Posible causa del `2001-0132` de Nexus (no confirmada):** el parche de Autorun subía el límite de hilos de toda la consola. Xenosphere lo corrigió el 2026-12-01; su 1.12.2 actual ya no lo trae.
   - **Solo cambia `package3`:** el oficial, con el kernel de Xenosphere y el `ams_mitm` de USB Loader NX v1.4.0 (tomados de sus ZIP) y un Loader compilado con los dos proyectos.
     `stratosphere.romfs`, `hbl.nsp`, `reboot_payload.bin` y Hekate no se tocan. `tools/usbloader/make_package.py` lo arma; reconstruye byte por byte el `package3` oficial y el de Xenosphere.
-  - **Loader:** run 49906497903 (`usbloader-loader.yml`), `loader-uln-xeno.kip` SHA-256 `146b3c68…a60`. El entorno del asistente no puede bajar artefactos de GitHub.
-    `loader-uln.kip` (sin parches) no salió idéntico al del release: **falta comparar los dos** (¿solo cambia la revisión de git?) antes de entregar nada.
+  - **Loader: revisado.** Run 49906497903; está en la rama `usbloader-build` (`loader-uln-xeno.kip`, SHA-256 `146b3c68…a60`), porque el entorno del asistente no puede bajar artefactos.
+    Sin parches no sale idéntico al del release solo por la versión del compilador: la misma diferencia hay entre el Loader oficial y el de Xenosphere que ya usa. El combinado lleva lo de Vista y el servicio `usbl`.
+  - **`package3` final:** SHA-256 `bf9b6418…8452`. Ocupa 6.2 MB más que lo que usa hoy. Se rearma con `make_package.py`. No entregarlo hasta ver `[mem]` con la build 91.
   - `homebrew_access = 0` en `usbloadernx/config.ini`: activado, la micro SD de Vista y RetroArch pasa por `ams.mitm`. Con eso apagado no se leen ROMs del disco.
   - Los juegos llegan por los registros de `ns`, que Prisma ya vigila. Si se cambia la marca USB en su Manager, los juegos pueden tardar hasta 5 min en volver
     (espera a que se cierre `100D`, que aquí es el menú).
-  - **Orden:** 1) publicar la build con el heap chico y leer `[mem]`: `system free` debe dar unos 13 MB; 2) respaldar y verificar `atmosphere`, `bootloader` y la raíz; 3) copiar `package3`. Para volver: regresar el `package3` del respaldo.
+  - **Orden:** 1) con la build 91 instalada, leer `[mem]`: `system free` debe dar unos 13 MB; 2) respaldar y verificar `atmosphere`, `bootloader` y la raíz; 3) copiar `package3`. Para volver: regresar el `package3` del respaldo.
   - Docker Hub respondía 429 a GitHub Actions: en la rama, las imágenes salen de `mirror.gcr.io`.
 - Es lo que pidió: los NSP/XCI van en `usbloadernx/games/` del disco (exFAT o FAT32) y salen solos en HOME al conectarlo, sin enlazar. El disco se monta de solo lectura.
 - Es un Atmosphère 1.12.2 modificado: **Nexus o este, no los dos**. Probado por su autor en 19.0.1 y 23.5.0, no en 22.5.0. Proyecto nuevo (v0.1.0 de noviembre de 2026).

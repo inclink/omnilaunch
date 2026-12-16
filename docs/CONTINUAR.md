@@ -201,6 +201,14 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
   - Horizon OC va en `00FF0000636C6BFF`, la misma carpeta de sys-clk: revisar los presets de Rendimiento de Prisma después de instalar.
   - Los juegos (NSP y XCI) se enlazan una vez en Nexus Manager › Install Games › Direct NSP Link. Disco en exFAT.
 
+**USB Loader NX — alternativa a Nexus, investigada el 2026-12-16** (github.com/NedcloarBR/USB-Loader-NX, GPLv2, v1.4.0; nada hecho, falta el «sí» del dueño)
+- Es lo que pidió: los NSP/XCI van en `usbloadernx/games/` del disco (exFAT o FAT32) y salen solos en HOME al conectarlo, sin enlazar. El disco se monta de solo lectura.
+- Es un Atmosphère 1.12.2 modificado: **Nexus o este, no los dos**. Probado por su autor en 19.0.1 y 23.5.0, no en 22.5.0. Proyecto nuevo (v0.1.0 de noviembre de 2026).
+- No trae Xenosphere, así que tal cual **Vista no funciona**. Comprobado: los 8 parches de Xenosphere del ZIP de Nexus se aplican limpios sobre su rama `atmosphere` (97cc1940d; quitarles antes los CR).
+  Falta compilar y probar. Vista RC12 pide Atmosphère 1.9.1 a 1.12.2, y este es 1.12.2.
+- Lo que el disco tenga en `usbloadernx/usb/` se lee en `sdmc:/usbloadernx/usb/<serie>/`: Prisma podría mostrar ROMs del disco desde ahí.
+- La marca USB de Prisma solo conoce Nexus; este dibuja la suya en el ícono.
+
 **Ronda E — pasar un juego a su otra Switch** (parte 1 en prueba; diseño aprobado por el dueño el 2026-12-16: «sí a todo»)
 - **El dueño ya tiene su otra Switch (2026-12-16)** y va a probar la parte 1. Preguntarle si emparejaron, los MB/s y el firmware de la otra; si funcionó, seguir con la parte 2.
 - **Estuvo en pausa el 2026-12-16:** el dueño no estaba en casa y no tenía su otra Switch. No seguir con la parte 2 hasta que pruebe la parte 1 (build 84) y lo pida.

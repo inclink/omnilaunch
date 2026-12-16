@@ -2397,7 +2397,9 @@
     "set_pin_change": "Cambiar PIN",
     "pin_saved": "PIN guardado",
     "pin_failed": "No se pudo guardar el PIN",
-    "pin_removed": "PIN quitado"
+    "pin_removed": "PIN quitado",
+    "info_usb": "Disco USB",
+    "usb_not_opened": "El juego no abrió. Revisa que el disco USB esté conectado"
   },
   "news": {
     "empty_title": "Sin noticias",

@@ -113,6 +113,8 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 
 | 55 | ver `git log` («Ronda D») | Batería estilo iPhone; pantalla de bloqueo al encender con PIN opcional; despertar rápido y sin ver el juego antes del bloqueo (build 80) |
 
+| 56 | ver `git log` («Dormir con un juego») | Arreglo real de suspender con un juego abierto; el bloqueo sin tocar duerme de verdad; marca y aviso para juegos en disco USB (Nexus) |
+
 ## Pendientes (en orden)
 
 Plan armado el 2026-12-15 con la lista de mejoras del dueño. Cada ronda va en un chat nuevo (regla 7).
@@ -163,6 +165,10 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
   (`widgets/LockPin`, teclado en `LockScreen::renderPad`). Si lo olvida: borrar `config/OmniLaunch/lock_pin` desde la PC; a propósito no hay combinación de botones.
 - **Dormir con un juego abierto:** el daemon (`requestSleep`) abre primero el menú en negro (`SleepLock`) y duerme cuando ya dibujó, 3.5 s como máximo.
   Así al despertar el bloqueo ya está listo y no se ve el juego. Calor y batería baja duermen de inmediato; con homebrew/RetroArch al frente, como antes.
+- **El botón de encendido llega por dos caminos:** con el menú al frente, como mensaje de applet (22); **con un juego al frente, por el canal general (`[sams] msg=3`)**.
+  La build 80 solo cubría el primero, por eso el menú seguía abriéndose hasta despertar. Los dos deben pasar por `requestSleep`.
+- **Bloqueo sin tocar:** a los 15 s (45 s al encender) la consola duerme de verdad (`idleSleepAllowed`); antes solo quedaba negra, despierta y con el juego sonando.
+  No duerme si hay descarga, instalación, envío, recepción o música del dueño sonando.
 - **Dormir desde el menú:** ya no suelta íconos ni fondos (`setFrontendSleepPrep`); antes se recargaba todo al despertar.
 - «Al despertar con un juego: Volver al juego» usa el archivo `config/OmniLaunch/wake_to_game` (lo lee el daemon; con PIN no existe).
 - **Para medir:** en los logs, `[sleep]` y `[wake]` (daemon) y `[wake] lock screen drawn N ms` (menú).
@@ -172,14 +178,12 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 - **Ajustes**: rediseño de aspecto y funciones.
 - **Seguridad**: el dueño tiene un MD con recomendaciones de otra sesión; pedírselo.
 
-**Ronda Nexus USB — juegos en disco externo** (pedida por el dueño el 2026-12-16; propuesta: antes de la E, porque la E debe saber dónde instalar. Falta su sí)
-- Proyecto: github.com/TR4UNEXUS/Nexus-USB-HATS (paquete v2026.10.24: Atmosphère 1.12.1, firmware 23.0.1, USB Loader 0.7.29, Nexus Manager 0.1.1).
-  El ZIP «Source code» solo trae documentación, y no documenta ninguna API para otros menús.
-- Ya hay una base heredada: `switchu/nexus_usb.hpp` lee `atmosphere/usb_content/title_map.bin` y `atmosphere/usb_badges`, y `AppListLoader` marca `isUsb`.
-  En Cards no se muestra nada todavía, y `GridModel` da por abrible todo juego USB aunque el disco no esté.
-- **No extraer el ZIP completo sobre su micro SD:** trae su propio Atmosphère/Hekate y un paquete de menú HOME, que puede pisar el de Prisma (`0100000000001000`). Revisar el contenido antes.
-- Idea: marca USB en la tarjeta, disco conectado o no, aviso claro al abrir sin disco y espacio libre. Prisma no monta el disco: eso lo hace Nexus.
-- Preguntar antes: si ya lo tiene instalado y funcionando, y con qué versión de Atmosphère y firmware.
+**Ronda Nexus USB — hecha en lo que no depende de tener Nexus** (ronda 56). El dueño **no lo tiene instalado** (no hay `atmosphere/usb_content` ni `usb_badges`).
+- Su consola: **firmware 22.5.0**, con `xenosphere`. El paquete de Nexus v2026.10.24 es para Atmosphère 1.12.1 y firmware 23.0.1: no instalarlo tal cual.
+  Además trae Atmosphère/Hekate y un paquete de menú HOME que puede pisar `0100000000001000` (Prisma).
+- Hecho: marca USB en la tarjeta (`icons/cards/usb.png`), «Tipo: Disco USB» en la información y aviso si un juego del disco regresa al instante (`noticeUsbDrive`).
+  Los títulos salen de `switchu/nexus_usb.hpp` (`title_map.bin` y `usb_badges`).
+- Sin probar en consola. Nexus no documenta cómo saber si el disco está conectado ni su espacio libre; verlo cuando lo instale.
 
 **Ronda E — pasar un juego a su otra Switch** (aclarado por el dueño: tiene dos consolas suyas, siempre con sus propias copias)
 - Opción «Enviar a mi otra Switch» en el menú +, junto a «Instalar» del cartucho, para no tener que conectar la consola a la PC.
@@ -228,3 +232,5 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 La Switch aparece por USB/MTP como «Nintendo Switch › SD Card» en el Explorador de la PC del dueño.
 - Logs del menú y del daemon: `config/OmniLaunch/`.
 - Log de la instalación de cartuchos: `config/OmniLaunch/cart_install/log.txt`.
+- El log vivo del daemon está bloqueado (sale con 0 bytes): **reiniciar la consola** y leer el último `daemon-<fecha>.log`.
+- Desde el asistente: en el Explorador, «Pegar» sale desactivado. Sirve abrir el log con doble clic y, en el Bloc de notas, «Guardar como» en `OmniLaunch-Mod`.

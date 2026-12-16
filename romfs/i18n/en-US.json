@@ -2423,7 +2423,9 @@
     "set_pin_change": "Change PIN",
     "pin_saved": "PIN saved",
     "pin_failed": "The PIN could not be saved",
-    "pin_removed": "PIN removed"
+    "pin_removed": "PIN removed",
+    "info_usb": "USB drive",
+    "usb_not_opened": "The game did not open. Check that the USB drive is connected"
   },
   "news": {
     "empty_title": "No news",

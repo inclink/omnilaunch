@@ -121,7 +121,8 @@ public:
     void onRejected(std::function<void()> cb) { m_rejectedCb = std::move(cb); }
     /// Makes the locked UI visible after Horizon wakes the console. It does not
     /// unlock or count as one of the three required button presses.
-    void showAfterSystemWake();
+    /// `seconds` is how long it stays lit untouched; 0 = the usual time.
+    void showAfterSystemWake(float seconds = 0.f);
     /// Cancels the lock without an unlock report.
     void reset();
 

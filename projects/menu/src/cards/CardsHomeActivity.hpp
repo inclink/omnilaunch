@@ -912,6 +912,9 @@ private:
     bool m_audioLate = false;      // unlocked before the mixer was loaded
     std::uint64_t m_wakeTick = 0;  // WakeUp notice, until the lock is drawn (log)
     void applyPin();
+    bool m_sleepAsked = false;     // this dark lock already asked for sleep
+    bool idleSleepAllowed();
+    void noticeUsbDrive();
     bool m_homeUnlocking = false;  // HOME is the press being handled
     bool m_returnSfxPending = false;
     std::function<void()> m_leaveCaptureAfter;

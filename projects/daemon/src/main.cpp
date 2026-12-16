@@ -1483,7 +1483,9 @@ static void handleGeneralChannel() {
         break;
         case 3:
         switchu::FileLog::log("[sams] -> Sleep");
-        startSleepSequence("sams-sleep");
+        // With a game in front the power button arrives here, not as an
+        // applet message (console log 2026-12-16): same road as the others.
+        requestSleep("sams-sleep");
         break;
         case 5:
         switchu::FileLog::log("[sams] -> Shutdown");

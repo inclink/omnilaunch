@@ -6,6 +6,7 @@
 #include "core/SysClk.hpp"
 #include "cards/RetroSystems.hpp"
 #include "core/NsService.hpp"
+#include <sys/stat.h>
 #include <cstring>
 #include "bluetooth/BluetoothManager.hpp"
 #include "cards/CardsLayout.hpp"
@@ -748,6 +749,7 @@ bool CardsHomeActivity::onCreate() {
         m_lock.lockNow();
         if (sleepLock) {
             m_lock.goDark();
+            m_sleepAsked = true; // the daemon is doing it
         } else {
             m_lock.showAfterSystemWake();
             m_lock.showInstant();
@@ -760,7 +762,7 @@ bool CardsHomeActivity::onCreate() {
         // Turning the console on lands on the lock screen, not inside the HOME.
         ensureClockFont();
         m_lock.lockNow();
-        m_lock.showAfterSystemWake();
+        m_lock.showAfterSystemWake(45.f); // unhurried: it was just turned on
         m_lock.showInstant();
         DebugLog::log("[cards] start-up lock");
     }
@@ -1388,6 +1390,7 @@ void CardsHomeActivity::onUpdate(float dt) {
         // the next one): where the last launch started is used up now.
         m_returnFileCleared = true;
         std::error_code ec;
+        noticeUsbDrive();
         std::filesystem::remove("sdmc:/config/OmniLaunch/return_view.txt", ec);
     }
 #ifdef SWITCHU_MENU
@@ -2246,6 +2249,34 @@ void CardsHomeActivity::applyPin() {
 #endif
 }
 
+// Back at once from a game that lives on the external drive: it did not open.
+// Nexus USB offers no way to ask whether the drive is there, so this goes by
+// what happened instead of warning beforehand (and being wrong).
+void CardsHomeActivity::noticeUsbDrive() {
+#ifdef SWITCHU_MENU
+    const auto why = m_core.transitionReason();
+    const bool failed = why == switchu::smi::MenuTransitionReason::LaunchFailure;
+    if (!m_returnOrigin.valid || (!failed && why != switchu::smi::MenuTransitionReason::ApplicationFinished))
+        return;
+    const int i = m_catalog.indexOf(m_returnOrigin.focusId);
+    if (i < 0 || !m_catalog.at(i).app.isUsbGame())
+        return;
+    if (!failed) {
+        // The file was written as the game was opened.
+        struct stat st{};
+        if (::stat("sdmc:/config/OmniLaunch/return_view.txt", &st) != 0)
+            return;
+        const double ago = std::difftime(std::time(nullptr), st.st_mtime);
+        if (ago < 0.0 || ago > 15.0)
+            return;
+    }
+    DebugLog::log("[usb] title %016llX came straight back (failed=%d)",
+                  static_cast<unsigned long long>(m_returnOrigin.focusId), failed ? 1 : 0);
+    showToast(nxui::I18n::instance().tr("cards.usb_not_opened", "The game did not open. Check that the USB drive is connected"),
+              "usb");
+#endif
+}
+
 void CardsHomeActivity::ensureClockFont() {
     if (m_fontClock.valid())
         return;
@@ -2298,6 +2329,7 @@ void CardsHomeActivity::updateLock(float dt) {
     m_lock.update(dt, app().input(), sleepSuppressed);
     if (!m_lock.hidesScene()) {
         m_lockLowPowerPrimed = false;
+        m_sleepAsked = false;
         if (!app().renderEnabled())
             app().setRenderEnabled(true);
     } else if (!m_lockLowPowerPrimed) {
@@ -2306,6 +2338,34 @@ void CardsHomeActivity::updateLock(float dt) {
         DebugLog::log("[cards] lock low power: presentation stopped");
         app().setRenderEnabled(false);
     }
+#ifdef SWITCHU_MENU
+    // A lock screen nobody touched goes to sleep for real. It only went black
+    // before: the console stayed awake behind it (a game could be heard) and
+    // POWER had to be pressed twice, once to sleep it and once to wake it.
+    if (m_lock.hidesScene() && m_lockLowPowerPrimed && !m_sleepAsked && idleSleepAllowed()) {
+        m_sleepAsked = true;
+        DebugLog::log("[cards] lock left alone: sleeping");
+        m_core.enterSleep();
+    }
+#endif
+}
+
+// Nothing under way that sleeping would cut short.
+bool CardsHomeActivity::idleSleepAllowed() {
+    if (m_launching || m_leaving || cartInstallActive() || m_fetch.running() || deleteRunning() || m_shareOpen)
+        return false;
+    const SysUpdateState update = sysUpdateState();
+    if (update == SysUpdateState::Downloading || update == SysUpdateState::Ready)
+        return false;
+    if (m_receiver && m_receiver->running()) {
+        using P = localsend::Status::Phase;
+        const auto phase = m_receiver->snapshot().phase;
+        if (phase == P::Asking || phase == P::Receiving)
+            return false;
+    }
+    // The owner's music goes on playing behind a dark lock screen.
+    const auto song = m_core.audioServices().song();
+    return !song.any || song.paused;
 }
 
 std::string CardsHomeActivity::lastPlayedText(std::uint64_t at) const {
@@ -3265,6 +3325,7 @@ void CardsHomeActivity::pollDaemonNotifications() {
             // Black before it sleeps: what is on screen now is what the panel
             // shows first on waking.
             m_lock.goDark();
+            m_sleepAsked = true;
             m_lockLowPowerPrimed = false;
             app().setRenderEnabled(true);
             break;
@@ -3553,6 +3614,13 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
         ren.drawTriangle({x + bw - cut, y - 0.5f}, {x + bw + 0.5f, y - 0.5f}, {x + bw + 0.5f, y + cut},
                          {0.f, 0.f, 0.f, 1.f});
         ren.drawRoundedRect({x + 2.5f * k, y + bh * 0.42f, bw - 5.f * k, bh * 0.40f}, {0.f, 0.f, 0.f, 0.55f}, 1.5f * k);
+    }
+    if (entry.app.isUsbGame() && !entry.app.isGameCard()) {
+        // On the external drive (Nexus USB): its mark at the lower right.
+        const float k = std::clamp(card.width / 150.f, 0.6f, 1.25f);
+        const nxui::Vec2 c{card.right() - 17.f * k, card.bottom() - 17.f * k};
+        ren.drawCircle(c, 15.f * k, {0.f, 0.f, 0.f, 0.55f}, 28);
+        m_chrome.icon(ren, "usb", c.x, c.y, 21.f * k, CardsChrome::kWhite);
     }
     if (entry.isHomebrew && homebrewHasUpdate(entry.homebrewPath, entry.version)) {
         // Update badge (G5): an accent dot with an arrow at the top right.

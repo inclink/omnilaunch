@@ -1720,6 +1720,7 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
             if (m_cardOptIndex >= 0 && m_cardOptIndex < m_catalog.count())
                 fact(i18n.tr("cards.info_kind", "Kind"),
                      m_catalog.at(m_cardOptIndex).app.isGameCard() ? i18n.tr("cards.info_cart", "Game card")
+                     : m_catalog.at(m_cardOptIndex).app.isUsbGame() ? i18n.tr("cards.info_usb", "USB drive")
                                                                    : i18n.tr("cards.info_installed", "Installed"));
         }
     }

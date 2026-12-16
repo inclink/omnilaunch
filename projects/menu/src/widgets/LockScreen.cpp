@@ -39,7 +39,7 @@ constexpr float kFadeOutDur = 0.42f; // OmniLaunch-Mod: a softer lift into HOME
 // short enough that a bag pressing one button twice never adds up to three.
 constexpr float kSequenceLife = 2.5f;
 constexpr float kBeadPopDur   = 0.28f;
-constexpr float kWakeDisplayDuration = 10.f;
+constexpr float kWakeDisplayDuration = 15.f;
 // How long input is ignored after the screen locks, so the press that asked for
 // the lock cannot also count as the first press asking to leave it.
 constexpr float kInputGrace = 0.4f;
@@ -415,11 +415,13 @@ void LockScreen::renderPad(nxui::Renderer& ren, float w, float h, float alpha) {
     }
 }
 
-void LockScreen::showAfterSystemWake() {
+void LockScreen::showAfterSystemWake(float seconds) {
     if (m_state != State::Locked)
         return;
-    DebugLog::log("[lock] system wake reveal for %.0fs", (double)kWakeDisplayDuration);
     reveal();
+    if (seconds > 0.f)
+        m_wakeDisplaySeconds = seconds;
+    DebugLog::log("[lock] system wake reveal for %.0fs", (double)m_wakeDisplaySeconds);
 }
 
 void LockScreen::reset() {

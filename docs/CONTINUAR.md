@@ -142,6 +142,7 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
   Los nombres no se adivinan: `romfs/data/thumbs/*.tsv` lista lo que existe y `retro::thumbnailMatches` compara por palabras, región y subtítulo.
 - **Arcade:** `romfs/data/arcade_art.tsv` une `mslug4` con su título («Metal Slug 4», el que muestra la tarjeta) y sus imágenes. El archivo conserva su nombre.
   Los dos índices se regeneran con `tools/make_rom_art_index.py`.
+- **Ojo con las rutas:** el menú instalado **no tiene `romfs:`**. Lo de `romfs/` del repo queda en `sdmc:/switch/OmniLaunch/` (la build 77 falló por esto).
 - **Íconos de ROMs:** libretro no tiene íconos cuadrados; se usa la portada recortada, o la imagen que elija el dueño.
 
 **Ronda D — batería, pantalla de inicio y despertar**

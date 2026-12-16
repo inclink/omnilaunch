@@ -1,8 +1,10 @@
 #include "cards/RetroSystems.hpp"
+#include "core/DebugLog.hpp"
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <cstring>
 #include <cctype>
 #include <functional>
@@ -239,7 +241,23 @@ namespace {
 // Straight from the library's repositories: its own server
 // (thumbnails.libretro.com) was found empty in December 2026.
 constexpr const char* kThumbs = "https://raw.githubusercontent.com/libretro-thumbnails/";
-constexpr const char* kArcadeTable = "romfs:/data/arcade_art.tsv"; // tools/make_rom_art_index.py
+constexpr const char* kArcadeTable = "arcade_art.tsv"; // tools/make_rom_art_index.py
+
+// A table of romfs/data. The installed menu has no romfs of its own: its
+// files are on the SD card; only the .nro build carries them inside. Read in
+// one go (line by line from the card is slow).
+std::istringstream dataFile(const std::string& name) {
+    for (const char* dir : {"sdmc:/switch/OmniLaunch/data/", "romfs:/data/"}) {
+        std::ifstream in(dir + name, std::ios::binary | std::ios::ate);
+        const auto size = in ? static_cast<std::streamoff>(in.tellg()) : std::streamoff(0);
+        if (size <= 0) continue;
+        std::string text(static_cast<std::size_t>(size), '\0');
+        in.seekg(0);
+        if (in.read(text.data(), size)) return std::istringstream(std::move(text));
+    }
+    DebugLog::log("[art] table %s not found", name.c_str());
+    return {};
+}
 
 std::vector<std::string> splitTabs(const std::string& line) {
     std::vector<std::string> out;
@@ -350,7 +368,7 @@ int regionScore(int want, const std::string& name) {
 
 std::unordered_map<std::string, std::string> arcadeTitles() {
     std::unordered_map<std::string, std::string> out;
-    std::ifstream in(kArcadeTable, std::ios::binary);
+    auto in = dataFile(kArcadeTable);
     std::string line;
     while (std::getline(in, line)) {
         const std::size_t a = line.find('\t');
@@ -372,7 +390,7 @@ std::vector<ThumbName> thumbnailMatches(const std::string& romPath, const std::s
     const int regions = regionsOf(stem);
 
     if (page == 10) {
-        std::ifstream in(kArcadeTable, std::ios::binary);
+        auto in = dataFile(kArcadeTable);
         std::string line;
         if (query.empty()) {
             // By its set name: the table knows its picture, or that it has none.
@@ -420,7 +438,7 @@ std::vector<ThumbName> thumbnailMatches(const std::string& romPath, const std::s
         const Words want = wordsOf(wanted);
         const int bit = 1 << static_cast<int>(kind);
         for (const char* folder : folders) {
-            std::ifstream in(std::string("romfs:/data/thumbs/") + folder + ".tsv", std::ios::binary);
+            auto in = dataFile(std::string("thumbs/") + folder + ".tsv");
             std::string line;
             while (std::getline(in, line)) {
                 if (line.size() < 3) continue;

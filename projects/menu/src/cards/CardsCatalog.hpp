@@ -15,6 +15,7 @@
 #include <future>
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 struct AppConfig;
@@ -58,9 +59,9 @@ public:
     /// Main thread. Adopts a finished fetch, ordered by config.cardsSort.
     /// Returns true when the list was replaced.
     bool poll(AppListLoader& loader, const AppConfig& config);
-    /// Reorders the cards by config.cardsSort (0 last opened, 1 title A-Z,
-    /// 2 most played, 3 my order). Media keeps its own order; Nintendo is
-    /// fixed. Icon textures and pending decodes follow by title id.
+    /// Orders the cards: a library by config.cardsSort (0 last opened, 1 title
+    /// A-Z, 2 most played, 3 my order), a row by last use. Nintendo is fixed.
+    /// Icon textures and pending decodes follow by title id.
     void sort(const AppConfig& config);
     bool loading() const { return m_loading; }
 
@@ -71,13 +72,15 @@ public:
     bool pollPageFiles(nxui::ThreadPool& pool, const AppConfig& config);
     void noteInstalled(std::uint64_t titleId);
     int page() const { return m_page; }
-    /// Games page as the full library (true) or the PS5 row of recent games
-    /// ending in the Library tile (false, the default). Takes effect on the
-    /// next setPage/rebuild. (OmniLaunch-Mod)
+    /// The page as its full library (true) or as the PS5 row of the last ones
+    /// used, ending in the Library tile past the limit (false, the default).
+    /// The same on every page. Takes effect on the next setPage/rebuild.
     void setLibraryMode(bool on) { m_libraryMode = on; }
     bool libraryMode() const { return m_libraryMode; }
-    /// Games in the library (all of them), known after the last Games build.
+    /// Cards in the page's library, known after its last build.
     int libraryTotal() const { return m_libraryTotal; }
+    /// On this page, but past the row: the library has it.
+    bool onlyInLibrary(std::uint64_t titleId) const { return m_onlyInLibrary.count(titleId) != 0; }
     /// Rebuilds the current page (after a rename or a move to/from Media).
     void rebuild(const AppConfig& config) { setPage(m_page, config); }
     /// The retro pages with games from the last run, read once (OmniLaunch-Mod):
@@ -149,6 +152,7 @@ private:
 
     bool m_libraryMode = false;
     int m_libraryTotal = 0;
+    std::unordered_set<std::uint64_t> m_onlyInLibrary;
     std::vector<AppEntry> m_all;        // every installed title, loader order
     std::vector<CardEntry> m_entries;   // the current page
     std::vector<PendingIcon> m_pending;

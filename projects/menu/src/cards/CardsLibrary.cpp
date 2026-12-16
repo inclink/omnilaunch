@@ -1,8 +1,8 @@
-// Game library (OmniLaunch-Mod). The HOME row shows only the most recently
-// played games and ends in a "Game library" tile, as on the PS5. That tile
-// opens this full-screen grid with every game, in the order chosen with Y.
-// It reuses the Games page of CardsCatalog in library mode, so icons, launch
-// and the running badge work exactly as on the row.
+// Library (OmniLaunch-Mod). The HOME row shows only the last ones used and
+// ends in a "Library" tile, as on the PS5. That tile opens this full-screen
+// grid with all of them, in the order chosen with Y. The same on every page
+// (games, retro systems, homebrew, media...): it is the page of CardsCatalog
+// in library mode, so icons, launch and the running badge work as on the row.
 
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsLayout.hpp"
@@ -25,6 +25,8 @@
 namespace cards {
 
 namespace {
+constexpr float kRepeatDelay = 0.35f; // as on the HOME row
+constexpr float kRepeatRate = 0.09f;
 constexpr const char* kReturnStateFile = "sdmc:/config/OmniLaunch/return_view.txt";
 }
 
@@ -83,11 +85,38 @@ void CardsHomeActivity::loadReturnState() {
     }
 }
 
-void CardsHomeActivity::openLibrary(bool quiet, int page) {
+void CardsHomeActivity::showLibraryCard(int index) {
+    m_selected = std::max(0, index);
+    m_scroll = static_cast<float>(m_selected);
+    m_libraryScroll = static_cast<float>(std::max(0, m_selected / layout::kLibCols - (layout::kLibRowsVisible - 2)));
+}
+
+int CardsHomeActivity::findCard(std::uint64_t id) {
+    int index = m_catalog.indexOf(id);
+    if (index < 0 && m_catalog.onlyInLibrary(id)) {
+        openLibrary(true);
+        index = m_catalog.indexOf(id);
+        showLibraryCard(index);
+    }
+    return index;
+}
+
+void CardsHomeActivity::resumeLibrary(std::uint64_t id) {
+    // The files of a page (ROMs, homebrew) arrive a moment after it: asked
+    // again then.
+    if (!m_returnToLibrary || m_libraryOpen || m_catalog.indexOf(pages::libraryId()) < 0)
+        return;
+    m_returnToLibrary = false;
+    openLibrary(true);
+    showLibraryCard(id != 0 ? m_catalog.indexOf(id) : -1);
+}
+
+void CardsHomeActivity::openLibrary(bool quiet) {
     if (m_libraryOpen)
         return;
     m_libraryOpen = true;
-    m_libraryPage = page;
+    m_libraryPage = m_page;
+    m_returnToLibrary = false;
     m_libraryIn = m_time; // open time, for the fade-in
     m_libraryScroll = 0.f;
     m_topZone = false;
@@ -182,14 +211,20 @@ void CardsHomeActivity::handleLibraryInput() {
         return;
     }
 #endif
+    // Held down it keeps going, as on the row: a library can have thousands.
+    const auto held = [&in](B a, B b, B c) { return in.isHeld(a) || in.isHeld(b) || in.isHeld(c); };
+    const int step = heldStep(held(B::DLeft, B::LStickL, B::RStickL)    ? -1
+                              : held(B::DRight, B::LStickR, B::RStickR) ? 1
+                              : held(B::DUp, B::LStickU, B::RStickU)    ? -layout::kLibCols
+                              : held(B::DDown, B::LStickD, B::RStickD)  ? layout::kLibCols
+                                                                        : 0,
+                              kRepeatDelay, kRepeatRate);
     int next = m_selected;
-    if (in.isDown(B::DLeft) || in.isDown(B::LStickL) || in.isDown(B::RStickL))
-        next = std::max(0, m_selected - 1);
-    else if (in.isDown(B::DRight) || in.isDown(B::LStickR) || in.isDown(B::RStickR))
-        next = std::min(n - 1, m_selected + 1);
-    else if (in.isDown(B::DUp) || in.isDown(B::LStickU) || in.isDown(B::RStickU))
-        next = m_selected - layout::kLibCols >= 0 ? m_selected - layout::kLibCols : m_selected;
-    else if (in.isDown(B::DDown) || in.isDown(B::LStickD) || in.isDown(B::RStickD)) {
+    if (step == 1 || step == -1)
+        next = std::clamp(m_selected + step, 0, n - 1);
+    else if (step < 0)
+        next = m_selected + step >= 0 ? m_selected + step : m_selected;
+    else if (step > 0) {
         const int lastRow = (n - 1) / layout::kLibCols;
         const int row = m_selected / layout::kLibCols;
         if (row < lastRow)
@@ -294,7 +329,9 @@ void CardsHomeActivity::drawLibrary(nxui::Renderer& ren) {
     // Tiles: clipped to the area under the header (a partial row at the bottom
     // shows there is more below).
     ren.pushClipRect({0.f, 120.f, 1280.f, 600.f});
-    for (int i = 0; i < n; ++i) {
+    const int firstRow = std::max(0, static_cast<int>(std::floor(m_libraryScroll)) - 1);
+    const int end = std::min(n, (firstRow + layout::kLibRowsVisible + 3) * layout::kLibCols);
+    for (int i = firstRow * layout::kLibCols; i < end; ++i) { // only the rows on screen
         nxui::Rect r;
         if (!libraryCellRect(i, r))
             continue;

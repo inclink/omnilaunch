@@ -1283,17 +1283,8 @@ void CardsHomeActivity::onUpdate(float dt) {
         m_scroll = static_cast<float>(m_selected);
         // Back from a game that was opened from the library: the library
         // again, on that game (not the HOME row).
-        if (previousId == 0 && m_returnToLibrary) {
-            m_returnToLibrary = false;
-            if (m_catalog.indexOf(pages::libraryId()) >= 0) {
-                openLibrary(true, m_page);
-                const int li = want != 0 ? m_catalog.indexOf(want) : -1;
-                m_selected = std::max(0, li);
-                m_scroll = static_cast<float>(m_selected);
-                const int row = m_selected / layout::kLibCols;
-                m_libraryScroll = static_cast<float>(std::max(0, row - (layout::kLibRowsVisible - 2)));
-            }
-        }
+        if (previousId == 0)
+            resumeLibrary(want);
         // Launched from a bottom-bar shortcut: focus it again.
         if (previousId == 0 && m_returnOrigin.valid && m_returnOrigin.panel >= 0 && !m_libraryOpen &&
             m_returnOrigin.panel <= 1 + pinCount()) {
@@ -1316,6 +1307,7 @@ void CardsHomeActivity::onUpdate(float dt) {
         ? m_catalog.at(m_selected).app.titleId : 0;
     if (!m_moving && !overlayActive() && !m_sheet.isOpen() && !m_musicSheet.isOpen() && !m_newsSheet.isOpen() &&
         m_catalog.pollPageFiles(m_core.threadPool(), m_core.config())) {
+        resumeLibrary(m_deferredPageFocus ? m_deferredPageFocus : pageFocus);
         const int deferred = m_deferredPageFocus ? m_catalog.indexOf(m_deferredPageFocus) : -1;
         const int index = deferred >= 0 ? deferred : m_catalog.indexOf(pageFocus);
         // The card to come back to may arrive with a later batch of page
@@ -2406,6 +2398,19 @@ void CardsHomeActivity::updateNoticeSound(float dt) {
     m_audio.setDuck(under ? std::max(want, now - step) : std::min(want, now + step));
 }
 
+int CardsHomeActivity::heldStep(int dir, float delay, float rate) {
+    if (dir == 0 || dir != m_repeatDir) {
+        m_repeatDir = dir;
+        m_repeatTimer = delay;
+        return dir;
+    }
+    m_repeatTimer -= 1.f / 60.f;
+    if (m_repeatTimer > 0.f)
+        return 0;
+    m_repeatTimer = rate;
+    return dir;
+}
+
 void CardsHomeActivity::moveSelection(int delta) {
     if (m_catalog.count() == 0)
         return;
@@ -2535,8 +2540,10 @@ void CardsHomeActivity::handleInput() {
     m_cardOptReturn.valid = false; // back on the row: no + menu to return to
     // The owner moved: a card still coming back from a launch no longer takes focus.
     if (in.isDown(B::DLeft) || in.isDown(B::DRight) || in.isDown(B::LStickL) || in.isDown(B::LStickR) ||
-        in.isDown(B::ZL) || in.isDown(B::ZR))
+        in.isDown(B::ZL) || in.isDown(B::ZR)) {
         m_deferredPageFocus = 0;
+        m_returnToLibrary = false;
+    }
     // Mini player (OmniLaunch-Mod): L / R drop it; while open it has the controller.
     if (m_mini) {
         handleMiniPlayerInput();
@@ -2648,19 +2655,8 @@ void CardsHomeActivity::handleInput() {
     const bool left = in.isHeld(B::DLeft) || (in.isHeld(B::LStickL) || in.isHeld(B::RStickL));
     const bool right = in.isHeld(B::DRight) || (in.isHeld(B::LStickR) || in.isHeld(B::RStickR));
     const int dir = left == right ? 0 : (left ? -1 : 1);
-    if (dir != 0 && dir != m_repeatDir) {
-        m_repeatDir = dir;
-        m_repeatTimer = kRepeatDelay;
-        moveSelection(dir);
-    } else if (dir != 0) {
-        m_repeatTimer -= 1.f / 60.f;
-        if (m_repeatTimer <= 0.f) {
-            m_repeatTimer = kRepeatRate;
-            moveSelection(dir);
-        }
-    } else {
-        m_repeatDir = 0;
-    }
+    if (const int step = heldStep(dir, kRepeatDelay, kRepeatRate))
+        moveSelection(step);
 
     if (in.isDown(B::A)) {
         activateSelected();
@@ -2678,7 +2674,7 @@ void CardsHomeActivity::activateSelected() {
     if (m_selected < 0 || m_selected >= m_catalog.count())
         return;
     if (m_catalog.at(m_selected).app.titleId == pages::libraryId()) {
-        openLibrary(false, m_page);
+        openLibrary();
         return;
     }
     if (m_catalog.at(m_selected).system) {
@@ -3844,7 +3840,7 @@ void CardsHomeActivity::goToLastGame() {
                 if (cards.pageHidden(p)) continue;
                 if (m_libraryOpen) closeLibrary();
                 if (p != m_page) goToPage(p, -1);
-                idx = m_catalog.indexOf(rid);
+                idx = findCard(rid);
                 if (idx >= 0) break;
             }
         }
@@ -3893,19 +3889,10 @@ void CardsHomeActivity::focusInsertedGameCard() {
         goToPage(AppConfig::CardsPrefs::kGames, -1);
     m_topZone = false;
     m_panelZone = false;
-    int index = m_catalog.indexOf(id);
-    if (index < 0) {
-        // Not among the recent games: the library, on it.
-        openLibrary(true);
-        index = m_catalog.indexOf(id);
-    }
+    const int index = findCard(id); // in the library when it is not a recent one
     if (index < 0)
         return;
     m_selected = index;
-    if (m_libraryOpen) {
-        const int row = index / layout::kLibCols;
-        m_libraryScroll = static_cast<float>(std::max(0, row - (layout::kLibRowsVisible - 2)));
-    }
     m_detailChangedAt = m_time;
     m_audio.playSfx(Sfx::ModalShow);
     DebugLog::log("[cards] game card inserted: %016llX", static_cast<unsigned long long>(id));
@@ -4019,13 +4006,7 @@ void CardsHomeActivity::activatePanelPin(int i) {
                                                                              : AppConfig::CardsPrefs::kGames;
     if (m_page != page)
         goToPage(page, 0);
-    int index = m_catalog.indexOf(id);
-    if (index < 0 && page == AppConfig::CardsPrefs::kGames) {
-        // Not among the recent games: look in the whole library.
-        openLibrary();
-        index = m_catalog.indexOf(id);
-        m_waitRelease = false;
-    }
+    const int index = findCard(id); // in the library when it is not a recent one
     if (index < 0) {
         showToast(nxui::I18n::instance().tr("cards.panel_missing", "Software unavailable"));
         return;

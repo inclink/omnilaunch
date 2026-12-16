@@ -19,6 +19,7 @@
 #include <cstring>
 #include <filesystem>
 #include <system_error>
+#include <unordered_map>
 
 namespace cards {
 
@@ -166,8 +167,12 @@ bool CardsCatalog::pollPageFiles(nxui::ThreadPool& pool, const AppConfig& config
         if (!m_rescanQueued) { m_files = std::move(*m_fileResult); changed = true; }
     } catch (...) {}
     m_fileResult.reset();
-    if (changed)
+    if (changed) {
+        for (const auto& [page, list] : m_files.roms)
+            for (const auto& rom : list)
+                retro::rememberRom(retro::romId(rom.path), rom.path);
         publishRetroPages();
+    }
     if (changed && (m_page == pages::Prefs::kHomebrew || m_page == pages::Prefs::kMedia ||
                     retro::isRetroPage(m_page) || m_page == pages::Prefs::kPsVita ||
                     m_page == pages::Prefs::k3ds))
@@ -289,9 +294,181 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
         m_parked.push_back(std::move(entry));
     }
     m_entries.clear();
-    // A decode still pending keeps its request flag, so it is not queued twice.
-    auto adopt = [this](CardEntry& c) {
-        if (c.system) {
+    m_page = page;
+    {
+        std::vector<int> moved;
+        for (const auto& m : config.cards.pageMoves)
+            if (m.size() > 17) {
+                const int p = std::atoi(m.c_str() + 17);
+                if (retro::isRetroPage(p)) moved.push_back(p);
+            }
+        retro::setMovedPages(moved);
+    }
+    auto& i18n = nxui::I18n::instance();
+    // The kinds of card a page is made of. Their own icons are looked for on
+    // the pool, only for cards on screen (decodeCardIcon): nothing here
+    // touches the SD card, however many games the page has.
+    auto titleCard = [&](const AppEntry& a) {
+        CardEntry c;
+        c.app = a;
+        c.app.title = config.customTitle(a.titleId, a.title);
+        m_entries.push_back(std::move(c));
+    };
+    auto fileCard = [&](std::uint64_t id, const std::string& title) -> CardEntry& {
+        CardEntry c;
+        c.app.titleId = id;
+        c.app.title = config.customTitle(id, title);
+        c.app.englishTitle = title;
+        c.app.kind = GridEntryKind::Application;
+        c.app.userRequired = false;
+        m_entries.push_back(std::move(c));
+        return m_entries.back();
+    };
+    auto tileCard = [&](pg::SystemTile tile, const std::string& title, const std::string& icon) {
+        CardEntry& c = fileCard(pg::systemId(tile), title);
+        c.system = true;
+        if (!icon.empty())
+            c.iconFile = iconpack::resolve(icon, m_assetsRoot + "/icons/" + icon);
+    };
+    [[maybe_unused]] auto homebrewCard = [&](const HomebrewApp& hb) {
+        CardEntry& c = fileCard(pg::homebrewId(hb.path),
+                                hb.name.empty() ? std::filesystem::path(hb.path).stem().string() : hb.name);
+        c.isHomebrew = true;
+        c.homebrewPath = hb.path;
+        c.author = hb.author;
+        c.version = hb.version;
+    };
+    // Every homebrew that is here: moved by hand (+ > Move to tab), or not
+    // moved and from a list whose own place this is.
+    [[maybe_unused]] auto homebrewHere = [&](auto&& ownPlace) {
+#ifdef SWITCHU_MENU
+        for (const auto* list : {&m_files.homebrew, &m_files.threeDs, &m_files.psVita})
+            for (const HomebrewApp& hb : *list) {
+                const int moved = config.cards.movedPage(pg::homebrewId(hb.path));
+                if (moved == page || (moved < 0 && ownPlace(*list, hb)))
+                    homebrewCard(hb);
+            }
+#endif
+    };
+    auto titlesHere = [&](auto&& ownPlace) {
+        for (const auto& a : m_all) {
+            const int moved = config.cards.movedPage(a.titleId);
+            if (moved == page || (moved < 0 && ownPlace(a)))
+                titleCard(a);
+        }
+    };
+    const auto vitaTitle = [](const AppEntry& a) { return pg::isForwarderId(a.titleId) && isPsVitaTitle(a); };
+    using List = std::vector<HomebrewApp>;
+
+    if (page == pg::Prefs::kNintendo) {
+        struct Tile { pg::SystemTile id; const char* key; const char* fallback; const char* icon; };
+        static const Tile kTiles[] = {
+            {pg::SystemTile::Album, "cards.tile_album", "Album", "album.png"},
+            {pg::SystemTile::Controllers, "cards.tile_controllers", "Controllers", "controller.png"},
+            {pg::SystemTile::MiiEditor, "cards.tile_mii", "Mii Maker", "mii_editor.png"},
+            {pg::SystemTile::Internet, "cards.tile_internet", "Internet", "network.png"},
+            {pg::SystemTile::Users, "cards.tile_users", "Users", "switch_logo_white.png"},
+            {pg::SystemTile::QuickSettings, "cards.tile_quick", "Quick settings", "toggle.png"},
+            {pg::SystemTile::Receive, "cards.tile_receive", "Receive files", "cards/download.png"},
+        };
+        for (const auto& t : kTiles)
+            tileCard(t.id, i18n.tr(t.key, t.fallback), t.icon);
+    } else if (page == pg::Prefs::kPsVita) {
+        titlesHere(vitaTitle);
+        homebrewHere([this](const List& list, const HomebrewApp& hb) {
+            return &list == &m_files.psVita || (&list == &m_files.homebrew && pg::isPsVitaName(hb.name));
+        });
+    } else if (page == pg::Prefs::k3ds) {
+        titlesHere([](const AppEntry&) { return false; });
+        homebrewHere([this](const List& list, const HomebrewApp&) { return &list == &m_files.threeDs; });
+    } else if (const retro::System* sys = retro::isRetroPage(page) ? retro::byPage(page) : nullptr) {
+        // A retro system: its ROMs, then its ports and emulators (homebrew).
+        const std::string icon = iconpack::resolve(sys->icon, m_assetsRoot + "/icons/" + sys->icon);
+        for (const auto& [p, list] : m_files.roms) {
+            if (p != page) continue;
+            m_entries.reserve(list.size() + 64);
+            for (const auto& rom : list) {
+                CardEntry& c = fileCard(retro::romId(rom.path), rom.title);
+                c.isRom = true;
+                c.romPage = page;
+                c.romPath = rom.path;
+                c.iconFile = icon; // until it has a picture of its own
+                c.author = sys->name;
+            }
+        }
+        homebrewHere([this, page](const List& list, const HomebrewApp& hb) {
+            return &list == &m_files.homebrew && retro::portPage(hb.path) == page;
+        });
+        titlesHere([](const AppEntry&) { return false; });
+    } else if (page == pg::Prefs::kHomebrew) {
+        homebrewHere([this](const List& list, const HomebrewApp& hb) {
+            return &list == &m_files.homebrew && !pg::isPsVitaName(hb.name);
+        });
+        // Homebrew installed as a title (NSP forwarders) lives here too, not
+        // among the games. It still launches as an application. The Vita ones
+        // have their own tab.
+        titlesHere([&](const AppEntry& a) {
+            return pg::isForwarderId(a.titleId) && !config.cards.isMedia(a.titleId) && !isPsVitaTitle(a);
+        });
+        // Updates for the homebrew above (was in the "..." menu).
+        tileCard(pg::SystemTile::Updates, i18n.tr("cards.menu_updates", "Updates"), "cards/arrows.png");
+    } else {
+        const bool media = page == pg::Prefs::kMedia;
+        if (media) {
+            // Local music player and Live TV (opens an IPTV player homebrew).
+            tileCard(pg::SystemTile::Music, i18n.tr("cards.menu_music", "Music"), "music_player.png");
+            tileCard(pg::SystemTile::LiveTv, i18n.tr("cards.tile_tv", "Live TV"), "tv.png");
+        }
+        titlesHere([&](const AppEntry& a) {
+            // Forwarders are on the Homebrew page, not among the games.
+            return config.cards.isMedia(a.titleId) == media && (media || !pg::isForwarderId(a.titleId));
+        });
+        homebrewHere([](const List&, const HomebrewApp&) { return false; });
+        if (media) {
+            // The BrowseNX browser, fetched on first use (as CardsNX). The card
+            // keeps one stable id before and after the download; A downloads it
+            // (progress dialog), then opens it.
+            CardEntry& c = fileCard(pg::homebrewId(home::kBrowserNro), i18n.tr("cards.tile_browser", "Browser"));
+            c.isHomebrew = true;
+            if (!m_files.browser.empty()) {
+                c.homebrewPath = m_files.browser;
+                c.author = "ad3333m";
+            } else {
+                c.needsDownload = true;
+                c.homebrewPath = home::kBrowserNro;
+                c.downloadUrl = home::kBrowserUrl;
+                c.author = i18n.tr("cards.download_from_github", "Download from GitHub");
+                c.iconFile = m_assetsRoot + "/icons/cards/download.png";
+            }
+        }
+    }
+
+    // One rule for every page, present and future (OmniLaunch-Mod): the row
+    // shows the last ones used and, past the limit, a Library tile that opens
+    // them all in the grid. Only the System page is fixed tiles.
+    m_onlyInLibrary.clear();
+    if (page != pg::Prefs::kNintendo) {
+        sort(config);
+        m_libraryTotal = static_cast<int>(std::count_if(m_entries.begin(), m_entries.end(),
+                                                        [](const CardEntry& c) { return !c.system; }));
+        const bool games = page == pg::Prefs::kGames;
+        if (m_libraryMode) {
+            std::erase_if(m_entries, [](const CardEntry& c) { return c.system; });
+        } else if (m_libraryTotal > (games ? 0 : pg::kRecentGames)) { // Games always ends in it
+            int n = 0;
+            std::erase_if(m_entries, [&](const CardEntry& c) {
+                if (c.system || ++n <= pg::kRecentGames) return false;
+                m_onlyInLibrary.insert(c.app.titleId);
+                return true;
+            });
+            tileCard(pg::SystemTile::Library, games ? i18n.tr("cards.library", "Game library")
+                                                    : i18n.tr("cards.library_full", "Full library"), {});
+        }
+    }
+    // Icons already decoded go back on the cards that stay. A decode still
+    // pending keeps its request flag, so it is not queued twice.
+    for (auto& c : m_entries) {
+        if (c.system && c.app.titleId != pg::libraryId()) {
             const std::string own = customTileIcon(c.app.titleId);
             if (!own.empty()) {
                 c.iconFile = own;
@@ -305,341 +482,9 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
                 c.icon = std::move(o.icon);
                 c.iconFresh = o.iconFresh;
                 c.iconSnap = std::move(o.iconSnap);
-                c.iconRequested = o.iconRequested;
                 c.iconFailed = o.iconFailed;
-                return;
+                break;
             }
-    };
-    m_page = page;
-    {
-        std::vector<int> moved;
-        for (const auto& m : config.cards.pageMoves)
-            if (m.size() > 17) {
-                const int p = std::atoi(m.c_str() + 17);
-                if (retro::isRetroPage(p)) moved.push_back(p);
-            }
-        retro::setMovedPages(moved);
-    }
-    // A homebrew (.nro) card (OmniLaunch-Mod: shared by every page it can be on).
-    auto homebrewCard = [&](const HomebrewApp& hb) {
-        CardEntry c;
-        c.isHomebrew = true;
-        c.homebrewPath = hb.path;
-        c.author = hb.author;
-        c.version = hb.version;
-        c.app.title = hb.name.empty() ? std::filesystem::path(c.homebrewPath).stem().string() : hb.name;
-        c.app.englishTitle = c.app.title;
-        c.app.titleId = pg::homebrewId(c.homebrewPath);
-        c.app.title = config.customTitle(c.app.titleId, c.app.title);
-        c.app.kind = GridEntryKind::Application;
-        c.app.userRequired = false;
-        c.iconFile = customTileIcon(c.app.titleId);
-        adopt(c);
-        m_entries.push_back(std::move(c));
-    };
-    // Titles moved here by hand (+ > Move to tab).
-    auto addMovedHere = [&](int here) {
-        for (const auto& a : m_all) {
-            if (config.cards.movedPage(a.titleId) != here)
-                continue;
-            CardEntry c;
-            c.app = a;
-            c.app.title = config.customTitle(a.titleId, a.title);
-            adopt(c);
-            m_entries.push_back(std::move(c));
-        }
-#ifdef SWITCHU_MENU
-        for (const HomebrewApp& hb : m_files.homebrew)
-            if (config.cards.movedPage(pg::homebrewId(hb.path)) == here)
-                homebrewCard(hb);
-        for (const HomebrewApp& hb : m_files.threeDs)
-            if (config.cards.movedPage(pg::homebrewId(hb.path)) == here)
-                homebrewCard(hb);
-        for (const HomebrewApp& hb : m_files.psVita)
-            if (config.cards.movedPage(pg::homebrewId(hb.path)) == here)
-                homebrewCard(hb);
-#endif
-    };
-    (void)homebrewCard;
-    if (page == pg::Prefs::kNintendo) {
-        auto& i18n = nxui::I18n::instance();
-        struct Tile { pg::SystemTile id; const char* key; const char* fallback; const char* icon; };
-        static const Tile kTiles[] = {
-            {pg::SystemTile::Album, "cards.tile_album", "Album", "album.png"},
-            {pg::SystemTile::Controllers, "cards.tile_controllers", "Controllers", "controller.png"},
-            {pg::SystemTile::MiiEditor, "cards.tile_mii", "Mii Maker", "mii_editor.png"},
-            {pg::SystemTile::Internet, "cards.tile_internet", "Internet", "network.png"},
-            {pg::SystemTile::Users, "cards.tile_users", "Users", "switch_logo_white.png"},
-            {pg::SystemTile::QuickSettings, "cards.tile_quick", "Quick settings", "toggle.png"},
-            {pg::SystemTile::Receive, "cards.tile_receive", "Receive files", "cards/download.png"},
-        };
-        for (const auto& t : kTiles) {
-            CardEntry c;
-            c.system = true;
-            c.app.titleId = pg::systemId(t.id);
-            c.app.title = config.customTitle(c.app.titleId, i18n.tr(t.key, t.fallback));
-            c.app.kind = GridEntryKind::Application;
-            c.app.userRequired = false;
-            c.iconFile = iconpack::resolve(t.icon, m_assetsRoot + "/icons/" + t.icon);
-            adopt(c);
-            m_entries.push_back(std::move(c));
-        }
-    } else if (page == pg::Prefs::kPsVita) {
-        for (const auto& app : m_all) {
-            const int moved = config.cards.movedPage(app.titleId);
-            if (moved == page || (moved < 0 && pg::isForwarderId(app.titleId) && isPsVitaTitle(app))) {
-                CardEntry c;
-                c.app = app;
-                c.app.title = config.customTitle(app.titleId, app.title);
-                adopt(c);
-                m_entries.push_back(std::move(c));
-            }
-        }
-#ifdef SWITCHU_MENU
-        for (const HomebrewApp& hb : m_files.psVita) {
-            const auto id = pg::homebrewId(hb.path);
-            const int moved = config.cards.movedPage(id);
-            if (moved < 0 || moved == page)
-                homebrewCard(hb);
-        }
-        for (const HomebrewApp& hb : m_files.homebrew) {
-            const auto id = pg::homebrewId(hb.path);
-            if (config.cards.movedPage(id) == page ||
-                (config.cards.movedPage(id) < 0 && pg::isPsVitaName(hb.name)))
-                homebrewCard(hb);
-        }
-        for (const HomebrewApp& hb : m_files.threeDs) {
-            const auto id = pg::homebrewId(hb.path);
-            if (config.cards.movedPage(id) == page)
-                homebrewCard(hb);
-        }
-#endif
-    } else if (page == pg::Prefs::k3ds) {
-        for (const auto& hb : m_files.threeDs) {
-            const int moved = config.cards.movedPage(pg::homebrewId(hb.path));
-            if (moved < 0)
-                homebrewCard(hb);
-        }
-        addMovedHere(page);
-    } else if (retro::isRetroPage(page)) {
-        // A retro system: its ROMs, then its ports and emulators (homebrew).
-        const retro::System* sys = retro::byPage(page);
-        for (const auto& [p, list] : m_files.roms) {
-            if (p != page || !sys) continue;
-            const std::string icon = iconpack::resolve(sys->icon, m_assetsRoot + "/icons/" + sys->icon);
-            for (const auto& rom : list) {
-                CardEntry c;
-                c.isRom = true;
-                c.romPage = page;
-                c.romPath = rom.path;
-                c.app.titleId = retro::romId(rom.path);
-                c.app.title = config.customTitle(c.app.titleId, rom.title);
-                c.app.englishTitle = rom.title;
-                c.app.kind = GridEntryKind::Application;
-                c.app.userRequired = false;
-                // The ROM's own square picture (OmniLaunch-Mod): one from the SD
-                // card, a SteamGridDB icon, or its cover (cropped square);
-                // otherwise the console's icon.
-                c.iconFile = customTileIcon(c.app.titleId);
-                if (c.iconFile.empty()) {
-                    const std::string sgdbIcon = SteamGridDbManager::iconPath(c.app.titleId);
-                    if (FILE* f = std::fopen(sgdbIcon.c_str(), "rb")) {
-                        std::fclose(f);
-                        c.iconFile = sgdbIcon;
-                    }
-                }
-                retro::rememberRom(c.app.titleId, rom.path);
-                if (c.iconFile.empty())
-                    c.iconFile = CardsArt::coverPath(c.app.titleId);
-                if (c.iconFile.empty())
-                    c.iconFile = icon;
-                c.author = sys->name;
-                adopt(c);
-                m_entries.push_back(std::move(c));
-            }
-        }
-#ifdef SWITCHU_MENU
-        for (const HomebrewApp& hb : m_files.homebrew) {
-            if (retro::portPage(hb.path) != page) continue;
-            if (config.cards.movedPage(pg::homebrewId(hb.path)) >= 0) continue; // moved: added below
-            CardEntry c;
-            c.isHomebrew = true;
-            c.homebrewPath = hb.path;
-            c.author = hb.author;
-            c.version = hb.version;
-            c.app.title = hb.name.empty() ? std::filesystem::path(c.homebrewPath).stem().string() : hb.name;
-            c.app.englishTitle = c.app.title;
-            c.app.titleId = pg::homebrewId(c.homebrewPath);
-            c.app.title = config.customTitle(c.app.titleId, c.app.title);
-            c.app.kind = GridEntryKind::Application;
-            c.app.userRequired = false;
-            c.iconFile = customTileIcon(c.app.titleId);
-            adopt(c);
-            m_entries.push_back(std::move(c));
-        }
-#endif
-        addMovedHere(page);
-        m_libraryTotal = static_cast<int>(m_entries.size());
-        if (!m_libraryMode && m_libraryTotal > pg::kRecentGames) {
-            sort(config);
-            m_entries.erase(m_entries.begin() + pg::kRecentGames, m_entries.end());
-            auto& i18n = nxui::I18n::instance();
-            CardEntry lib;
-            lib.system = true;
-            lib.app.titleId = pg::libraryId();
-            lib.app.title = i18n.tr("cards.library_full", "Full library");
-            lib.app.kind = GridEntryKind::Application;
-            lib.app.userRequired = false;
-            m_entries.push_back(std::move(lib));
-        }
-    } else if (page == pg::Prefs::kHomebrew) {
-#ifdef SWITCHU_MENU
-        for (const HomebrewApp& hb : m_files.homebrew) {
-            const int moved = config.cards.movedPage(pg::homebrewId(hb.path));
-            if ((moved >= 0 && moved != page) || (moved < 0 && pg::isPsVitaName(hb.name)))
-                continue;
-            homebrewCard(hb);
-        }
-        for (const HomebrewApp& hb : m_files.threeDs)
-            if (config.cards.movedPage(pg::homebrewId(hb.path)) == page)
-                homebrewCard(hb);
-        for (const HomebrewApp& hb : m_files.psVita)
-            if (config.cards.movedPage(pg::homebrewId(hb.path)) == page)
-                homebrewCard(hb);
-#endif
-        // Homebrew installed as a title (NSP forwarders) lives here too, not
-        // among the games. It still launches as an application.
-        for (const auto& a : m_all) {
-            if (!pg::isForwarderId(a.titleId) || config.cards.isMedia(a.titleId))
-                continue;
-            if (config.cards.movedPage(a.titleId) >= 0)
-                continue; // moved by hand: on that page
-            if (isPsVitaTitle(a))
-                continue; // detected Vita / Xenosphere forwarders have their own tab
-            CardEntry c;
-            c.app = a;
-            c.app.title = config.customTitle(a.titleId, a.title);
-            adopt(c);
-            m_entries.push_back(std::move(c));
-        }
-        // Installed titles moved here by hand (homebrew .nro ones are above).
-        for (const auto& a : m_all) {
-            if (config.cards.movedPage(a.titleId) != page)
-                continue;
-            CardEntry c;
-            c.app = a;
-            c.app.title = config.customTitle(a.titleId, a.title);
-            adopt(c);
-            m_entries.push_back(std::move(c));
-        }
-        // Updates for the homebrew above (was in the "..." menu).
-        {
-            auto& i18n = nxui::I18n::instance();
-            CardEntry c;
-            c.system = true;
-            c.app.titleId = pg::systemId(pg::SystemTile::Updates);
-            c.app.title = i18n.tr("cards.menu_updates", "Updates");
-            c.app.kind = GridEntryKind::Application;
-            c.app.userRequired = false;
-            c.iconFile = iconpack::resolve("cards/arrows.png", m_assetsRoot + "/icons/cards/arrows.png");
-            adopt(c);
-            m_entries.push_back(std::move(c));
-        }
-    } else {
-        const bool media = page == pg::Prefs::kMedia;
-        for (const auto& a : m_all) {
-            if (const int mp = config.cards.movedPage(a.titleId); mp >= 0) {
-                if (mp != page) continue; // moved by hand to another page
-            } else {
-            if (config.cards.isMedia(a.titleId) != media)
-                continue;
-            if (!media && pg::isForwarderId(a.titleId))
-                continue; // forwarders are on the Homebrew page
-            }
-            CardEntry c;
-            c.app = a;
-            c.app.title = config.customTitle(a.titleId, a.title);
-            adopt(c);
-            m_entries.push_back(std::move(c));
-        }
-#ifdef SWITCHU_MENU
-        for (const HomebrewApp& hb : m_files.homebrew)
-            if (config.cards.movedPage(pg::homebrewId(hb.path)) == page)
-                homebrewCard(hb);
-        for (const HomebrewApp& hb : m_files.threeDs)
-            if (config.cards.movedPage(pg::homebrewId(hb.path)) == page)
-                homebrewCard(hb);
-        for (const HomebrewApp& hb : m_files.psVita)
-            if (config.cards.movedPage(pg::homebrewId(hb.path)) == page)
-                homebrewCard(hb);
-#endif
-        if (media) {
-            // Media app fetched on first use (as CardsNX): the BrowseNX
-            // browser (OmniLaunch-Mod: the TikTok card was removed). The card keeps one stable id before and after
-            // the download; A downloads it (progress dialog), then opens it.
-            auto& i18n = nxui::I18n::instance();
-            auto fetchCard = [&](const std::string& installed, const char* dest, const char* url,
-                                 const std::string& title) {
-                CardEntry c;
-                c.isHomebrew = true;
-                c.app.title = config.customTitle(pg::homebrewId(dest), title);
-                c.app.titleId = pg::homebrewId(dest);
-                c.app.kind = GridEntryKind::Application;
-                c.app.userRequired = false;
-                if (!installed.empty()) {
-                    c.homebrewPath = installed;
-                    c.author = "ad3333m";
-                } else {
-                    c.needsDownload = true;
-                    c.homebrewPath = dest;
-                    c.downloadUrl = url;
-                    c.author = i18n.tr("cards.download_from_github", "Download from GitHub");
-                    c.iconFile = m_assetsRoot + "/icons/cards/download.png";
-                }
-                adopt(c);
-                m_entries.push_back(std::move(c));
-            };
-            fetchCard(m_files.browser, home::kBrowserNro, home::kBrowserUrl,
-                      i18n.tr("cards.tile_browser", "Browser"));
-            // Local music player (was the top bar / "..." menu Music).
-            CardEntry music;
-            music.system = true;
-            music.app.titleId = pg::systemId(pg::SystemTile::Music);
-            music.app.title = i18n.tr("cards.menu_music", "Music");
-            music.app.kind = GridEntryKind::Application;
-            music.app.userRequired = false;
-            music.iconFile = iconpack::resolve("music_player.png", m_assetsRoot + "/icons/music_player.png");
-            adopt(music);
-            m_entries.insert(m_entries.begin(), std::move(music));
-            // Live TV (OmniLaunch-Mod): opens an IPTV player homebrew.
-            CardEntry tv;
-            tv.system = true;
-            tv.app.titleId = pg::systemId(pg::SystemTile::LiveTv);
-            tv.app.title = config.customTitle(tv.app.titleId, i18n.tr("cards.tile_tv", "Live TV"));
-            tv.app.kind = GridEntryKind::Application;
-            tv.app.userRequired = false;
-            tv.iconFile = iconpack::resolve("tv.png", m_assetsRoot + "/icons/tv.png");
-            adopt(tv);
-            m_entries.insert(m_entries.begin() + 1, std::move(tv));
-        }
-        if (page == pg::Prefs::kGames) {
-            m_libraryTotal = static_cast<int>(m_entries.size());
-            if (!m_libraryMode && !m_entries.empty()) {
-                // PS5 HOME: the most recently played games, then "Game library".
-                sort(config); // recent first in this mode
-                if (static_cast<int>(m_entries.size()) > pg::kRecentGames)
-                    m_entries.erase(m_entries.begin() + pg::kRecentGames, m_entries.end());
-                auto& i18n = nxui::I18n::instance();
-                CardEntry lib;
-                lib.system = true;
-                lib.app.titleId = pg::libraryId();
-                lib.app.title = i18n.tr("cards.library", "Game library");
-                lib.app.kind = GridEntryKind::Application;
-                lib.app.userRequired = false;
-                m_entries.push_back(std::move(lib));
-            }
-        }
-        sort(config);
     }
     // A title can reappear after leaving its page while its decode is still
     // pending. Reconstruct request ownership from the job list as well.
@@ -682,78 +527,61 @@ std::string lowered(const std::string& s) {
 
 void CardsCatalog::sort(const AppConfig& config) {
     namespace pg = cards::pages;
-    // Applets and homebrew moved by hand (+ > Move) keep that place: their
-    // synthetic ids (0xFF / 0xFE) share the "my order" list with games.
-    auto byHand = [this, &config]() {
-        const auto& own = config.cards.gamesOrder;
-        std::stable_sort(m_entries.begin(), m_entries.end(), [&own](const CardEntry& a, const CardEntry& b) {
-            return pg::rank(own, a.app.titleId) < pg::rank(own, b.app.titleId);
-        });
+    if (m_page == pg::Prefs::kNintendo)
+        return; // fixed tiles
+    const bool games = m_page == pg::Prefs::kGames, media = m_page == pg::Prefs::kMedia;
+    // The library of any page follows the order chosen with Y. A row is
+    // "last used first"; on the pages other than Games, what was moved by
+    // hand (+ > Move) keeps its place.
+    const int mode = m_libraryMode ? config.cardsSort : 0;
+    const bool byHand = m_libraryMode ? mode == 3 : !games;
+    // Files come in no meaningful order: equal ones go A-Z.
+    const bool titleTies = !games && !media;
+
+    // Everything compared is looked up once per card, not per comparison: a
+    // page can have thousands.
+    std::unordered_map<std::uint64_t, std::uint64_t> opened(config.lastOpened.begin(), config.lastOpened.end());
+    std::unordered_map<std::uint64_t, std::size_t> hand;
+    if (byHand) {
+        const auto& own = media ? config.cards.mediaOrder : config.cards.gamesOrder;
+        for (std::size_t i = 0; i < own.size(); ++i) hand.emplace(own[i], i);
+    }
+    struct Key {
+        int group = 0; // tiles that stay at the end: Updates, then Library
+        std::size_t hand = 0;
+        std::uint64_t played = 0, opened = 0;
+        std::string title;
+        std::size_t at = 0;
     };
-    // OmniLaunch-Mod: on System, Homebrew and Media the last one used comes
-    // first (as the PS5 media home); never used ones keep their usual order,
-    // and anything moved by hand keeps its place.
-    auto recentFirst = [this, &config]() {
-        std::stable_sort(m_entries.begin(), m_entries.end(), [&config](const CardEntry& a, const CardEntry& b) {
-            return config.lastOpenedAt(a.app.titleId) > config.lastOpenedAt(b.app.titleId);
-        });
-    };
-    if (m_page == pg::Prefs::kNintendo || retro::isRetroPage(m_page) ||
-        m_page == pg::Prefs::kPsVita || m_page == pg::Prefs::k3ds) {
-        recentFirst(); // retro: recent first, then A-Z (as scanned)
-        byHand();
-        return;
+    std::vector<Key> keys(m_entries.size());
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        const auto& app = m_entries[i].app;
+        Key& k = keys[i];
+        k.at = i;
+        k.group = app.titleId == pg::libraryId() ? 2 : app.titleId == pg::systemId(pg::SystemTile::Updates) ? 1 : 0;
+        if (byHand) {
+            const auto it = hand.find(app.titleId);
+            k.hand = it == hand.end() ? hand.size() : it->second;
+        }
+        if (mode == 2) k.played = static_cast<std::uint64_t>(config.playtimeOf(app.titleId));
+        if (const auto it = opened.find(app.titleId); it != opened.end()) k.opened = it->second;
+        if (mode == 1 || titleTies) k.title = lowered(app.title);
     }
-    if (m_page == pg::Prefs::kHomebrew) {
-        std::stable_sort(m_entries.begin(), m_entries.end(), [](const CardEntry& a, const CardEntry& b) {
-            return lowered(a.app.title) < lowered(b.app.title);
-        });
-        recentFirst();
-        byHand();
-        // The Updates tile stays at the end.
-        const auto upd = pg::systemId(pg::SystemTile::Updates);
-        std::stable_partition(m_entries.begin(), m_entries.end(),
-                              [upd](const CardEntry& e) { return e.app.titleId != upd; });
-        return;
-    }
-    if (m_page == pg::Prefs::kGames && !m_libraryMode) {
-        // The HOME row is always "recently played"; the sort setting applies
-        // to the Game library. The Library tile stays last.
-        std::stable_sort(m_entries.begin(), m_entries.end(), [&config](const CardEntry& a, const CardEntry& b) {
-            const bool la = a.app.titleId == pg::libraryId(), lb = b.app.titleId == pg::libraryId();
-            if (la != lb)
-                return lb;
-            return config.lastOpenedAt(a.app.titleId) > config.lastOpenedAt(b.app.titleId);
-        });
-        return;
-    }
-    // Ties keep last-opened order, so "most played" with no figures yet and
-    // equal names stay where the owner expects them.
-    auto recent = [&config](const CardEntry& a, const CardEntry& b) {
-        return config.lastOpenedAt(a.app.titleId) > config.lastOpenedAt(b.app.titleId);
-    };
-    std::stable_sort(m_entries.begin(), m_entries.end(), recent);
-    // Media keeps its own hand order; Games uses "my order" when chosen.
-    const std::vector<std::uint64_t>* own = nullptr;
-    if (m_page == pg::Prefs::kMedia)
-        own = &config.cards.mediaOrder;
-    else if (config.cardsSort == 3)
-        own = &config.cards.gamesOrder;
-    if (own) {
-        std::stable_sort(m_entries.begin(), m_entries.end(), [own](const CardEntry& a, const CardEntry& b) {
-            return pg::rank(*own, a.app.titleId) < pg::rank(*own, b.app.titleId);
-        });
-        // (OmniLaunch-Mod: Music no longer jumps back to the front: the
-        // last one used leads, Music only while nothing was used yet.)
-    } else if (config.cardsSort == 1) {
-        std::stable_sort(m_entries.begin(), m_entries.end(), [](const CardEntry& a, const CardEntry& b) {
-            return lowered(a.app.title) < lowered(b.app.title);
-        });
-    } else if (config.cardsSort == 2) {
-        std::stable_sort(m_entries.begin(), m_entries.end(), [&config](const CardEntry& a, const CardEntry& b) {
-            return config.playtimeOf(a.app.titleId) > config.playtimeOf(b.app.titleId);
-        });
-    }
+    std::sort(keys.begin(), keys.end(), [mode, titleTies](const Key& a, const Key& b) {
+        if (a.group != b.group) return a.group < b.group;
+        if (a.hand != b.hand) return a.hand < b.hand;
+        if (a.played != b.played) return a.played > b.played;
+        if (mode == 1)
+            if (const int c = a.title.compare(b.title)) return c < 0;
+        if (a.opened != b.opened) return a.opened > b.opened;
+        if (titleTies)
+            if (const int c = a.title.compare(b.title)) return c < 0;
+        return a.at < b.at;
+    });
+    std::vector<CardEntry> sorted;
+    sorted.reserve(m_entries.size());
+    for (const Key& k : keys) sorted.push_back(std::move(m_entries[k.at]));
+    m_entries = std::move(sorted);
 }
 
 int CardsCatalog::indexOf(std::uint64_t titleId) const {
@@ -924,14 +752,17 @@ void CardsCatalog::dropIcon(std::uint64_t titleId) {
 
 void CardsCatalog::decodeCardIcon(IconStreamer::DecodedIcon& out, std::uint64_t titleId, const std::string& file,
                                   const std::string& hbPath) {
-    // The icon chosen in the menu, for any card: a game, a 3DS / PS Vita /
-    // homebrew .nro (those ignored it before).
-    std::string iconFile = file;
+    // The card's own icon, whatever its tab: from the SD card, chosen on the
+    // internet, or a ROM's cover. Otherwise `file` (the console of a ROM, a
+    // tile's drawing), or the one inside the homebrew or the title.
+    std::string iconFile = customTileIcon(titleId);
     if (iconFile.empty()) {
         iconFile = SteamGridDbManager::iconPath(titleId);
         if (FILE* f = std::fopen(iconFile.c_str(), "rb")) std::fclose(f);
-        else iconFile.clear();
+        else iconFile = retro::isRomId(titleId) ? CardsArt::coverPath(titleId) : std::string();
     }
+    if (iconFile.empty())
+        iconFile = file;
     if (!iconFile.empty()) {
         // Nintendo page tile: a 256 px PNG from the assets.
         nxui::DecodedImage img = nxui::Texture::decodeFile(iconFile, 256);

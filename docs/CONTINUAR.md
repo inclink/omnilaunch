@@ -107,7 +107,9 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 
 | 52 | ver `git log` («Ronda C») | Un solo menú de imágenes (Ícono, Portada, Fondo, Logo) para todas las pestañas con juegos; ROMs solo con libretro (logos y arcade incluidos); homebrew solo desde la SD; errores de arte con su motivo real (build 76) |
 
-| 53 | ver `git log` («Ronda C, arreglo») | Arte de RetroArch desde GitHub con índice propio (el servidor de libretro está vacío); elegir entre libretro y SteamGridDB; nombres reales en Arcade |
+| 53 | ver `git log` («Ronda C, arreglo») | Arte de RetroArch desde GitHub con índice propio (el servidor de libretro está vacío); elegir entre libretro y SteamGridDB; nombres reales en Arcade (builds 77–78) |
+
+| 54 | ver `git log` («Biblioteca en todas las pestañas») | Una sola regla de fila y biblioteca para todas las pestañas; abrir una pestaña ya no revisa la SD por cada juego; mantener presionado avanza en la biblioteca |
 
 ## Pendientes (en orden)
 
@@ -144,6 +146,12 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
   Los dos índices se regeneran con `tools/make_rom_art_index.py`.
 - **Ojo con las rutas:** el menú instalado **no tiene `romfs:`**. Lo de `romfs/` del repo queda en `sdmc:/switch/OmniLaunch/` (la build 77 falló por esto).
 - **Íconos de ROMs:** libretro no tiene íconos cuadrados; se usa la portada recortada, o la imagen que elija el dueño.
+
+**Biblioteca — una sola regla** (ronda 54, pedida por el dueño: vale para todas las pestañas y las futuras)
+- `CardsCatalog::setPage` arma la lista de la pestaña y, **al final y en un solo lugar**, ordena, recorta a `kRecentGames` (12) y pone el mosaico Biblioteca.
+  Una pestaña nueva solo agrega sus tarjetas (`titlesHere`, `homebrewHere`, `fileCard`): la biblioteca le llega sola. Juegos siempre la muestra; Sistema nunca.
+- Para buscar un juego que no está en la fila: `findCard` (abre la biblioteca sobre él).
+- **En `setPage` no se toca la SD por juego.** El ícono propio se busca en `decodeCardIcon`, en segundo plano y solo para lo que se ve.
 
 **Ronda D — batería, pantalla de inicio y despertar**
 1. **Batería**: más corta, el número del % dentro del ícono; mantener las dos opciones (con % o solo la gráfica). El dueño puede pasar un ejemplo en HTML como referencia.

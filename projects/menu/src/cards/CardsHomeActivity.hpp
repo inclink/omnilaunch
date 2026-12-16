@@ -81,7 +81,14 @@ private:
     void activateSelected();
     // Game library (OmniLaunch-Mod): full-screen grid of every game, opened
     // from the tile at the end of the recent games row.
-    void openLibrary(bool quiet = false, int page = AppConfig::CardsPrefs::kGames);
+    void openLibrary(bool quiet = false); ///< of the page shown, any of them
+    void showLibraryCard(int index);      ///< selects it, its row on screen
+    /// Index of a card of this page, opening the library when it is past the row.
+    int findCard(std::uint64_t id);
+    /// Back from something opened in a library: that library again, on it.
+    void resumeLibrary(std::uint64_t id);
+    /// A direction held down: `dir` on the press and then at `rate`, else 0.
+    int heldStep(int dir, float delay, float rate);
     // OmniLaunch-Mod: where HOME was (library or row) when a game opened, so
     // the menu that comes back after the game reopens the same view.
     void saveReturnState();

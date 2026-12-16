@@ -37,6 +37,7 @@
 #include <nxui/core/Renderer.hpp>
 #include <nxui/core/ThreadPool.hpp>
 #include <algorithm>
+#include <unordered_set>
 #include <optional>
 #include <atomic>
 #include <cmath>
@@ -668,6 +669,7 @@ void CardsHomeActivity::goToPage(int page, int dir) {
         const auto b = std::find(list.begin(), list.end(), page);
         dir = b > a ? 1 : -1;
     }
+    m_returnToLibrary = false;
     m_deferredPageFocus = 0; // explicit navigation supersedes a pending HOME focus
     m_page = page;
     m_catalog.setPage(page, m_core.config());
@@ -953,19 +955,18 @@ void CardsHomeActivity::finishMove(bool keep) {
         return;
     }
     m_playtimeSortDeferred = false;
-    if (m_page == AppConfig::CardsPrefs::kMedia) {
-        config.cards.mediaOrder = ids;
-    } else {
-        // Games, Homebrew and Nintendo share one hand order: replace only this
-        // page's ids and keep the other pages' entries after them.
-        std::vector<std::uint64_t> merged = ids;
-        for (std::uint64_t id : config.cards.gamesOrder)
-            if (std::find(ids.begin(), ids.end(), id) == ids.end())
-                merged.push_back(id);
-        config.cards.gamesOrder = std::move(merged);
-        if (m_page == AppConfig::CardsPrefs::kGames)
-            config.cardsSort = 3; // C-PG-1: moving a card makes "my order" the sort
-    }
+    // Media has its own hand order; the other pages share one: only this
+    // page's ids are replaced, the rest stay after them.
+    auto& order = m_page == AppConfig::CardsPrefs::kMedia ? config.cards.mediaOrder : config.cards.gamesOrder;
+    const std::unordered_set<std::uint64_t> here(ids.begin(), ids.end());
+    std::vector<std::uint64_t> merged = ids;
+    for (std::uint64_t id : order)
+        if (!here.count(id))
+            merged.push_back(id);
+    std::erase(merged, pages::libraryId());
+    order = std::move(merged);
+    if (m_page == AppConfig::CardsPrefs::kGames || m_libraryOpen)
+        config.cardsSort = 3; // C-PG-1: moving a card makes "my order" the sort
     saveConfig("cards move");
     m_audio.playSfx(Sfx::ConfirmPositive);
     DebugLog::log("[cards] move saved (page %d)", m_page);
@@ -1012,19 +1013,8 @@ void CardsHomeActivity::handleMoveInput() {
         }
         m_audio.playSfx(Sfx::Navigate);
     };
-    if (dir != 0 && dir != m_repeatDir) {
-        m_repeatDir = dir;
-        m_repeatTimer = kMoveRepeatDelay;
-        carry(dir);
-    } else if (dir != 0) {
-        m_repeatTimer -= 1.f / 60.f;
-        if (m_repeatTimer <= 0.f) {
-            m_repeatTimer = kMoveRepeatRate;
-            carry(dir);
-        }
-    } else {
-        m_repeatDir = 0;
-    }
+    if (const int step = heldStep(dir, kMoveRepeatDelay, kMoveRepeatRate))
+        carry(step);
 }
 
 void CardsHomeActivity::startFraming(std::uint64_t titleId) {

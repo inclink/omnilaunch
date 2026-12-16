@@ -480,6 +480,34 @@ target("omnilaunch-notifier")
     set_values("switch.format",  "nsp")
 target_end()
 
+-- "My other Switch" (OmniLaunch-Mod, Ronda E): the link between the owner's two
+-- consoles. Its own system module, started by the daemon only when asked for:
+-- network code never goes into the daemon itself.
+target("omnilaunch-share")
+    set_kind("binary")
+    add_ldflags("-Wl,-Map=build/maps/omnilaunch-share.map", {force = true})
+    add_defines(version_define)
+    if not is_plat("cross") then return end
+    set_default(not has_config("homebrew"))
+
+    set_toolchains("devkita64")
+    set_languages("c++20")
+    add_rules("switch")
+    add_files("projects/share/src/*.cpp")
+    add_syslinks("nx")
+    add_cxxflags("-fno-rtti", {force = true})
+    if is_mode("release") then
+        add_cxflags("-O2", {force = true})
+    end
+
+    set_values("switch.name",    "omnilaunch-share")
+    set_values("switch.author",  "ncarvalho99")
+    set_values("switch.version", version)
+    set_values("switch.tid",     "0100000000001E01")
+    set_values("switch.json",    "projects/share/share.json")
+    set_values("switch.format",  "nsp")
+target_end()
+
 target("switchu-daemon")
     set_kind("binary")
     -- Output-only: a linker map matching this exact ELF (does not change code).

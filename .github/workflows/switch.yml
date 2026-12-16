@@ -182,6 +182,7 @@ jobs:
           path: |
             build/cross/aarch64/${{ matrix.mode }}/SwitchU
             build/cross/aarch64/${{ matrix.mode }}/switchu-daemon
+            build/cross/aarch64/${{ matrix.mode }}/omnilaunch-share
 
   # OmniLaunch-Mod: every master build becomes a release the console updates
   # from (Settings > Updates in Prisma HOME). The tag is b<run number>.

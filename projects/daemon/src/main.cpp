@@ -23,6 +23,7 @@
 #include "library_applet_runner.hpp"
 #include "system_action_queue.hpp"
 #include "notifier_control.hpp"
+#include "share_control.hpp"
 #include <ctime>
 #include <cctype>
 #include <cstdio>
@@ -1144,6 +1145,7 @@ static void startSleepSequence(const char* source) {
         pushNotification(smi::MenuMessage::SleepSequence);
     // The in-game notifier holds sockets and may be writing a toast.
     daemon::notifier::stop("sleep");
+    daemon::share::stop("sleep");
     // Time asleep is not time the menu failed to start.
     g_menuReadyWatchTick = 0;
     g_menuReadyWatchSerial = 0;
@@ -1186,6 +1188,7 @@ static void startPowerSequence(const char* source, smi::SystemMessage action) {
     stopControlCacheWorker();
     switchu::daemon::config_backup::stopDeferredBackup();
     daemon::notifier::stop("power");
+    daemon::share::stop("power");
 
     // And then commit, which this deliberately did not do before.
     //
@@ -3020,6 +3023,9 @@ static void mainLoop() {
     daemon::notifier::reconcile(!g_powerSequenceStarted.load() && daemon::app::isRunning() &&
                                 daemon::app::hasForeground() && !daemon::menu_la::isActive() &&
                                 !g_foregroundAppletActive);
+    // The link with the other console: only while the menu asked for it.
+    daemon::share::reconcile(!g_powerSequenceStarted.load() && !g_asleep &&
+                             !daemon::app::hasForeground());
 
     guardPoll();
     guardTestTick();

@@ -3518,6 +3518,12 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         speed.detail = i18n.tr("cards.speed_test_desc", "Ping, download and upload speed");
         speed.onA = [this]() { openSpeedTest(); };
         s.rows.push_back(std::move(speed));
+        Row other; // Ronda E
+        other.label = i18n.tr("cards.other_title", "My other Switch");
+        other.detail = i18n.tr("cards.other_desc", "Link your two consoles to send games from one to the other");
+        other.value = [name = otherSwitchName()]() { return name; };
+        other.onA = [this]() { openOtherSwitchSheet(); };
+        s.rows.push_back(std::move(other));
         all["internet"] = std::move(s);
     }
     {

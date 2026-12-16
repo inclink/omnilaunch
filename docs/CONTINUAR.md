@@ -19,6 +19,7 @@ En «Acerca de» se llama **Prisma HOME**. El fork es `inclink/omnilaunch`.
   - El cierre de homebrew al pulsar HOME.
 - **menu** (`projects/menu`): applet de biblioteca `0x010000000000100D`, es decir, el lugar del Álbum del sistema.
   - Todo el diseño «Cards» está en `projects/menu/src/cards/`.
+- **share** (`projects/share`): módulo de sistema `0100000000001E01` de «Mi otra Switch». Lo enciende el daemon solo cuando el menú lo pide.
 - **Prisma TV**: basada en TsVitch, se arma con `projects/tv/prisma-tv.patch`.
 
 ## Reglas del dueño (obligatorias)
@@ -115,6 +116,8 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 
 | 56 | ver `git log` («Dormir con un juego») | Arreglo real de suspender con un juego abierto; el bloqueo sin tocar duerme de verdad; marca y aviso para juegos en disco USB (Nexus) |
 
+| 57 | ver `git log` («Mi otra Switch») | Ronda E, parte 1: emparejar las dos consolas con un código y medir la velocidad entre ellas (build 83) |
+
 ## Pendientes (en orden)
 
 Plan armado el 2026-12-15 con la lista de mejoras del dueño. Cada ronda va en un chat nuevo (regla 7).
@@ -171,6 +174,7 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
   No duerme si hay descarga, instalación, envío, recepción o música del dueño sonando.
 - **Dormir desde el menú:** ya no suelta íconos ni fondos (`setFrontendSleepPrep`); antes se recargaba todo al despertar.
 - «Al despertar con un juego: Volver al juego» usa el archivo `config/OmniLaunch/wake_to_game` (lo lee el daemon; con PIN no existe).
+- **Build 82: el dueño confirmó que suspender con un juego abierto ya funciona** (2026-12-16). Lo del disco USB aún no lo prueba.
 - **Para medir:** en los logs, `[sleep]` y `[wake]` (daemon) y `[wake] lock screen drawn N ms` (menú).
 
 **Esperando el plan del dueño (hecho con ChatGPT/otra sesión); no tocar antes**
@@ -185,9 +189,21 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
   Los títulos salen de `switchu/nexus_usb.hpp` (`title_map.bin` y `usb_badges`).
 - Sin probar en consola. Nexus no documenta cómo saber si el disco está conectado ni su espacio libre; verlo cuando lo instale.
 
-**Ronda E — pasar un juego a su otra Switch** (aclarado por el dueño: tiene dos consolas suyas, siempre con sus propias copias)
-- Opción «Enviar a mi otra Switch» en el menú +, junto a «Instalar» del cartucho, para no tener que conectar la consola a la PC.
-- Proponerle el diseño antes (cómo se emparejan sus dos consolas, por LocalSend en la misma Wi-Fi, y cómo se instala del otro lado).
+**Ronda E — pasar un juego a su otra Switch** (en curso; diseño aprobado por el dueño el 2026-12-16: «sí a todo»)
+- **Parte 1 — hecha** (build 83): emparejar y prueba de velocidad. Ajustes › Internet › Mi otra Switch. Falta que el dueño la pruebe en sus dos consolas.
+  - `projects/share`: `Link.cpp` (protocolo), `main.cpp` (módulo), `X25519.hpp`. Daemon: `share_control.hpp`. Menú: `CardsOtherSwitch.cpp`.
+  - La red va en un módulo aparte, no en el daemon (regla que ya traía el código con el notificador): si falla, el HOME no se cae, y usa su propia memoria.
+  - Menú y módulo hablan por archivos en `config/OmniLaunch/share/` (`start`, `command.txt`, `status.txt`). Ahí también están `pair.bin` (clave: no compartirla) y `log.txt`.
+  - Puerto 53318 (TCP y UDP). Se encuentran solas, con aviso propio; no usa LocalSend.
+  - Pruebas en la PC: `bash tools/share_test.sh` (protocolo). `tools/share_e2e/switch.h` sirve para compilar el módulo entero en Linux y correr dos, cada uno en su red virtual (`ip netns`).
+- **Parte 2 — pendiente:** «Enviar a mi otra Switch» en el menú +, en **todas las pestañas menos Sistema**.
+  - Vale para el cartucho puesto **y para lo ya instalado en la consola** (pedido por el dueño al aprobar).
+  - Switch: juego + actualización + DLC, directo a la instalación del otro lado (ncm), sin archivo temporal. El encabezado se corrige en la que envía (`gameCardHeader`), así la otra no necesita `prod.keys`; sí necesita sys-patch.
+  - Lo comprado en la eShop no: su ticket es personal de la cuenta y la consola. Detectarlo y decirlo antes de enviar.
+  - ROMs, homebrew, ports, 3DS y PS Vita: copiar sus archivos a la misma carpeta. Nunca reemplazar un archivo distinto sin avisar.
+  - Antes de empezar: espacio libre y firmware requerido en la otra. Elegir micro SD o memoria. La otra consola debe poder aceptar o rechazar.
+  - Se pausa con un juego al frente en cualquiera de las dos, retoma si se cae el Wi-Fi, y si se cancela borra lo incompleto. Verificar cada parte (SHA-256) antes de registrarla.
+  - No dormir mientras envía (`idleSleepAllowed`). Hoy el módulo se apaga con un juego al frente, al dormir y al cerrar la pantalla: hay que cambiarlo para envíos largos.
 
 **Al final**
 - **Sonic (Mania, Origins) no se pausa con HOME.** El daemon solo le quita la pantalla; congelarlo depende del sistema y del modo que pide el juego

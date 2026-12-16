@@ -227,6 +227,21 @@ private:
     void startCartInstall(std::uint64_t titleId, const std::string& title, int storage);
     void cancelCartInstall();
     void pollCartInstall();
+    // "My other Switch" (CardsOtherSwitch.cpp): what its module last said.
+    struct OtherSwitch {
+        bool open = false, online = false, failed = false, forgetting = false, synced = false;
+        std::string state, code, peer;
+        long long kbps = 0;
+        unsigned serial = 0;
+        int asks = 0;
+        float askedAt = 0.f, polledAt = 0.f;
+    };
+    OtherSwitch m_other;
+    void openOtherSwitchSheet();
+    void pollOtherSwitch();
+    void otherSwitchCommand(const std::string& line);
+    std::string otherSwitchStateText() const;
+    static std::string otherSwitchName();
     bool cartInstallActive() const { return m_cartInstall.pending || m_cartInstall.state == 1; }
     float cartInstallFraction() const {
         return m_cartInstall.total > 0 ? static_cast<float>(static_cast<double>(m_cartInstall.done) / m_cartInstall.total) : 0.f;

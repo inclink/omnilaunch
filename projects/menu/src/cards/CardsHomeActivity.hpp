@@ -24,6 +24,8 @@
 #include "home/AppFetch.hpp"
 #include "home/HomeStyle.hpp"
 #include "widgets/LockScreen.hpp"
+#include "widgets/LockPin.hpp"
+#include "widgets/BatteryIcon.hpp"
 #include "widgets/ProfileCarouselScreen.hpp"
 #include "widgets/QuickSettingsOverlay.hpp"
 #include "settings/ControllerTestScreen.hpp"
@@ -907,6 +909,9 @@ private:
     float m_lastPrevAlpha = 0.f; // last frame: previous art alpha (as seen)
     bool m_resumeOnUnlock = false; // opened by a wake with a title running (WakeLock)
     bool m_resumeFromLock = false; // that resume is under way
+    bool m_audioLate = false;      // unlocked before the mixer was loaded
+    std::uint64_t m_wakeTick = 0;  // WakeUp notice, until the lock is drawn (log)
+    void applyPin();
     bool m_homeUnlocking = false;  // HOME is the press being handled
     bool m_returnSfxPending = false;
     std::function<void()> m_leaveCaptureAfter;

@@ -1,5 +1,6 @@
 #include "LockScreen.hpp"
-#include "LockPassword.hpp"
+#include "BatteryIcon.hpp"
+#include "LockPin.hpp"
 #include "core/DebugLog.hpp"
 #include <nxui/core/Renderer.hpp>
 #include <nxui/core/Font.hpp>
@@ -42,6 +43,12 @@ constexpr float kWakeDisplayDuration = 10.f;
 // How long input is ignored after the screen locks, so the press that asked for
 // the lock cannot also count as the first press asking to leave it.
 constexpr float kInputGrace = 0.4f;
+constexpr float kRevealDur = 0.28f;  // up out of black after a wake
+constexpr float kPadDur = 0.26f;     // clock <-> keypad
+constexpr float kPadIdle = 20.f;     // an untouched keypad goes back to the clock
+constexpr int kPinFreeTries = 5;     // then each miss waits
+constexpr float kPinWait = 30.f;
+constexpr int kKeyOk = 9, kKeyZero = 10, kKeyBack = 11;
 // If a suspend request does not actually put the console under, do not spend the
 // next frame asking again. One try, then a pause long enough to be noticed.
 constexpr float kSleepRetryCooldown = 30.f;
@@ -65,7 +72,18 @@ void LockScreen::resetSleepCountdown() {
 }
 
 void LockScreen::lockNow() {
+    if (m_padModal) {
+        // The console sleeps with the keypad of Settings open: that is dropped
+        // and the real lock takes its place.
+        m_padModal = false;
+        m_padDone = nullptr;
+        m_state = State::Open;
+    }
     if (m_state == State::Locked) return;
+    m_modalLeaving = false;
+    m_padOpen = false;
+    m_padT = 0.f;
+    m_pinEntry.clear();
     DebugLog::log("[lock] locked");
     m_inputGrace = kInputGrace;
     m_state = State::Locked;
@@ -82,173 +100,318 @@ void LockScreen::unlockNow() {
     beginRelease();
 }
 
-void LockScreen::setPassword(std::size_t length, std::function<bool(const std::string&)> check,
-                             std::function<void()> clear) {
-    m_pwLength = length;
-    m_pwCheck = std::move(check);
-    m_pwClear = std::move(clear);
-    m_pwEntry.clear();
+void LockScreen::reveal() {
+    if (hidesScene())
+        m_reveal = 1.f;
+    m_wakeDisplaySeconds = kWakeDisplayDuration;
 }
 
-void LockScreen::beginPasswordSetup(std::function<void(const std::string&)> done) {
-    m_setupDone = std::move(done);
-    m_setupStage = 1;
-    m_setupFirst.clear();
-    m_pwEntry.clear();
-    lockNow();
-    DebugLog::log("[lock] password setup started");
+void LockScreen::goDark() {
+    if (m_state != State::Locked)
+        return;
+    m_fade = 1.f;
+    m_wakeDisplaySeconds = 0.f;
+    m_reveal = 0.f;
+    m_presses = 0;
+    m_sequenceButton = 0;
+    m_padOpen = false;
+    m_padT = 0.f;
+    m_pinEntry.clear();
 }
 
-void LockScreen::endSetup() {
-    m_setupStage = 0;
-    m_setupFirst.clear();
-    m_pwEntry.clear();
-    m_setupDone = nullptr;
-    beginRelease();
+// ── PIN ─────────────────────────────────────────────────────────────────
+
+void LockScreen::setPin(std::size_t length, std::function<bool(const std::string&)> check) {
+    m_pinLength = length;
+    m_pinCheck = std::move(check);
+    m_pinEntry.clear();
+    m_pinFails = 0;
+    m_pinWait = 0.f;
 }
 
-void LockScreen::updateSetup(nxui::Input& input) {
-    using B = nxui::Button;
-    if (m_inputGrace > 0.f)
+void LockScreen::openPad(Pad pad) {
+    m_pad = pad;
+    m_padOpen = true;
+    m_padIdle = 0.f;
+    m_padFocus = 4;
+    m_pinMismatch = false;
+    m_pinEntry.clear();
+}
+
+void LockScreen::openModal(Pad pad, std::function<void(const std::string&)> done) {
+    if (m_state == State::Locked)
         return;
-    char c = 0;
-    if (input.isDown(B::DUp)) c = 'U';
-    else if (input.isDown(B::DDown)) c = 'D';
-    else if (input.isDown(B::DLeft)) c = 'L';
-    else if (input.isDown(B::DRight)) c = 'R';
-    if (c) {
-        if (m_pwEntry.size() < lockpw::kMax) {
-            m_pwEntry.push_back(c);
-            m_beadPop = kBeadPopDur;
-            if (m_progressCb) m_progressCb();
-        }
-        return;
-    }
-    if (input.isDown(B::B)) {
-        if (!m_pwEntry.empty()) {
-            m_pwEntry.pop_back();
-        } else {
-            DebugLog::log("[lock] password setup cancelled");
-            endSetup();
-        }
-        return;
-    }
-    if (!input.isDown(B::Plus) || m_pwEntry.size() < lockpw::kMin)
-        return;
-    if (m_setupStage == 1) {
-        m_setupFirst = m_pwEntry;
-        m_pwEntry.clear();
-        m_setupStage = 2;
-        if (m_progressCb) m_progressCb();
-        return;
-    }
-    if (m_pwEntry != m_setupFirst) {
-        DebugLog::log("[lock] password setup mismatch; starting over");
-        m_setupFirst.clear();
-        m_pwEntry.clear();
-        m_setupStage = 1;
-        m_pwShake = 0.4f;
-        return;
-    }
-    auto done = m_setupDone;
-    const std::string presses = m_pwEntry;
-    DebugLog::log("[lock] password setup confirmed (%zu presses)", presses.size());
-    endSetup();
-    if (done) done(presses);
+    // Same keypad over the same backdrop, but nothing was locked: none of the
+    // lock's callbacks run.
+    m_padModal = true;
+    m_modalLeaving = false;
+    m_padDone = std::move(done);
+    m_state = State::Locked;
+    m_inputGrace = 0.2f; // the A that opened it is not a key
+    m_wakeDisplaySeconds = kWakeDisplayDuration;
+    m_pinFirst.clear();
+    openPad(pad);
+    m_padTouchMode = false;
+    m_padT = 1.f;
+}
+
+void LockScreen::askNewPin(std::function<void(const std::string&)> done) {
+    openModal(Pad::Create, std::move(done));
+}
+
+void LockScreen::askCurrentPin(std::function<void(const std::string&)> done) {
+    openModal(Pad::Verify, std::move(done));
+}
+
+void LockScreen::closeModal(const std::string& pin) {
+    auto done = std::move(m_padDone);
+    m_padDone = nullptr;
+    m_padModal = false;
+    m_modalLeaving = true;
+    m_pinEntry.clear();
+    m_pinFirst.clear();
+    m_state = State::Releasing;
+    if (done) done(pin); // may open the next one (change PIN)
 }
 
 bool LockScreen::homePressed() {
     if (m_state != State::Locked)
         return false;
-    if (m_setupStage != 0) {
-        DebugLog::log("[lock] password setup cancelled by HOME");
-        endSetup();
-        return true;
-    }
-    if (m_pwLength == 0) {
-        // OmniLaunch-Mod: HOME is one of the three presses, like any other
-        // button (it used to unlock at once). On a dark lock it only wakes it.
-        if (hidesScene() || m_inputGrace > 0.f) {
-            m_wakeDisplaySeconds = kWakeDisplayDuration;
-            return false;
-        }
-        m_wakeDisplaySeconds = kWakeDisplayDuration;
-        constexpr std::uint64_t kHomeButton = 1ull << 62;
-        if (m_sequenceButton != kHomeButton) {
-            m_sequenceButton = kHomeButton;
-            m_presses = 1;
-        } else {
-            ++m_presses;
-        }
-        m_sequenceAge = 0.f;
-        m_beadPop = kBeadPopDur;
-        if (m_presses >= kUnlockPresses) {
-            beginRelease();
-            return true;
-        }
-        if (m_progressCb) m_progressCb();
+    if (m_padModal) {
+        closeModal("");
         return false;
     }
-    // A password lock is not opened by HOME; HOME starts the recovery window.
+    // On a dark lock HOME only wakes it.
+    if (hidesScene() || m_inputGrace > 0.f) {
+        reveal();
+        return false;
+    }
     m_wakeDisplaySeconds = kWakeDisplayDuration;
-    m_recoveryWindow = lockpw::kRecoveryWindow;
-    m_recoveryHeld = 0.f;
-    DebugLog::log("[lock] HOME on password lock: recovery window open");
+    if (m_pinLength > 0) {
+        if (m_padOpen) {
+            m_padOpen = false;
+        } else {
+            openPad(Pad::Unlock);
+            m_padTouchMode = false;
+        }
+        return false;
+    }
+    // OmniLaunch-Mod: HOME is one of the three presses, like any other button.
+    constexpr std::uint64_t kHomeButton = 1ull << 62;
+    if (m_sequenceButton != kHomeButton) {
+        m_sequenceButton = kHomeButton;
+        m_presses = 1;
+    } else {
+        ++m_presses;
+    }
+    m_sequenceAge = 0.f;
+    m_beadPop = kBeadPopDur;
+    if (m_presses >= kUnlockPresses) {
+        beginRelease();
+        return true;
+    }
+    if (m_progressCb) m_progressCb();
     return false;
 }
 
-void LockScreen::updatePassword(float dt, nxui::Input& input) {
-    using B = nxui::Button;
-    if (m_pwShake > 0.f)
-        m_pwShake = std::max(0.f, m_pwShake - dt);
-    if (m_recoveryWindow > 0.f) {
-        m_recoveryWindow = std::max(0.f, m_recoveryWindow - dt);
-        // Combo: Minus + Plus (very easy to hold with both thumbs).
-        // Also accepts L + R + ZL + ZR + Minus for compatibility.
-        const bool combo = (input.isHeld(B::Minus) && input.isHeld(B::Plus)) ||
-                           (input.isHeld(B::L) && input.isHeld(B::R) && input.isHeld(B::ZL) &&
-                            input.isHeld(B::ZR) && input.isHeld(B::Minus));
-        m_recoveryHeld = combo ? m_recoveryHeld + dt : 0.f;
-        m_wakeDisplaySeconds = std::max(m_wakeDisplaySeconds, 1.f);
-        if (m_recoveryHeld >= lockpw::kRecoveryHold) {
-            DebugLog::log("[lock] recovery combo held: password cleared");
-            if (m_pwClear) m_pwClear();
-            m_pwLength = 0;
-            m_recoveryWindow = 0.f;
-            m_recoveryHeld = 0.f;
-            m_pwEntry.clear();
-            beginRelease();
+nxui::Rect LockScreen::keyRect(int key) {
+    constexpr float kSize = 92.f, kGapX = 30.f, kGapY = 14.f;
+    const float x0 = 640.f - (kSize * 3.f + kGapX * 2.f) * 0.5f;
+    const int col = key % 3, row = key / 3;
+    return {x0 + col * (kSize + kGapX), 250.f + row * (kSize + kGapY), kSize, kSize};
+}
+
+bool LockScreen::keyEnabled(int key) const {
+    if (key == kKeyOk) // only to finish a new PIN, which has no fixed length
+        return m_pad == Pad::Create;
+    return true;
+}
+
+void LockScreen::rejectPin() {
+    m_pinEntry.clear();
+    m_pinShake = 0.45f;
+    if (m_rejectedCb) m_rejectedCb();
+}
+
+void LockScreen::pressKey(int key) {
+    m_keyPress[key] = 1.f;
+    if (key == kKeyBack) {
+        if (!m_pinEntry.empty())
+            m_pinEntry.pop_back();
+        else if (m_padModal)
+            closeModal("");
+        else
+            m_padOpen = false;
+        if (m_progressCb) m_progressCb();
+        return;
+    }
+    if (m_pinWait > 0.f)
+        return;
+    if (key == kKeyOk) {
+        if (m_pinEntry.size() < lockpin::kMin) {
+            m_pinShake = 0.45f;
+            if (m_rejectedCb) m_rejectedCb();
             return;
         }
-        if (combo)
-            return; // the combo buttons are not password presses
+        m_pinFirst = m_pinEntry;
+        openPad(Pad::Confirm);
+        if (m_progressCb) m_progressCb();
+        return;
     }
-    if (m_inputGrace > 0.f)
+    const std::size_t wanted = m_pad == Pad::Create ? lockpin::kMax
+                             : m_pad == Pad::Confirm ? m_pinFirst.size() : m_pinLength;
+    if (m_pinEntry.size() >= wanted)
         return;
-    char c = 0;
-    if (input.isDown(B::DUp)) c = 'U';
-    else if (input.isDown(B::DDown)) c = 'D';
-    else if (input.isDown(B::DLeft)) c = 'L';
-    else if (input.isDown(B::DRight)) c = 'R';
-    else if (input.isDown(B::B) && !m_pwEntry.empty()) { m_pwEntry.pop_back(); return; }
-    if (!c)
-        return;
-    m_wakeDisplaySeconds = kWakeDisplayDuration; // typing keeps the lock lit
-    m_pwEntry.push_back(c);
+    m_pinEntry.push_back(key == kKeyZero ? '0' : static_cast<char>('1' + key));
+    m_pinMismatch = false;
     m_beadPop = kBeadPopDur;
-    if (m_pwEntry.size() < m_pwLength) {
-        if (m_progressCb) m_progressCb();
+    if (m_progressCb) m_progressCb();
+    if (m_pad == Pad::Create || m_pinEntry.size() < wanted)
+        return;
+
+    const std::string pin = m_pinEntry;
+    if (m_pad == Pad::Confirm) {
+        if (pin == m_pinFirst) {
+            closeModal(pin);
+            return;
+        }
+        rejectPin();
+        openPad(Pad::Create);
+        m_pinFirst.clear();
+        m_pinMismatch = true;
         return;
     }
-    const bool ok = m_pwCheck && m_pwCheck(m_pwEntry);
-    m_pwEntry.clear();
-    if (ok) {
-        DebugLog::log("[lock] password accepted");
-        beginRelease();
+    if (m_pinCheck && m_pinCheck(pin)) {
+        m_pinFails = 0;
+        if (m_padModal)
+            closeModal(pin);
+        else
+            beginRelease();
+        return;
+    }
+    if (++m_pinFails >= kPinFreeTries)
+        m_pinWait = kPinWait;
+    DebugLog::log("[lock] wrong PIN (%d)", m_pinFails);
+    rejectPin();
+}
+
+void LockScreen::updatePad(float dt, nxui::Input& input) {
+    using B = nxui::Button;
+    m_wakeDisplaySeconds = kWakeDisplayDuration; // lit while it is open
+    m_padIdle = consumeActivity(input) ? 0.f : m_padIdle + dt;
+    if (m_padIdle > kPadIdle && !m_padModal) {
+        m_padOpen = false;
+        return;
+    }
+    if (m_inputGrace > 0.f || m_padT < 0.4f)
+        return;
+    if (input.touchDown()) {
+        m_padTouchMode = true;
+        for (int k = 0; k < 12; ++k)
+            if (keyEnabled(k) && keyRect(k).expanded(6.f).contains(input.touchX(), input.touchY())) {
+                pressKey(k);
+                return;
+            }
+        return;
+    }
+    int dx = 0, dy = 0;
+    if (input.isDown(B::DLeft) || input.isDown(B::LStickL)) dx = -1;
+    else if (input.isDown(B::DRight) || input.isDown(B::LStickR)) dx = 1;
+    else if (input.isDown(B::DUp) || input.isDown(B::LStickU)) dy = -1;
+    else if (input.isDown(B::DDown) || input.isDown(B::LStickD)) dy = 1;
+    if (dx || dy) {
+        m_padTouchMode = false;
+        int col = m_padFocus % 3, row = m_padFocus / 3;
+        do {
+            col = (col + dx + 3) % 3;
+            row = (row + dy + 4) % 4;
+        } while (!keyEnabled(row * 3 + col));
+        m_padFocus = row * 3 + col;
+        return;
+    }
+    if (input.isDown(B::B)) {
+        pressKey(kKeyBack);
+    } else if (input.isDown(B::Plus) && keyEnabled(kKeyOk)) {
+        pressKey(kKeyOk);
+    } else if (input.isDown(B::A)) {
+        if (m_padTouchMode)
+            m_padTouchMode = false; // the first press only shows where the focus is
+        else
+            pressKey(m_padFocus);
+    }
+}
+
+void LockScreen::renderPad(nxui::Renderer& ren, float w, float h, float alpha) {
+    (void)h;
+    nxui::Font* font = m_ps5Text ? m_ps5Text : m_captionFont;
+    if (!font || alpha <= 0.f)
+        return;
+    auto& i18n = nxui::I18n::instance();
+    const auto centred = [&](const std::string& text, float cx, float cy, float scale, const nxui::Color& c) {
+        const nxui::Vec2 sz = font->measure(text);
+        ren.drawText(text, {cx - sz.x * scale * 0.5f, cy - sz.y * scale * 0.5f}, font, c, scale);
+    };
+    const float rise = (1.f - alpha) * 30.f;
+    const nxui::Color white{1.f, 1.f, 1.f, alpha};
+
+    std::string title;
+    if (m_pinWait > 0.f) {
+        title = i18n.tr("lock_screen.pin_wait", "Try again in {n} s");
+        if (const auto at = title.find("{n}"); at != std::string::npos)
+            title.replace(at, 3, std::to_string(static_cast<int>(std::ceil(m_pinWait))));
+    } else if (m_pad == Pad::Create) {
+        title = m_pinMismatch ? i18n.tr("lock_screen.pin_mismatch", "They do not match. Choose a PIN again")
+                              : i18n.tr("lock_screen.pin_new", "Choose a PIN of 4 to 8 digits");
+    } else if (m_pad == Pad::Confirm) {
+        title = i18n.tr("lock_screen.pin_again", "Enter it again");
     } else {
-        DebugLog::log("[lock] password rejected");
-        m_pwShake = 0.4f;
-        if (m_progressCb) m_progressCb();
+        title = i18n.tr("lock_screen.pin_enter", "Enter your PIN");
+    }
+    centred(title, w * 0.5f, 134.f + rise, 0.86f, white);
+
+    // One dot per digit; a wrong PIN shakes them, as a head saying no.
+    const int dots = static_cast<int>(m_pad == Pad::Create ? std::max(lockpin::kMin, m_pinEntry.size())
+                                      : m_pad == Pad::Confirm ? m_pinFirst.size() : m_pinLength);
+    const float shake = m_pinShake > 0.f ? std::sin(m_pinShake * 42.f) * 16.f * (m_pinShake / 0.45f) : 0.f;
+    constexpr float kDotGap = 34.f;
+    const float x0 = w * 0.5f - kDotGap * static_cast<float>(dots - 1) * 0.5f + shake;
+    for (int i = 0; i < dots; ++i) {
+        const nxui::Vec2 c{x0 + kDotGap * static_cast<float>(i), 196.f + rise};
+        const bool filled = i < static_cast<int>(m_pinEntry.size());
+        const bool newest = i + 1 == static_cast<int>(m_pinEntry.size());
+        const float pop = newest && m_beadPop > 0.f ? std::sin(m_beadPop / kBeadPopDur * 3.14159265f) * 2.5f : 0.f;
+        if (filled)
+            ren.drawCircle(c, 8.f + pop, white, 28);
+        else
+            ren.drawRoundedRectOutline({c.x - 8.f, c.y - 8.f, 16.f, 16.f}, white.withAlpha(0.75f * alpha), 8.f, 2.f);
+    }
+
+    const float keysAlpha = m_pinWait > 0.f ? alpha * 0.35f : alpha;
+    for (int k = 0; k < 12; ++k) {
+        if (!keyEnabled(k))
+            continue;
+        nxui::Rect r = keyRect(k);
+        r.y += rise;
+        const bool digit = k != kKeyOk && k != kKeyBack;
+        const bool focus = !m_padTouchMode && k == m_padFocus;
+        const float press = m_keyPress[k];
+        const float a = k == kKeyBack ? alpha : keysAlpha;
+        const nxui::Vec2 c{r.x + r.width * 0.5f, r.y + r.height * 0.5f};
+        const float radius = r.width * 0.5f - 3.f * press;
+        const float glass = (digit ? 0.16f : 0.f) + (focus ? 0.14f : 0.f) + 0.34f * press;
+        if (glass > 0.f)
+            ren.drawCircle(c, radius, nxui::Color(1.f, 1.f, 1.f, glass * a), 48);
+        if (focus)
+            ren.drawRoundedRectOutline({c.x - radius - 4.f, c.y - radius - 4.f, radius * 2.f + 8.f, radius * 2.f + 8.f},
+                                       nxui::Color(1.f, 1.f, 1.f, 0.92f * a), radius + 4.f, 2.5f);
+        std::string label;
+        if (k == kKeyOk) label = i18n.tr("lock_screen.pin_ok", "Done");
+        else if (k == kKeyBack)
+            label = m_pinEntry.empty() ? i18n.tr("lock_screen.pin_cancel", "Cancel")
+                                       : i18n.tr("lock_screen.pin_delete", "Delete");
+        else label = k == kKeyZero ? "0" : std::to_string(k + 1);
+        const bool dim = k == kKeyOk && m_pinEntry.size() < lockpin::kMin;
+        centred(label, c.x, c.y, digit ? 1.12f : 0.72f, nxui::Color(1.f, 1.f, 1.f, (dim ? 0.4f : 1.f) * a));
     }
 }
 
@@ -256,7 +419,7 @@ void LockScreen::showAfterSystemWake() {
     if (m_state != State::Locked)
         return;
     DebugLog::log("[lock] system wake reveal for %.0fs", (double)kWakeDisplayDuration);
-    m_wakeDisplaySeconds = kWakeDisplayDuration;
+    reveal();
 }
 
 void LockScreen::reset() {
@@ -266,6 +429,9 @@ void LockScreen::reset() {
     m_presses = 0;
     m_sequenceButton = 0;
     m_wakeDisplaySeconds = 0.f;
+    m_padOpen = m_padModal = m_modalLeaving = false;
+    m_padT = m_reveal = 0.f;
+    m_pinEntry.clear();
 }
 
 void LockScreen::beginRelease() {
@@ -364,6 +530,19 @@ void LockScreen::update(float dt, nxui::Input& input, bool sleepSuppressed) {
         m_beadPop = std::max(0.f, m_beadPop - dt);
     if (m_inputGrace > 0.f)
         m_inputGrace = std::max(0.f, m_inputGrace - dt);
+    if (m_reveal > 0.f)
+        m_reveal = std::max(0.f, m_reveal - dt / kRevealDur);
+    if (m_pinShake > 0.f)
+        m_pinShake = std::max(0.f, m_pinShake - dt);
+    if (m_pinWait > 0.f)
+        m_pinWait = std::max(0.f, m_pinWait - dt);
+    for (float& k : m_keyPress)
+        k = std::max(0.f, k - dt / 0.22f);
+    {
+        const float want = m_padOpen ? 1.f : 0.f;
+        const float step = dt / kPadDur;
+        m_padT = want > m_padT ? std::min(want, m_padT + step) : std::max(want, m_padT - step);
+    }
     if (m_sleepCooldown > 0.f)
         m_sleepCooldown = std::max(0.f, m_sleepCooldown - dt);
 
@@ -399,27 +578,28 @@ void LockScreen::update(float dt, nxui::Input& input, bool sleepSuppressed) {
             // Wake press is deliberately not one of the three unlock presses.
             if (hidesScene()) {
                 if (m_inputGrace <= 0.f && pressedUnlockButton(input) != 0)
-                    m_wakeDisplaySeconds = kWakeDisplayDuration;
+                    reveal();
                 break;
             }
 
             if (m_wakeDisplaySeconds > 0.f)
                 m_wakeDisplaySeconds = std::max(0.f, m_wakeDisplaySeconds - dt);
+            if (m_padOpen) {
+                updatePad(dt, input);
+                break;
+            }
             if (handleMedia(input)) {
                 m_wakeDisplaySeconds = kWakeDisplayDuration;
                 break;
             }
 
-            if (m_setupStage != 0) {
-                // Setup never goes to the black low-power frame.
-                m_wakeDisplaySeconds = kWakeDisplayDuration;
-                if (m_pwShake > 0.f)
-                    m_pwShake = std::max(0.f, m_pwShake - dt);
-                updateSetup(input);
-                break;
-            }
-            if (m_pwLength > 0) {
-                updatePassword(dt, input);
+            if (m_pinLength > 0) {
+                // With a PIN any press brings the keypad up; nothing to count.
+                if (m_inputGrace <= 0.f && pressedUnlockButton(input) != 0) {
+                    openPad(Pad::Unlock);
+                    m_padTouchMode = input.touchDown(); // a finger needs no focus ring
+                    if (m_progressCb) m_progressCb();
+                }
                 break;
             }
 
@@ -463,7 +643,11 @@ void LockScreen::update(float dt, nxui::Input& input, bool sleepSuppressed) {
             m_fade = std::max(0.f, m_fade - dt / kFadeOutDur);
             if (m_fade <= 0.f) {
                 m_state = State::Open;
-                if (m_releasedCb) m_releasedCb();
+                m_padOpen = false;
+                m_padT = 0.f;
+                const bool modal = m_modalLeaving;
+                m_modalLeaving = false;
+                if (!modal && m_releasedCb) m_releasedCb();
             }
             break;
         }
@@ -495,8 +679,10 @@ void LockScreen::render(nxui::Renderer& ren) {
     // Everything rises into place; on the way out it simply fades.
     const float rise = (1.f - ease) * 14.f;
 
-    if (m_backdrop && m_pwLength == 0 && m_setupStage == 0) {
+    if (m_backdrop) {
         renderPs5(ren, w, h, ease, drift);
+        if (m_reveal > 0.f)
+            ren.drawRect({0.f, 0.f, w, h}, nxui::Color(0.f, 0.f, 0.f, m_reveal * m_reveal));
         return;
     }
     // The scrim is the theme's own background rather than flat black, so a
@@ -525,17 +711,12 @@ void LockScreen::render(nxui::Renderer& ren) {
 
     // The beads: one per press the sequence still owes. They are the only moving
     // part, and the only thing on screen that answers "what do I do now".
-    // Password mode: one bead per password press, shaken after a wrong entry.
-    const bool setup = m_setupStage != 0;
-    const bool pw = m_pwLength > 0 || setup;
-    const int beads = setup ? static_cast<int>(std::max<std::size_t>(lockpw::kMin, m_pwEntry.size()))
-                     : pw  ? static_cast<int>(m_pwLength) : kUnlockPresses;
-    const int filledCount = pw ? static_cast<int>(m_pwEntry.size()) : m_presses;
-    const float beadW = pw ? 40.f : 58.f, beadH = 12.f, beadGap = 16.f;
+    const int beads = kUnlockPresses;
+    const int filledCount = m_presses;
+    const float beadW = 58.f, beadH = 12.f, beadGap = 16.f;
     const float totalW = beads * beadW + (beads - 1) * beadGap;
     const float beadY = h - 104.f + rise + drift * 0.4f;
-    const float shake = m_pwShake > 0.f ? std::sin(m_pwShake * 60.f) * 10.f * (m_pwShake / 0.4f) : 0.f;
-    const float beadX0 = (w - totalW) * 0.5f + drift + shake;
+    const float beadX0 = (w - totalW) * 0.5f + drift;
     const float pop = m_beadPop > 0.f ? (m_beadPop / kBeadPopDur) : 0.f;
 
     for (int i = 0; i < beads; ++i) {
@@ -554,33 +735,10 @@ void LockScreen::render(nxui::Renderer& ren) {
     }
 
     if (m_captionFont) {
-        std::string hint;
-        if (setup)
-            hint = m_setupStage == 1
-                ? i18n.tr("lock_screen.setup_hint", "New password: 4 to 8 D-pad presses, then +. B erases or cancels")
-                : i18n.tr("lock_screen.confirm_hint", "Enter the same password again, then +");
-        else if (!pw)
-            hint = i18n.tr("lock_screen.hint", "Press the same button three times to unlock");
-        else if (m_recoveryWindow > 0.f)
-            hint = i18n.tr("lock_screen.recovery_hint",
-                           "Now hold Minus (-) + Plus (+) for 3 seconds to remove the password");
-        else
-            // Recovery is two steps (HOME, then hold - and +); say the first one
-            // here so the owner does not need the manual (console run 2026-11-09).
-            hint = i18n.tr("lock_screen.password_hint",
-                           "Enter your password with the D-pad. Forgot it? Press HOME");
+        const std::string hint = i18n.tr("lock_screen.hint", "Press the same button three times to unlock");
         const nxui::Vec2 sz = m_captionFont->measure(hint);
         ren.drawText(hint, {(w - sz.x) * 0.5f + drift, beadY - sz.y - 22.f},
                      m_captionFont, m_theme->textSecondary.withAlpha(0.8f * ease), 1.f);
-
-        // Visual progress bar while holding the recovery combo
-        if (m_recoveryHeld > 0.f) {
-            const float barW = 200.f, barH = 6.f;
-            const float progress = std::clamp(m_recoveryHeld / lockpw::kRecoveryHold, 0.f, 1.f);
-            const nxui::Rect bgR{(w - barW) * 0.5f, beadY - sz.y - 34.f, barW, barH};
-            ren.drawRoundedRect(bgR, {0.2f, 0.2f, 0.25f, 0.6f * ease}, 3.f);
-            ren.drawRoundedRect({bgR.x, bgR.y, barW * progress, barH}, {0.36f, 0.68f, 1.f, 0.95f * ease}, 3.f);
-        }
     }
 }
 
@@ -590,59 +748,38 @@ void LockScreen::render(nxui::Renderer& ren) {
 // percentage inside, top right; "now playing" and the owner's song as glass
 // cards; the unlock hint at the bottom, which brightens a step per press. The
 // third press lifts everything away.
-void LockScreen::renderPs5(nxui::Renderer& ren, float w, float h, float ease, float drift) {
+void LockScreen::renderPs5(nxui::Renderer& ren, float w, float h, float full, float drift) {
     auto& i18n = nxui::I18n::instance();
     const bool releasing = m_state == State::Releasing;
-    const float lift = releasing ? -(1.f - ease) * 60.f : (1.f - ease) * 14.f;
+    const float pad = nxui::Easing::outCubic(std::clamp(m_padT, 0.f, 1.f));
+    // The clock and its cards give way to the keypad, rising a little.
+    const float ease = full * (1.f - pad);
+    const float lift = (releasing ? -(1.f - full) * 60.f : (1.f - full) * 14.f) - pad * 26.f;
     nxui::Font* clockF = m_ps5Clock ? m_ps5Clock : m_clockFont;
     nxui::Font* textF = m_ps5Text ? m_ps5Text : m_captionFont;
 
-    ren.drawRect({0.f, 0.f, w, h}, nxui::Color(0.02f, 0.03f, 0.06f, ease));
-    m_backdrop(ren, ease);
+    ren.drawRect({0.f, 0.f, w, h}, nxui::Color(0.02f, 0.03f, 0.06f, full));
+    m_backdrop(ren, full);
     // Even dim, a little deeper at the top where the clock sits.
-    ren.drawRect({0.f, 0.f, w, h}, nxui::Color(0.f, 0.f, 0.f, m_dim * ease));
-    ren.drawGradientRect({0.f, 0.f, w, 300.f}, nxui::Color(0.f, 0.f, 0.f, 0.18f * ease),
+    ren.drawRect({0.f, 0.f, w, h}, nxui::Color(0.f, 0.f, 0.f, std::max(m_dim, m_dim + (0.72f - m_dim) * pad) * full));
+    ren.drawGradientRect({0.f, 0.f, w, 300.f}, nxui::Color(0.f, 0.f, 0.f, 0.18f * full),
                          nxui::Color(0.f, 0.f, 0.f, 0.f));
 
     const Info info = m_info ? m_info() : Info{};
     const nxui::Color white{1.f, 1.f, 1.f, ease};
     const nxui::Color soft{1.f, 1.f, 1.f, 0.80f * ease};
 
-    // Battery, top right: a larger body with the percentage inside it.
+    // Battery, top right: the same one as the HOME's.
     m_batteryRect = nxui::Rect();
-    if (textF && info.batteryPercent >= 0) {
-        const float bw = 58.f, bh = 27.f;
-        const float bx = w - 64.f - bw + drift, by = 40.f + lift * 0.5f;
-        const nxui::Rect body{bx, by, bw, bh};
-        m_batteryRect = body;
-        const float lvl = std::clamp(info.batteryPercent / 100.f, 0.f, 1.f);
-        ren.drawRoundedRect(body, nxui::Color(1.f, 1.f, 1.f, 0.30f * ease), 8.f);
-        if (m_hideBatteryFill) { // the charger animation fills it (OmniLaunch-Mod)
-            ren.drawRoundedRect({body.right() + 2.f, by + 8.5f, 3.5f, 10.f}, nxui::Color(1.f, 1.f, 1.f, 0.45f * ease), 1.75f);
-        } else {
-        const nxui::Color fill = info.charging ? m_chargeColor.withAlpha(ease)
-                               : info.batteryPercent <= 20 ? nxui::Color(1.f, 0.36f, 0.32f, ease)
-                                                           : nxui::Color(1.f, 1.f, 1.f, 0.95f * ease);
-        if (lvl > 0.f) {
-            ren.pushClipRect({bx, by, bw * lvl, bh});
-            ren.drawRoundedRect(body, fill, 8.f);
-            ren.popClipRect();
-        }
-        ren.drawRoundedRect({body.right() + 2.f, by + 8.5f, 3.5f, 10.f}, nxui::Color(1.f, 1.f, 1.f, 0.45f * ease), 1.75f);
-        const std::string pct = std::to_string(info.batteryPercent) + "%";
-        const nxui::Vec2 sz0 = textF->measure(pct);
-        const float ts = std::min(0.62f, (bw - 8.f) / std::max(1.f, sz0.x));
-        const nxui::Vec2 sz = sz0;
-        ren.drawText(pct, {bx + (bw - sz.x * ts) * 0.5f, by + (bh - sz.y * ts) * 0.5f}, textF,
-                     nxui::Color(0.06f, 0.07f, 0.10f, 0.92f * ease), ts);
-        }
-        if (info.charging) {
-            // Small bolt just left of the battery.
-            const float cx = bx - 14.f, cy = by + bh * 0.5f;
-            ren.drawTriangle({cx + 3.f, cy - 10.f}, {cx - 5.f, cy + 2.f}, {cx + 1.f, cy + 1.f}, white);
-            ren.drawTriangle({cx - 1.f, cy - 1.f}, {cx + 5.f, cy - 2.f}, {cx - 3.f, cy + 10.f}, white);
-        }
-    }
+    if (textF && info.batteryPercent >= 0)
+        m_batteryRect = battery_icon::draw(ren, w - 58.f - battery_icon::kWidth, 52.f, info.batteryPercent,
+                                           info.charging, m_chargeColor, textF, full);
+
+    if (pad > 0.001f)
+        renderPad(ren, w, h, full * pad);
+    m_mediaShown = false;
+    if (ease <= 0.001f)
+        return;
 
     // Date over the clock, centred on the clock's width.
     float y = 40.f + lift + drift * 0.3f;
@@ -755,7 +892,9 @@ void LockScreen::renderPs5(nxui::Renderer& ren, float w, float h, float ease, fl
     // Unlock hint: plain text in the rounded face, a step brighter per press
     // with a soft swell on each one.
     if (textF) {
-        const std::string hint = i18n.tr("lock_screen.hint", "Press the same button three times to unlock");
+        const std::string hint = m_pinLength > 0 && !m_padModal
+            ? i18n.tr("lock_screen.pin_hint", "Press any button to enter your PIN")
+            : i18n.tr("lock_screen.hint", "Press the same button three times to unlock");
         const float pop = m_beadPop > 0.f ? std::sin((1.f - m_beadPop / kBeadPopDur) * 3.14159265f) : 0.f;
         const float scale = 0.82f * (1.f + 0.03f * pop);
         const nxui::Vec2 sz = textF->measure(hint);

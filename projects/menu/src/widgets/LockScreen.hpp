@@ -1,6 +1,8 @@
 #pragma once
 #include <nxui/core/Types.hpp>
 #include <nxui/Theme.hpp>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <string>
 
@@ -83,8 +85,6 @@ public:
     /// OmniLaunch-Mod: where the PS5 lock screen drew its battery last frame
     /// (empty when it did not), so the charger animation plays on it.
     const nxui::Rect& batteryRect() const { return m_batteryRect; }
-    /// While the charger animation fills the battery, the lock draws only its body.
-    void setHideBatteryFill(bool hide) { m_hideBatteryFill = hide; }
     void setChargeColor(const nxui::Color& c) { m_chargeColor = c; }
     /// True once the scrim is opaque enough that the scene behind it is not
     /// worth drawing. Kept separate from isLocked() so the fade still shows it.
@@ -94,27 +94,31 @@ public:
 
     void lockNow();
     /// Skips the fade-in (OmniLaunch-Mod: the menu opened just to show the lock).
-    void showInstant() { if (m_state == State::Locked) m_fade = 1.f; }
+    /// It comes up out of black.
+    void showInstant() {
+        if (m_state == State::Locked) { m_fade = 1.f; m_reveal = 1.f; }
+    }
+    /// The console is going to sleep: straight to the black frame, so nothing
+    /// of the HOME or the game is left on screen for the wake to show.
+    void goDark();
+    bool fullyShown() const { return m_state == State::Locked && m_fade >= 0.995f; }
     /// Unlock immediately for a system-owned gesture such as HOME. Unlike the
     /// ordinary button sequence, the gesture has already been authenticated by
     /// the console's system layer.
     void unlockNow();
 
-    /// Password mode (E9, widgets/LockPassword.hpp). `length` 0 = no password:
-    /// the three-press unlock as before. Otherwise the D-pad entry of that
-    /// length is checked through `check`, and HOME (homePressed) no longer
-    /// unlocks: it opens the recovery window instead (combo held clears the
-    /// password through `clear` and unlocks).
-    void setPassword(std::size_t length, std::function<bool(const std::string&)> check,
-                     std::function<void()> clear);
-    /// HOME arrived while locked. Returns true when it unlocked (no password).
+    /// PIN (widgets/LockPin.hpp). `length` 0 = none: the three presses unlock.
+    /// Otherwise any press brings up the keypad, and `check` decides.
+    void setPin(std::size_t length, std::function<bool(const std::string&)> check);
+    bool pinActive() const { return m_pinLength > 0; }
+    /// HOME arrived while locked. Returns true when it unlocked (no PIN).
     bool homePressed();
-    bool passwordActive() const { return m_pwLength > 0; }
-    /// Shows the lock in setup mode: the owner enters a new password (4-8
-    /// D-pad presses, + to confirm, B to erase / cancel) twice. `done` gets the
-    /// presses on a match; cancel (B on empty entry, or HOME) unlocks with
-    /// nothing changed.
-    void beginPasswordSetup(std::function<void(const std::string&)> done);
+    /// The keypad on its own, from Settings: choose a PIN (typed twice) or
+    /// confirm the current one. `done` gets the PIN, or "" when cancelled.
+    void askNewPin(std::function<void(const std::string&)> done);
+    void askCurrentPin(std::function<void(const std::string&)> done);
+    /// A digit that was wrong (the app plays a sound).
+    void onRejected(std::function<void()> cb) { m_rejectedCb = std::move(cb); }
     /// Makes the locked UI visible after Horizon wakes the console. It does not
     /// unlock or count as one of the three required button presses.
     void showAfterSystemWake();
@@ -165,7 +169,6 @@ private:
     // the condition panels burn in under.
     float m_driftPhase = 0.f;
     mutable nxui::Rect m_batteryRect{};
-    bool m_hideBatteryFill = false;
     float m_animTime = 0.f; // marquee of the song title
     nxui::Color m_chargeColor{0.47f, 0.84f, 0.58f, 1.f};
 
@@ -194,18 +197,36 @@ private:
     nxui::Font* m_ps5Text = nullptr;
     void renderPs5(nxui::Renderer& ren, float w, float h, float ease, float drift);
 
-    // Password mode.
-    std::size_t m_pwLength = 0;
-    std::string m_pwEntry;
-    float m_pwShake = 0.f;      // wrong entry feedback
-    float m_recoveryWindow = 0.f; // > 0 after HOME on a password lock
-    float m_recoveryHeld = 0.f;
-    std::function<bool(const std::string&)> m_pwCheck;
-    std::function<void()> m_pwClear;
-    int m_setupStage = 0; // 0 none, 1 first entry, 2 confirmation
-    std::string m_setupFirst;
-    std::function<void(const std::string&)> m_setupDone;
-    void updatePassword(float dt, nxui::Input& input);
-    void updateSetup(nxui::Input& input);
-    void endSetup();
+    // PIN keypad.
+    enum class Pad { Unlock, Verify, Create, Confirm };
+    Pad m_pad = Pad::Unlock;
+    bool m_padOpen = false;
+    bool m_padModal = false;    // opened from Settings, not a real lock
+    bool m_modalLeaving = false;
+    float m_padT = 0.f;         // 0 = clock, 1 = keypad
+    float m_padIdle = 0.f;
+    std::size_t m_pinLength = 0;
+    std::function<bool(const std::string&)> m_pinCheck;
+    std::function<void(const std::string&)> m_padDone;
+    std::function<void()> m_rejectedCb;
+    std::string m_pinEntry, m_pinFirst;
+    bool m_pinMismatch = false; // the second PIN was not the first one
+    float m_pinShake = 0.f;
+    int m_pinFails = 0;
+    float m_pinWait = 0.f;      // seconds left before another try
+    int m_padFocus = 4;         // 0-8 digits 1-9, 9 OK, 10 zero, 11 delete
+    bool m_padTouchMode = false;
+    float m_keyPress[12]{};     // 1 -> 0 flash of each key
+    float m_reveal = 0.f;       // 1 -> 0: coming up out of black
+
+    void reveal();
+    void openPad(Pad pad);
+    void openModal(Pad pad, std::function<void(const std::string&)> done);
+    void closeModal(const std::string& pin);
+    void updatePad(float dt, nxui::Input& input);
+    void pressKey(int key);
+    bool keyEnabled(int key) const;
+    void rejectPin();
+    static nxui::Rect keyRect(int key);
+    void renderPad(nxui::Renderer& ren, float w, float h, float alpha);
 };

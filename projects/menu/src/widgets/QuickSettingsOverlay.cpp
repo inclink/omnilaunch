@@ -1,4 +1,5 @@
 #include "QuickSettingsOverlay.hpp"
+#include "BatteryIcon.hpp"
 #include "settings/SettingsGlassTuning.hpp"
 #include "core/DebugLog.hpp"
 #include <switchu/hardware_status.hpp>
@@ -1272,17 +1273,9 @@ void QuickSettingsOverlay::renderExtended(nxui::Renderer& ren, const nxui::Rect&
     const float half = w * 0.5f;
     {
         textMid(i18n.tr("quicksettings.battery", "Battery"), st.x + 18.f, st.y + 20.f, soft, kSmall);
-        const nxui::Rect body{st.x + 18.f, st.y + 38.f, 58.f, 27.f};
-        ren.drawRoundedRect(body, nxui::Color(1.f, 1.f, 1.f, 0.25f * alpha), 7.f);
-        if (m_batteryPercent >= 0) {
-            const float lvl = std::clamp(m_batteryPercent / 100.f, 0.f, 1.f);
-            const nxui::Color fill = m_batteryCharging ? m_chargeColor.withAlpha(alpha)
-                                   : m_batteryPercent <= 20 ? nxui::Color(1.f, 0.36f, 0.32f, alpha) : white;
-            ren.pushClipRect({body.x, body.y, body.width * lvl, body.height});
-            ren.drawRoundedRect(body, fill, 7.f);
-            ren.popClipRect();
-        }
-        ren.drawRoundedRect({body.right() + 2.f, body.y + 8.5f, 3.5f, 10.f}, nxui::Color(1.f, 1.f, 1.f, 0.45f * alpha), 1.75f);
+        // The figure is beside it here, large: the icon's own number would repeat it.
+        const nxui::Rect body = battery_icon::draw(ren, st.x + 18.f, st.y + 51.5f, m_batteryPercent,
+                                                   m_batteryCharging, m_chargeColor, nullptr, alpha);
         const std::string pct = m_batteryPercent >= 0 ? std::to_string(m_batteryPercent) + "%" : "--";
         if (m_font)
             ren.drawText(pct, {body.right() + 14.f, body.y + body.height * 0.5f - m_font->measure(pct).y * 0.45f},

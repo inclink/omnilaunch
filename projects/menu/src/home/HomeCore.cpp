@@ -165,7 +165,10 @@ void HomeCore::enterSleep() {
 }
 
 void HomeCore::quiesceWriters() {
-    if (m_frontendQuiesce) {
+    if (m_preparingSleep) {
+        // The console only sleeps: settings go to the card, pictures stay.
+        if (m_frontendSleepPrep) m_frontendSleepPrep();
+    } else if (m_frontendQuiesce) {
         m_frontendQuiesce();
     }
     m_audio.waitForLoad();

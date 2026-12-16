@@ -123,7 +123,8 @@ bool CardsHomeActivity::presentInitialFrame(nxui::Renderer& ren) {
 #ifdef SWITCHU_MENU
     if (!m_fastReturn)
         return false;
-    if (m_core.transitionReason() == switchu::smi::MenuTransitionReason::WakeLock) {
+    if (m_core.transitionReason() == switchu::smi::MenuTransitionReason::WakeLock ||
+        m_core.transitionReason() == switchu::smi::MenuTransitionReason::SleepLock) {
         // Opened to show the lock screen after a wake: black until it is up.
         ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, 1.f));
         m_leaveSplashDrawn = true;
@@ -503,6 +504,12 @@ bool CardsHomeActivity::onCreate() {
     } else {
         m_fadeIn = 0.f;
     }
+    // Sleep keeps every picture in memory: dropping them (as a launch or a
+    // power-off does) made the wake load the whole HOME again.
+    m_core.setFrontendSleepPrep([this] {
+        if (m_perfWrite.valid()) { try { m_perfWrite.get(); } catch (...) {} }
+        flushConfigSave("cards sleep");
+    });
     m_core.setFrontendQuiesce([this] {
         // Cancel the artwork requests before joining anything: a slow artwork
         // server would otherwise hold the launch hand-off for every attempt.
@@ -691,7 +698,16 @@ bool CardsHomeActivity::onCreate() {
             m_core.audioServices().queue == home::HomeAudio::Queue::Home)
             m_audio.suspendForLifecycle();
     });
+    m_lock.onProgress([this]() { m_audio.playSfx(Sfx::KeyboardMove); });
+    m_lock.onRejected([this]() { m_audio.playSfx(Sfx::ToggleOff); });
     m_lock.onReleased([this]() {
+        if (m_audioLate) {
+            // Unlocked before the sound had finished loading (start-up): the
+            // music that was held back by the lock starts now.
+            m_audioLate = false;
+            if (m_audioStarted && !m_leaving)
+                m_core.audioServices().resumeAfterLock(m_core.config());
+        }
         // Arriving in the HOME menu after the unlock (not when going back to a game).
         if (!m_resumeFromLock && !m_leaving)
             m_audio.playSfx(Sfx::HomeReturn);
@@ -716,18 +732,37 @@ bool CardsHomeActivity::onCreate() {
         }
         if (m_audioStarted)
             m_core.audioServices().resumeAfterLock(m_core.config());
+        else
+            m_audioLate = true;
     });
 
 #ifdef SWITCHU_MENU
-    if (m_core.transitionReason() == switchu::smi::MenuTransitionReason::WakeLock &&
+    applyPin();
+    const auto why = m_core.transitionReason();
+    const bool sleepLock = why == switchu::smi::MenuTransitionReason::SleepLock;
+    if ((sleepLock || why == switchu::smi::MenuTransitionReason::WakeLock) &&
         m_core.launcher().suspendedTitleId() != 0) {
+        // Over a game. SleepLock: the console is about to sleep, so the menu
+        // waits behind a black frame and is already here when it wakes.
+        ensureClockFont();
+        m_lock.lockNow();
+        if (sleepLock) {
+            m_lock.goDark();
+        } else {
+            m_lock.showAfterSystemWake();
+            m_lock.showInstant();
+        }
+        m_resumeOnUnlock = true;
+        DebugLog::log("[cards] %s lock over suspended %016llX", sleepLock ? "sleep" : "wake",
+                      static_cast<unsigned long long>(m_core.launcher().suspendedTitleId()));
+    } else if (why == switchu::smi::MenuTransitionReason::StartupBoot && !isSwitch &&
+               (m_core.config().cards.lockBoot || m_lock.pinActive()) && !m_core.safeModeRequested()) {
+        // Turning the console on lands on the lock screen, not inside the HOME.
         ensureClockFont();
         m_lock.lockNow();
         m_lock.showAfterSystemWake();
         m_lock.showInstant();
-        m_resumeOnUnlock = true;
-        DebugLog::log("[cards] wake lock over suspended %016llX",
-                      static_cast<unsigned long long>(m_core.launcher().suspendedTitleId()));
+        DebugLog::log("[cards] start-up lock");
     }
 #endif
 
@@ -879,6 +914,7 @@ void CardsHomeActivity::onDestroy() {
     m_leaveIsResume = false;
     m_leaveT = 0.f;
     m_core.setFrontendQuiesce(nullptr);
+    m_core.setFrontendSleepPrep(nullptr);
     // The mixer is shared: hand Classic its own sound and shuffle settings
     // back, since its audio restore skips an already loaded mixer.
     m_audio.setSfxVolume(m_core.config().sfxVolume);
@@ -1362,7 +1398,8 @@ void CardsHomeActivity::onUpdate(float dt) {
         const std::string hbRunning = m_core.launcher().runningHomebrew();
         if (m_core.config().closeHomebrewOnHome && !hbRunning.empty() &&
             !m_core.config().keepHomebrewOpen(hbRunning) && // TV players and apps marked "keep open"
-            m_core.transitionReason() != switchu::smi::MenuTransitionReason::WakeLock) {
+            m_core.transitionReason() != switchu::smi::MenuTransitionReason::WakeLock &&
+            m_core.transitionReason() != switchu::smi::MenuTransitionReason::SleepLock) {
             DebugLog::log("[cards] closing homebrew left open: %s", m_core.launcher().runningHomebrew().c_str());
             m_core.launcher().terminateApplication();
         }
@@ -1445,6 +1482,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     focusInsertedGameCard();
     m_rumble.update(m_time);
     CardsChrome::setChargeColorChoice(m_core.config().batteryChargeColor);
+    battery_icon::g_showNumber = m_core.config().batteryNumber;
     m_lock.setChargeColor(CardsChrome::chargeColor());
     switchu::menu::frame_probe::mark("cards-lock");
     m_sheet.update(dt);
@@ -2187,6 +2225,25 @@ void CardsHomeActivity::updateFrontendSwitch(float dt) {
     flushConfigSave("cards before switch");
     if (!home::switchFrontend(app(), m_core, m_switchTarget))
         DebugLog::log("[cards] frontend switch not started");
+}
+
+// The stored PIN reaches the lock screen, and the daemon learns whether a wake
+// may go straight back to the game (never with a PIN set).
+void CardsHomeActivity::applyPin() {
+    m_lock.setPin(lockpin::storedLength(), [](const std::string& pin) { return lockpin::check(pin); });
+#ifdef SWITCHU_MENU
+    const bool direct = m_core.config().cards.wakeToGame && !m_lock.pinActive();
+    std::error_code ec;
+    const bool marked = std::filesystem::exists(switchu::smi::kWakeToGameFlag, ec);
+    if (direct == marked)
+        return;
+    if (direct) {
+        if (FILE* f = std::fopen(switchu::smi::kWakeToGameFlag, "wb")) std::fclose(f);
+    } else {
+        std::filesystem::remove(switchu::smi::kWakeToGameFlag, ec);
+    }
+    switchu::commitSdCard("wake mode");
+#endif
 }
 
 void CardsHomeActivity::ensureClockFont() {
@@ -3205,15 +3262,23 @@ void CardsHomeActivity::pollDaemonNotifications() {
             // locks too in case Horizon suspended the applet first.
             ensureClockFont();
             m_lock.lockNow();
+            // Black before it sleeps: what is on screen now is what the panel
+            // shows first on waking.
+            m_lock.goDark();
+            m_lockLowPowerPrimed = false;
+            app().setRenderEnabled(true);
             break;
         case switchu::smi::MenuMessage::WakeUp:
             m_touch.cancel();
             m_touchPageIds.clear();
             ensureClockFont();
+            m_wakeTick = armGetSystemTick();
             m_lock.lockNow();
-            // A lock taken by hand still shows itself on wake.
-            if (m_lock.isLocked())
-                m_lock.showAfterSystemWake();
+            // Already black from going to sleep; if that notice came too late,
+            // no slow fade over the HOME either.
+            if (!m_lock.fullyShown())
+                m_lock.showInstant();
+            m_lock.showAfterSystemWake();
             m_lock.resetSleepCountdown();
             m_lockLowPowerPrimed = false;
             app().setRenderEnabled(true);
@@ -4427,7 +4492,6 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
                                   m_core.config().waveStyle, m_waveVis);
     }
     if (!m_libraryOpen) {
-        m_chrome.hideBatteryFill = false; // OmniLaunch-Mod: the battery keeps its level (no fill animation)
         m_chrome.drawTopBar(ren, m_status, static_cast<TopButton>(m_topIndex), m_topZone, m_time);
     }
     auto& tr = nxui::I18n::instance();
@@ -4570,8 +4634,14 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
         if (e < 1.f)
             ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, kReturnStartDim * (1.f - e) * alpha));
     }
-    m_lock.setHideBatteryFill(false);
     m_lock.render(ren);
+#ifdef SWITCHU_MENU
+    if (m_wakeTick != 0 && m_lock.isLocked() && !m_lock.hidesScene()) {
+        DebugLog::log("[wake] lock screen drawn %llu ms after the wake notice",
+                      static_cast<unsigned long long>(armTicksToNs(armGetSystemTick() - m_wakeTick) / 1'000'000ULL));
+        m_wakeTick = 0;
+    }
+#endif
     drawChargeAnim(ren);
 }
 
@@ -4811,11 +4881,11 @@ void CardsHomeActivity::drawChargeAnim(nxui::Renderer& ren) {
                              body.height + 8.f + i * 6.f},
                             green.withAlpha(0.05f * glow), 14.f + i * 3.f);
 
-    // 3) Bolt pop (left of the battery, where the static bolt sits).
+    // 3) Bolt pop, on the battery itself.
     const float pop = std::clamp(t / 0.35f, 0.f, 1.f);
     const float ps = 1.f + 0.6f * std::sin(pop * 3.14159f);
     if (pop < 1.f) {
-        const float bx = body.x - 9.f, by = c.y;
+        const float bx = c.x, by = c.y;
         ren.drawCircle({bx, by}, 11.f * ps, green.withAlpha(0.25f * (1.f - pop)), 24);
     }
 

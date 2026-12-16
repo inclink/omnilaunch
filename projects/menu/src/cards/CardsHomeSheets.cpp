@@ -3040,6 +3040,17 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             saveConfig("battery colour");
         };
         s.rows.push_back(std::move(batt));
+        Row battNum;
+        battNum.label = i18n.tr("cards.set_batt_number", "Battery percentage");
+        battNum.detail = i18n.tr("cards.set_batt_number_desc", "The number inside the battery; off leaves only the level");
+        battNum.value = [this]() { return onOff(m_core.config().batteryNumber); };
+        battNum.toggle = [this]() { return m_core.config().batteryNumber; };
+        battNum.onChange = [this](int) {
+            auto& c = m_core.config();
+            c.batteryNumber = !c.batteryNumber;
+            saveConfig("battery number");
+        };
+        s.rows.push_back(std::move(battNum));
         all["look"] = std::move(s);
     }
     { // Sound: shared with Classic, stored once at the top level.
@@ -3761,7 +3772,94 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
         move("console", i18n.tr("settings.audio.tv_resolution", "TV Resolution"), "display");
         move("console", i18n.tr("settings.omnilaunch.docked_1080p", "1080p on the TV"), "display");
         move("console", i18n.tr("cards.set_auto_brightness", "Automatic brightness"), "display");
-        move("look", i18n.tr("cards.set_lock_dim", "Darken the lock screen"), "display");
+        // Lock screen: when it shows, the PIN and how it looks.
+        {
+            section("lock", i18n.tr("cards.set_lock", "Lock screen"), "lock");
+            auto& rows = all["lock"].rows;
+            Row boot;
+            boot.label = i18n.tr("cards.set_lock_boot", "Show when turning on");
+            boot.detail = i18n.tr("cards.set_lock_boot_desc", "The console starts on the lock screen. With a PIN, always");
+            boot.value = [this]() { return onOff(m_core.config().cards.lockBoot || m_lock.pinActive()); };
+            boot.toggle = [this]() { return m_core.config().cards.lockBoot || m_lock.pinActive(); };
+            boot.onChange = [this](int) {
+                if (m_lock.pinActive())
+                    return;
+                auto& c = m_core.config().cards;
+                c.lockBoot = !c.lockBoot;
+                saveConfig("cards start-up lock");
+            };
+            rows.push_back(std::move(boot));
+            Row wake;
+            wake.label = i18n.tr("cards.set_wake_game", "Waking with a game open");
+            wake.detail = i18n.tr("cards.set_wake_game_desc", "With a PIN, the lock screen always comes first");
+            wake.value = [this]() {
+                auto& t = nxui::I18n::instance();
+                return m_core.config().cards.wakeToGame && !m_lock.pinActive()
+                    ? t.tr("cards.wake_game", "Back to the game") : t.tr("cards.wake_lock", "Lock screen");
+            };
+            wake.onChange = [this](int) {
+                if (m_lock.pinActive())
+                    return;
+                auto& c = m_core.config().cards;
+                c.wakeToGame = !c.wakeToGame;
+                saveConfig("cards wake to game");
+                applyPin();
+            };
+            rows.push_back(std::move(wake));
+            // Choosing a PIN, and what to say once the keypad has closed.
+            auto choose = [this]() {
+                m_lock.askNewPin([this](const std::string& pin) {
+                    m_waitRelease = true;
+                    if (pin.empty())
+                        return;
+                    auto& t = nxui::I18n::instance();
+                    const bool ok = lockpin::save(pin);
+                    applyPin();
+                    m_audio.playSfx(ok ? Sfx::ConfirmPositive : Sfx::ToggleOff);
+                    showToast(ok ? t.tr("cards.pin_saved", "PIN saved")
+                                 : t.tr("cards.pin_failed", "The PIN could not be saved"), "lock");
+                });
+            };
+            Row pin;
+            pin.label = i18n.tr("cards.set_pin", "PIN");
+            pin.detail = i18n.tr("cards.set_pin_desc", "Asked when turning on and waking. If forgotten, delete config/OmniLaunch/lock_pin from the micro SD");
+            pin.value = [this]() { return onOff(m_lock.pinActive()); };
+            pin.toggle = [this]() { return m_lock.pinActive(); };
+            pin.onChange = [this, choose](int) {
+                ensureClockFont();
+                if (!m_lock.pinActive()) {
+                    choose();
+                    return;
+                }
+                m_lock.askCurrentPin([this](const std::string& typed) {
+                    m_waitRelease = true;
+                    if (typed.empty())
+                        return;
+                    lockpin::save("");
+                    applyPin();
+                    showToast(nxui::I18n::instance().tr("cards.pin_removed", "PIN removed"), "lock");
+                });
+            };
+            rows.push_back(std::move(pin));
+            Row change;
+            change.label = i18n.tr("cards.set_pin_change", "Change PIN");
+            change.onA = [this, choose]() {
+                ensureClockFont();
+                if (!m_lock.pinActive()) {
+                    choose();
+                    return;
+                }
+                m_lock.askCurrentPin([this, choose](const std::string& typed) {
+                    m_waitRelease = true;
+                    if (!typed.empty())
+                        choose();
+                });
+            };
+            rows.push_back(std::move(change));
+        }
+        move("look", i18n.tr("cards.set_lock_dim", "Darken the lock screen"), "lock");
+        move("look", i18n.tr("cards.set_batt_color", "Battery colour while charging"), "display");
+        move("look", i18n.tr("cards.set_batt_number", "Battery percentage"), "display");
         // Home: the HOME screen and the games on it (who plays, the
         // library, game cards, homebrew), all in one place.
         move("look", i18n.tr("cards.set_run_color", "Game in progress glow"), "home");
@@ -3781,7 +3879,7 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
             it = it->second.rows.empty() ? all.erase(it) : std::next(it);
     }
     // One fixed, tidy order (OmniLaunch-Mod), as a phone's settings.
-    static const char* kKeys[] = {"tabs", "home", "look", "display", "music", "sound", "notices", "images", "internet",
+    static const char* kKeys[] = {"tabs", "home", "look", "display", "lock", "music", "sound", "notices", "images", "internet",
                                   "bluetooth", "console", "updates", "about"};
     auto& order = m_core.config().cards.settingsOrder;
     std::vector<std::string> fixed;

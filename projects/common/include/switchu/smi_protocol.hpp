@@ -189,6 +189,10 @@ struct SetPosixTimeArgs {
 };
 static_assert(sizeof(SetPosixTimeArgs) == 16);
 
+// Present: waking with a title running goes straight back to it, without the
+// lock screen. Written by the menu (Settings > Lock screen), read by the daemon.
+inline constexpr const char* kWakeToGameFlag = "sdmc:/config/OmniLaunch/wake_to_game";
+
 enum class MenuTransitionReason : uint32_t {
     Unknown             = 0,
     StartupBoot         = 1,
@@ -199,6 +203,7 @@ enum class MenuTransitionReason : uint32_t {
     IdleRecovery        = 6,
     LaunchFailure       = 7,
     WakeLock            = 8, // OmniLaunch-Mod: woke with a title running; show the lock, then resume it
+    SleepLock           = 9, // OmniLaunch-Mod: about to sleep with a title running; wait in black behind the lock
 };
 
 struct SystemStatus {

@@ -101,6 +101,7 @@ struct AppConfig {
     bool receiveAutoAccept = false;
     bool receiveLed = true;
     bool rumbleNotify = true;        // OmniLaunch-Mod: controller taps for notices
+    bool batteryNumber = true;       // OmniLaunch-Mod: the percentage inside the battery
     int batteryChargeColor = 0;      // OmniLaunch-Mod: 0 soft green, 1 white          // OmniLaunch-Mod: the HOME button light shows Receive files  // OmniLaunch-Mod: close a homebrew left open on HOME
     std::string soundPreset = "wiiu";
     // Icon pack from the icon store (folder id under icon-packs); empty = built-in icons.
@@ -198,6 +199,8 @@ struct AppConfig {
         bool showFree = true;     // free SD space in the status pill
         bool showTemp = true;     // SoC temperature in the status pill
         bool lockScreen = true;   // lock on sleep/wake (a set password always locks)
+        bool lockBoot = true;     // lock screen when the console is turned on
+        bool wakeToGame = false;  // waking with a game open skips the lock (no PIN only)
         bool lockMusic = false;   // HOME music keeps playing on the lock screen
         bool shuffle = false;     // HOME music in random order
         bool sounds = true;       // interface sound effects

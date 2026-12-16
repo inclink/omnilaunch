@@ -328,6 +328,20 @@ static int g_appCatalogRefreshDelay = 0;
 static uint64_t g_menuReadyWatchTick = 0;
 static uint32_t g_menuReadyWatchSerial = 0;
 static constexpr uint64_t kMenuReadyTimeoutMs = 10'000;
+
+// Sleeping with a game in front (OmniLaunch-Mod). The menu is opened first,
+// black behind its lock screen, and the console sleeps once it has drawn: the
+// wake finds it alive, instead of showing the game's last picture while the
+// whole menu starts. See requestSleep().
+static uint64_t g_sleepPendingTick = 0;      // 0 = no sleep waiting for the menu
+static uint64_t g_sleepMenuDrawnTick = 0;    // its first frame, 0 = not yet
+static const char* g_sleepPendingSource = "";
+static bool g_asleep = false;                // sleep asked for, no wake seen yet
+static uint32_t g_menuReadySerial = 0;       // last menu start that reported ready
+// Never keep the owner waiting for longer than this.
+static constexpr uint64_t kSleepMenuTimeoutMs = 3'500;
+// After the first frame: the lock's picture gets decoded while still awake.
+static constexpr uint64_t kSleepMenuSettleMs = 250;
 static constexpr const char* kAppCatalogPath = smi::kAppCatalogPath;
 static constexpr const char* kAppCatalogTmpPath = smi::kAppCatalogTmpPath;
 static std::mutex g_controlCacheQueueMutex;
@@ -1111,6 +1125,8 @@ static void requestPowerStateChange(const char* source, bool reboot) {
 // and menu commands, so the wake notification never reached the menu and every
 // power action in the menu did nothing from then on.
 static void startSleepSequence(const char* source) {
+    g_sleepPendingTick = 0;
+    g_asleep = true;
     g_diagLastSleepTick = armGetSystemTick();
     switchu::FileLog::log("[diag-sleep] request_tick=%llu source=%s",
                           (unsigned long long)g_diagLastSleepTick, source ? source : "?");
@@ -1216,7 +1232,7 @@ static void startPowerSequence(const char* source, smi::SystemMessage action) {
 // Wake with a title running (OmniLaunch-Mod): open the menu in front of the
 // suspended title with the WakeLock reason, so it shows the lock screen and
 // resumes the title once unlocked. Same steps as HOME from a running title.
-static bool openMenuForWakeLock() {
+static bool openMenuForWakeLock(bool beforeSleep = false) {
     const uint64_t tick = armGetSystemTick();
     if (daemon::app::hasForeground()) {
         if (!takeForegroundFromRunningApp("wake-lock"))
@@ -1225,7 +1241,8 @@ static bool openMenuForWakeLock() {
         Result fgRc = appletRequestToGetForeground();
         switchu::FileLog::log("[wake-lock] RequestToGetForeground rc=0x%X", fgRc);
     }
-    const auto status = buildSystemStatus(smi::MenuTransitionReason::WakeLock, tick);
+    const auto status = buildSystemStatus(
+        beforeSleep ? smi::MenuTransitionReason::SleepLock : smi::MenuTransitionReason::WakeLock, tick);
     Result menuRc = daemon::menu_la::launch(smi::MenuStartMode::MainMenu, status);
     switchu::FileLog::log("[wake-lock] MainMenu launch rc=0x%X suspended=0x%016lX", menuRc,
                           status.suspended_app_id);
@@ -1235,6 +1252,55 @@ static bool openMenuForWakeLock() {
     g_menuReadyWatchSerial = daemon::menu_la::startSerial();
     g_menuReadyWatchTick = armGetSystemTick();
     return true;
+}
+
+static bool homebrewHostRunning();
+
+// The owner chose to wake straight into the game (Settings > Lock screen).
+static bool wakesToGame() {
+    FILE* f = std::fopen(smi::kWakeToGameFlag, "rb");
+    if (!f)
+        return false;
+    std::fclose(f);
+    return true;
+}
+
+// Sleep asked for by the power button, the idle timer or the TV. Over a game
+// the menu goes first; mainLoop's sleepPendingTick() finishes it.
+static void requestSleep(const char* source) {
+    if (g_sleepPendingTick != 0)
+        return; // already on its way
+    // A homebrew (RetroArch above all) starves a menu opened over it, and an
+    // applet owns the screen: those sleep at once, as before.
+    const bool menuFirst = daemon::app::isRunning() && daemon::app::hasForeground() &&
+                           !daemon::menu_la::hasHolder() && !g_foregroundAppletActive &&
+                           !homebrewHostRunning() && !wakesToGame();
+    if (menuFirst) {
+        g_sleepMenuDrawnTick = 0;
+        if (openMenuForWakeLock(true)) {
+            g_sleepPendingTick = armGetSystemTick();
+            g_sleepPendingSource = source;
+            switchu::FileLog::log("[sleep] menu opened first; source=%s", source);
+            return;
+        }
+        switchu::FileLog::log("[sleep] menu could not open first; sleeping now");
+    }
+    startSleepSequence(source);
+}
+
+static void sleepPendingTick() {
+    if (g_sleepPendingTick == 0)
+        return;
+    const uint64_t now = armGetSystemTick();
+    const auto msSince = [now](uint64_t tick) { return armTicksToNs(now - tick) / 1'000'000ULL; };
+    const bool drawn = g_sleepMenuDrawnTick != 0 && msSince(g_sleepMenuDrawnTick) >= kSleepMenuSettleMs;
+    const bool gone = !daemon::menu_la::hasHolder();
+    const uint64_t waited = msSince(g_sleepPendingTick);
+    if (!drawn && !gone && waited < kSleepMenuTimeoutMs)
+        return;
+    switchu::FileLog::log("[sleep] sleeping after %llu ms (menu drawn=%d gone=%d)",
+                          (unsigned long long)waited, g_sleepMenuDrawnTick != 0 ? 1 : 0, gone ? 1 : 0);
+    startSleepSequence(g_sleepPendingSource);
 }
 
 // OmniLaunch-Mod: a homebrew running in its host application closes on HOME
@@ -1450,6 +1516,19 @@ static void handleAppletMessages() {
         break;
 
         case 20:
+        if (g_sleepPendingTick != 0)
+            break; // about to sleep: HOME has nothing to do
+        if (g_asleep) {
+            // HOME was the button that woke the console, and its message came
+            // before the wake one: the lock screen goes first, not the HOME.
+            g_asleep = false;
+            if (daemon::app::isRunning() && !daemon::menu_la::isActive()) {
+                if (wakesToGame())
+                    break; // the wake message, right behind, resumes the game
+                if (openMenuForWakeLock())
+                    break;
+            }
+        }
         openMenuFromHome("ae");
         break;
 
@@ -1490,11 +1569,17 @@ static void handleAppletMessages() {
                 msg == 29 ? "ae-auto-power-down" :
                             "ae-cec-standby";
             switchu::FileLog::log("[ae] -> Sleep source=%s msg=%u", source, msg);
-            startSleepSequence(source);
+            // Heat and an empty battery do not wait for anything.
+            if (msg == 27 || msg == 28)
+                startSleepSequence(source);
+            else
+                requestSleep(source);
             break;
         }
 
         case 26:
+        g_sleepPendingTick = 0;
+        g_asleep = false;
         g_diagLastWakeTick = armGetSystemTick();
         ++g_diagWakeCount;
         switchu::FileLog::log("[diag-wake] tick=%llu count=%u running=%d foreground=%d suspended=0x%016lX",
@@ -1507,7 +1592,7 @@ static void handleAppletMessages() {
             // OmniLaunch-Mod: show the HOME lock screen first (as the stock
             // HOME menu does); unlocking it resumes the title. Plain resume
             // is the fallback when the menu cannot be opened.
-            if (!openMenuForWakeLock()) {
+            if (wakesToGame() || !openMenuForWakeLock()) {
                 Result rc = daemon::app::resume();
                 if (R_FAILED(rc)) {
                     switchu::FileLog::log("[ae] wake resume FAIL: 0x%X", rc);
@@ -1519,6 +1604,13 @@ static void handleAppletMessages() {
         }
         if (daemon::menu_la::isActive()) {
             pushNotification(smi::MenuMessage::WakeUp);
+            const bool ready = daemon::menu_la::startSerial() == g_menuReadySerial;
+            switchu::FileLog::log("[wake] menu %s", ready ? "already open" : "still starting");
+            if (!ready && g_menuReadyWatchTick == 0) {
+                // It slept while starting: watch it again from here.
+                g_menuReadyWatchSerial = daemon::menu_la::startSerial();
+                g_menuReadyWatchTick = armGetSystemTick();
+            }
         } else if (!daemon::app::isRunning()) {
             daemon::menu_la::launch(
                 smi::MenuStartMode::MainMenu,
@@ -2193,6 +2285,7 @@ static void processMenuStorage(AppletStorage& st) {
     case smi::SystemMessage::MenuReady: {
         const auto args = reader.pop<smi::MenuReadyArgs>();
         switchu::FileLog::log("[smi] menu ready");
+        g_menuReadySerial = daemon::menu_la::startSerial();
         g_menuReadyWatchTick = 0;
         g_menuReadyWatchSerial = 0;
         logMenuReadyTrace(args, commandReceiveTick);
@@ -2219,6 +2312,8 @@ static void processMenuStorage(AppletStorage& st) {
         const auto args = reader.pop<smi::MenuFirstFrameArgs>();
         logMenuFirstFrameTrace(args, commandReceiveTick);
         g_guardRun.onFirstFrame(guardNowMs());
+        if (g_sleepPendingTick != 0)
+            g_sleepMenuDrawnTick = armGetSystemTick();
         break;
     }
 
@@ -2517,7 +2612,8 @@ static bool consumeOneAction() {
 static bool mainLoopNeedsFastTick() {
     if (g_powerSequenceStarted.load())
         return false;
-    return g_eventPollsRemaining > 0
+    return g_sleepPendingTick != 0
+        || g_eventPollsRemaining > 0
         || g_appCatalogRefreshPending.load()
         || g_controlCacheRefreshPending.load()
         || g_menuRelaunchCooldown > 0
@@ -2818,6 +2914,7 @@ static void mainLoop() {
     // Initialize the run for its serial before processing any such message.
     guardPoll();
     handleMenuCommand();
+    sleepPendingTick();
     switchu::daemon::config_backup::setGameForegroundPaused(shouldDeferViewPolling());
 
     bool didWork = false;

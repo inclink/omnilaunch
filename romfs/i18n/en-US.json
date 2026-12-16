@@ -15,10 +15,6 @@
     "clear_all": "Clear all"
   },
   "lock_screen": {
-    "password_hint": "Enter your password with the D-pad. Forgot it? Press HOME",
-    "recovery_hint": "Now hold Minus (-) + Plus (+) for 3 seconds to remove the password",
-    "setup_hint": "New password: 4 to 8 D-pad presses, then +. B erases or cancels",
-    "confirm_hint": "Enter the same password again, then +",
     "hint": "Press the same button three times to unlock",
     "locked": "Screen locked. Press the same button three times to unlock.",
     "unlocked": "Unlocked.",
@@ -41,7 +37,16 @@
     "month8": "September",
     "month9": "October",
     "month10": "November",
-    "month11": "December"
+    "month11": "December",
+    "pin_hint": "Press any button to enter your PIN",
+    "pin_wait": "Try again in {n} s",
+    "pin_mismatch": "They do not match. Choose a PIN again",
+    "pin_new": "Choose a PIN of 4 to 8 digits",
+    "pin_again": "Enter it again",
+    "pin_enter": "Enter your PIN",
+    "pin_ok": "Done",
+    "pin_cancel": "Cancel",
+    "pin_delete": "Delete"
   },
   "common": {
     "auto": "Auto",
@@ -2404,7 +2409,21 @@
     "art_web_retro": "Search RetroArch's library",
     "art_web_retro_desc": "Boxes, title screens, snapshots and logos (libretro, no key)",
     "art_web_grid": "Search SteamGridDB",
-    "art_web_grid_desc": "Pictures made by the community"
+    "art_web_grid_desc": "Pictures made by the community",
+    "set_batt_number": "Battery percentage",
+    "set_batt_number_desc": "The number inside the battery; off leaves only the level",
+    "set_lock_boot": "Show when turning on",
+    "set_lock_boot_desc": "The console starts on the lock screen. With a PIN, always",
+    "set_wake_game": "Waking with a game open",
+    "set_wake_game_desc": "With a PIN, the lock screen always comes first",
+    "wake_game": "Back to the game",
+    "wake_lock": "Lock screen",
+    "set_pin": "PIN",
+    "set_pin_desc": "Asked when turning on and waking. If forgotten, delete config/OmniLaunch/lock_pin from the micro SD",
+    "set_pin_change": "Change PIN",
+    "pin_saved": "PIN saved",
+    "pin_failed": "The PIN could not be saved",
+    "pin_removed": "PIN removed"
   },
   "news": {
     "empty_title": "No news",

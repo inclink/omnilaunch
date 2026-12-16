@@ -77,6 +77,8 @@ public:
 
     void setRequestExit(std::function<void()> cb);
     void setFrontendQuiesce(std::function<void()> quiesce) { m_frontendQuiesce = std::move(quiesce); }
+    /// The same for sleep: only what must reach the card before it.
+    void setFrontendSleepPrep(std::function<void()> prep) { m_frontendSleepPrep = std::move(prep); }
     void quiesceWriters();
     /// Sleep retains Discord session; launcher still drains writers and commits.
     void enterSleep();
@@ -162,6 +164,7 @@ private:
     net::NetService m_net;
     std::function<void()> m_requestExit;
     std::function<void()> m_frontendQuiesce;
+    std::function<void()> m_frontendSleepPrep;
     bool m_preparingSleep = false;
     bool m_frontendSwitch = false;
     std::mutex m_bluetoothMutex; // bluetooth::Initialize is not re-entrant

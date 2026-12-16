@@ -1,4 +1,5 @@
 #include "cards/CardsChrome.hpp"
+#include "widgets/BatteryIcon.hpp"
 #include "cards/CardsLayout.hpp"
 #include "core/DebugLog.hpp"
 #include <nxui/core/GpuDevice.hpp>
@@ -707,16 +708,14 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
     // OmniLaunch-Mod: everything a size up (it read small on the handheld).
     const float face = 40.f, gap = 16.f;
     const float wifiW = 34.f; // Wi-Fi mark between the avatar and the clock
-    // Battery (OmniLaunch-Mod): an icon with the percentage inside, as on the
-    // lock screen; green while charging (bolt beside it), red when low.
+    // Battery (OmniLaunch-Mod): iPhone style, widgets/BatteryIcon.hpp.
     // One height for the three (OmniLaunch-Mod): Wi-Fi, clock and battery
     // all read about 22 px tall, all white.
-    const float bw = 60.f, bh = 25.f;
     constexpr float kClockScale = 1.36f;
     const nxui::Vec2 clockSz = m_pill.measure(st.clock);
     const float wClock = clockSz.x * kClockScale;
-    const float bolt = st.charging ? 17.f : 0.f;
-    const float width = face + 14.f + wifiW + 8.f + wClock + gap + bolt + bw + 5.f;
+    const float width = face + 14.f + wifiW + 8.f + wClock + gap + battery_icon::kWidth +
+                        battery_icon::kNub;
     float x = kPillRight - width;
     drawIslands(r, st, x - 22.f, y, time, on(TopButton::Music), pulse);
     const nxui::Rect faceRect{x, y - face * 0.5f, face, face};
@@ -742,36 +741,7 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
     }
     r.drawText(st.clock, {x, y - clockSz.y * kClockScale * 0.5f}, &m_pill, kWhite, kClockScale);
     x += wClock + gap;
-    if (st.charging) {
-        r.drawTriangle({x + 7.5f, y - 11.f}, {x - 1.f, y + 2.5f}, {x + 6.f, y + 1.f}, chargeColor());
-        r.drawTriangle({x + 5.f, y - 1.f}, {x + 12.5f, y - 2.5f}, {x + 3.5f, y + 11.f}, chargeColor());
-        x += bolt;
-    }
-    const nxui::Rect body{x, y - bh * 0.5f, bw, bh};
-    m_batteryRect = body;
-    r.drawRoundedRect(body, {1.f, 1.f, 1.f, 0.28f}, 7.f);
-    if (st.batteryPercent >= 0 && !hideBatteryFill) {
-        const float lvl = std::clamp(st.batteryPercent / 100.f, 0.f, 1.f);
-        // Charging: the chosen colour; on battery at 20 % or less: red.
-        const nxui::Color fill = st.charging ? chargeColor()
-                               : st.batteryPercent <= 20 ? nxui::Color(1.f, 0.36f, 0.32f, 1.f)
-                                                         : nxui::Color(1.f, 1.f, 1.f, 0.95f);
-        if (lvl > 0.f) {
-            r.pushClipRect({body.x, body.y, body.width * lvl, body.height});
-            r.drawRoundedRect(body, fill, 7.f);
-            r.popClipRect();
-        }
-        const std::string pct = std::to_string(st.batteryPercent) + "%";
-        // Bigger and heavier digits (OmniLaunch-Mod): drawn twice, a hair
-        // apart, so the thin font reads bold inside the small battery.
-        const nxui::Vec2 sz = m_pill.measure(pct);
-        const float ts = std::min(0.95f, (bw - 8.f) / std::max(1.f, sz.x)); // "100%" still fits
-        const nxui::Vec2 at{body.x + (bw - sz.x * ts) * 0.5f - 0.4f, y - sz.y * ts * 0.5f};
-        const nxui::Color ink{0.04f, 0.05f, 0.07f, 0.95f};
-        r.drawText(pct, at, &m_pill, ink, ts);
-        r.drawText(pct, {at.x + 0.8f, at.y}, &m_pill, ink, ts);
-    }
-    r.drawRoundedRect({body.right() + 2.f, y - 5.f, 3.5f, 10.f}, {1.f, 1.f, 1.f, 0.45f}, 1.75f);
+    m_batteryRect = battery_icon::draw(r, x, y, st.batteryPercent, st.charging, chargeColor(), &m_pill);
 
     // Power and Settings live next to Play now (OmniLaunch-Mod): the top bar
     // keeps its room for the status islands.

@@ -187,6 +187,7 @@ bool AppConfig::load() {
     readJsonOpt(j, "receiveLed", receiveLed);
     readJsonOpt(j, "rumbleNotify", rumbleNotify);
     readJsonOpt(j, "batteryChargeColor", batteryChargeColor);
+    readJsonOpt(j, "batteryNumber", batteryNumber);
     usbMode = std::clamp(usbMode, 0, 2);
     readJsonOpt(j, "soundPreset", soundPreset);
     readJsonOpt(j, "iconPack", iconPack);
@@ -273,6 +274,8 @@ bool AppConfig::load() {
         readJsonOpt(c, "showFree", cards.showFree);
         readJsonOpt(c, "showTemp", cards.showTemp);
         readJsonOpt(c, "lockScreen", cards.lockScreen);
+        readJsonOpt(c, "lockBoot", cards.lockBoot);
+        readJsonOpt(c, "wakeToGame", cards.wakeToGame);
         readJsonOpt(c, "lockMusic", cards.lockMusic);
         readJsonOpt(c, "shuffle", cards.shuffle);
         readJsonOpt(c, "sounds", cards.sounds);
@@ -526,6 +529,7 @@ bool AppConfig::save() const {
     j["receiveLed"] = receiveLed;
     j["rumbleNotify"] = rumbleNotify;
     j["batteryChargeColor"] = batteryChargeColor;
+    j["batteryNumber"] = batteryNumber;
     j["soundPreset"] = (m_safe && !m_touchedSound) ? m_savedSound : soundPreset;
     j["defaultProfileEnabled"] = defaultProfileEnabled;
     j["defaultProfileUid"] = defaultProfileEnabled ? defaultProfileUid : std::string();
@@ -567,6 +571,8 @@ bool AppConfig::save() const {
         c["showFree"] = cards.showFree;
         c["showTemp"] = cards.showTemp;
         c["lockScreen"] = cards.lockScreen;
+        c["lockBoot"] = cards.lockBoot;
+        c["wakeToGame"] = cards.wakeToGame;
         c["lockMusic"] = cards.lockMusic;
         c["shuffle"] = cards.shuffle;
         c["sounds"] = cards.sounds;

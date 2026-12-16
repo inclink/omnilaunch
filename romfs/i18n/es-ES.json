@@ -6,10 +6,6 @@
     "clear_all": "Borrar todo"
   },
   "lock_screen": {
-    "password_hint": "Introduce tu contraseña con la cruceta. ¿La olvidaste? Pulsa HOME",
-    "recovery_hint": "Ahora mantén Menos (-) + Más (+) 3 segundos para quitar la contraseña",
-    "setup_hint": "Nueva contraseña: 4 a 8 pulsaciones de la cruceta y luego +. B borra o cancela",
-    "confirm_hint": "Introduce la misma contraseña otra vez y luego +",
     "hint": "Pulsa el mismo botón tres veces para desbloquear",
     "locked": "Pantalla bloqueada. Pulsa el mismo botón tres veces para desbloquear.",
     "unlocked": "Desbloqueado.",
@@ -32,7 +28,16 @@
     "month8": "septiembre",
     "month9": "octubre",
     "month10": "noviembre",
-    "month11": "diciembre"
+    "month11": "diciembre",
+    "pin_hint": "Pulsa cualquier botón para poner tu PIN",
+    "pin_wait": "Inténtalo de nuevo en {n} s",
+    "pin_mismatch": "No coinciden. Elige el PIN otra vez",
+    "pin_new": "Elige un PIN de 4 a 8 números",
+    "pin_again": "Escríbelo otra vez",
+    "pin_enter": "Escribe tu PIN",
+    "pin_ok": "Listo",
+    "pin_cancel": "Cancelar",
+    "pin_delete": "Borrar"
   },
   "common": {
     "auto": "Auto",
@@ -2378,7 +2383,21 @@
     "art_web_retro": "Buscar en la biblioteca de RetroArch",
     "art_web_retro_desc": "Cajas, pantallas de título, capturas y logos (libretro, sin clave)",
     "art_web_grid": "Buscar en SteamGridDB",
-    "art_web_grid_desc": "Imágenes hechas por la comunidad"
+    "art_web_grid_desc": "Imágenes hechas por la comunidad",
+    "set_batt_number": "Porcentaje de la batería",
+    "set_batt_number_desc": "El número dentro de la batería; apagado deja solo la gráfica",
+    "set_lock_boot": "Mostrar al encender",
+    "set_lock_boot_desc": "La consola empieza en la pantalla de bloqueo. Con PIN, siempre",
+    "set_wake_game": "Al despertar con un juego",
+    "set_wake_game_desc": "Con PIN, siempre sale primero la pantalla de bloqueo",
+    "wake_game": "Volver al juego",
+    "wake_lock": "Pantalla de bloqueo",
+    "set_pin": "PIN",
+    "set_pin_desc": "Se pide al encender y al despertar. Si lo olvidas, borra «lock_pin» en config/OmniLaunch de la micro SD",
+    "set_pin_change": "Cambiar PIN",
+    "pin_saved": "PIN guardado",
+    "pin_failed": "No se pudo guardar el PIN",
+    "pin_removed": "PIN quitado"
   },
   "news": {
     "empty_title": "Sin noticias",

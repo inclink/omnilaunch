@@ -111,6 +111,8 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 
 | 54 | ver `git log` («Biblioteca en todas las pestañas») | Una sola regla de fila y biblioteca para todas las pestañas; abrir una pestaña ya no revisa la SD por cada juego; mantener presionado avanza en la biblioteca |
 
+| 55 | ver `git log` («Ronda D») | Batería estilo iPhone; pantalla de bloqueo al encender con PIN opcional; despertar rápido y sin ver el juego antes del bloqueo |
+
 ## Pendientes (en orden)
 
 Plan armado el 2026-12-15 con la lista de mejoras del dueño. Cada ronda va en un chat nuevo (regla 7).
@@ -153,10 +155,16 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 - Para buscar un juego que no está en la fila: `findCard` (abre la biblioteca sobre él).
 - **En `setPage` no se toca la SD por juego.** El ícono propio se busca en `decodeCardIcon`, en segundo plano y solo para lo que se ve.
 
-**Ronda D — batería, pantalla de inicio y despertar**
-1. **Batería**: más corta, el número del % dentro del ícono; mantener las dos opciones (con % o solo la gráfica). El dueño puede pasar un ejemplo en HTML como referencia.
-2. **Pantalla de inicio** (hoy entra directo al menú): investigar y proponer si vale la pena, con **contraseña o PIN opcional**.
-3. **Despertar de la suspensión**: a veces tarda. Investigar si es del daemon o normal y proponer.
+**Ronda D — hecha** (ronda 55). Falta que el dueño la pruebe en su consola.
+- **Batería:** un solo dibujo, `widgets/BatteryIcon.hpp` (barra, bloqueo y panel rápido), estilo iPhone: corta, número adentro sin «%», rayo adentro al cargar.
+  Opción en Ajustes › Pantalla › Porcentaje de la batería (`batteryNumber`).
+- **Pantalla de bloqueo** (Ajustes › Pantalla de bloqueo): sale al encender (`cards.lockBoot`, activada) y al despertar. PIN opcional de 4 a 8 números
+  (`widgets/LockPin`, teclado en `LockScreen::renderPad`). Si lo olvida: borrar `config/OmniLaunch/lock_pin` desde la PC; a propósito no hay combinación de botones.
+- **Dormir con un juego abierto:** el daemon (`requestSleep`) abre primero el menú en negro (`SleepLock`) y duerme cuando ya dibujó, 3.5 s como máximo.
+  Así al despertar el bloqueo ya está listo y no se ve el juego. Calor y batería baja duermen de inmediato; con homebrew/RetroArch al frente, como antes.
+- **Dormir desde el menú:** ya no suelta íconos ni fondos (`setFrontendSleepPrep`); antes se recargaba todo al despertar.
+- «Al despertar con un juego: Volver al juego» usa el archivo `config/OmniLaunch/wake_to_game` (lo lee el daemon; con PIN no existe).
+- **Para medir:** en los logs, `[sleep]` y `[wake]` (daemon) y `[wake] lock screen drawn N ms` (menú).
 
 **Esperando el plan del dueño (hecho con ChatGPT/otra sesión); no tocar antes**
 - **Álbum**: hacerlo funcional en todo, con álbumes separados para capturas y para imágenes recibidas o descargadas. Sigue pendiente el filtro por juego (no hay relación fiable entre captura y juego; `capsaGetAlbumFileList` de libnx da el `application_id` de cada archivo y el menú tiene permiso `*`, así que es la vía).

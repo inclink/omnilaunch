@@ -88,8 +88,6 @@ public:
     const nxui::Rect& batteryRect() const { return m_batteryRect; }
     /// Where the page tabs end: the status islands stay right of it.
     void setIslandsLeftLimit(float x) { m_islandsLeft = x; }
-    // While the charger animation plays it draws the battery's fill itself.
-    bool hideBatteryFill = false;
     const nxui::Rect& musicHit() const { return m_musicHit; }
     const nxui::Rect& playersHit() const { return m_playersHit; }
     void glassCircle(nxui::Renderer& r, float cx, float cy, float d, bool focused, const char* icon,

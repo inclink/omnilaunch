@@ -222,7 +222,14 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
   - **Loader: revisado.** Run 49906497903; está en la rama `usbloader-build` (`loader-uln-xeno.kip`, SHA-256 `146b3c68…a60`), porque el entorno del asistente no puede bajar artefactos.
     Sin parches no sale idéntico al del release solo por la versión del compilador: la misma diferencia hay entre el Loader oficial y el de Xenosphere que ya usa. El combinado lleva lo de Vista y el servicio `usbl`.
   - **FALLÓ el 2026-12-16 (primera prueba): pantalla negra, sin arrancar; hubo que apagar a la fuerza. No reinstalar ese ZIP.** El dueño copió `VOLVER ATRAS`. Causa sin confirmar.
-    El paquete juntaba tres cambios (kernel de 13 MB, `ams_mitm`, Loader): probarlos por separado. Pedidos: `usbloadernx/logs/usbloadernx.log`, los `daemon-*.log` nuevos y lo nuevo de `atmosphere/fatal_*` y `crash_reports`.
+    - **La consola volvió a arrancar bien** con los archivos de antes. Sin reportes nuevos en `fatal_*` ni `crash_reports`: se quedó colgada, no hubo error.
+    - **Hasta dónde llegó** (`usbloadernx.log`, en su PC en `OmniLaunch-Mod/fallo-usb/logs`): a los 5.4 s, «known contents: none yet». La siguiente línea, «ncm mitm ready», no sale nunca.
+      Entre las dos solo están `LoadHiddenGames` y `StartNcmMitm` (`usbl_module.cpp`): lo más probable es que se cuelgue al engancharse a `ncm`. `ns` espera a `ncm`, y sin `ns` no hay HOME.
+    - El kernel con 13 MB, la micro SD y el módulo sí arrancaron hasta ahí; no descarta del todo el kernel ni el Loader.
+    - Ese enganche es **nuevo en la 1.4.0** (commit 598dce0). La 1.3.0 usaba cambios dentro del `ncm` de Atmosphère: alternativa, pero antes confirmar cuál `ncm` carga Hekate (el de Atmosphère o el de Nintendo).
+    - Su repositorio no tiene reportes de otros usuarios (2026-12-16).
+    - **Sigue, por separado:** (a) solo el kernel de 13 MB sobre lo que ya funciona, y leer `[mem]`; (b) un `ams_mitm` con registro en cada paso de `StartNcmMitm`.
+      Para guardar otro binario en `usbloader-build`, pedir permiso (el que dio fue para el Loader). No entregar nada sin que el dueño diga que sí.
   - **Paquete de esa prueba:** `Prisma-USB-Loader-NX-Xenosphere.zip`; `package3` SHA-256 `ce78a785…49da`, `mesosphere.bin` `322588d4…4c80`.
     Trae `VOLVER ATRAS` con los dos archivos actuales (iguales a los del respaldo). Se rearma con `make_package.py`. Copiar por Hekate (USB Tools › SD Card), no por MTP.
     Respaldo: `2026-12-16_funciona` (completo, antes de Xenosphere) más `Copias del 16 12 de las horas 2 48` (archivos de arranque actuales, verificados).

@@ -5,7 +5,7 @@
                     --loader loader-uln-xeno.kip --out FOLDER
 
 The base is the official package3. Only three of its parts change:
-  mesosphere  Xenosphere's kernel, byte for byte from its zip
+  mesosphere  Xenosphere's kernel from its zip, with one instruction changed (see POOL)
   ams_mitm    USB Loader NX's module, byte for byte from its zip
   Loader      built by .github/workflows/usbloader-loader.yml (both projects)
 stratosphere.romfs and every Hekate file stay as they are on the card.
@@ -20,6 +20,21 @@ HEADER = struct.Struct('<IIBBBBI16s')
 META = struct.Struct('<8sII32s')
 KIP, EMUMMC = 6, 8
 AREA, AREA_END, METAS = 0x100000, 0x400000, 0x400
+
+# What the kernel moves from the Applet pool to the System pool on firmware
+# 21.0-22.x. Official: 7 MB, of which this console has 7 free, and USB Loader
+# NX's module takes 6.2 more. The daemon of build 91 gave 6 MB back to Applet,
+# so 13 leaves both pools with the free memory they had before.
+# In the source: ExtraSystemMemoryForAtmosphere_21_0_0 = 7_MB -> 13_MB
+# (KSystemControl::Init::GetAppletPoolSize).
+POOL_OLD = struct.pack('<I', 0xD15C0260)  # sub x0, x19, #0x700, lsl #12
+POOL_NEW = struct.pack('<I', 0xD1740260)  # sub x0, x19, #0xd00, lsl #12
+
+
+def more_system_memory(kernel):
+    assert kernel.count(POOL_OLD) == 1 and kernel.index(POOL_OLD) == 0x3F594, 'not the expected kernel'
+    return kernel.replace(POOL_OLD, POOL_NEW)
+
 
 # Off at first: with it on, every SD access of Vista and RetroArch goes through
 # ams.mitm, which is where the memory is short.
@@ -81,6 +96,7 @@ def main():
     assert build(base, kernel, {'Loader': parse(xeno)[1]['Loader']['blob']}) == xeno, "cannot rebuild Xenosphere's package3"
 
     new = {'Loader': open(args.loader, 'rb').read(), 'ams_mitm': parse(uln)[1]['ams_mitm']['blob']}
+    kernel = more_system_memory(kernel)
     result = build(base, kernel, new)
     for name, part in parse(result)[1].items():
         same = part['blob'] == official[name]['blob']

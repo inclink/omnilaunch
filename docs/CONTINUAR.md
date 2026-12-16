@@ -193,7 +193,11 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
   - Su guía dice Atmosphère 1.12.3 para firmwares **hasta** 23.6.0 (22.5.0 entra). `nexus-pack.json` pone `supported_hos: 23.6.0`; RoomCircuit sí es solo para 23.6.0.
   - No trae `0100000000001000` ni `0100000000001E01`: no pisa Prisma. La edición con **CardsNX** sí trae otro HOME: no usarla.
   - Reemplaza `package3`, `stratosphere.romfs`, `exosphere.bin`, `hbl.nsp`, `system_settings.ini`, `hekate_ipl.ini`, `nyx.ini`, `payload.bin`, `boot.dat`, sys-patch y ldn_mitm.
-  - Xenosphere solo en la entrada `CFW (emuMMC)`; la de sysMMC usa el kernel normal (sin Vista). **Falta saber cuál usa el dueño.**
+  - Xenosphere solo en la entrada `CFW (emuMMC)`; la de sysMMC usa el kernel normal (sin Vista). **El dueño usa sysNAND.**
+  - **Paquete unido entregado el 2026-12-16, sin probar en consola** (`Prisma-Nexus-NX5-sysNAND.zip`; contiene software de terceros, no subirlo al repo): la entrada `CFW (SYSMMC)` usa el kernel con Xenosphere
+    (`atmosphere/package3` + `nexus-loader.kip`), porque entre las dos entradas solo cambian mesosphere y Loader. Respeta su `hekate_ipl.ini` (respaldo del 2026-11-30) y agrega `CFW SIN VISTA (SYSMMC)`.
+  - Se quitó del original: Horizon OC (`hoc.kip` y `00FF0000636C6BFF`), ventilador, RoomCircuit/ldn_mitm, lector de red, temas, `nyx.ini` y `atmosphere/hosts` (**bloqueaba los servidores de Nintendo también en sysMMC**).
+    `system_settings.ini` quedó solo con las líneas de USB: el original además bloqueaba las partidas en la nube y los avisos de actualización.
   - Horizon OC va en `00FF0000636C6BFF`, la misma carpeta de sys-clk: revisar los presets de Rendimiento de Prisma después de instalar.
   - Los juegos (NSP y XCI) se enlazan una vez en Nexus Manager › Install Games › Direct NSP Link. Disco en exFAT.
 

@@ -290,7 +290,8 @@ carry:
     if (in.isDown(B::A)) {
         if (row.onA) {
             if (m_act) m_act();
-            row.onA();
+            const auto run = row.onA; // a copy: it may open another sheet over this one
+            run();
         } else if (row.onChange) {
             changeRow(row, 1);
         }
@@ -379,7 +380,8 @@ bool CardsSheet::handleTouch(nxui::Input& in) {
         // left half of it back, the right half on), a button acts.
         if (row.onA) {
             if (m_act) m_act();
-            row.onA();
+            const auto run = row.onA; // a copy: it may open another sheet over this one
+            run();
         } else if (row.onChange && !row.slider) {
             const int dir = (h.value.width > 0.f && x < h.value.x + h.value.width * 0.5f) ? -1 : 1;
             changeRow(row, dir);

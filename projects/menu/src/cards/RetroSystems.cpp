@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <fstream>
 #include <cstring>
 #include <cctype>
 #include <functional>
@@ -219,7 +220,43 @@ std::string pctEncode(const std::string& s) {
 }
 } // namespace
 
-std::vector<std::string> thumbnailUrls(const std::string& romPath, const char* type) {
+namespace {
+constexpr const char* kThumbs = "https://thumbnails.libretro.com/";
+
+// The library writes &*/:`<>?\|" of a name as "_".
+std::string thumbName(std::string name) {
+    for (auto& c : name)
+        if (std::strchr("&*/:`<>?\\|\"", c)) c = '_';
+    return name;
+}
+
+// Arcade sets have short names ("sf2"): romfs/data/arcade_art.tsv
+// (tools/make_arcade_index.py) gives the library's picture of each kind.
+// "M<name>" is in the MAME folder, "F<name>" in the FBNeo one.
+std::string arcadePicture(const std::string& set, int kind) {
+    std::ifstream in("romfs:/data/arcade_art.tsv", std::ios::binary);
+    std::string line;
+    const std::string key = lower(set) + "\t";
+    while (std::getline(in, line)) {
+        if (line.compare(0, key.size(), key) != 0) continue;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        std::string before;
+        std::size_t at = key.size();
+        for (int k = 0; k <= kind; ++k) {
+            const std::size_t end = std::min(line.find('\t', at), line.size());
+            std::string col = line.substr(at, end - at);
+            if (col == "=") col = before;
+            before = col;
+            at = std::min(end + 1, line.size());
+        }
+        return before;
+    }
+    return {};
+}
+} // namespace
+
+std::vector<ThumbName> thumbnailNames(const std::string& romPath, const std::string& query) {
+    const std::string ext = lower(std::filesystem::path(romPath).extension().string());
     std::vector<std::string> folders;
     switch (pageOfRomPath(romPath)) {
     case 10: folders = {"MAME", "FBNeo - Arcade Games"}; break;
@@ -228,34 +265,60 @@ std::vector<std::string> thumbnailUrls(const std::string& romPath, const char* t
     case 13: folders = {"Nintendo - Nintendo 64"}; break;
     case 14: folders = {"Sony - PlayStation"}; break;
     case 15: folders = {"Sony - PlayStation Portable"}; break;
-    case 18: folders = {"Sega - Mega Drive - Genesis", "Sega - Master System - Mark III", "Sega - Game Gear"}; break;
+    case 18:
+        if (ext == ".sms") folders = {"Sega - Master System - Mark III"};
+        else if (ext == ".gg") folders = {"Sega - Game Gear"};
+        else if (ext == ".zip" || ext == ".7z")
+            folders = {"Sega - Mega Drive - Genesis", "Sega - Master System - Mark III", "Sega - Game Gear"};
+        else folders = {"Sega - Mega Drive - Genesis"};
+        break;
     case 19: folders = {"Nintendo - Nintendo DS"}; break;
     default: return {};
     }
-    // The library names files after the game ("Super Mario World (USA)"),
-    // with &*/:`<>?\| written as "_".
-    std::string stem = std::filesystem::path(romPath).stem().string();
-    for (auto& c : stem)
-        if (std::strchr("&*/:`<>?\\|\"", c)) c = '_';
-    std::vector<std::string> names = {stem};
+    const std::string stem = thumbName(query.empty() ? std::filesystem::path(romPath).stem().string() : query);
     // The name without tags ("Super Mario World (USA) (Rev 1)" -> "Super
     // Mario World"), "_" and "." as spaces, then the usual regions.
-    std::string base = stem;
-    if (const auto cut = base.find_first_of("([") ; cut != std::string::npos)
-        base = base.substr(0, cut);
+    std::string base = stem.substr(0, stem.find_first_of("(["));
     for (auto& c : base)
         if (c == '_' || c == '.') c = ' ';
     while (!base.empty() && base.back() == ' ') base.pop_back();
+    std::vector<std::string> names;
     auto push = [&names](const std::string& n) {
         if (!n.empty() && std::find(names.begin(), names.end(), n) == names.end()) names.push_back(n);
     };
-    for (const char* region : {" (USA)", " (USA, Europe)", " (World)", " (Europe)", " (Japan)", " (USA) (Rev 1)", ""})
-        push(base + region);
-    std::vector<std::string> urls;
+    push(stem);
+    auto regions = [&push](const std::string& b) {
+        if (b.empty()) return;
+        for (const char* region : {" (USA)", " (USA, Europe)", " (World)", " (Europe)", " (Japan)", " (USA) (Rev 1)", ""})
+            push(b + region);
+    };
+    regions(base);
+    // "The Legend of Zelda - X" is filed as "Legend of Zelda, The - X".
+    if (lower(base).rfind("the ", 0) == 0) {
+        const std::size_t dash = base.find(" - ");
+        const std::size_t end = dash == std::string::npos ? base.size() : dash;
+        regions(base.substr(4, end - 4) + ", " + base.substr(0, 3) + base.substr(end));
+    }
+    std::vector<ThumbName> out;
     for (const auto& f : folders)
         for (const auto& n : names)
-            urls.push_back("https://thumbnails.libretro.com/" + pctEncode(f) + "/" + type + "/" + pctEncode(n) + ".png");
-    return urls;
+            out.push_back({f, n});
+    return out;
+}
+
+std::string thumbnailUrl(const ThumbName& n, ThumbKind kind) {
+    static const char* const kKinds[] = {"Named_Boxarts", "Named_Titles", "Named_Snaps", "Named_Logos"};
+    return std::string(kThumbs) + pctEncode(n.folder) + "/" + kKinds[static_cast<int>(kind)] + "/" + pctEncode(n.name) +
+           ".png";
+}
+
+std::string arcadeThumbnailUrl(const std::string& romPath, ThumbKind kind) {
+    if (pageOfRomPath(romPath) != 10)
+        return {};
+    const std::string pic = arcadePicture(std::filesystem::path(romPath).stem().string(), static_cast<int>(kind));
+    if (pic.size() < 2)
+        return {};
+    return thumbnailUrl({pic[0] == 'F' ? "FBNeo - Arcade Games" : "MAME", pic.substr(1)}, kind);
 }
 
 } // namespace retro

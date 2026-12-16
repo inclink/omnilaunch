@@ -56,9 +56,17 @@ void rememberRom(std::uint64_t id, const std::string& path);
 std::string romPathOf(std::uint64_t id);
 /// The retro page a ROM path belongs to (by its roms/<folder>), or -1.
 int pageOfRomPath(const std::string& romPath);
-/// Pictures for a ROM in the libretro thumbnail library (the one RetroArch
-/// uses; free, no key), best guesses first. type: "Named_Boxarts",
-/// "Named_Titles" or "Named_Snaps".
-std::vector<std::string> thumbnailUrls(const std::string& romPath, const char* type);
+/// The libretro thumbnail library (the one RetroArch uses; free, no key).
+enum class ThumbKind { Box, Title, Snap, Logo };
+struct ThumbName {
+    std::string folder; // "Nintendo - Nintendo 64"
+    std::string name;   // "Super Mario 64 (USA)"
+};
+/// Names the library may have the ROM under, best guesses first. `query`:
+/// a name typed by the owner instead of the file's.
+std::vector<ThumbName> thumbnailNames(const std::string& romPath, const std::string& query = "");
+std::string thumbnailUrl(const ThumbName& name, ThumbKind kind);
+/// The picture of an arcade set ("sf2.zip"), known from a table; "" if none.
+std::string arcadeThumbnailUrl(const std::string& romPath, ThumbKind kind);
 
 } // namespace retro

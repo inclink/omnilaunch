@@ -92,6 +92,8 @@ public:
     static std::string customTileIcon(std::uint64_t titleId);
     /// Folder those icons live in.
     static const char* tileIconDir() { return "sdmc:/config/OmniLaunch/tile_icons"; }
+    /// Deletes the owner's icon of a card from that folder.
+    static void clearTileIcon(std::uint64_t titleId);
     /// Forgets the decoded icon of `titleId` so the next rebuild decodes it again.
     void dropIcon(std::uint64_t titleId);
     /// A ROM deleted from the SD card leaves its page now (OmniLaunch-Mod).

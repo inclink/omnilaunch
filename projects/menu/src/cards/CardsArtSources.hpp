@@ -21,6 +21,18 @@ struct AppEntry;
 
 namespace cards {
 
+/// Why a picture could not be set (OmniLaunch-Mod): told to the owner.
+enum class ArtError {
+    None,
+    NotFound,   // no picture for this game
+    Network,    // the download failed
+    TooBig,     // over 16 MB, or more pixels than the console can open
+    Format,     // not a JPG or PNG (WebP...)
+    Damaged,    // cut short or broken
+    Save,       // the SD card refused it
+    Superseded, // a newer choice won
+};
+
 class CardsArtSources {
 public:
     using ProgressCallback = std::function<void(const std::string&, float)>;
@@ -48,6 +60,19 @@ public:
     static bool hasHero(std::uint64_t titleId);
     static bool hasLogo(std::uint64_t titleId);
 
+    /// Whether the menu can open this picture (complete JPG/PNG, sane size).
+    static ArtError checkPicture(const std::vector<std::uint8_t>& bytes);
+    /// Where the card looks for the picture the owner chose, for any card.
+    static std::string destination(std::uint64_t titleId, SteamGridDbManager::ArtworkKind kind);
+    /// A chosen picture exists (so it can be taken away).
+    static bool hasOwn(std::uint64_t titleId, SteamGridDbManager::ArtworkKind kind);
+    /// Takes the chosen picture away.
+    static void removeOwn(std::uint64_t titleId, SteamGridDbManager::ArtworkKind kind);
+    /// A picture of the SD card as the icon, cover, background or logo of any
+    /// card. Checked first; on any failure the old one stays. Worker thread.
+    static ArtError applyLocalPicture(std::uint64_t titleId, SteamGridDbManager::ArtworkKind kind,
+                                      const std::string& file);
+
     /// Atomically writes bytes to disk.
     static bool saveCover(std::uint64_t titleId, const std::vector<std::uint8_t>& bytes);
     static bool saveHero(std::uint64_t titleId, const std::vector<std::uint8_t>& bytes);
@@ -66,7 +91,9 @@ public:
                                                      int width = 1280, int height = 720,
                                                      const std::atomic<bool>* cancel = nullptr);
 
-    /// Candidate search for the interactive picker: SteamGridDB + GameTDB + nlib.
+    /// Candidate search for the picker, one rule for every tab with games:
+    /// RetroArch ROMs use the libretro library only; every other game uses
+    /// SteamGridDB (Switch titles also GameTDB and the eShop pictures).
     static SteamGridDbManager::BrowseResult browseAll(
         net::NetService& net,
         const std::string& apiKey,
@@ -82,7 +109,8 @@ public:
         const SteamGridDbManager::BrowseResult& browse,
         const SteamGridDbManager::Candidate& candidate,
         const std::atomic<bool>* cancel = nullptr,
-        const ProgressCallback& onProgress = {});
+        const ProgressCallback& onProgress = {},
+        ArtError* error = nullptr);
 
     /// Downloads missing pictures for a single title in the background.
     struct SingleTitleResult {

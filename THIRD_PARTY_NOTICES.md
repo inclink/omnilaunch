@@ -119,6 +119,10 @@ OmniLaunch combines software licensed under GNU General Public License version 3
 - **Terms:** Used in accordance with GameTDB developer terms (https://www.gametdb.com/Main/FAQ).
 - **Notice:** OmniLaunch uses an offline index of titles for localized game identification and title matching. OmniLaunch does not redistribute third-party game cover art; cover artwork is retrieved on-demand by users from online services or loaded from local SD storage.
 
+### libretro thumbnails (arcade name index)
+- **Data:** `romfs/data/arcade_art.tsv` (arcade set names joined to picture names), built by `tools/make_arcade_index.py` from the file lists of https://github.com/libretro-thumbnails and the game lists of FinalBurn Neo and MAME 2003-Plus.
+- **Notice:** Names only. No pictures or ROMs are included; pictures are retrieved on demand from thumbnails.libretro.com or loaded from local SD storage.
+
 ### Mozilla Root CA Certificates
 - **Path:** `romfs/certs/`
 - **Notice:** Bundled root CA certificates (ISRG Root X1/X2, Google Trust Services GTS Root R1/R3/R4, GlobalSign Root R3) sourced from the Mozilla Root Certificate Program and HomeNX. Used only as a fallback for secure HTTPS communication when console system certificates fail.

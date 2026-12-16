@@ -85,8 +85,11 @@ std::string CardsArt::coverPath(std::uint64_t titleId) {
     if (titleId == 0)
         return {};
     // A ROM (OmniLaunch-Mod): the owner's picture beside it, or in covers/.
-    if (retro::isRomId(titleId))
-        return retro::romCover(retro::romPathOf(titleId));
+    // One chosen in the menu wins, as for any other game.
+    if (retro::isRomId(titleId)) {
+        const std::string chosen = SteamGridDbManager::coverPath(titleId);
+        return isFile(chosen) ? chosen : retro::romCover(retro::romPathOf(titleId));
+    }
     char upper[17];
     char lower[17];
     std::snprintf(upper, sizeof(upper), "%016llX", static_cast<unsigned long long>(titleId));
@@ -172,7 +175,7 @@ void CardsArt::request(nxui::ThreadPool& pool, std::uint64_t titleId, int kind) 
     if (m_jobs.size() + m_retired.size() >= 16) return;
     auto& slot = (kind == 2 ? m_logos : kind == 1 ? m_backgrounds : m_covers)[titleId];
     // A snapshot cover is decoded again from its source, and replaced.
-    if ((slot.tex && slot.fresh) || slot.requested || slot.missing)
+    if ((slot.tex && slot.fresh) || slot.requested || slot.missing || m_now < slot.retryAt)
         return;
     slot.requested = true;
     Job job;
@@ -218,6 +221,7 @@ void CardsArt::request(nxui::ThreadPool& pool, std::uint64_t titleId, int kind) 
 void CardsArt::pump(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::ThreadPool& pool,
                     const std::vector<std::uint64_t>& wanted, const std::vector<std::uint64_t>& keep,
                     std::uint64_t focused, float now, int uploadBudget, bool requestFocused) {
+    m_now = now;
     // OmniLaunch-Mod: backgrounds and logos of titles that are no longer in
     // focus are not worth decoding or uploading. While scrolling far, each
     // title passed over queued a full-size background decode (and its blur)
@@ -280,6 +284,11 @@ void CardsArt::pump(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::ThreadPool&
                 slot.missing = true;
             }
             --uploadBudget;
+        } else if (it->image->status == nxui::DecodeStatus::OutOfMemory && slot.retries < 5) {
+            // The memory was full for a moment, the picture is fine: tried
+            // again shortly (OmniLaunch-Mod; it used to count as missing).
+            ++slot.retries;
+            slot.retryAt = now + 1.5f * static_cast<float>(slot.retries);
         } else {
             // No cover any more: a snapshot cover must not stay.
             slot.tex.reset();

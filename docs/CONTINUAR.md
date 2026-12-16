@@ -105,6 +105,8 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 
 | 51 | ver `git log` («Ronda B») | Carpeta `Prisma HOME`; lista de músicas de fondo; sonido de notificación; sección Notificaciones; al pausar una canción vuelve la música del menú |
 
+| 52 | ver `git log` («Ronda C») | Un solo menú de imágenes (Ícono, Portada, Fondo, Logo) para todas las pestañas con juegos; ROMs solo con libretro (logos y arcade incluidos); homebrew solo desde la SD; errores de arte con su motivo real |
+
 ## Pendientes (en orden)
 
 Plan armado el 2026-12-15 con la lista de mejoras del dueño. Cada ronda va en un chat nuevo (regla 7).
@@ -127,11 +129,16 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 - **Canción en pausa:** solo hay un reproductor de música, así que la canción pausada se guarda aparte (`HomeAudio::park` / `unpark`) y suena la del menú.
   Las pantallas deben leer la canción del dueño con `HomeAudio::song()`, no con `queue`.
 
-**Ronda C — arte de los juegos, una sola regla**
-1. Que todas las pestañas de juegos (Switch y ROMs) usen **la misma lógica** del menú + que ya funciona en Switch: icono, portada, fondo y logo. Sin parches por pestaña. Hoy en ROMs solo baja la portada y no hay opción de icono.
-2. ROMs con RetroArch: agregar la fuente de arte retro (libretro-thumbnails, sin cuenta; ScreenScraper pide cuenta). Ya hay código de libretro en `CardsArtSources.cpp` y `RetroSystems.cpp`: partir de ahí.
-3. Homebrew: solo arte desde la micro SD (sin SteamGridDB).
-4. Averiguar por qué algunas portadas o artes marcan error, incluidas las que se cargan de la SD.
+**Ronda C — hecha** (ronda 52). Falta que el dueño la pruebe en su consola.
+- **La regla** está en `CardsHomeActivity::artOnline` (por la pestaña donde vive el juego, `homePage`), no en cada pestaña:
+  - ROMs de RetroArch: **solo libretro** (decisión del dueño: ahí no se usa SteamGridDB).
+  - Switch, PS Vita, 3DS y ports: SteamGridDB. Los de Switch también GameTDB y nlib.
+  - Homebrew y apps propias en Homebrew o Multimedia: solo la micro SD. Si se mueve uno a una pestaña de juegos, ya puede buscar en internet.
+- **Menú +:** `openArtKindSheet` (internet, micro SD, quitar) sirve para los cuatro tipos. Lo elegido se guarda siempre en `CardsArtSources::destination`
+  con `publishPicture`, que valida antes (`checkPicture`) y regresa la imagen anterior si algo falla. `ArtError` lleva el motivo hasta el aviso.
+- **Arcade:** `romfs/data/arcade_art.tsv` une `sf2` con el nombre completo de libretro. Se regenera con `tools/make_arcade_index.py`.
+- **Íconos de ROMs:** libretro no tiene íconos cuadrados; se usa la portada recortada, o la imagen que elija el dueño.
+- El entorno del asistente no llega a `thumbnails.libretro.com`: los nombres se comprobaron contra los repos `libretro-thumbnails` de GitHub.
 
 **Ronda D — batería, pantalla de inicio y despertar**
 1. **Batería**: más corta, el número del % dentro del ícono; mantener las dos opciones (con % o solo la gráfica). El dueño puede pasar un ejemplo en HTML como referencia.
@@ -178,6 +185,7 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 - `CardsReceive.cpp`: Recibir (LocalSend) y la luz del botón HOME.
 - `CardsShare.cpp`: enviar capturas.
 - `CardsSystemUpdate.cpp`: actualizador.
+- `CardsArtSources.cpp`: de dónde sale el arte y cómo se guarda; `CardsArt.cpp`: cargarlo; `CardsLocalImages.cpp`: imágenes de la SD.
 - `CardsLibrary.cpp`: biblioteca (cascada al entrar).
 - `CardsHomeSettingsExtra.cpp`: sub-hojas de Ajustes (imagen de fondo, música de fondo, hora).
 - `CardsMotion.hpp`: la regla única de entrada y salida de ventanas.

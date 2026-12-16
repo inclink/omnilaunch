@@ -246,8 +246,22 @@ private:
     void activateTop();
     void openCardOptions(bool full = true);
     void finishCardOptions(bool full, const std::string& playLabel);
-    void openLocalImagePicker(std::uint64_t titleId, bool icon = false);
-    void openLocalIconPicker(std::uint64_t titleId, const std::vector<std::string>& files);
+    void openLocalImagePicker(std::uint64_t titleId, SteamGridDbManager::ArtworkKind kind);
+    void applyLocalPicture(std::uint64_t titleId, const std::string& file, SteamGridDbManager::ArtworkKind kind);
+    void openLocalIconPicker(std::uint64_t titleId, const std::vector<std::string>& files); // System / Media tiles
+    /// Where a card's pictures may come from, the same rule on every tab
+    /// (OmniLaunch-Mod): games from the internet and the SD card; homebrew
+    /// (apps on the Homebrew and Media tabs) from the SD card only.
+    bool artOnline(const CardEntry& card) const;
+    /// The tab a card belongs to on its own, and the one it is on now.
+    int naturalPage(std::uint64_t titleId, const std::string& title, const std::string& englishTitle,
+                    const std::string& nroPath) const;
+    int homePage(std::uint64_t titleId, const std::string& title, const std::string& englishTitle,
+                 const std::string& nroPath) const;
+    /// Icon, Cover, Background or Logo of a card: internet, SD card, remove.
+    void openArtKindSheet(std::uint64_t titleId, SteamGridDbManager::ArtworkKind kind);
+    /// A picture just chosen is shown, whatever "Images" said before.
+    void showChosenArt(std::uint64_t titleId, SteamGridDbManager::ArtworkKind kind);
     void closeCardOptions();
     bool handleCardOptionsInput(nxui::Input& in);
     void drawCardOptions(nxui::Renderer& ren);
@@ -818,7 +832,8 @@ private:
 
     // G2: Art sources (GameTDB, nlib, SteamGridDB picker and Save All).
     std::future<SteamGridDbManager::BrowseResult> m_browseFuture;
-    std::future<bool> m_applyFuture;
+    std::future<ArtError> m_applyFuture;
+    SteamGridDbManager::ArtworkKind m_applyKind = SteamGridDbManager::ArtworkKind::None;
     std::future<int> m_saveAllFuture;
     std::future<CardsArtSources::SingleTitleResult> m_singleArtFuture;
     std::uint64_t m_singleArtId = 0;

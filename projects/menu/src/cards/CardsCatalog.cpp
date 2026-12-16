@@ -1,5 +1,6 @@
 #include "cards/CardsCatalog.hpp"
 #include "core/IconPack.hpp"
+#include "cards/CardsArt.hpp"
 #include "cards/CardsPages.hpp"
 #include "core/Config.hpp"
 #include "core/DebugLog.hpp"
@@ -447,12 +448,12 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
                         c.iconFile = sgdbIcon;
                     }
                 }
+                retro::rememberRom(c.app.titleId, rom.path);
                 if (c.iconFile.empty())
-                    c.iconFile = retro::romCover(rom.path);
+                    c.iconFile = CardsArt::coverPath(c.app.titleId);
                 if (c.iconFile.empty())
                     c.iconFile = icon;
                 c.author = sys->name;
-                retro::rememberRom(c.app.titleId, rom.path);
                 adopt(c);
                 m_entries.push_back(std::move(c));
             }
@@ -472,6 +473,7 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             c.app.title = config.customTitle(c.app.titleId, c.app.title);
             c.app.kind = GridEntryKind::Application;
             c.app.userRequired = false;
+            c.iconFile = customTileIcon(c.app.titleId);
             adopt(c);
             m_entries.push_back(std::move(c));
         }
@@ -897,6 +899,14 @@ std::string CardsCatalog::customTileIcon(std::uint64_t titleId) {
     return {};
 }
 
+void CardsCatalog::clearTileIcon(std::uint64_t titleId) {
+    char id[17];
+    std::snprintf(id, sizeof(id), "%016llX", static_cast<unsigned long long>(titleId));
+    std::error_code ec;
+    for (const char* ext : {".png", ".jpg", ".jpeg"})
+        std::filesystem::remove(std::string(tileIconDir()) + "/" + id + ext, ec);
+}
+
 void CardsCatalog::dropIcon(std::uint64_t titleId) {
     std::erase_if(m_parked, [titleId](const CardEntry& e) { return e.app.titleId == titleId; });
     for (auto& pending : m_pending)
@@ -912,8 +922,16 @@ void CardsCatalog::dropIcon(std::uint64_t titleId) {
     }
 }
 
-void CardsCatalog::decodeCardIcon(IconStreamer::DecodedIcon& out, std::uint64_t titleId, const std::string& iconFile,
+void CardsCatalog::decodeCardIcon(IconStreamer::DecodedIcon& out, std::uint64_t titleId, const std::string& file,
                                   const std::string& hbPath) {
+    // The icon chosen in the menu, for any card: a game, a 3DS / PS Vita /
+    // homebrew .nro (those ignored it before).
+    std::string iconFile = file;
+    if (iconFile.empty()) {
+        iconFile = SteamGridDbManager::iconPath(titleId);
+        if (FILE* f = std::fopen(iconFile.c_str(), "rb")) std::fclose(f);
+        else iconFile.clear();
+    }
     if (!iconFile.empty()) {
         // Nintendo page tile: a 256 px PNG from the assets.
         nxui::DecodedImage img = nxui::Texture::decodeFile(iconFile, 256);

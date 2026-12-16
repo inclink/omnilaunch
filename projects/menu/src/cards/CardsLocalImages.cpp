@@ -1,9 +1,11 @@
-// Background from the SD card (OmniLaunch-Mod): pick a picture from Prisma HOME/Imagenes
-// (where Receive files puts them) as the background of any card, including
-// the System tiles. It is stored where downloaded backgrounds go.
+// Pictures from the SD card (OmniLaunch-Mod): pick one from Prisma HOME/Imagenes
+// (where Receive files puts them) as the icon, cover, background or logo of any
+// card, including the System tiles. Stored where downloaded ones go.
 
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsArt.hpp"
+#include "cards/CardsArtSources.hpp"
+#include "cards/CardsPages.hpp"
 #include "core/DebugLog.hpp"
 #include "core/PrismaFolder.hpp"
 #include "home/HomeCore.hpp"
@@ -15,8 +17,9 @@
 
 namespace cards {
 
-void CardsHomeActivity::openLocalImagePicker(std::uint64_t titleId, bool icon) {
+void CardsHomeActivity::openLocalImagePicker(std::uint64_t titleId, SteamGridDbManager::ArtworkKind kind) {
     using Row = CardsSheet::Row;
+    using Art = SteamGridDbManager::ArtworkKind;
     auto& tr = nxui::I18n::instance();
     std::vector<std::string> files;
     std::error_code ec;
@@ -33,19 +36,20 @@ void CardsHomeActivity::openLocalImagePicker(std::uint64_t titleId, bool icon) {
     }
     std::sort(files.begin(), files.end());
 
-    if (icon) {
+    if (kind == Art::Icon && pages::isSystemId(titleId)) {
         openLocalIconPicker(titleId, files);
         return;
     }
     CardsSheet::Section sec;
-    sec.title = tr.tr("cards.bg_from_sd", "Background from the SD card");
-    const std::string dest = SteamGridDbManager::heroPath(titleId);
-    if (!CardsArt::heroPath(titleId).empty()) {
+    sec.title = kind == Art::Icon ? tr.tr("cards.icon_from_sd", "Icon from the SD card")
+              : kind == Art::Hero ? tr.tr("cards.bg_from_sd", "Background from the SD card")
+                                  : tr.tr("cards.art_from_sd", "From the micro SD card");
+    // A game's own sheet has this row already (openArtKindSheet).
+    if (pages::isSystemId(titleId) && CardsArtSources::hasOwn(titleId, kind)) {
         Row none;
         none.label = tr.tr("cards.bg_remove", "Remove the background");
-        none.onA = [this, titleId, dest]() {
-            std::error_code e;
-            std::filesystem::remove(dest, e);
+        none.onA = [this, titleId, kind]() {
+            CardsArtSources::removeOwn(titleId, kind);
             m_tileArt.erase(titleId);
             m_art.invalidate();
             m_sheet.close();
@@ -63,23 +67,34 @@ void CardsHomeActivity::openLocalImagePicker(std::uint64_t titleId, bool icon) {
     for (const auto& f : files) {
         Row r;
         r.label = std::filesystem::path(f).filename().string();
-        r.onA = [this, titleId, f, dest]() {
-            std::error_code e;
-            std::filesystem::create_directories(std::filesystem::path(dest).parent_path(), e);
-            e.clear();
-            std::filesystem::copy_file(f, dest, std::filesystem::copy_options::overwrite_existing, e);
-            DebugLog::log("[cards] local background %s -> %s (%s)", f.c_str(), dest.c_str(), e ? "failed" : "ok");
-            m_tileArt.erase(titleId);
-            m_art.invalidate();
-            m_bgChangedAt = m_time;
+        r.onA = [this, titleId, f, kind]() {
             m_sheet.close();
-            auto& t = nxui::I18n::instance();
-            showToast(e ? t.tr("cards.bg_failed", "The picture could not be copied") : t.tr("cards.bg_set", "Background set"));
+            applyLocalPicture(titleId, f, kind);
         };
         sec.rows.push_back(std::move(r));
     }
     m_audio.playSfx(Sfx::ModalShow);
     m_sheet.open(sec.title, {std::move(sec)});
+}
+
+// Checked and copied on the pool; pollArtJobs shows it, or says what is wrong.
+void CardsHomeActivity::applyLocalPicture(std::uint64_t titleId, const std::string& file,
+                                          SteamGridDbManager::ArtworkKind kind) {
+    if (m_applyFuture.valid() || !m_core.threadPool().acceptingTasks()) {
+        showToast(nxui::I18n::instance().tr("cards.art_busy", "Wait for the other picture to finish"));
+        return;
+    }
+    m_applyTitleId = titleId;
+    m_applyKind = kind;
+    auto promise = std::make_shared<std::promise<ArtError>>();
+    m_applyFuture = promise->get_future();
+    m_core.threadPool().submit([titleId, file, kind, promise]() {
+        try {
+            promise->set_value(CardsArtSources::applyLocalPicture(titleId, kind, file));
+        } catch (...) {
+            promise->set_value(ArtError::TooBig); // no memory for it
+        }
+    });
 }
 
 // The tile's own icon from the SD card (OmniLaunch-Mod): System and Media

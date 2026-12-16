@@ -84,6 +84,8 @@ private:
         float usedAt = 0.f;
         bool requested = false;
         bool missing = false;
+        int retries = 0;      // decodes refused for lack of memory
+        float retryAt = 0.f;  // not asked again before this
         bool fresh = false; // tex decoded from its source (not the snapshot)
         std::shared_ptr<const SnapItem> snap; // covers: pixels for the next snapshot
     };
@@ -105,6 +107,7 @@ private:
     std::unordered_map<std::uint64_t, Slot> m_logos;
     const AppConfig* m_config = nullptr;
     unsigned m_generation = 0;
+    float m_now = 0.f;
     std::vector<Job> m_jobs;
     std::vector<std::future<void>> m_retired; // cancelled by invalidate(), not yet finished
 };

@@ -1218,12 +1218,12 @@ void CardsHomeActivity::openCardOptions(bool full) {
         if (titleId != pages::libraryId())
             add(i18n.tr("cards.icon_from_sd", "Icon from the SD card"), "copy", [this, titleId]() {
                 closeCardOptions();
-                openLocalImagePicker(titleId, true);
+                openLocalImagePicker(titleId, SteamGridDbManager::ArtworkKind::Icon);
             });
         // A picture of your own as this tile's background (OmniLaunch-Mod).
         add(i18n.tr("cards.bg_from_sd", "Background from the SD card"), "sun", [this, titleId]() {
             closeCardOptions();
-            openLocalImagePicker(titleId);
+            openLocalImagePicker(titleId, SteamGridDbManager::ArtworkKind::Hero);
         });
         finishCardOptions(full, playLabel);
         return;
@@ -1289,70 +1289,34 @@ void CardsHomeActivity::openCardOptions(bool full) {
     if (card.isHomebrew)
         (void)panelPin; // shortcuts next to Play are gone (OmniLaunch-Mod)
 
+    // Pictures: the same list for every game, whatever its tab
+    // (OmniLaunch-Mod). Only where they come from changes (artOnline).
     m_optGroup = 2;
-    add(i18n.tr("cards.opt_new_pictures", "Download new pictures"), "restart", [this, titleId, title]() {
-        closeCardOptions();
-        downloadSingleTitleArt(titleId, title);
-    });
-    if (card.isRom || card.isHomebrew) {
-        // ROM and homebrew cards can use a local square icon (OmniLaunch-Mod).
-        if (card.isRom)
-            add(i18n.tr("cards.opt_card_image", "Card image"), "copy", [this, titleId, title]() {
-                closeCardOptions();
-                openTitlePicker(titleId, title, SteamGridDbManager::ArtworkKind::Icon);
-            });
-        add(i18n.tr("cards.icon_from_sd", "Icon from the SD card"), "copy", [this, titleId]() {
+    if (artOnline(card))
+        add(i18n.tr("cards.opt_new_pictures", "Download new pictures"), "restart", [this, titleId, title]() {
             closeCardOptions();
-            openLocalImagePicker(titleId, true);
+            downloadSingleTitleArt(titleId, title);
         });
-    } else {
-    add(i18n.tr("cards.opt_card_image", "Card image"), "copy", [this, titleId, title]() {
-        closeCardOptions();
-        openTitlePicker(titleId, title, SteamGridDbManager::ArtworkKind::Cover);
-    });
-    }
-    if (!card.isHomebrew) {
-        add(i18n.tr("cards.opt_title_image", "Title image"), "tag", [this, titleId, title]() {
+    using Art = SteamGridDbManager::ArtworkKind;
+    auto picture = [&](const char* key, const char* fallback, const char* icon, Art kind) {
+        add(i18n.tr(key, fallback), icon, [this, titleId, kind]() {
             closeCardOptions();
-            openTitlePicker(titleId, title, SteamGridDbManager::ArtworkKind::Logo);
+            openArtKindSheet(titleId, kind);
         });
-    }
-    add(i18n.tr("cards.bg_image", "Background picture"), "sun", [this, titleId, title]() {
-        closeCardOptions();
-        openTitlePicker(titleId, title, SteamGridDbManager::ArtworkKind::Hero);
-    });
-    add(i18n.tr("cards.bg_from_sd", "Background from the SD card"), "sun", [this, titleId]() {
-        closeCardOptions();
-        openLocalImagePicker(titleId);
-    });
+    };
+    picture("cards.art_kind_icon", "Icon", "copy", Art::Icon);
+    picture("cards.art_kind_cover", "Cover", "copy", Art::Cover);
+    picture("cards.art_kind_hero", "Background", "sun", Art::Hero);
+    picture("cards.art_kind_logo", "Title logo", "tag", Art::Logo);
     add(i18n.tr("cards.bg_adjust", "Adjust background"), "arrows", [this, titleId]() {
         m_cardOptReturn.valid = false;
         closeCardOptions();
         startFraming(titleId);
     });
-    if (card.isHomebrew) {
-        // HomeNX "Show as card image": the homebrew icon fills the card
-        // instead of a cover (toggle of the per-title icon choice).
-        const bool iconCard = std::find(m_core.config().cards.iconTitles.begin(), m_core.config().cards.iconTitles.end(),
-                                        titleId) != m_core.config().cards.iconTitles.end();
-        add(iconCard ? i18n.tr("cards.opt_show_cover", "Show the cover on the card")
-                     : i18n.tr("cards.opt_show_icon", "Show icon as card image"),
-            "copy", [this, titleId, iconCard]() {
-                closeCardOptions();
-                auto& v = m_core.config().cards.iconTitles;
-                if (iconCard)
-                    v.erase(std::remove(v.begin(), v.end(), titleId), v.end());
-                else
-                    v.push_back(titleId);
-                m_art.invalidate();
-                saveConfig("cards icon image");
-            });
-    } else {
-        add(i18n.tr("cards.art_choices", "Images"), "copy", [this, titleId]() {
-            closeCardOptions();
-            openArtSheet(titleId);
-        });
-    }
+    add(i18n.tr("cards.art_choices", "Images"), "copy", [this, titleId]() {
+        closeCardOptions();
+        openArtSheet(titleId);
+    });
 
     m_optGroup = 3;
     if (card.isHomebrew && m_core.config().closeHomebrewOnHome && !path.empty()) {
@@ -3868,6 +3832,39 @@ void CardsHomeActivity::activatePanelShortcut() {
     activatePanelPin(0);
 }
 
+int CardsHomeActivity::naturalPage(std::uint64_t titleId, const std::string& title, const std::string& englishTitle,
+                                   const std::string& nroPath) const {
+    using P = AppConfig::CardsPrefs;
+    if (!nroPath.empty()) {
+        const std::string& roms = m_core.config().romsBasePath;
+        if (pages::isThreeDsPath(nroPath, roms)) return P::k3ds;
+        if (pages::isPsVitaPath(nroPath, roms)) return P::kPsVita;
+        const int port = retro::portPage(nroPath);
+        if (port >= 0) return port;
+        return pages::isPsVitaName(title) ? P::kPsVita : P::kHomebrew;
+    }
+    if (pages::isPsVitaTitle(titleId, title, englishTitle)) return P::kPsVita;
+    return pages::isForwarderId(titleId) ? P::kHomebrew : P::kGames;
+}
+
+int CardsHomeActivity::homePage(std::uint64_t titleId, const std::string& title, const std::string& englishTitle,
+                                const std::string& nroPath) const {
+    const auto& c = m_core.config().cards;
+    const int moved = c.movedPage(titleId);
+    if (moved >= 0) return moved;
+    if (nroPath.empty() && c.isMedia(titleId)) return AppConfig::CardsPrefs::kMedia;
+    return naturalPage(titleId, title, englishTitle, nroPath);
+}
+
+bool CardsHomeActivity::artOnline(const CardEntry& card) const {
+    if (card.system || card.needsDownload) return false;
+    if (card.isRom) return true;
+    const std::uint64_t id = card.app.titleId;
+    const bool own = card.isHomebrew || pages::isForwarderId(id); // not issued by Nintendo
+    const int page = homePage(id, card.app.title, card.app.englishTitle, card.isHomebrew ? card.homebrewPath : std::string());
+    return !own || (page != AppConfig::CardsPrefs::kHomebrew && page != AppConfig::CardsPrefs::kMedia);
+}
+
 // "Move to tab" (OmniLaunch-Mod): any card to any tab, e.g. an N64 port
 // installed as a Switch title onto the N64 tab.
 void CardsHomeActivity::openMoveToTabSheet(std::uint64_t titleId) {
@@ -3878,19 +3875,7 @@ void CardsHomeActivity::openMoveToTabSheet(std::uint64_t titleId) {
         return;
     const CardEntry& card = m_catalog.at(idx);
     const bool nro = card.isHomebrew && !card.homebrewPath.empty() && pages::isHomebrewId(titleId);
-    const int port = nro ? retro::portPage(card.homebrewPath) : -1;
-    const std::string& romsBasePath = m_core.config().romsBasePath;
-    const bool threeDsNro = nro && pages::isThreeDsPath(card.homebrewPath, romsBasePath);
-    const bool vitaNro = nro && pages::isPsVitaPath(card.homebrewPath, romsBasePath);
-    const bool vitaForwarder = !nro && pages::isPsVitaTitle(titleId, card.app.title, card.app.englishTitle);
-    const int natural = threeDsNro ? AppConfig::CardsPrefs::k3ds
-                       : vitaNro ? AppConfig::CardsPrefs::kPsVita
-                       : nro ? (port >= 0 ? port : pages::isPsVitaName(card.app.title)
-                                                         ? AppConfig::CardsPrefs::kPsVita
-                                                         : AppConfig::CardsPrefs::kHomebrew)
-                       : vitaForwarder ? AppConfig::CardsPrefs::kPsVita
-                       : pages::isForwarderId(titleId) ? AppConfig::CardsPrefs::kHomebrew
-                                                       : AppConfig::CardsPrefs::kGames;
+    const int natural = naturalPage(titleId, card.app.title, card.app.englishTitle, nro ? card.homebrewPath : std::string());
     auto current = [this, titleId, natural, nro]() {
         const auto& c = m_core.config().cards;
         const int mp = c.movedPage(titleId);
@@ -4000,29 +3985,18 @@ void CardsHomeActivity::openArtSheet(std::uint64_t titleId) {
         saveConfig("cards title image");
     };
 
-    Row pickCover;
-    pickCover.label = tr.tr("cards.art_pick_cover", "Choose card cover");
-    pickCover.onA = [this, titleId, titleName]() {
-        m_sheet.close();
-        m_pickerFromArtSheet = titleId; // B in the picker comes back to this sheet
-        openTitlePicker(titleId, titleName, SteamGridDbManager::ArtworkKind::Cover);
+    using Art = SteamGridDbManager::ArtworkKind;
+    auto pick = [this, titleId](std::string label, Art kind) {
+        Row r;
+        r.label = std::move(label);
+        r.onA = [this, titleId, kind]() { openArtKindSheet(titleId, kind); };
+        return r;
     };
-
-    Row pickHero;
-    pickHero.label = tr.tr("cards.art_pick_hero", "Choose background image");
-    pickHero.onA = [this, titleId, titleName]() {
-        m_sheet.close();
-        m_pickerFromArtSheet = titleId; // B in the picker comes back to this sheet
-        openTitlePicker(titleId, titleName, SteamGridDbManager::ArtworkKind::Hero);
-    };
-
-    Row pickLogo;
-    pickLogo.label = tr.tr("cards.art_pick_logo", "Choose title logo");
-    pickLogo.onA = [this, titleId, titleName]() {
-        m_sheet.close();
-        m_pickerFromArtSheet = titleId; // B in the picker comes back to this sheet
-        openTitlePicker(titleId, titleName, SteamGridDbManager::ArtworkKind::Logo);
-    };
+    std::vector<Row> rows = {card, background, title,
+                             pick(tr.tr("cards.art_kind_icon", "Icon"), Art::Icon),
+                             pick(tr.tr("cards.art_pick_cover", "Choose card cover"), Art::Cover),
+                             pick(tr.tr("cards.art_pick_hero", "Choose background image"), Art::Hero),
+                             pick(tr.tr("cards.art_pick_logo", "Choose title logo"), Art::Logo)};
 
     Row dlNow;
     dlNow.label = tr.tr("cards.art_download_now", "Download artwork for this title");
@@ -4031,8 +4005,83 @@ void CardsHomeActivity::openArtSheet(std::uint64_t titleId) {
         downloadSingleTitleArt(titleId, titleName);
     };
 
-    m_sheet.open(tr.tr("cards.art_choices", "Images"),
-                 {{std::string(), {card, background, title, pickCover, pickHero, pickLogo, dlNow}}});
+    if (idx >= 0 && artOnline(m_catalog.at(idx)))
+        rows.push_back(std::move(dlNow));
+    m_sheet.open(tr.tr("cards.art_choices", "Images"), {{std::string(), std::move(rows)}});
+}
+
+// One picture of a card (OmniLaunch-Mod): the same three choices for its
+// icon, cover, background and logo, on every tab.
+void CardsHomeActivity::openArtKindSheet(std::uint64_t titleId, SteamGridDbManager::ArtworkKind kind) {
+    using Row = CardsSheet::Row;
+    using Art = SteamGridDbManager::ArtworkKind;
+    auto& tr = nxui::I18n::instance();
+    const int idx = m_catalog.indexOf(titleId);
+    if (idx < 0)
+        return;
+    const CardEntry& entry = m_catalog.at(idx);
+    const std::string name = entry.app.steamGridDbTitle(m_core.config().steamGridDbLanguage);
+    std::vector<Row> rows;
+    if (artOnline(entry)) {
+        Row web;
+        web.label = tr.tr("cards.art_from_web", "Search the internet");
+        web.detail = entry.isRom ? tr.tr("cards.art_web_libretro", "RetroArch's picture library (libretro)")
+                                 : std::string("SteamGridDB");
+        web.onA = [this, titleId, name, kind]() {
+            m_sheet.close();
+            if (!m_cardOptReturn.valid)
+                m_pickerFromArtSheet = titleId; // B in the picker comes back to Images
+            openTitlePicker(titleId, name, kind);
+        };
+        rows.push_back(std::move(web));
+    }
+    Row sd;
+    sd.label = tr.tr("cards.art_from_sd", "From the micro SD card");
+    sd.detail = tr.tr("cards.art_from_sd_desc", "A picture of yours from Prisma HOME/Imagenes");
+    sd.onA = [this, titleId, kind]() { openLocalImagePicker(titleId, kind); };
+    rows.push_back(std::move(sd));
+    if (CardsArtSources::hasOwn(titleId, kind)) {
+        Row none;
+        none.label = kind == Art::Icon ? tr.tr("cards.icon_remove", "Use the original icon")
+                                       : tr.tr("cards.art_remove", "Remove this picture");
+        none.onA = [this, titleId, kind]() {
+            CardsArtSources::removeOwn(titleId, kind);
+            m_art.invalidate();
+            m_pinIcons.erase(titleId);
+            m_catalog.dropIcon(titleId);
+            m_catalog.rebuild(m_core.config());
+            m_selected = std::clamp(m_selected, 0, std::max(0, m_catalog.count() - 1));
+            m_sheet.close();
+            showToast(nxui::I18n::instance().tr("cards.art_removed", "Picture removed"));
+        };
+        rows.push_back(std::move(none));
+    }
+    const std::string what = kind == Art::Icon ? tr.tr("cards.art_kind_icon", "Icon")
+                           : kind == Art::Cover ? tr.tr("cards.art_kind_cover", "Cover")
+                           : kind == Art::Hero ? tr.tr("cards.art_kind_hero", "Background")
+                                               : tr.tr("cards.art_kind_logo", "Title logo");
+    m_sheet.open(what, {{std::string(), std::move(rows)}});
+}
+
+void CardsHomeActivity::showChosenArt(std::uint64_t titleId, SteamGridDbManager::ArtworkKind kind) {
+    using Art = SteamGridDbManager::ArtworkKind;
+    auto& c = m_core.config().cards;
+    auto drop = [titleId](std::vector<std::uint64_t>& v) { return std::erase(v, titleId) > 0; };
+    bool changed = false;
+    if (kind == Art::Hero) {
+        changed = drop(c.plainBackgroundTitles);
+        changed = drop(c.coverBackgroundTitles) || changed;
+        m_tileArt.erase(titleId);
+        m_bgChangedAt = m_time;
+    } else if (kind == Art::Cover) {
+        changed = drop(c.iconTitles);
+    } else if (kind == Art::Logo &&
+               std::find(c.logoTitles.begin(), c.logoTitles.end(), titleId) == c.logoTitles.end()) {
+        c.logoTitles.push_back(titleId);
+        changed = true;
+    }
+    if (changed)
+        saveConfig("cards chosen picture");
 }
 
 // ── Internet: connection check (HomeNX G1, C-NET-1) ─────────────────────────
@@ -4278,14 +4327,16 @@ void CardsHomeActivity::applyPickerCandidate(const SteamGridDbManager::BrowseRes
 
     showToast(tr.tr("cards.art_downloading", "Downloading artwork..."));
     m_applyTitleId = browse.titleId;
-    auto promise = std::make_shared<std::promise<bool>>();
+    m_applyKind = browse.kind;
+    auto promise = std::make_shared<std::promise<ArtError>>();
     m_applyFuture = promise->get_future();
     auto cancel = artCancelToken();
     m_core.threadPool().submit([this, browse, candidate, promise, cancel]() {
         themeshop::http::ThreadCancelGuard guard(cancel.get());
         try {
-            promise->set_value(CardsArtSources::applyCandidate(m_core.net(), browse, candidate,
-                                                               cancel.get()));
+            ArtError error = ArtError::None;
+            CardsArtSources::applyCandidate(m_core.net(), browse, candidate, cancel.get(), {}, &error);
+            promise->set_value(error);
         } catch (...) {
             promise->set_exception(std::current_exception());
         }
@@ -4349,6 +4400,12 @@ void CardsHomeActivity::startSaveAll(bool forceAll) {
     }
     m_saveAllStop.store(false);
     std::vector<AppEntry> apps = m_catalog.all();
+    // Homebrew installed as titles keeps to the SD card (artOnline).
+    std::erase_if(apps, [this](const AppEntry& a) {
+        const int page = homePage(a.titleId, a.title, a.englishTitle, {});
+        return pages::isForwarderId(a.titleId) &&
+               (page == AppConfig::CardsPrefs::kHomebrew || page == AppConfig::CardsPrefs::kMedia);
+    });
     showToast(tr.tr("cards.art_save_all_desc", "Download covers and backgrounds for all games"));
 
     const std::string apiKey = m_core.config().steamGridDbApiKey;
@@ -4411,19 +4468,31 @@ void CardsHomeActivity::pollArtJobs() {
     }
     if (m_applyFuture.valid() &&
         m_applyFuture.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        bool ok = false;
+        ArtError error = ArtError::Save;
         try {
-            ok = m_applyFuture.get();
+            error = m_applyFuture.get();
         } catch (...) {
         }
-        m_art.invalidate();
-        // A ROM's card picture is its icon: decode it again.
-        if (ok && m_applyTitleId != 0) {
+        if (error == ArtError::None && m_applyTitleId != 0) {
+            showChosenArt(m_applyTitleId, m_applyKind);
+            m_art.invalidate();
+            m_pinIcons.erase(m_applyTitleId);
+            // The icon may be this picture (a ROM's is its cover): decode it again.
             m_catalog.dropIcon(m_applyTitleId);
             m_catalog.rebuild(m_core.config());
+            m_selected = std::clamp(m_selected, 0, std::max(0, m_catalog.count() - 1));
         }
-        showToast(ok ? tr.tr("cards.art_downloaded", "Artwork updated")
-                     : tr.tr("cards.art_download_failed", "Could not download artwork"));
+        // The real reason when it fails; the picture there was stays.
+        switch (error) {
+        case ArtError::None: showToast(tr.tr("cards.art_downloaded", "Artwork updated")); break;
+        case ArtError::NotFound: showToast(tr.tr("cards.art_err_gone", "That picture is no longer there: choose another")); break;
+        case ArtError::Network: showToast(tr.tr("cards.art_err_network", "The download failed: check the connection")); break;
+        case ArtError::TooBig: showToast(tr.tr("cards.art_err_big", "Picture too big: up to 16 MB and 3840 x 2160")); break;
+        case ArtError::Format: showToast(tr.tr("cards.art_err_format", "That file is not a real JPG or PNG")); break;
+        case ArtError::Damaged: showToast(tr.tr("cards.art_err_damaged", "The picture is damaged or incomplete")); break;
+        case ArtError::Save: showToast(tr.tr("cards.art_err_save", "It could not be saved on the SD card")); break;
+        case ArtError::Superseded: break;
+        }
     }
     if (m_singleArtFuture.valid() &&
         m_singleArtFuture.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
@@ -4437,6 +4506,10 @@ void CardsHomeActivity::pollArtJobs() {
         const bool quiet = m_singleArtQuiet;
         m_singleArtId = 0;
         m_singleArtQuiet = false;
+        if (res.logo && !quiet) {
+            showChosenArt(doneId, SteamGridDbManager::ArtworkKind::Logo);
+            m_art.invalidate();
+        }
         if (res.cover && retro::isRomId(doneId)) {
             // The ROM card shows its new box art right away.
             m_catalog.dropIcon(doneId);

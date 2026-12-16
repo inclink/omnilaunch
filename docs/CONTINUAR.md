@@ -124,7 +124,7 @@ Plan armado el 2026-12-15 con la lista de mejoras del dueño. Cada ronda va en u
 Al empezar una ronda: explicar en corto qué se va a cambiar y esperar su «sí» en bloque (regla 2).
 El orden evita tocar dos veces el mismo código: primero lo que otras rondas usan.
 
-**Ronda A — hecha** (ronda 50). Falta que el dueño la pruebe en su consola. Lo de Sonic lo dejó para el final.
+**Ronda A — hecha** (ronda 50). Falta que el dueño la pruebe en su consola.
 - **PS Vita:** usa **Vista** (github.com/aks796/Vista). Sus accesos son títulos instalados (`05…`) y deja
   `sdmc:/switch/vista/forwarders/<title id>.cfg` por cada uno; el menú lee esa lista (`pages::loadVistaShortcuts`).
 - **3DS:** una app de su PC compila un `.nro` por juego y él lo copia a mano a `sdmc:/roms/Nintendo 3DS` (el menú crea la carpeta).
@@ -177,11 +177,6 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 - **Build 82: el dueño confirmó que suspender con un juego abierto ya funciona** (2026-12-16). Lo del disco USB aún no lo prueba.
 - **Para medir:** en los logs, `[sleep]` y `[wake]` (daemon) y `[wake] lock screen drawn N ms` (menú).
 
-**Esperando el plan del dueño (hecho con ChatGPT/otra sesión); no tocar antes**
-- **Álbum**: hacerlo funcional en todo, con álbumes separados para capturas y para imágenes recibidas o descargadas. Sigue pendiente el filtro por juego (no hay relación fiable entre captura y juego; `capsaGetAlbumFileList` de libnx da el `application_id` de cada archivo y el menú tiene permiso `*`, así que es la vía).
-- **Ajustes**: rediseño de aspecto y funciones.
-- **Seguridad**: el dueño tiene un MD con recomendaciones de otra sesión; pedírselo.
-
 **Ronda Nexus USB — hecha en lo que no depende de tener Nexus** (ronda 56). El dueño **no lo tiene instalado** (no hay `atmosphere/usb_content` ni `usb_badges`).
 - Su consola: **firmware 22.5.0**, con `xenosphere`. El paquete de Nexus v2026.10.24 es para Atmosphère 1.12.1 y firmware 23.0.1: no instalarlo tal cual.
   Además trae Atmosphère/Hekate y un paquete de menú HOME que puede pisar `0100000000001000` (Prisma).
@@ -207,12 +202,31 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
   - Se pausa con un juego al frente en cualquiera de las dos, retoma si se cae el Wi-Fi, y si se cancela borra lo incompleto. Verificar cada parte (SHA-256) antes de registrarla.
   - No dormir mientras envía (`idleSleepAllowed`). Hoy el módulo se apaga con un juego al frente, al dormir y al cerrar la pantalla: hay que cambiarlo para envíos largos.
 
-**Siguiente: Sonic y limpieza** (el dueño pidió seguir con el siguiente paso al pausar la Ronda E; explicarle el cambio y esperar su «sí»)
-- **Sonic (Mania, Origins) no se pausa con HOME.** El daemon solo le quita la pantalla; congelarlo depende del sistema y del modo que pide el juego
-  (hay reportes de lo mismo en consolas normales). Idea propuesta: opción por juego «Congelar al salir a HOME» en el menú +, activada solo en esos dos,
-  con `svcSetProcessActivity` desde el daemon (el permiso ya está en `daemon.json`). Descongelar **siempre** antes de volver al juego, cerrarlo o apagar.
-  Es delicado: probarlo con el log del daemon.
-- Buscar errores y optimizar el código.
+**Rondas de mejoras** (pedidas por el dueño el 2026-12-16; una por chat, en este orden). Al empezar cada una: explicar en corto y esperar su «sí».
+
+**Ronda F — Galería** (la siguiente)
+- **Lo que le molesta:** el botón A elige la captura para enviarla, en vez de verla o reproducirla (`CardsShare.cpp`, `handleShareInput`).
+- Propuesta: A = ver la foto o reproducir el video; Y = elegir; X = enviar; − = borrar. Dentro de la foto o el video, X envía esa.
+  Al compartir música (`m_shareMusicMode`) A sigue eligiendo: ahí no hay nada que ver. Cambiar también los textos de ayuda en `romfs/i18n`.
+- Álbumes separados: capturas, y recibidas o descargadas. Filtro por juego: `capsaGetAlbumFileList` da el `application_id` de cada archivo.
+
+**Ronda G — Ordenar el código** (sin cambiar nada de lo que se ve ni cómo funciona)
+- Partir los archivos enormes por tema: `CardsHomeActivity.cpp` (4963 líneas), `CardsHomeSheets.cpp` (4646) y `daemon/src/main.cpp` (3563).
+  En el menú, `settingsSections` por secciones, el menú + y el dibujo de tarjetas, cada uno en su archivo.
+- Solo mover código, sin reescribirlo. Dos builds: primero el menú y luego, aparte, el daemon (es lo más delicado: si falla, no hay HOME).
+- Actualizar «Dónde está cada cosa».
+
+**Ronda H — Seguridad** (de la auditoría del dueño, `OmniLaunch_Traspaso_Claude.md` del 2026-12-14, comparada con el código el 2026-12-16)
+- Actualizador (`CardsSystemUpdate.cpp`): instala aunque el release no traiga `digest`, y acepta cualquier `.zip`. Exigir el digest y el nombre `OmniLaunch.zip`.
+- LocalSend al enviar: no comprueba el certificado (`VERIFYPEER 0`); comparar con el `fingerprint` del dispositivo. Al recibir por v1 no se revisa `sessionId`.
+  El espacio libre ya se comprueba: ese punto de la auditoría está resuelto.
+- Menores: `std::atoi` sin validar (`Config.hpp`, `CardsCatalog.cpp`); `xmake-version: branch@dev` sin fijar; el README apunta al proyecto original.
+- Ese documento es para trabajar con Copilot (ramas, PR, prompts): **aquí manda el flujo de este archivo**. Su sección 4 (colores, medidas, movimiento) sirve de guía de diseño; verificar los números de línea.
+
+**Ronda I — Velocidad y errores**
+- Medir antes de cambiar: arranque, abrir pestañas, biblioteca y memoria, con los logs de su consola. Arreglar solo lo que los números señalen.
+
+**Ronda J — Ajustes:** rediseño de aspecto y funciones. Preguntarle qué quiere cambiar.
 
 **Siguen pendientes de antes**
 - Revisar qué opciones de Ajustes todavía abren la configuración del sistema (se puede juntar con el plan de Ajustes).

@@ -189,9 +189,17 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 - Hecho: marca USB en la tarjeta (`icons/cards/usb.png`), «Tipo: Disco USB» en la información y aviso si un juego del disco regresa al instante (`noticeUsbDrive`).
   Los títulos salen de `switchu/nexus_usb.hpp` (`title_map.bin` y `usb_badges`).
 - Sin probar en consola. Nexus no documenta cómo saber si el disco está conectado ni su espacio libre; verlo cuando lo instale.
+- **Paquete NX5 revisado el 2026-12-16** (`Nexus-NX5-Nexus-Themed-HOC-Xenosphere.zip`, en Descargas de su PC; no hace falta volver a leerlo). El dueño quiere instalarlo. Aún no instalado.
+  - Su guía dice Atmosphère 1.12.3 para firmwares **hasta** 23.6.0 (22.5.0 entra). `nexus-pack.json` pone `supported_hos: 23.6.0`; RoomCircuit sí es solo para 23.6.0.
+  - No trae `0100000000001000` ni `0100000000001E01`: no pisa Prisma. La edición con **CardsNX** sí trae otro HOME: no usarla.
+  - Reemplaza `package3`, `stratosphere.romfs`, `exosphere.bin`, `hbl.nsp`, `system_settings.ini`, `hekate_ipl.ini`, `nyx.ini`, `payload.bin`, `boot.dat`, sys-patch y ldn_mitm.
+  - Xenosphere solo en la entrada `CFW (emuMMC)`; la de sysMMC usa el kernel normal (sin Vista). **Falta saber cuál usa el dueño.**
+  - Horizon OC va en `00FF0000636C6BFF`, la misma carpeta de sys-clk: revisar los presets de Rendimiento de Prisma después de instalar.
+  - Los juegos (NSP y XCI) se enlazan una vez en Nexus Manager › Install Games › Direct NSP Link. Disco en exFAT.
 
-**Ronda E — pasar un juego a su otra Switch** (**EN PAUSA**; diseño aprobado por el dueño el 2026-12-16: «sí a todo»)
-- **En pausa desde el 2026-12-16:** el dueño no está en casa y no tiene su otra Switch. No seguir con la parte 2 hasta que pruebe la parte 1 (build 84) y lo pida.
+**Ronda E — pasar un juego a su otra Switch** (parte 1 en prueba; diseño aprobado por el dueño el 2026-12-16: «sí a todo»)
+- **El dueño ya tiene su otra Switch (2026-12-16)** y va a probar la parte 1. Preguntarle si emparejaron, los MB/s y el firmware de la otra; si funcionó, seguir con la parte 2.
+- **Estuvo en pausa el 2026-12-16:** el dueño no estaba en casa y no tenía su otra Switch. No seguir con la parte 2 hasta que pruebe la parte 1 (build 84) y lo pida.
   Mientras, es normal que el menú + no tenga la opción de enviar.
 - **Parte 1 — hecha** (build 84): emparejar y prueba de velocidad. Ajustes › Internet › Mi otra Switch. Falta que el dueño la pruebe en sus dos consolas.
   - `projects/share`: `Link.cpp` (protocolo), `main.cpp` (módulo), `X25519.hpp`. Daemon: `share_control.hpp`. Menú: `CardsOtherSwitch.cpp`.
@@ -228,12 +236,20 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 - **Parte 2, daemon: hecha** (ronda 60, build 88). Falta que el dueño la pruebe en su consola (ver «Dónde está cada cosa (daemon)»).
   - **Ojo:** `menu_launcher.hpp` y `app_manager.hpp` guardan estado (qué juego está abierto, si el menú vive). Sus variables son `inline`:
     con `static`, cada archivo tendría su propia copia y nada avisaría al compilar.
-- **Lentitud entre SNES y Arcade** (modo TV, ronda 60, build 88). Falta que el dueño confirme que se quitó; **la causa se dedujo del código, no se midió**.
+- **Lentitud entre SNES y Arcade** (modo TV, ronda 60, build 88): **resuelta** (2026-12-16). El dueño tenía un overclock activo que dejaba la GPU en 320 en modo TV;
+  al quitarlo volvió a 700 y algo y ya no está lento. El cambio de las portadas se queda: quita trabajo que nunca se veía.
   - Cada tarjeta de la fila cargaba también su portada grande, que la fila nunca dibuja (en una ROM, el mismo archivo del ícono, leído dos veces).
     Ahora solo se carga la del juego enfocado y dos a cada lado (animación de abrir y menú +). La imagen guardada de cada pestaña (`cards_page<N>.snap`) ya solo lleva íconos.
   - Si sigue lento: repetirlo en la TV y leer `config/OmniLaunch/perf.log` («slow frame»; el registro está siempre activo). Seguir en la Ronda I.
 - **Cómo revisar un movimiento así:** comparar las líneas del original con las de los archivos nuevos (no debe faltar ninguna) y luego el código compilado
   de cada función (`-S -O0 -fno-pie`), además de `hostcheck.sh` y `linkcheck.sh`.
+
+**Ronda H — plan ya explicado al dueño el 2026-12-16; falta su «sí»** (nada aplicado todavía)
+- 1) Actualizador: exigir `digest` y nombre exacto `OmniLaunch.zip`. 2) LocalSend al enviar: comparar el certificado con el `fingerprint`; si no coincide, no enviar.
+  3) Al recibir: solo el dispositivo aprobado (misma IP) y su sesión; se cierra v1. 4) Números dañados de la configuración: ignorarlos. 5) Fijar xmake (la build 88 usó `v3.1.3+HEAD.bf6bb8ad0`). 6) README con los enlaces del fork.
+- **Ojo con el punto 2:** el curl de la Switch (7.69.1, backend libnx) **no aplica `CURLOPT_PINNEDPUBLICKEY`** aunque acepte la opción: regresa antes de comparar.
+  Usar `CURLOPT_CERTINFO` y comparar el SHA-256 del certificado en la misma conexión, antes de mandar el contenido (en el callback de lectura).
+  Primera build: si no se puede leer el certificado, enviar como hoy y dejarlo en el log; si no coincide, no enviar.
 
 **Ronda H — Seguridad** (de la auditoría del dueño, `OmniLaunch_Traspaso_Claude.md` del 2026-12-14, comparada con el código el 2026-12-16)
 - Actualizador (`CardsSystemUpdate.cpp`): instala aunque el release no traiga `digest`, y acepta cualquier `.zip`. Exigir el digest y el nombre `OmniLaunch.zip`.

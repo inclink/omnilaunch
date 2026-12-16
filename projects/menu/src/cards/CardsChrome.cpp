@@ -64,6 +64,10 @@ bool CardsChrome::load(nxui::GpuDevice& gpu, nxui::Renderer& ren, const std::str
     m_gpu = &gpu;
     m_ren = &ren;
     m_iconRoot = assetsRoot + "/icons/cards/";
+    m_bolt = std::make_unique<nxui::Texture>();
+    if (!m_bolt->loadFromFile(gpu, ren, m_iconRoot + "bolt.png", 0))
+        DebugLog::log("[cards] icon missing: bolt");
+    battery_icon::g_bolt = m_bolt.get();
     const std::string font = assetsRoot + "/fonts/DejaVuSans.ttf";
     const bool ok = m_pill.load(gpu, ren, font, 20) && m_title.load(gpu, ren, font, 30) &&
                     m_label.load(gpu, ren, font, 22) && m_small.load(gpu, ren, font, 17) &&
@@ -74,6 +78,8 @@ bool CardsChrome::load(nxui::GpuDevice& gpu, nxui::Renderer& ren, const std::str
 }
 
 void CardsChrome::release() {
+    battery_icon::g_bolt = nullptr;
+    m_bolt.reset();
     m_icons.clear();
 }
 

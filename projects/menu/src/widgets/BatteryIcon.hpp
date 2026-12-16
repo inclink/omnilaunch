@@ -5,8 +5,10 @@
 // always looks the same everywhere. (OmniLaunch-Mod)
 #include <nxui/core/Font.hpp>
 #include <nxui/core/Renderer.hpp>
+#include <nxui/core/Texture.hpp>
 #include <nxui/core/Types.hpp>
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 namespace battery_icon {
@@ -17,6 +19,11 @@ inline constexpr float kNub = 5.f; // the terminal, right of the body
 
 /// Settings > Screen > Battery percentage.
 inline bool g_showNumber = true;
+
+/// The bolt, a picture at twice its size (icons/cards/bolt.png, owned by
+/// CardsChrome): triangles have no smoothed edges and lost their shape at 720p.
+inline const nxui::Texture* g_bolt = nullptr;
+inline constexpr float kBoltW = 12.f, kBoltH = 18.f;
 
 /// Draws the body with its left edge at `x`, centred on `cy`; returns the body.
 inline nxui::Rect draw(nxui::Renderer& r, float x, float cy, int percent, bool charging,
@@ -45,15 +52,16 @@ inline nxui::Rect draw(nxui::Renderer& r, float x, float cy, int percent, bool c
         return body;
 
     const std::string text = number ? std::to_string(percent) : std::string();
-    const float boltW = charging ? 8.f : 0.f;
-    const float gap = number && charging ? 1.5f : 0.f;
+    const bool bolt = charging && g_bolt && g_bolt->valid();
+    const float boltW = bolt ? kBoltW : 0.f;
+    const float gap = number && bolt ? 0.5f : 0.f;
     nxui::Vec2 size{0.f, 0.f};
     float scale = 1.f;
     if (number) {
         size = font->measure(text);
         // As tall as the body allows, and "100" with the bolt still fits.
         scale = std::min(kHeight * 1.02f / std::max(1.f, size.y),
-                         (kWidth - 7.f - boltW - gap) / std::max(1.f, size.x));
+                         (kWidth - (bolt ? 5.f : 7.f) - boltW - gap) / std::max(1.f, size.x));
     }
     const float contentW = size.x * scale + gap + boltW;
     const float left = body.x + (body.width - contentW) * 0.5f;
@@ -63,11 +71,6 @@ inline nxui::Rect draw(nxui::Renderer& r, float x, float cy, int percent, bool c
             const nxui::Vec2 at{left - 0.35f, cy - size.y * scale * 0.5f};
             r.drawText(text, at, font, ink, scale);
             r.drawText(text, {at.x + 0.7f, at.y}, font, ink, scale);
-        }
-        if (charging) {
-            const float bx = left + size.x * scale + gap + boltW * 0.5f;
-            r.drawTriangle({bx + 1.8f, cy - 7.f}, {bx - 4.f, cy + 1.4f}, {bx + 0.6f, cy + 1.f}, ink);
-            r.drawTriangle({bx - 0.6f, cy - 1.f}, {bx + 4.f, cy - 1.4f}, {bx - 1.8f, cy + 7.f}, ink);
         }
     };
     // Dark over the filled part, white over the empty one: it reads at any level.
@@ -86,6 +89,12 @@ inline nxui::Rect draw(nxui::Renderer& r, float x, float cy, int percent, bool c
         r.pushClipRect(empty);
         content(light);
         r.popClipRect();
+    }
+    if (bolt) {
+        // One tone, never cut in two by the level; on whole pixels, so it is sharp.
+        const float bx = std::round(left + size.x * scale + gap);
+        const bool onFill = bx + kBoltW * 0.5f < body.x + fillW;
+        r.drawTexture(g_bolt, {bx, std::round(cy - kBoltH * 0.5f), kBoltW, kBoltH}, onFill ? dark : light);
     }
     return body;
 }

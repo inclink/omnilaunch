@@ -157,6 +157,7 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 
 **Ronda D — hecha** (ronda 55). Falta que el dueño la pruebe en su consola.
 - **Batería:** un solo dibujo, `widgets/BatteryIcon.hpp` (barra, bloqueo y panel rápido), estilo iPhone: corta, número adentro sin «%», rayo adentro al cargar.
+  El rayo es una imagen (`icons/cards/bolt.png`, al doble de su tamaño): `drawTriangle` no suaviza bordes y en 720p perdía la forma.
   Opción en Ajustes › Pantalla › Porcentaje de la batería (`batteryNumber`).
 - **Pantalla de bloqueo** (Ajustes › Pantalla de bloqueo): sale al encender (`cards.lockBoot`, activada) y al despertar. PIN opcional de 4 a 8 números
   (`widgets/LockPin`, teclado en `LockScreen::renderPad`). Si lo olvida: borrar `config/OmniLaunch/lock_pin` desde la PC; a propósito no hay combinación de botones.
@@ -170,6 +171,15 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 - **Álbum**: hacerlo funcional en todo, con álbumes separados para capturas y para imágenes recibidas o descargadas. Sigue pendiente el filtro por juego (no hay relación fiable entre captura y juego; `capsaGetAlbumFileList` de libnx da el `application_id` de cada archivo y el menú tiene permiso `*`, así que es la vía).
 - **Ajustes**: rediseño de aspecto y funciones.
 - **Seguridad**: el dueño tiene un MD con recomendaciones de otra sesión; pedírselo.
+
+**Ronda Nexus USB — juegos en disco externo** (pedida por el dueño el 2026-12-16; propuesta: antes de la E, porque la E debe saber dónde instalar. Falta su sí)
+- Proyecto: github.com/TR4UNEXUS/Nexus-USB-HATS (paquete v2026.10.24: Atmosphère 1.12.1, firmware 23.0.1, USB Loader 0.7.29, Nexus Manager 0.1.1).
+  El ZIP «Source code» solo trae documentación, y no documenta ninguna API para otros menús.
+- Ya hay una base heredada: `switchu/nexus_usb.hpp` lee `atmosphere/usb_content/title_map.bin` y `atmosphere/usb_badges`, y `AppListLoader` marca `isUsb`.
+  En Cards no se muestra nada todavía, y `GridModel` da por abrible todo juego USB aunque el disco no esté.
+- **No extraer el ZIP completo sobre su micro SD:** trae su propio Atmosphère/Hekate y un paquete de menú HOME, que puede pisar el de Prisma (`0100000000001000`). Revisar el contenido antes.
+- Idea: marca USB en la tarjeta, disco conectado o no, aviso claro al abrir sin disco y espacio libre. Prisma no monta el disco: eso lo hace Nexus.
+- Preguntar antes: si ya lo tiene instalado y funcionando, y con qué versión de Atmosphère y firmware.
 
 **Ronda E — pasar un juego a su otra Switch** (aclarado por el dueño: tiene dos consolas suyas, siempre con sus propias copias)
 - Opción «Enviar a mi otra Switch» en el menú +, junto a «Instalar» del cartucho, para no tener que conectar la consola a la PC.

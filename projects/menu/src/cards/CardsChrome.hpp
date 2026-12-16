@@ -133,6 +133,7 @@ private:
     nxui::Font m_small;
     nxui::Font m_glyphs;
     std::map<std::string, std::unique_ptr<nxui::Texture>> m_icons;
+    std::unique_ptr<nxui::Texture> m_bolt; // of the battery (widgets/BatteryIcon.hpp)
     nxui::GpuDevice* m_gpu = nullptr;
     nxui::Renderer* m_ren = nullptr;
     std::string m_iconRoot;

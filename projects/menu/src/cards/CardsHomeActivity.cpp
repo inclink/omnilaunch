@@ -4827,9 +4827,8 @@ void CardsHomeActivity::drawToast(nxui::Renderer& ren) {
         const float iy = fy + fullH * 0.5f;
         if (m_toastIcon == "bolt") {
             const nxui::Color g = CardsChrome::chargeColor().withAlpha(ta);
-            const float bx = x + 8.f;
-            ren.drawTriangle({bx + 3.f, iy - 11.f}, {bx - 5.f, iy + 2.f}, {bx + 1.f, iy + 1.f}, g);
-            ren.drawTriangle({bx - 1.f, iy - 1.f}, {bx + 5.f, iy - 2.f}, {bx - 3.f, iy + 11.f}, g);
+            if (battery_icon::g_bolt && battery_icon::g_bolt->valid())
+                ren.drawTexture(battery_icon::g_bolt, {std::round(x + 1.f), std::round(iy - 12.f), 16.f, 24.f}, g);
         } else {
             m_chrome.icon(ren, m_toastIcon.c_str(), x + 10.f, iy, 22.f, CardsChrome::kWhite.withAlpha(ta));
         }

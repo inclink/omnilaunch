@@ -103,17 +103,49 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 
 ## Pendientes (en orden)
 
-1. **Galería propia** (base completada en la build 69): capturas, videos e imágenes recibidas por LocalSend, agrupadas por fecha; filtros Todo / Capturas / Recibidas / Videos; vista completa con navegación y zoom; borrar y compartir una o varias.
-   - Queda pendiente explorar un filtro por juego: el escaneo actual encuentra fechas y archivos, pero no tiene una relación fiable entre cada captura y el nombre del juego.
-2. **Revisar qué opciones de Ajustes todavía abren la configuración del sistema** y hacerlas propias. Explicarle antes de hacerlo.
-3. **Un solo reinicio al actualizar.** Hoy son dos. Hay que planearlo y explicárselo antes.
-4. **Documentos de la PC**: las rondas 40–49, cuando la PC esté prendida.
-5. **Ideas para después** (no aprobadas aún):
-   - Rehacer «¿Quién va a jugar?».
-   - Pantallas de error propias.
-   - El applet de overlay: mantener HOME, volumen, batería baja.
-   - No recomendado: teclado ni la pantalla de emparejar controles.
-   - Spotify (Switify/NXpotify) quedó en pausa.
+Plan armado el 2026-12-15 con la lista de mejoras del dueño. Cada ronda va en un chat nuevo (regla 7).
+Al empezar una ronda: explicar en corto qué se va a cambiar y esperar su «sí» en bloque (regla 2).
+El orden evita tocar dos veces el mismo código: primero lo que otras rondas usan.
+
+**Ronda A — revisión y arreglos rápidos**
+1. Revisar lo que hizo Copilot (galería, `VideoPlayer`, música, pestañas Vita/3DS, arreglos de build) y contarle al dueño qué cambió y qué se podría mejorar. Incluye la pantalla de música: ya no deja huecos, revisar si se puede pulir.
+2. `cards.musicScreen30Fps` **desactivado por defecto** (hoy `true` en `core/Config.hpp`). Más adelante él verá un modo de ahorro de batería.
+3. **La música de fondo no vuelve** tras poner y quitar una canción: el menú queda en silencio hasta entrar y salir de un juego.
+4. **Juegos de Sonic (Mania, Origins) no se pausan con HOME**: siguen corriendo de fondo. Revisar el manejo de HOME en el daemon.
+
+**Ronda B — carpeta propia y sonido** (va antes que lo demás: crea la carpeta que usan las otras)
+1. Una carpeta propia con subcarpetas para todo lo local: música de fondo, sonidos de notificación, imágenes, etc. Proponerle la ruta y los nombres antes de crearla; mover lo existente sin romper nada.
+2. **Varias músicas de fondo**: lista para elegir en Ajustes.
+3. **Sonido en las notificaciones** (isla): el archivo lo pone él en la carpeta. Baja un poco la música mientras suena y la regresa al irse.
+4. En Ajustes: activar o desactivar por separado el sonido, la vibración y la luz HOME de los avisos.
+
+**Ronda C — arte de los juegos, una sola regla**
+1. Que todas las pestañas de juegos (Switch y ROMs) usen **la misma lógica** del menú + que ya funciona en Switch: icono, portada, fondo y logo. Sin parches por pestaña. Hoy en ROMs solo baja la portada y no hay opción de icono.
+2. ROMs con RetroArch: agregar la fuente de arte retro (libretro-thumbnails, sin cuenta; ScreenScraper pide cuenta). Ya hay código de libretro en `CardsArtSources.cpp` y `RetroSystems.cpp`: partir de ahí.
+3. Homebrew: solo arte desde la micro SD (sin SteamGridDB).
+4. Averiguar por qué algunas portadas o artes marcan error, incluidas las que se cargan de la SD.
+
+**Ronda D — batería, pantalla de inicio y despertar**
+1. **Batería**: más corta, el número del % dentro del ícono; mantener las dos opciones (con % o solo la gráfica). El dueño puede pasar un ejemplo en HTML como referencia.
+2. **Pantalla de inicio** (hoy entra directo al menú): investigar y proponer si vale la pena, con **contraseña o PIN opcional**.
+3. **Despertar de la suspensión**: a veces tarda. Investigar si es del daemon o normal y proponer.
+
+**Esperando el plan del dueño (hecho con ChatGPT/otra sesión); no tocar antes**
+- **Álbum**: hacerlo funcional en todo, con álbumes separados para capturas y para imágenes recibidas o descargadas. Sigue pendiente el filtro por juego (no hay relación fiable entre captura y juego; `capsaGetAlbumFileList` de libnx da el `application_id` de cada archivo y el menú tiene permiso `*`, así que es la vía).
+- **Ajustes**: rediseño de aspecto y funciones.
+- **Seguridad**: el dueño tiene un MD con recomendaciones de otra sesión; pedírselo.
+
+**Por platicar con el dueño (no aprobado)**
+- **Compartir un juego instalado por +** a otra Switch: pasar a otra persona una copia mientras él conserva el cartucho no es una copia legal propia (regla 4), así que no se hace. Si se trata de otra consola suya, platicarlo antes.
+
+**Al final**
+- Buscar errores y optimizar el código.
+
+**Siguen pendientes de antes**
+- Revisar qué opciones de Ajustes todavía abren la configuración del sistema (se puede juntar con el plan de Ajustes).
+- **Un solo reinicio al actualizar** (hoy son dos). Planearlo y explicárselo antes.
+- **Documentos de la PC**: las rondas 40–49, cuando la PC esté prendida.
+- Ideas para después (no aprobadas): rehacer «¿Quién va a jugar?»; pantallas de error propias; applet de overlay (mantener HOME, volumen, batería baja). No recomendado: teclado ni emparejar controles. Spotify en pausa.
 
 ## Dónde está cada cosa (menú, `projects/menu/src/cards/`)
 

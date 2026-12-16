@@ -213,18 +213,21 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 - **Avance del 2026-12-16 (rama `usbloader-xenosphere`; `package3` armado y verificado, **sin instalar**):**
   - **Memoria, medida:** en 22.5.0 el kernel da 7 MB extra a los módulos (40 MB desde 23.0, donde lo probó su autor). Los `[mem]` de su consola marcan `system free` 7–8 MB
     y el `ams_mitm` de USB Loader NX ocupa 6.2 MB más que el oficial. Tal cual quedaría cerca de 1 MB: **no instalarlo sin liberar memoria antes**.
-  - **De dónde sale:** el daemon reservaba 8 MB de heap de newlib que casi no usa (`malloc` es el de libstratosphere, 1 MB en `ecs.cpp`; pico medido 4 KB). La rama lo baja a 2 MB
-    (mínimo del kernel): libera 6 MB. Publicado como **build 91** con el «sí» del dueño. Falta probarlo en consola.
+  - **De dónde sale (corregido con los registros de la build 91):** el daemon bajó su heap de 8 a 2 MB y usa 6 MB menos, pero vive en el grupo `applet` (`pool_partition: 1`), no en `system`.
+    Así que `system free` siguió en 7–8 MB y `applet` ganó 6. Para pasarlos, el kernel del paquete cambia **una instrucción**: en 21.0–22.x da 13 MB a `system` en vez de 7 (`POOL_NEW` en `make_package.py`).
+    Resultado esperado con todo instalado: `applet` 494 MB en total, `system free` otra vez 7–8 MB. **Necesita la build 91 o más nueva.** La 91 va bien: juegos, dormir y despertar, sin errores en el registro.
   - **Posible causa del `2001-0132` de Nexus (no confirmada):** el parche de Autorun subía el límite de hilos de toda la consola. Xenosphere lo corrigió el 2026-12-01; su 1.12.2 actual ya no lo trae.
-  - **Solo cambia `package3`:** el oficial, con el kernel de Xenosphere y el `ams_mitm` de USB Loader NX v1.4.0 (tomados de sus ZIP) y un Loader compilado con los dos proyectos.
+  - **Solo cambian `package3` y `mesosphere.bin` (es el mismo kernel, suelto):** el `package3` oficial, con el kernel de Xenosphere y el `ams_mitm` de USB Loader NX v1.4.0 (tomados de sus ZIP) y un Loader compilado con los dos proyectos.
     `stratosphere.romfs`, `hbl.nsp`, `reboot_payload.bin` y Hekate no se tocan. `tools/usbloader/make_package.py` lo arma; reconstruye byte por byte el `package3` oficial y el de Xenosphere.
   - **Loader: revisado.** Run 49906497903; está en la rama `usbloader-build` (`loader-uln-xeno.kip`, SHA-256 `146b3c68…a60`), porque el entorno del asistente no puede bajar artefactos.
     Sin parches no sale idéntico al del release solo por la versión del compilador: la misma diferencia hay entre el Loader oficial y el de Xenosphere que ya usa. El combinado lleva lo de Vista y el servicio `usbl`.
-  - **`package3` final:** SHA-256 `bf9b6418…8452`. Ocupa 6.2 MB más que lo que usa hoy. Se rearma con `make_package.py`. No entregarlo hasta ver `[mem]` con la build 91.
+  - **Paquete entregado al dueño el 2026-12-16, sin probar:** `Prisma-USB-Loader-NX-Xenosphere.zip`; `package3` SHA-256 `ce78a785…49da`, `mesosphere.bin` `322588d4…4c80`.
+    Trae `VOLVER ATRAS` con los dos archivos actuales (iguales a los del respaldo). Se rearma con `make_package.py`. Copiar por Hekate (USB Tools › SD Card), no por MTP.
+    Respaldo: `2026-12-16_funciona` (completo, antes de Xenosphere) más `Copias del 16 12 de las horas 2 48` (archivos de arranque actuales, verificados).
   - `homebrew_access = 0` en `usbloadernx/config.ini`: activado, la micro SD de Vista y RetroArch pasa por `ams.mitm`. Con eso apagado no se leen ROMs del disco.
   - Los juegos llegan por los registros de `ns`, que Prisma ya vigila. Si se cambia la marca USB en su Manager, los juegos pueden tardar hasta 5 min en volver
     (espera a que se cierre `100D`, que aquí es el menú).
-  - **Orden:** 1) con la build 91 instalada, leer `[mem]`: `system free` debe dar unos 13 MB; 2) respaldar y verificar `atmosphere`, `bootloader` y la raíz; 3) copiar `package3`. Para volver: regresar el `package3` del respaldo.
+  - **Sigue:** arrancar sin disco y leer `[mem]` (`system` debe sumar unos 238 MB en total) y `usbloadernx/logs/usbloadernx.log`; luego Vista, dormir y despertar; al final, el disco con un solo juego.
   - Docker Hub respondía 429 a GitHub Actions: en la rama, las imágenes salen de `mirror.gcr.io`.
 - Es lo que pidió: los NSP/XCI van en `usbloadernx/games/` del disco (exFAT o FAT32) y salen solos en HOME al conectarlo, sin enlazar. El disco se monta de solo lectura.
 - Es un Atmosphère 1.12.2 modificado: **Nexus o este, no los dos**. Probado por su autor en 19.0.1 y 23.5.0, no en 22.5.0. Proyecto nuevo (v0.1.0 de noviembre de 2026).

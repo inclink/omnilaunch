@@ -185,7 +185,8 @@ void loadIdentity() {
     if (R_SUCCEEDED(setsysInitialize())) {
         SetSysDeviceNickName nick{};
         if (R_SUCCEEDED(setsysGetDeviceNickname(&nick))) {
-            std::size_t n = strnlen(nick.nickname, kNameSize - 1);
+            std::size_t n = 0;
+            while (n < kNameSize - 1 && nick.nickname[n]) ++n;
             // Not in the middle of a letter.
             if (n == kNameSize - 1)
                 while (n > 0 && (static_cast<unsigned char>(nick.nickname[n]) & 0xC0) == 0x80) --n;

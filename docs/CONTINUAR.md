@@ -116,7 +116,7 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 
 | 56 | ver `git log` («Dormir con un juego») | Arreglo real de suspender con un juego abierto; el bloqueo sin tocar duerme de verdad; marca y aviso para juegos en disco USB (Nexus) |
 
-| 57 | ver `git log` («Mi otra Switch») | Ronda E, parte 1: emparejar las dos consolas con un código y medir la velocidad entre ellas (build 83) |
+| 57 | ver `git log` («Mi otra Switch») | Ronda E, parte 1: emparejar las dos consolas con un código y medir la velocidad entre ellas (build 84) |
 
 ## Pendientes (en orden)
 
@@ -190,7 +190,7 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 - Sin probar en consola. Nexus no documenta cómo saber si el disco está conectado ni su espacio libre; verlo cuando lo instale.
 
 **Ronda E — pasar un juego a su otra Switch** (en curso; diseño aprobado por el dueño el 2026-12-16: «sí a todo»)
-- **Parte 1 — hecha** (build 83): emparejar y prueba de velocidad. Ajustes › Internet › Mi otra Switch. Falta que el dueño la pruebe en sus dos consolas.
+- **Parte 1 — hecha** (build 84): emparejar y prueba de velocidad. Ajustes › Internet › Mi otra Switch. Falta que el dueño la pruebe en sus dos consolas.
   - `projects/share`: `Link.cpp` (protocolo), `main.cpp` (módulo), `X25519.hpp`. Daemon: `share_control.hpp`. Menú: `CardsOtherSwitch.cpp`.
   - La red va en un módulo aparte, no en el daemon (regla que ya traía el código con el notificador): si falla, el HOME no se cae, y usa su propia memoria.
   - Menú y módulo hablan por archivos en `config/OmniLaunch/share/` (`start`, `command.txt`, `status.txt`). Ahí también están `pair.bin` (clave: no compartirla) y `log.txt`.

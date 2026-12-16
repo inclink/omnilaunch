@@ -1,0 +1,79 @@
+name: USB Loader NX + Xenosphere (Loader)
+
+# Builds only Atmosphère's Loader: USB Loader NX's fork with Xenosphere's
+# patches on top. Nothing is published and no release is made; the package3 is
+# put together afterwards with tools/usbloader/make_package.py.
+#
+# It builds twice: first the fork untouched, to check that this toolchain gives
+# the Loader the USB Loader NX release ships, then with the patches.
+on:
+  workflow_dispatch:
+  push:
+    branches: [usbloader-xenosphere]
+    paths:
+      - .github/workflows/usbloader-loader.yml
+
+permissions:
+  contents: read
+
+env:
+  ULN_COMMIT: 6cf32e11cd5e2aa958c27da1cf4dacd4a9540f51 # tag v1.4.0
+  AMS_COMMIT: 97cc1940d509035c0bf27173d3290e9736bc1127 # its atmosphere submodule
+  XENO_COMMIT: afd9fcdd60784d3efc88f918c32bbffbed259614
+  LIBNX_COMMIT: b156b4774fb2df7b93402169509266da7547fc4c # the one both projects build with
+
+jobs:
+  loader:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:20260219
+    steps:
+      - name: Sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory '*'
+          git config --global user.email build@localhost
+          git config --global user.name build
+          get() { # url commit folder
+            git init -q "$3"; git -C "$3" remote add origin "$1"
+            git -C "$3" fetch -q --depth 1 origin "$2"; git -C "$3" checkout -q FETCH_HEAD
+          }
+          get https://github.com/NedcloarBR/USB-Loader-NX "$ULN_COMMIT" /work
+          rmdir /work/atmosphere 2>/dev/null || true
+          get https://github.com/NedcloarBR/USB-Loader-NX "$AMS_COMMIT" /work/atmosphere
+          get https://github.com/aks796/xenosphere "$XENO_COMMIT" /xenosphere
+          get https://github.com/switchbrew/libnx "$LIBNX_COMMIT" /libnx
+
+      - name: libnx
+        shell: bash
+        run: |
+          make -s -C /libnx/nx -j"$(nproc)" && make -s -C /libnx/nx install
+
+      - name: Loader as USB Loader NX ships it
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd /work/atmosphere
+          make -s -C stratosphere/loader -j"$(nproc)" nx_release
+          mkdir -p /out
+          cp stratosphere/loader/out/nintendo_nx_arm64_armv8a/release/loader.kip /out/loader-uln.kip
+
+      - name: Loader with Xenosphere's patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd /work/atmosphere
+          for p in /xenosphere/patches/1.12.2/*.patch; do tr -d '\r' < "$p" | git am -q; done
+          git diff --stat "$AMS_COMMIT" HEAD
+          make -s -C stratosphere/loader clean-nx_release
+          make -s -C stratosphere/loader -j"$(nproc)" nx_release
+          cp stratosphere/loader/out/nintendo_nx_arm64_armv8a/release/loader.kip /out/loader-uln-xeno.kip
+          cp stratosphere/loader/out/nintendo_nx_arm64_armv8a/release/loader.elf /out/ 2>/dev/null || true
+          /opt/devkitpro/devkitA64/bin/aarch64-none-elf-gcc --version | head -1 | tee /out/BUILD.txt
+          sha256sum /out/*.kip | tee -a /out/BUILD.txt
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: usbloader-xenosphere-loader
+          if-no-files-found: error
+          path: /out

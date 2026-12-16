@@ -194,14 +194,17 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
   - No trae `0100000000001000` ni `0100000000001E01`: no pisa Prisma. La edición con **CardsNX** sí trae otro HOME: no usarla.
   - Reemplaza `package3`, `stratosphere.romfs`, `exosphere.bin`, `hbl.nsp`, `system_settings.ini`, `hekate_ipl.ini`, `nyx.ini`, `payload.bin`, `boot.dat`, sys-patch y ldn_mitm.
   - Xenosphere solo en la entrada `CFW (emuMMC)`; la de sysMMC usa el kernel normal (sin Vista). **El dueño usa sysNAND.**
-  - **Paquete unido entregado el 2026-12-16, sin probar en consola** (`Prisma-Nexus-NX5-sysNAND.zip`; contiene software de terceros, no subirlo al repo): la entrada `CFW (SYSMMC)` usa el kernel con Xenosphere
+  - **Paquete unido entregado el 2026-12-16, falló al arrancar: 2001-0132 (límite de recursos del kernel) en `hid` (0100000000000013), firmware 22.5.0. Causa exacta sin confirmar. Descartado** (`Prisma-Nexus-NX5-sysNAND.zip`; contiene software de terceros, no subirlo al repo): la entrada `CFW (SYSMMC)` usa el kernel con Xenosphere
     (`atmosphere/package3` + `nexus-loader.kip`), porque entre las dos entradas solo cambian mesosphere y Loader. Respeta su `hekate_ipl.ini` (respaldo del 2026-11-30) y agrega `CFW SIN VISTA (SYSMMC)`.
   - Se quitó del original: Horizon OC (`hoc.kip` y `00FF0000636C6BFF`), ventilador, RoomCircuit/ldn_mitm, lector de red, temas, `nyx.ini` y `atmosphere/hosts` (**bloqueaba los servidores de Nintendo también en sysMMC**).
     `system_settings.ini` quedó solo con las líneas de USB: el original además bloqueaba las partidas en la nube y los avisos de actualización.
   - Horizon OC va en `00FF0000636C6BFF`, la misma carpeta de sys-clk: revisar los presets de Rendimiento de Prisma después de instalar.
   - Los juegos (NSP y XCI) se enlazan una vez en Nexus Manager › Install Games › Direct NSP Link. Disco en exFAT.
 
-**USB Loader NX — alternativa a Nexus, investigada el 2026-12-16** (github.com/NedcloarBR/USB-Loader-NX, GPLv2, v1.4.0; nada hecho, falta el «sí» del dueño)
+**USB Loader NX — alternativa a Nexus, investigada el 2026-12-16** (github.com/NedcloarBR/USB-Loader-NX, GPLv2, v1.4.0). **El dueño la eligió en lugar de Nexus** (2026-12-16): es la siguiente ronda, antes de la H
+- **Antes de armar nada:** confirmar que la consola volvió a arrancar con su respaldo, y pedirle el `package3` actual, `bootloader/hekate_ipl.ini`, la lista de `atmosphere/contents`
+  y los reportes de `atmosphere/fatal_errors` y `crash_reports` del intento con Nexus (quedan en `atmosphere_nexus` si siguió los pasos).
+- **Ojo con la memoria:** el paquete de Nexus falló al arrancar por un límite de recursos, y USB Loader NX también vive dentro de `ams.mitm`. Medir y comparar antes de entregarlo; probar primero sin módulos extra.
 - Es lo que pidió: los NSP/XCI van en `usbloadernx/games/` del disco (exFAT o FAT32) y salen solos en HOME al conectarlo, sin enlazar. El disco se monta de solo lectura.
 - Es un Atmosphère 1.12.2 modificado: **Nexus o este, no los dos**. Probado por su autor en 19.0.1 y 23.5.0, no en 22.5.0. Proyecto nuevo (v0.1.0 de noviembre de 2026).
 - No trae Xenosphere, así que tal cual **Vista no funciona**. Comprobado: los 8 parches de Xenosphere del ZIP de Nexus se aplican limpios sobre su rama `atmosphere` (97cc1940d; quitarles antes los CR).

@@ -1,0 +1,42 @@
+name: USB Loader NX + Xenosphere (guardar el Loader)
+
+# Puts the Loader a usbloader-loader run built in the usbloader-build branch,
+# where it can be read with git. No release is made.
+on:
+  push:
+    branches: [usbloader-xenosphere]
+    paths:
+      - .github/workflows/usbloader-fetch.yml
+
+permissions:
+  actions: read
+  contents: write
+
+env:
+  RUN_ID: "49906497903"
+
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: usbloader-xenosphere-loader
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+          path: out
+      - name: Push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir tree
+          find out -name '*.kip' -exec cp {} tree/ \;
+          find out -name BUILD.txt -exec cp {} tree/ \;
+          cd tree
+          echo "run $RUN_ID, sources: .github/workflows/usbloader-loader.yml in branch usbloader-xenosphere" >> BUILD.txt
+          git init -q -b usbloader-build
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add . && git commit -q -m "Loader de USB Loader NX + Xenosphere (GPLv2), run $RUN_ID"
+          git push "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" usbloader-build

@@ -221,7 +221,9 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
     `stratosphere.romfs`, `hbl.nsp`, `reboot_payload.bin` y Hekate no se tocan. `tools/usbloader/make_package.py` lo arma; reconstruye byte por byte el `package3` oficial y el de Xenosphere.
   - **Loader: revisado.** Run 49906497903; está en la rama `usbloader-build` (`loader-uln-xeno.kip`, SHA-256 `146b3c68…a60`), porque el entorno del asistente no puede bajar artefactos.
     Sin parches no sale idéntico al del release solo por la versión del compilador: la misma diferencia hay entre el Loader oficial y el de Xenosphere que ya usa. El combinado lleva lo de Vista y el servicio `usbl`.
-  - **Paquete entregado al dueño el 2026-12-16, sin probar:** `Prisma-USB-Loader-NX-Xenosphere.zip`; `package3` SHA-256 `ce78a785…49da`, `mesosphere.bin` `322588d4…4c80`.
+  - **FALLÓ el 2026-12-16 (primera prueba): pantalla negra, sin arrancar; hubo que apagar a la fuerza. No reinstalar ese ZIP.** El dueño copió `VOLVER ATRAS`. Causa sin confirmar.
+    El paquete juntaba tres cambios (kernel de 13 MB, `ams_mitm`, Loader): probarlos por separado. Pedidos: `usbloadernx/logs/usbloadernx.log`, los `daemon-*.log` nuevos y lo nuevo de `atmosphere/fatal_*` y `crash_reports`.
+  - **Paquete de esa prueba:** `Prisma-USB-Loader-NX-Xenosphere.zip`; `package3` SHA-256 `ce78a785…49da`, `mesosphere.bin` `322588d4…4c80`.
     Trae `VOLVER ATRAS` con los dos archivos actuales (iguales a los del respaldo). Se rearma con `make_package.py`. Copiar por Hekate (USB Tools › SD Card), no por MTP.
     Respaldo: `2026-12-16_funciona` (completo, antes de Xenosphere) más `Copias del 16 12 de las horas 2 48` (archivos de arranque actuales, verificados).
   - `homebrew_access = 0` en `usbloadernx/config.ini`: activado, la micro SD de Vista y RetroArch pasa por `ams.mitm`. Con eso apagado no se leen ROMs del disco.

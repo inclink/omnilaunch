@@ -202,8 +202,12 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
   - Los juegos (NSP y XCI) se enlazan una vez en Nexus Manager › Install Games › Direct NSP Link. Disco en exFAT.
 
 **USB Loader NX — alternativa a Nexus, investigada el 2026-12-16** (github.com/NedcloarBR/USB-Loader-NX, GPLv2, v1.4.0). **El dueño la eligió en lugar de Nexus** (2026-12-16): es la siguiente ronda, antes de la H
-- **Antes de armar nada:** confirmar que la consola volvió a arrancar con su respaldo, y pedirle el `package3` actual, `bootloader/hekate_ipl.ini`, la lista de `atmosphere/contents`
-  y los reportes de `atmosphere/fatal_errors` y `crash_reports` del intento con Nexus (quedan en `atmosphere_nexus` si siguió los pasos).
+- **Estado de su consola (2026-12-16):** no había respaldo de ese día. Se regresaron a la micro SD el Atmosphère 1.12.2 y el Hekate de su PC (`Respaldo-SD-Switch/2026-11-30_1549`), verificados byte por byte.
+  Faltaba que él copiara `payload.bin` a la raíz. **Confirmar que ya arranca.** Ese Atmosphère no trae Xenosphere: Vista no abre hasta reinstalarlo.
+  - Antes de Nexus usaba Xenosphere sobre Atmosphère **1.12.3** (`atmosphere/xenosphere.txt`: master 48d32d177 + los 8 parches; kernel suelto en `atmosphere/mesosphere.bin`).
+  - Reportes del fallo: `atmosphere/fatal_reports/*_0100000000000013.log`. Quedaron sin uso `kips/nexus-loader.kip`, `exosphere.bin`, `nexus-pack.json` y `bootloader/nexus-*`.
+- **Regla para cualquier cambio de arranque:** antes, respaldo completo de `atmosphere`, `bootloader` y la raíz hecho y verificado por el asistente. No tocar los archivos de Hekate (`bootloader/sys`, `payload.bin`, `update.bin`):
+  el `nyx.bin` de Nexus le cambió la apariencia y no le gustó.
 - **Ojo con la memoria:** el paquete de Nexus falló al arrancar por un límite de recursos, y USB Loader NX también vive dentro de `ams.mitm`. Medir y comparar antes de entregarlo; probar primero sin módulos extra.
 - Es lo que pidió: los NSP/XCI van en `usbloadernx/games/` del disco (exFAT o FAT32) y salen solos en HOME al conectarlo, sin enlazar. El disco se monta de solo lectura.
 - Es un Atmosphère 1.12.2 modificado: **Nexus o este, no los dos**. Probado por su autor en 19.0.1 y 23.5.0, no en 22.5.0. Proyecto nuevo (v0.1.0 de noviembre de 2026).

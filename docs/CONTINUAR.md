@@ -228,8 +228,12 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
     - El kernel con 13 MB, la micro SD y el módulo sí arrancaron hasta ahí; no descarta del todo el kernel ni el Loader.
     - Ese enganche es **nuevo en la 1.4.0** (commit 598dce0). La 1.3.0 usaba cambios dentro del `ncm` de Atmosphère: alternativa, pero antes confirmar cuál `ncm` carga Hekate (el de Atmosphère o el de Nintendo).
     - Su repositorio no tiene reportes de otros usuarios (2026-12-16).
-    - **Sigue, por separado:** (a) solo el kernel de 13 MB sobre lo que ya funciona, y leer `[mem]`; (b) un `ams_mitm` con registro en cada paso de `StartNcmMitm`.
-      Para guardar otro binario en `usbloader-build`, pedir permiso (el que dio fue para el Loader). No entregar nada sin que el dueño diga que sí.
+    - Revisado y descartado: Hekate sí carga el `ncm` de Atmosphère de `package3`; los mitm de `ams.mitm` no comparten sesión de `sm`.
+    - **Pruebas entregadas el 2026-12-16 (`Prisma-Pruebas-USB.zip`), sin resultado todavía.** Van como entradas aparte de Hekate (`bootloader/ini/prisma-pruebas.ini`, Launch › More Configs):
+      **no tocan `atmosphere/package3`**; si se cuelga, apagar y arrancar la entrada normal. Usar siempre esta forma para probar arranques. Se arman con `make_tests.py`.
+      - PRUEBA 1: lo que ya funciona, con el kernel de 13 MB. Leer `[mem]`: `system` debe subir de 232 a unos 238 MB y `free` a unos 13.
+      - PRUEBA 2: además el Loader combinado y un `ams_mitm` que anota cada paso del enganche a `ncm` en `usbloadernx.log` (líneas `watch`) y a los 8 s intenta soltarlo.
+        Pasos: 1 instalado, 2 consulta registrada, 3 declaración quitada, 4 servidor listo, 5 hilos corriendo. Fuente: `tools/usbloader/ncm-diagnostico-*.patch`; el módulo está en `usbloader-build`.
   - **Paquete de esa prueba:** `Prisma-USB-Loader-NX-Xenosphere.zip`; `package3` SHA-256 `ce78a785…49da`, `mesosphere.bin` `322588d4…4c80`.
     Trae `VOLVER ATRAS` con los dos archivos actuales (iguales a los del respaldo). Se rearma con `make_package.py`. Copiar por Hekate (USB Tools › SD Card), no por MTP.
     Respaldo: `2026-12-16_funciona` (completo, antes de Xenosphere) más `Copias del 16 12 de las horas 2 48` (archivos de arranque actuales, verificados).

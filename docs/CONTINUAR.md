@@ -111,7 +111,7 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 
 | 54 | ver `git log` («Biblioteca en todas las pestañas») | Una sola regla de fila y biblioteca para todas las pestañas; abrir una pestaña ya no revisa la SD por cada juego; mantener presionado avanza en la biblioteca |
 
-| 55 | ver `git log` («Ronda D») | Batería estilo iPhone; pantalla de bloqueo al encender con PIN opcional; despertar rápido y sin ver el juego antes del bloqueo |
+| 55 | ver `git log` («Ronda D») | Batería estilo iPhone; pantalla de bloqueo al encender con PIN opcional; despertar rápido y sin ver el juego antes del bloqueo (build 80) |
 
 ## Pendientes (en orden)
 

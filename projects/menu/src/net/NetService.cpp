@@ -26,7 +26,9 @@ namespace {
 // not always accept. Order follows HomeNX: the most common chains first.
 constexpr const char* kCertDir = "sdmc:/switch/OmniLaunch/certs/";
 constexpr const char* kRootFiles[] = {"gts-root-r4.pem",  "gts-root-r1.pem", "isrg-root-x1.pem",
-                                      "isrg-root-x2.pem", "gts-root-r3.pem", "globalsign-root-r3.pem"};
+                                      "isrg-root-x2.pem", "gts-root-r3.pem", "globalsign-root-r3.pem",
+                                      "usertrust-ecc.pem", "usertrust-rsa.pem", "sectigo-root-e46.pem",
+                                      "sectigo-root-r46.pem", "digicert-global-root-g2.pem"};
 constexpr std::size_t kRootCount = sizeof(kRootFiles) / sizeof(kRootFiles[0]);
 
 bool certRefused(CURLcode rc) {

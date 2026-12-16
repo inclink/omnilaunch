@@ -4020,20 +4020,28 @@ void CardsHomeActivity::openArtKindSheet(std::uint64_t titleId, SteamGridDbManag
     if (idx < 0)
         return;
     const CardEntry& entry = m_catalog.at(idx);
-    const std::string name = entry.app.steamGridDbTitle(m_core.config().steamGridDbLanguage);
+    std::string name = entry.app.steamGridDbTitle(m_core.config().steamGridDbLanguage);
+    if (entry.isRom)
+        name = name.substr(0, name.find(" (")); // without the tag of a second version
     std::vector<Row> rows;
     if (artOnline(entry)) {
-        Row web;
-        web.label = tr.tr("cards.art_from_web", "Search the internet");
-        web.detail = entry.isRom ? tr.tr("cards.art_web_libretro", "RetroArch's picture library (libretro)")
-                                 : std::string("SteamGridDB");
-        web.onA = [this, titleId, name, kind]() {
-            m_sheet.close();
-            if (!m_cardOptReturn.valid)
-                m_pickerFromArtSheet = titleId; // B in the picker comes back to Images
-            openTitlePicker(titleId, name, kind);
+        auto web = [&](std::string label, std::string detail, bool retroLibrary) {
+            Row r;
+            r.label = std::move(label);
+            r.detail = std::move(detail);
+            r.onA = [this, titleId, name, kind, retroLibrary]() {
+                m_sheet.close();
+                if (!m_cardOptReturn.valid)
+                    m_pickerFromArtSheet = titleId; // B in the picker comes back to Images
+                openTitlePicker(titleId, name, kind, "", retroLibrary);
+            };
+            rows.push_back(std::move(r));
         };
-        rows.push_back(std::move(web));
+        if (entry.isRom) // both, the owner's choice
+            web(tr.tr("cards.art_web_retro", "Search RetroArch's library"),
+                tr.tr("cards.art_web_retro_desc", "Boxes, title screens, snapshots and logos (libretro, no key)"), true);
+        web(tr.tr("cards.art_web_grid", "Search SteamGridDB"),
+            tr.tr("cards.art_web_grid_desc", "Pictures made by the community"), false);
     }
     Row sd;
     sd.label = tr.tr("cards.art_from_sd", "From the micro SD card");
@@ -4281,9 +4289,11 @@ void CardsHomeActivity::stopSpeedTest() {
 
 // ── Art sources: pickers, single title download, save-all (HomeNX G2, C-NET-4, C-UI-4) ───
 void CardsHomeActivity::openTitlePicker(std::uint64_t titleId, const std::string& title,
-                                        SteamGridDbManager::ArtworkKind kind, const std::string& query) {
+                                        SteamGridDbManager::ArtworkKind kind, const std::string& query,
+                                        bool retroLibrary) {
     if (!m_picker)
         return;
+    m_pickerRetro = retroLibrary;
     m_sheet.close();
     const std::string q = query.empty() ? title : query;
     m_picker->showLoading(titleId, title, q, kind);
@@ -4300,11 +4310,11 @@ void CardsHomeActivity::openTitlePicker(std::uint64_t titleId, const std::string
     auto promise = std::make_shared<std::promise<SteamGridDbManager::BrowseResult>>();
     m_browseFuture = promise->get_future();
     auto cancel = artCancelToken();
-    m_core.threadPool().submit([this, titleId, title, q, kind, apiKey, promise, cancel]() {
+    m_core.threadPool().submit([this, titleId, title, q, kind, apiKey, retroLibrary, promise, cancel]() {
         themeshop::http::ThreadCancelGuard guard(cancel.get());
         try {
             promise->set_value(CardsArtSources::browseAll(m_core.net(), apiKey,
-                                                          titleId, title, q, kind));
+                                                          titleId, title, q, kind, "", retroLibrary));
         } catch (...) {
             promise->set_exception(std::current_exception());
         }

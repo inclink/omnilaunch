@@ -2213,7 +2213,7 @@
     "opt_move_tab": "Mover a pestaña",
     "moved_to": "Movido a",
     "tab_current": "Actual",
-    "rom_art_none": "No se encontraron imágenes. Nombra la ROM como en No-Intro, por ejemplo \"Super Mario World (USA)\".",
+    "rom_art_none": "No está en esta biblioteca: cambia el nombre con Y o prueba SteamGridDB",
     "hb_delete_body": "Se borrará de la micro SD.",
     "install_busy": "Ya se está instalando un juego",
     "install_sd": "Micro SD",
@@ -2363,8 +2363,6 @@
     "art_kind_cover": "Portada",
     "art_kind_hero": "Fondo",
     "art_kind_logo": "Logo del título",
-    "art_from_web": "Buscar en internet",
-    "art_web_libretro": "Biblioteca de imágenes de RetroArch (libretro)",
     "art_from_sd": "Desde la micro SD",
     "art_from_sd_desc": "Una imagen tuya de Prisma HOME/Imagenes",
     "art_remove": "Quitar esta imagen",
@@ -2376,7 +2374,11 @@
     "art_err_big": "Imagen demasiado grande: máximo 16 MB y 3840 x 2160",
     "art_err_format": "Ese archivo no es un JPG o PNG de verdad",
     "art_err_damaged": "La imagen está dañada o incompleta",
-    "art_err_save": "No se pudo guardar en la micro SD"
+    "art_err_save": "No se pudo guardar en la micro SD",
+    "art_web_retro": "Buscar en la biblioteca de RetroArch",
+    "art_web_retro_desc": "Cajas, pantallas de título, capturas y logos (libretro, sin clave)",
+    "art_web_grid": "Buscar en SteamGridDB",
+    "art_web_grid_desc": "Imágenes hechas por la comunidad"
   },
   "news": {
     "empty_title": "Sin noticias",

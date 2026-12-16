@@ -92,8 +92,8 @@ public:
                                                      const std::atomic<bool>* cancel = nullptr);
 
     /// Candidate search for the picker, one rule for every tab with games:
-    /// RetroArch ROMs use the libretro library only; every other game uses
-    /// SteamGridDB (Switch titles also GameTDB and the eShop pictures).
+    /// SteamGridDB (Switch titles also GameTDB and the eShop pictures), or
+    /// for a RetroArch ROM its own library (libretro) with `retroLibrary`.
     static SteamGridDbManager::BrowseResult browseAll(
         net::NetService& net,
         const std::string& apiKey,
@@ -101,7 +101,8 @@ public:
         const std::string& title,
         const std::string& query,
         SteamGridDbManager::ArtworkKind kind,
-        const std::string& fallbackTitle = "");
+        const std::string& fallbackTitle = "",
+        bool retroLibrary = false);
 
     /// Applies a candidate selected from the picker (downloads & prepares cache).
     static bool applyCandidate(

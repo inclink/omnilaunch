@@ -105,7 +105,9 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 
 | 51 | ver `git log` («Ronda B») | Carpeta `Prisma HOME`; lista de músicas de fondo; sonido de notificación; sección Notificaciones; al pausar una canción vuelve la música del menú |
 
-| 52 | ver `git log` («Ronda C») | Un solo menú de imágenes (Ícono, Portada, Fondo, Logo) para todas las pestañas con juegos; ROMs solo con libretro (logos y arcade incluidos); homebrew solo desde la SD; errores de arte con su motivo real |
+| 52 | ver `git log` («Ronda C») | Un solo menú de imágenes (Ícono, Portada, Fondo, Logo) para todas las pestañas con juegos; ROMs solo con libretro (logos y arcade incluidos); homebrew solo desde la SD; errores de arte con su motivo real (build 76) |
+
+| 53 | ver `git log` («Ronda C, arreglo») | Arte de RetroArch desde GitHub con índice propio (el servidor de libretro está vacío); elegir entre libretro y SteamGridDB; nombres reales en Arcade |
 
 ## Pendientes (en orden)
 
@@ -131,14 +133,16 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 
 **Ronda C — hecha** (ronda 52). Falta que el dueño la pruebe en su consola.
 - **La regla** está en `CardsHomeActivity::artOnline` (por la pestaña donde vive el juego, `homePage`), no en cada pestaña:
-  - ROMs de RetroArch: **solo libretro** (decisión del dueño: ahí no se usa SteamGridDB).
+  - ROMs de RetroArch: dos opciones en el menú, libretro y SteamGridDB. «Descargar imágenes nuevas» usa libretro y completa con SteamGridDB.
   - Switch, PS Vita, 3DS y ports: SteamGridDB. Los de Switch también GameTDB y nlib.
   - Homebrew y apps propias en Homebrew o Multimedia: solo la micro SD. Si se mueve uno a una pestaña de juegos, ya puede buscar en internet.
 - **Menú +:** `openArtKindSheet` (internet, micro SD, quitar) sirve para los cuatro tipos. Lo elegido se guarda siempre en `CardsArtSources::destination`
   con `publishPicture`, que valida antes (`checkPicture`) y regresa la imagen anterior si algo falla. `ArtError` lleva el motivo hasta el aviso.
-- **Arcade:** `romfs/data/arcade_art.tsv` une `sf2` con el nombre completo de libretro. Se regenera con `tools/make_arcade_index.py`.
+- **libretro sale de GitHub** (`raw.githubusercontent.com/libretro-thumbnails`): `thumbnails.libretro.com` respondía 404 a todo y su índice estaba vacío (2026-12-16).
+  Los nombres no se adivinan: `romfs/data/thumbs/*.tsv` lista lo que existe y `retro::thumbnailMatches` compara por palabras, región y subtítulo.
+- **Arcade:** `romfs/data/arcade_art.tsv` une `mslug4` con su título («Metal Slug 4», el que muestra la tarjeta) y sus imágenes. El archivo conserva su nombre.
+  Los dos índices se regeneran con `tools/make_rom_art_index.py`.
 - **Íconos de ROMs:** libretro no tiene íconos cuadrados; se usa la portada recortada, o la imagen que elija el dueño.
-- El entorno del asistente no llega a `thumbnails.libretro.com`: los nombres se comprobaron contra los repos `libretro-thumbnails` de GitHub.
 
 **Ronda D — batería, pantalla de inicio y despertar**
 1. **Batería**: más corta, el número del % dentro del ícono; mantener las dos opciones (con % o solo la gráfica). El dueño puede pasar un ejemplo en HTML como referencia.

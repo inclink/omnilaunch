@@ -358,72 +358,37 @@ std::vector<std::uint8_t> fetchPicture(net::NetService& net, std::string& url, c
     return {};
 }
 
-// Finds a ROM's pictures in the libretro library. The name that answered for
-// one kind is tried first for the next ones: far fewer requests.
+// A ROM's pictures in the libretro library. The index in romfs says which
+// exist, so each request is for a real one.
 class RomPictures {
 public:
-    RomPictures(net::NetService& net, const std::string& rom, const std::string& query, const std::atomic<bool>* cancel)
-        : m_net(net), m_rom(rom), m_cancel(cancel), m_useTable(query.empty()), m_names(retro::thumbnailNames(rom, query)) {}
+    RomPictures(net::NetService& net, std::string rom, std::string query, const std::atomic<bool>* cancel)
+        : m_net(net), m_rom(std::move(rom)), m_query(std::move(query)), m_cancel(cancel) {}
 
-    // Calls `found(url, bytes)` for each picture of `kind`, up to `max`.
-    void find(retro::ThumbKind kind, int max, const std::function<void(const std::string&, std::vector<std::uint8_t>)>& found) {
-        if (offline())
-            return;
-        int n = 0;
-        std::vector<std::string> seen;
-        auto tryUrl = [&](std::string url) {
-            auto bytes = fetchPicture(m_net, url, m_cancel, m_error, 10000);
-            if (bytes.empty() || std::find(seen.begin(), seen.end(), url) != seen.end())
-                return !bytes.empty();
-            seen.push_back(url);
-            ++n;
-            found(url, std::move(bytes));
-            return true;
-        };
-        if (m_useTable) {
-            // An arcade set: the table knows its picture, or that it has none.
-            using T = retro::ThumbKind;
-            const std::string known = retro::arcadeThumbnailUrl(m_rom, kind);
-            if (!known.empty())
-                tryUrl(known);
-            if (n > 0)
-                return;
-            for (T other : {T::Title, T::Snap, T::Box})
-                if (!retro::arcadeThumbnailUrl(m_rom, other).empty())
-                    return;
-        }
-        const std::size_t known = m_hits.size();
-        auto names = m_hits;
-        for (const auto& name : m_names)
-            if (std::none_of(m_hits.begin(), m_hits.end(), [&name](const retro::ThumbName& h) {
-                    return h.folder == name.folder && h.name == name.name; }))
-                names.push_back(name);
-        for (std::size_t i = 0; i < names.size(); ++i) {
-            if (n >= max || (known > 0 && i >= known && n > 0) ||
-                (m_cancel && m_cancel->load(std::memory_order_acquire)))
-                return;
-            m_error = ArtError::None;
-            if (tryUrl(retro::thumbnailUrl(names[i], kind)) && known == 0)
-                m_hits.push_back(names[i]);
-            if (m_error == ArtError::Network && ++m_failures >= 3)
-                return; // no connection: do not wait for every name
-        }
-    }
-    std::vector<std::uint8_t> first(retro::ThumbKind kind) {
-        std::vector<std::uint8_t> out;
-        find(kind, 1, [&out](const std::string&, std::vector<std::uint8_t> b) { out = std::move(b); });
+    // For the picker: known without downloading anything.
+    std::vector<std::string> urls(retro::ThumbKind kind, std::size_t max) const {
+        std::vector<std::string> out;
+        for (const auto& n : retro::thumbnailMatches(m_rom, m_query, kind, max, false))
+            out.push_back(retro::thumbnailUrl(n, kind));
         return out;
     }
-    bool offline() const { return m_failures >= 3; }
+    // The picture to use without asking: the same game, or none.
+    std::vector<std::uint8_t> first(retro::ThumbKind kind) {
+        for (const auto& n : retro::thumbnailMatches(m_rom, m_query, kind, 2, true)) {
+            if (m_cancel && m_cancel->load(std::memory_order_acquire)) break;
+            std::string url = retro::thumbnailUrl(n, kind);
+            ArtError err = ArtError::None;
+            auto bytes = fetchPicture(m_net, url, m_cancel, err, 20000, 2);
+            DebugLog::log("[art] libretro %s: %d", url.c_str(), static_cast<int>(err));
+            if (!bytes.empty()) return bytes;
+        }
+        return {};
+    }
 
 private:
     net::NetService& m_net;
-    std::string m_rom;
+    std::string m_rom, m_query;
     const std::atomic<bool>* m_cancel;
-    bool m_useTable;
-    std::vector<retro::ThumbName> m_names, m_hits;
-    ArtError m_error = ArtError::None;
-    int m_failures = 0;
 };
 
 // Publishes a checked picture as the owner's choice for a card, whatever its
@@ -560,7 +525,8 @@ SteamGridDbManager::BrowseResult CardsArtSources::browseAll(
     const std::string& title,
     const std::string& query,
     SteamGridDbManager::ArtworkKind kind,
-    const std::string& fallbackTitle) {
+    const std::string& fallbackTitle,
+    bool retroLibrary) {
     const std::string effFallback = !query.empty() ? query : fallbackTitle;
     auto& tr = nxui::I18n::instance();
     SteamGridDbManager::BrowseResult res;
@@ -574,8 +540,8 @@ SteamGridDbManager::BrowseResult CardsArtSources::browseAll(
         return c;
     };
 
-    if (retro::isRomId(titleId)) {
-        // A RetroArch game (OmniLaunch-Mod): the libretro library only.
+    if (retroLibrary && retro::isRomId(titleId)) {
+        // A RetroArch game (OmniLaunch-Mod): the libretro library.
         res.titleId = titleId;
         res.bindingGeneration = SteamGridDbManager::currentBindingGeneration(titleId);
         res.title = title;
@@ -586,28 +552,23 @@ SteamGridDbManager::BrowseResult CardsArtSources::browseAll(
         // A name typed by the owner; the card's own name means "by the file".
         const std::string typed = !query.empty() && query != title ? query : std::string();
         RomPictures pics(net, rom, typed, nullptr);
-        auto add = [&](retro::ThumbKind type, int max) {
-            pics.find(type, max, [&](const std::string& url, std::vector<std::uint8_t> bytes) {
-                int w = 0, h = 0, comp = 0;
-                stbi_info_from_memory(bytes.data(), static_cast<int>(bytes.size()), &w, &h, &comp);
-                res.candidates.push_back(candidate(9100001 + static_cast<long long>(res.candidates.size()), url, w, h));
-            });
+        auto add = [&](retro::ThumbKind type, std::size_t max) {
+            for (const auto& url : pics.urls(type, max))
+                res.candidates.push_back(candidate(9100001 + static_cast<long long>(res.candidates.size()), url, 512, 512));
         };
         using T = retro::ThumbKind;
         switch (kind) {
-        case Kind::Logo: add(T::Logo, 4); break;
-        case Kind::Hero: add(T::Title, 3); add(T::Snap, 3); add(T::Box, 2); break;
+        case Kind::Logo: add(T::Logo, 8); break;
+        case Kind::Hero: add(T::Title, 6); add(T::Snap, 6); add(T::Box, 6); break;
         // The library has no square icons: any of its pictures is cropped.
-        case Kind::Icon: add(T::Box, 4); add(T::Title, 3); add(T::Snap, 3); add(T::Logo, 2); break;
-        default: add(T::Box, 4); add(T::Title, 2); add(T::Snap, 2); break;
+        case Kind::Icon: add(T::Box, 6); add(T::Title, 4); add(T::Snap, 4); add(T::Logo, 4); break;
+        default: add(T::Box, 10); add(T::Title, 4); add(T::Snap, 4); break;
         }
         DebugLog::log("[art] ROM %016llX %s: %zu libretro pictures", static_cast<unsigned long long>(titleId), rom.c_str(),
                       res.candidates.size());
         res.success = !res.candidates.empty();
         if (!res.success)
-            res.error = pics.offline()
-                ? tr.tr("cards.art_err_network", "The download failed: check the connection")
-                : tr.tr("cards.rom_art_none", "No pictures found. Name the ROM as in No-Intro, e.g. \"Super Mario World (USA)\".");
+            res.error = tr.tr("cards.rom_art_none", "Not in this library: change the name with Y, or try SteamGridDB");
         return res;
     }
 
@@ -711,10 +672,25 @@ CardsArtSources::SingleTitleResult CardsArtSources::downloadTitleArt(
     if (cancel && cancel->load(std::memory_order_acquire))
         return result;
 
+    // SteamGridDB's best match, when the name really is the same.
+    auto fromSteamGrid = [&](Kind kind) {
+        if (cancel && cancel->load(std::memory_order_acquire))
+            return false;
+        try {
+            // "Metal Slug 4 (ms4plus)": a ROM's tag is not part of its name.
+            const std::string name = retro::isRomId(titleId) ? title.substr(0, title.find(" (")) : title;
+            const auto browse = SteamGridDbManager::browse(apiKey, titleId, name, fallbackTitle, kind);
+            return !browse.candidates.empty() && browse.candidates.front().matchScore >= 0.7f &&
+                   applyCandidate(net, browse, browse.candidates.front(), cancel);
+        } catch (...) {
+            return false;
+        }
+    };
+
     // A ROM (OmniLaunch-Mod): the box art goes next to it (roms/<system>/covers,
     // where the card looks; it is the icon too until another is chosen), the
-    // title screen or a snapshot is its background, and its logo. All from
-    // the libretro library.
+    // title screen or a snapshot is its background, and its logo. From the
+    // libretro library, and what it lacks from SteamGridDB.
     if (retro::isRomId(titleId)) {
         const std::string rom = retro::romPathOf(titleId);
         if (rom.empty())
@@ -727,6 +703,7 @@ CardsArtSources::SingleTitleResult CardsArtSources::downloadTitleArt(
                 const std::filesystem::path p(rom);
                 result.cover = atomicWrite((p.parent_path() / "covers" / (p.stem().string() + ".png")).string(), bytes);
             }
+            if (!result.cover) result.cover = fromSteamGrid(Kind::Cover);
         }
         result.hero = !force && hasHero(titleId);
         if (!result.hero) {
@@ -734,28 +711,18 @@ CardsArtSources::SingleTitleResult CardsArtSources::downloadTitleArt(
             if (bytes.empty())
                 bytes = pics.first(retro::ThumbKind::Snap);
             result.hero = !bytes.empty() && saveHero(titleId, bytes);
+            if (!result.hero) result.hero = fromSteamGrid(Kind::Hero);
         }
         if (titlePics && (force || !hasLogo(titleId))) {
             const auto bytes = pics.first(retro::ThumbKind::Logo);
             result.logo = !bytes.empty() && saveLogo(titleId, bytes);
+            if (!result.logo && !apiKey.empty()) result.logo = fromSteamGrid(Kind::Logo);
         }
         return result;
     }
 
-    // Every other game. SteamGridDB's best match, when the name really is the same.
+    // Every other game.
     const bool onSwitch = isSwitchTitle(titleId);
-    auto fromSteamGrid = [&](Kind kind) {
-        if (cancel && cancel->load(std::memory_order_acquire))
-            return false;
-        try {
-            const auto browse = SteamGridDbManager::browse(apiKey, titleId, title, fallbackTitle, kind);
-            return !browse.candidates.empty() && browse.candidates.front().matchScore >= 0.7f &&
-                   applyCandidate(net, browse, browse.candidates.front(), cancel);
-        } catch (...) {
-            return false;
-        }
-    };
-
     // 1. Cover
     if (force || !hasCover(titleId)) {
         std::vector<std::uint8_t> bytes;

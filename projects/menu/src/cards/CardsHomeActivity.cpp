@@ -774,10 +774,10 @@ bool CardsHomeActivity::onCreate() {
         const auto titleId = m_picker->titleId();
         const auto title = m_picker->title();
         requestText(nxui::I18n::instance().tr("settings.steamgriddb.scan", "Search artwork"),
-                    "SteamGridDB", m_picker->query(),
+                    m_pickerRetro ? "RetroArch (libretro)" : "SteamGridDB", m_picker->query(),
                     [this, titleId, title, kind](const std::string& typed) {
                         if (!typed.empty())
-                            openTitlePicker(titleId, title, kind, typed);
+                            openTitlePicker(titleId, title, kind, typed, m_pickerRetro);
                     });
     });
     m_picker->onDimensionChange([this](const std::string& /* dim */) {
@@ -787,7 +787,7 @@ bool CardsHomeActivity::onCreate() {
         const auto titleId = m_picker->titleId();
         const auto title = m_picker->title();
         const auto query = m_picker->query();
-        openTitlePicker(titleId, title, kind, query);
+        openTitlePicker(titleId, title, kind, query, m_pickerRetro);
     });
     m_picker->onApply([this](const SteamGridDbManager::BrowseResult& browse,
                              const SteamGridDbManager::Candidate& candidate) {

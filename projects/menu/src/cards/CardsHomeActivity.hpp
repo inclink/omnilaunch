@@ -413,7 +413,8 @@ private:
     void renameSelected();
     void openArtSheet(std::uint64_t titleId);
     void openTitlePicker(std::uint64_t titleId, const std::string& title,
-                         SteamGridDbManager::ArtworkKind kind, const std::string& query = "");
+                         SteamGridDbManager::ArtworkKind kind, const std::string& query = "",
+                         bool retroLibrary = false);
     void applyPickerCandidate(const SteamGridDbManager::BrowseResult& browse,
                               const SteamGridDbManager::Candidate& candidate);
     void downloadSingleTitleArt(std::uint64_t titleId, const std::string& title, bool quiet = false);
@@ -627,6 +628,7 @@ private:
         bool fromQuick = false;
     } m_cardOptReturn;
     bool m_pickerWasActive = false;
+    bool m_pickerRetro = false; // it shows the libretro library, not SteamGridDB
     std::uint64_t m_pickerFromArtSheet = 0; // the picker was opened from the Images sheet
     void openMoveToTabSheet(std::uint64_t titleId);
     void reopenCardOptions();

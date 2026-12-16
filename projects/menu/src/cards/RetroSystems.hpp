@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace retro {
@@ -59,14 +60,16 @@ int pageOfRomPath(const std::string& romPath);
 /// The libretro thumbnail library (the one RetroArch uses; free, no key).
 enum class ThumbKind { Box, Title, Snap, Logo };
 struct ThumbName {
-    std::string folder; // "Nintendo - Nintendo 64"
+    std::string folder; // repository: "Nintendo_-_Nintendo_64"
     std::string name;   // "Super Mario 64 (USA)"
 };
-/// Names the library may have the ROM under, best guesses first. `query`:
-/// a name typed by the owner instead of the file's.
-std::vector<ThumbName> thumbnailNames(const std::string& romPath, const std::string& query = "");
+/// Pictures of that kind the library holds for a ROM, best match first, from
+/// the index in romfs (no network). `query`: a name typed by the owner instead
+/// of the file's. `sure`: only the same game, to choose without asking.
+std::vector<ThumbName> thumbnailMatches(const std::string& romPath, const std::string& query, ThumbKind kind,
+                                        std::size_t max, bool sure);
 std::string thumbnailUrl(const ThumbName& name, ThumbKind kind);
-/// The picture of an arcade set ("sf2.zip"), known from a table; "" if none.
-std::string arcadeThumbnailUrl(const std::string& romPath, ThumbKind kind);
+/// Arcade set name ("mslug4") -> title ("Metal Slug 4").
+std::unordered_map<std::string, std::string> arcadeTitles();
 
 } // namespace retro

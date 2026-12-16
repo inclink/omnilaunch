@@ -106,6 +106,21 @@ std::vector<Rom> scan(const System& sys) {
         if (std::filesystem::is_directory(dir, ec))
             scanDir(sys, dir, 0, out);
     }
+    if (sys.page == 10) {
+        // Arcade files keep their short name ("mslug4.zip": the emulator needs
+        // it); the card shows the game's ("Metal Slug 4").
+        const auto titles = arcadeTitles();
+        std::unordered_map<std::string, int> seen;
+        for (auto& rom : out) {
+            const auto it = titles.find(lower(std::filesystem::path(rom.path).stem().string()));
+            if (it != titles.end()) rom.title = it->second;
+            ++seen[rom.title];
+        }
+        for (auto& rom : out) // two versions of one game: told apart by the file
+            if (seen[rom.title] > 1)
+                if (const std::string set = std::filesystem::path(rom.path).stem().string(); set != rom.title)
+                    rom.title += " (" + set + ")";
+    }
     // PS1: a .bin listed by a .cue is not a game of its own (only .cue/.chd... are listed anyway).
     std::sort(out.begin(), out.end(), [](const Rom& a, const Rom& b) { return lower(a.title) < lower(b.title); });
     return out;
@@ -221,104 +236,230 @@ std::string pctEncode(const std::string& s) {
 } // namespace
 
 namespace {
-constexpr const char* kThumbs = "https://thumbnails.libretro.com/";
+// Straight from the library's repositories: its own server
+// (thumbnails.libretro.com) was found empty in December 2026.
+constexpr const char* kThumbs = "https://raw.githubusercontent.com/libretro-thumbnails/";
+constexpr const char* kArcadeTable = "romfs:/data/arcade_art.tsv"; // tools/make_rom_art_index.py
 
-// The library writes &*/:`<>?\|" of a name as "_".
-std::string thumbName(std::string name) {
-    for (auto& c : name)
-        if (std::strchr("&*/:`<>?\\|\"", c)) c = '_';
-    return name;
+std::vector<std::string> splitTabs(const std::string& line) {
+    std::vector<std::string> out;
+    std::size_t at = 0;
+    for (;;) {
+        const std::size_t end = line.find('\t', at);
+        out.push_back(line.substr(at, end == std::string::npos ? std::string::npos : end - at));
+        if (end == std::string::npos) return out;
+        at = end + 1;
+    }
 }
 
-// Arcade sets have short names ("sf2"): romfs/data/arcade_art.tsv
-// (tools/make_arcade_index.py) gives the library's picture of each kind.
-// "M<name>" is in the MAME folder, "F<name>" in the FBNeo one.
-std::string arcadePicture(const std::string& set, int kind) {
-    std::ifstream in("romfs:/data/arcade_art.tsv", std::ios::binary);
-    std::string line;
-    const std::string key = lower(set) + "\t";
-    while (std::getline(in, line)) {
-        if (line.compare(0, key.size(), key) != 0) continue;
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        std::string before;
-        std::size_t at = key.size();
-        for (int k = 0; k <= kind; ++k) {
-            const std::size_t end = std::min(line.find('\t', at), line.size());
-            std::string col = line.substr(at, end - at);
-            if (col == "=") col = before;
-            before = col;
-            at = std::min(end + 1, line.size());
-        }
-        return before;
+// One picture of an arcade row ("M<name>" or "F<name>", "=" as the one before).
+std::string arcadeCell(const std::vector<std::string>& cols, int kind) {
+    std::string before;
+    for (int k = 0; k <= kind && k + 2 < static_cast<int>(cols.size()); ++k)
+        if (cols[k + 2] != "=") before = cols[k + 2];
+    return before;
+}
+ThumbName arcadeName(const std::string& cell) {
+    if (cell.size() < 2) return {};
+    return {cell[0] == 'F' ? "FBNeo_-_Arcade_Games" : "MAME", cell.substr(1)};
+}
+
+// A name as words that compare: lower case, no tags, articles or
+// punctuation, Roman numerals as digits. `cut` is how many words come before
+// its " - " subtitle.
+struct Words {
+    std::vector<std::string> w;
+    std::size_t cut = 0;
+};
+Words wordsOf(const std::string& name) {
+    Words out;
+    const std::string base = lower(name.substr(0, std::min(name.find(" ("), name.find(" ["))));
+    static const std::unordered_map<std::string, std::string> kRoman = {
+        {"ii", "2"}, {"iii", "3"}, {"iv", "4"}, {"v", "5"}, {"vi", "6"}, {"vii", "7"}, {"viii", "8"}, {"ix", "9"}};
+    std::string word;
+    auto flush = [&]() {
+        if (word.empty()) return;
+        if (const auto it = kRoman.find(word); it != kRoman.end()) word = it->second;
+        if (word != "the" && word != "and" && word != "a" && word != "an" && word != "version") out.w.push_back(word);
+        word.clear();
+    };
+    for (std::size_t i = 0; i < base.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(base[i]);
+        if (c == '\'' || c == '.' ) continue; // "Bros." "Yoshi's"
+        if (std::isalnum(c) || c >= 128) { word += static_cast<char>(c); continue; }
+        flush();
+        if (out.cut == 0 && (base.compare(i, 3, " - ") == 0 || c == ':' || base.compare(i, 2, "_ ") == 0))
+            out.cut = out.w.size();
     }
-    return {};
+    flush();
+    return out;
+}
+std::string joined(const std::vector<std::string>& w, std::size_t n) {
+    std::string out;
+    for (std::size_t i = 0; i < n && i < w.size(); ++i) out += w[i];
+    return out;
+}
+bool startsWithNumber(const std::string& w) { return !w.empty() && std::isdigit(static_cast<unsigned char>(w[0])); }
+
+constexpr int kSure = 70; // the same game, good enough to pick without asking
+
+// How well a library name fits the wanted one, 0-100.
+int likeness(const Words& want, const Words& have) {
+    if (want.w.empty() || have.w.empty()) return 0;
+    const std::string a = joined(want.w, want.w.size()), b = joined(have.w, have.w.size());
+    if (a == b) return 100;
+    // One is the other plus a subtitle ("Donkey Kong Country 2" and
+    // "Donkey Kong Country 2 - Diddy's Kong Quest").
+    if (have.cut > 0 && joined(have.w, have.cut) == a) return 78;
+    if (want.cut > 0 && joined(want.w, want.cut) == b) return 72;
+    std::size_t same = 0;
+    while (same < want.w.size() && same < have.w.size() && want.w[same] == have.w[same]) ++same;
+    const bool prefix = same == std::min(want.w.size(), have.w.size());
+    const auto& longer = want.w.size() > have.w.size() ? want.w : have.w;
+    if (prefix && !startsWithNumber(longer[same])) return 55;
+    if (a.size() >= 5 && b.compare(0, a.size(), a) == 0) return 50; // "megaman"
+    std::size_t common = 0;
+    for (const auto& w : want.w)
+        if (std::find(have.w.begin(), have.w.end(), w) != have.w.end()) ++common;
+    return static_cast<int>(60 * common / (want.w.size() + have.w.size() - common));
+}
+
+// Regions of the tags: No-Intro "(USA, Europe)" and GoodTools "(U)".
+int regionsOf(const std::string& name) {
+    int out = 0;
+    for (std::size_t at = name.find('('); at != std::string::npos; at = name.find('(', at + 1)) {
+        const std::string tag = lower(name.substr(at + 1, name.find(')', at) - at - 1));
+        if (tag.find("usa") != std::string::npos || tag == "u" || tag == "ue" || tag == "ju" || tag == "jue") out |= 1;
+        if (tag.find("world") != std::string::npos || tag == "w" || tag == "jue") out |= 2;
+        if (tag.find("europe") != std::string::npos || tag == "e" || tag == "ue" || tag == "jue") out |= 4;
+        if (tag.find("japan") != std::string::npos || tag == "j" || tag == "ju" || tag == "jue") out |= 8;
+        if (tag.find("spain") != std::string::npos || tag == "s") out |= 16;
+    }
+    return out;
+}
+int regionScore(int want, const std::string& name) {
+    const int has = regionsOf(name);
+    int score = (want & has) ? 10 : 0;
+    score += (has & 1) ? 5 : (has & 2) ? 4 : (has & 4) ? 3 : (has & 8) ? 1 : 0;
+    const std::string low = lower(name);
+    for (const char* odd : {"(beta", "(proto", "(demo", "(sample", "(kiosk", "(hack", "(pirate", "[b]", "(unl"})
+        if (low.find(odd) != std::string::npos) score -= 12;
+    return score;
 }
 } // namespace
 
-std::vector<ThumbName> thumbnailNames(const std::string& romPath, const std::string& query) {
-    const std::string ext = lower(std::filesystem::path(romPath).extension().string());
-    std::vector<std::string> folders;
-    switch (pageOfRomPath(romPath)) {
-    case 10: folders = {"MAME", "FBNeo - Arcade Games"}; break;
-    case 11: folders = {"Nintendo - Super Nintendo Entertainment System"}; break;
-    case 12: folders = {"Nintendo - Game Boy Advance"}; break;
-    case 13: folders = {"Nintendo - Nintendo 64"}; break;
-    case 14: folders = {"Sony - PlayStation"}; break;
-    case 15: folders = {"Sony - PlayStation Portable"}; break;
-    case 18:
-        if (ext == ".sms") folders = {"Sega - Master System - Mark III"};
-        else if (ext == ".gg") folders = {"Sega - Game Gear"};
-        else if (ext == ".zip" || ext == ".7z")
-            folders = {"Sega - Mega Drive - Genesis", "Sega - Master System - Mark III", "Sega - Game Gear"};
-        else folders = {"Sega - Mega Drive - Genesis"};
-        break;
-    case 19: folders = {"Nintendo - Nintendo DS"}; break;
-    default: return {};
+std::unordered_map<std::string, std::string> arcadeTitles() {
+    std::unordered_map<std::string, std::string> out;
+    std::ifstream in(kArcadeTable, std::ios::binary);
+    std::string line;
+    while (std::getline(in, line)) {
+        const std::size_t a = line.find('\t');
+        const std::size_t b = a == std::string::npos ? a : line.find('\t', a + 1);
+        if (b != std::string::npos && b > a + 1) out.emplace(line.substr(0, a), line.substr(a + 1, b - a - 1));
     }
-    const std::string stem = thumbName(query.empty() ? std::filesystem::path(romPath).stem().string() : query);
-    // The name without tags ("Super Mario World (USA) (Rev 1)" -> "Super
-    // Mario World"), "_" and "." as spaces, then the usual regions.
-    std::string base = stem.substr(0, stem.find_first_of("(["));
-    for (auto& c : base)
-        if (c == '_' || c == '.') c = ' ';
-    while (!base.empty() && base.back() == ' ') base.pop_back();
-    std::vector<std::string> names;
-    auto push = [&names](const std::string& n) {
-        if (!n.empty() && std::find(names.begin(), names.end(), n) == names.end()) names.push_back(n);
-    };
-    push(stem);
-    auto regions = [&push](const std::string& b) {
-        if (b.empty()) return;
-        for (const char* region : {" (USA)", " (USA, Europe)", " (World)", " (Europe)", " (Japan)", " (USA) (Rev 1)", ""})
-            push(b + region);
-    };
-    regions(base);
-    // "The Legend of Zelda - X" is filed as "Legend of Zelda, The - X".
-    if (lower(base).rfind("the ", 0) == 0) {
-        const std::size_t dash = base.find(" - ");
-        const std::size_t end = dash == std::string::npos ? base.size() : dash;
-        regions(base.substr(4, end - 4) + ", " + base.substr(0, 3) + base.substr(end));
+    return out;
+}
+
+std::vector<ThumbName> thumbnailMatches(const std::string& romPath, const std::string& query, ThumbKind kind,
+                                        std::size_t max, bool sure) {
+    const std::filesystem::path path(romPath);
+    const std::string ext = lower(path.extension().string());
+    const std::string stem = path.stem().string();
+    const int page = pageOfRomPath(romPath);
+    struct Hit { ThumbName name; int like; int region; };
+    std::vector<Hit> hits;
+    std::string wanted = query.empty() ? stem : query;
+    const int regions = regionsOf(stem);
+
+    if (page == 10) {
+        std::ifstream in(kArcadeTable, std::ios::binary);
+        std::string line;
+        if (query.empty()) {
+            // By its set name: the table knows its picture, or that it has none.
+            const std::string key = lower(stem) + "\t";
+            while (std::getline(in, line)) {
+                if (line.compare(0, key.size(), key) != 0) continue;
+                const ThumbName name = arcadeName(arcadeCell(splitTabs(line), static_cast<int>(kind)));
+                if (name.name.empty()) return {};
+                return {name};
+            }
+            in.clear();
+            in.seekg(0);
+        }
+        const Words want = wordsOf(wanted);
+        while (std::getline(in, line)) {
+            const auto cols = splitTabs(line);
+            if (cols.size() < 2) continue;
+            const ThumbName name = arcadeName(arcadeCell(cols, static_cast<int>(kind)));
+            if (name.name.empty()) continue;
+            const int like = std::max(likeness(want, wordsOf(cols[1])), likeness(want, wordsOf(name.name)));
+            if (like >= 30) hits.push_back({name, like, regionScore(regions, name.name)});
+        }
+    } else {
+        std::vector<const char*> folders;
+        switch (page) {
+        case 11: folders = {"Nintendo_-_Super_Nintendo_Entertainment_System"}; break;
+        case 12: folders = {"Nintendo_-_Game_Boy_Advance"}; break;
+        case 13: folders = {"Nintendo_-_Nintendo_64"}; break;
+        case 14: folders = {"Sony_-_PlayStation"}; break;
+        case 15: folders = {"Sony_-_PlayStation_Portable"}; break;
+        case 18:
+            if (ext == ".sms") folders = {"Sega_-_Master_System_-_Mark_III"};
+            else if (ext == ".gg") folders = {"Sega_-_Game_Gear"};
+            else if (ext == ".zip" || ext == ".7z")
+                folders = {"Sega_-_Mega_Drive_-_Genesis", "Sega_-_Master_System_-_Mark_III", "Sega_-_Game_Gear"};
+            else folders = {"Sega_-_Mega_Drive_-_Genesis"};
+            break;
+        case 19: folders = {"Nintendo_-_Nintendo_DS"}; break;
+        default: return {};
+        }
+        // "Super_Mario_World" -> "Super Mario World"; a "_" inside spaces stands
+        // for a character the library cannot write, as in its own names.
+        if (wanted.find(' ') == std::string::npos)
+            std::replace(wanted.begin(), wanted.end(), '_', ' ');
+        const Words want = wordsOf(wanted);
+        const int bit = 1 << static_cast<int>(kind);
+        for (const char* folder : folders) {
+            std::ifstream in(std::string("romfs:/data/thumbs/") + folder + ".tsv", std::ios::binary);
+            std::string line;
+            while (std::getline(in, line)) {
+                if (line.size() < 3) continue;
+                const int kinds = line[0] >= 'a' ? line[0] - 'a' + 10 : line[0] - '0';
+                if (!(kinds & bit)) continue;
+                // A third column: the picture has another name there.
+                const std::size_t tab = line.find('\t', 2);
+                const std::string name = line.substr(2, tab == std::string::npos ? tab : tab - 2);
+                const int like = likeness(want, wordsOf(name));
+                if (like >= 30)
+                    hits.push_back({{folder, tab == std::string::npos ? name : line.substr(tab + 1)}, like,
+                                    regionScore(regions, name)});
+            }
+        }
+    }
+    std::stable_sort(hits.begin(), hits.end(), [](const Hit& a, const Hit& b) {
+        return a.like != b.like ? a.like > b.like : a.region != b.region ? a.region > b.region
+                                                                          : a.name.name.size() < b.name.name.size();
+    });
+    if (sure && !hits.empty() && hits.front().like < 100) {
+        // Several games share that start ("Castlevania - ..."): not sure.
+        const auto first = wordsOf(hits.front().name.name).w;
+        for (const auto& h : hits)
+            if (h.like == hits.front().like && wordsOf(h.name.name).w != first) return {};
     }
     std::vector<ThumbName> out;
-    for (const auto& f : folders)
-        for (const auto& n : names)
-            out.push_back({f, n});
+    for (const auto& h : hits) {
+        if (out.size() >= max || (sure && (h.like < kSure || h.like != hits.front().like))) break;
+        if (std::none_of(out.begin(), out.end(), [&h](const ThumbName& n) {
+                return n.folder == h.name.folder && n.name == h.name.name; }))
+            out.push_back(h.name);
+    }
     return out;
 }
 
 std::string thumbnailUrl(const ThumbName& n, ThumbKind kind) {
     static const char* const kKinds[] = {"Named_Boxarts", "Named_Titles", "Named_Snaps", "Named_Logos"};
-    return std::string(kThumbs) + pctEncode(n.folder) + "/" + kKinds[static_cast<int>(kind)] + "/" + pctEncode(n.name) +
-           ".png";
-}
-
-std::string arcadeThumbnailUrl(const std::string& romPath, ThumbKind kind) {
-    if (pageOfRomPath(romPath) != 10)
-        return {};
-    const std::string pic = arcadePicture(std::filesystem::path(romPath).stem().string(), static_cast<int>(kind));
-    if (pic.size() < 2)
-        return {};
-    return thumbnailUrl({pic[0] == 'F' ? "FBNeo - Arcade Games" : "MAME", pic.substr(1)}, kind);
+    return std::string(kThumbs) + pctEncode(n.folder) + "/master/" + kKinds[static_cast<int>(kind)] + "/" +
+           pctEncode(n.name) + ".png";
 }
 
 } // namespace retro

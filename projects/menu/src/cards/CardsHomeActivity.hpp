@@ -182,13 +182,41 @@ private:
         float polledAt = -1.f;
         std::string title;
         std::string doing;      // "tousb", "check" or "moving"; else installing
+        float speed = 0.f;      // MB/s, 0 not known yet
+        long long speedFrom = 0;
+        float speedAt = -1.f;
     } m_cartInstall;
     // From the console to a USB drive, and letting go of it (CardsUsbGames.cpp).
     struct UsbDrive {
         int count = 0;          // drives a copy could go to; 0 with none, or an older module
         long long free = 0, size = 0;
+        unsigned module = 0;    // 2: it also takes files and can be formatted
+        bool takesFiles() const { return count > 0 && module >= 2; }
+        // A drive that should be formatted: FAT32, or one that cannot be read.
+        bool needsFormat = false, unreadable = false;
+        int formatIndex = 0;
+        unsigned long long formatSize = 0;
+        unsigned formatSerial = 0, formatGames = 0;
+        std::string formatName;
     };
     static UsbDrive usbDrive();
+    static constexpr std::uint64_t kUsbFilesId = 0xF11E5; // "a game" for a copy of captures
+    bool usbBusy() const { return cartInstallActive() || m_formatAskedAt >= 0.f; }
+    void copyShotsToUsb();
+    void askRemoveFiles();
+    void askFormatUsb();
+    void confirmFormatUsb(const UsbDrive& drive);
+    void pollFormatUsb();
+    void watchUsbDrive();
+    float m_formatAskedAt = -1.f, m_formatPolledAt = 0.f;
+    float m_usbWatchedAt = 0.f;
+    bool m_usbNoticed = false;       // already said that this drive cannot be read
+    std::future<void> m_usbWatch;
+    std::shared_ptr<UsbDrive> m_usbWatched;
+    UsbDrive m_shareUsb;             // the first place in "Send to", when there is one
+    static bool usb3Enabled();
+    bool setUsb3(bool on);
+    void askUsb3();
     void askMoveToUsb(std::uint64_t titleId, const std::string& title);
     void askRemoveFromConsole(std::uint64_t titleId, const std::string& title);
     void requestDaemonCopy(std::uint64_t titleId, const std::string& title, int storage, int what);
@@ -218,6 +246,7 @@ private:
     void tickSystemUpdateReboot();
     std::string installStatusText() const; // "Installing 45%" / "Paused 45%"
     std::string installDoingText() const;
+    std::string installSpeedText() const;  // "  ·  32 MB/s"
     // The install window (OmniLaunch-Mod): the game's cover, one short line,
     // then where to put it (with the free space of each) or, with a default
     // place set in Settings, just Install / Cancel.

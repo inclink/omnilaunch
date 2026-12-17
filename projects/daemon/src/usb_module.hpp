@@ -5,6 +5,9 @@
 // module, or none, says no to open().
 #include <switch.h>
 
+#include <cstddef>
+#include <string>
+
 namespace switchu::daemon::usb_module {
 
 struct Drive {
@@ -22,6 +25,7 @@ struct Drive {
 static_assert(sizeof(Drive) == 0x58);
 
 // Why the module said no (its result module is 505).
+inline constexpr Result kNotFound = MAKERESULT(505, 16);
 inline constexpr Result kInUse = MAKERESULT(505, 24);
 inline constexpr Result kNoSpace = MAKERESULT(505, 25);
 inline constexpr Result kTooLarge = MAKERESULT(505, 26);
@@ -47,6 +51,7 @@ public:
             m_other = true; // until the next boot
             return false;
         }
+        m_version = version;
         m_open = true;
         return true;
     }
@@ -55,6 +60,10 @@ public:
             serviceClose(&m_srv);
         m_open = false;
     }
+
+    /// Formatting and files other than games came with the second version.
+    u32 version() const { return m_open ? m_version : 0; }
+    bool takesFiles() const { return version() >= 2; }
 
     s32 listDrives(Drive* out, s32 max) {
         s32 count = 0;
@@ -66,8 +75,9 @@ public:
         return R_SUCCEEDED(rc) ? count : 0;
     }
     Result eject(s32 drive) { return serviceDispatchIn(&m_srv, 101, drive); }
-    Result begin(s32 drive, s64 size) {
-        const struct { s64 size; s32 drive; u32 pad; } in = {size, drive, 0};
+    /// `fatTime`: the date the file gets, as FAT keeps it (0 for none).
+    Result begin(s32 drive, s64 size, u32 fatTime) {
+        const struct { s64 size; s32 drive; u32 time; } in = {size, drive, fatTime};
         return serviceDispatchIn(&m_srv, 102, in);
     }
     Result write(s64 offset, const void* data, std::size_t size) {
@@ -100,8 +110,42 @@ public:
         return serviceDispatchIn(&m_srv, 109, in);
     }
 
+    /// Erases the drive listDrives() gave with that capacity and serial.
+    Result format(s32 drive, u64 capacity, u32 serial, u32 fatTime) {
+        const struct { u64 capacity; s32 drive; u32 serial, time, pad; } in = {capacity, drive, serial, fatTime, 0};
+        return serviceDispatchIn(&m_srv, 110, in);
+    }
+    // Files in the drive's "Prisma HOME"; names are paths inside it. Between
+    // the first two, write(); cancel() and discard() work for them too.
+    Result beginFile(s32 drive, s64 size, u32 fatTime) {
+        const struct { s64 size; s32 drive; u32 time; } in = {size, drive, fatTime};
+        return serviceDispatchIn(&m_srv, 111, in);
+    }
+    Result finishFile(const std::string& name) {
+        return serviceDispatch(&m_srv, 112,
+            .buffer_attrs = {SfBufferAttr_HipcMapAlias | SfBufferAttr_In},
+            .buffers = {{name.data(), name.size()}});
+    }
+    Result openFile(s32 drive, const std::string& name, s64& size) {
+        return serviceDispatchInOut(&m_srv, 113, drive, size,
+            .buffer_attrs = {SfBufferAttr_HipcMapAlias | SfBufferAttr_In},
+            .buffers = {{name.data(), name.size()}});
+    }
+    Result readFile(s64 offset, void* out, std::size_t size) {
+        return serviceDispatchIn(&m_srv, 114, offset,
+            .buffer_attrs = {SfBufferAttr_HipcMapAlias | SfBufferAttr_Out},
+            .buffers = {{out, size}});
+    }
+    Result closeFile() { return serviceDispatch(&m_srv, 115); }
+    Result makeFolder(s32 drive, const std::string& name) {
+        return serviceDispatchIn(&m_srv, 116, drive,
+            .buffer_attrs = {SfBufferAttr_HipcMapAlias | SfBufferAttr_In},
+            .buffers = {{name.data(), name.size()}});
+    }
+
 private:
     Service m_srv{};
+    u32 m_version = 0;
     bool m_open = false;
     bool m_other = false; // the author's module, without these orders
 };

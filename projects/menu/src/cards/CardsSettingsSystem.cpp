@@ -121,7 +121,8 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
         saveConfig("cards usb mode");
     };
     s.rows.push_back(std::move(mtp));
-    if (const UsbDrive drive = usbDrive(); drive.count > 0) {
+    const UsbDrive drive = usbDrive();
+    if (drive.count > 0) {
         Row eject;
         eject.label = i18n.tr("cards.usb_eject", "Eject the USB drive");
         eject.detail = i18n.tr("cards.usb_eject_desc", "Before unplugging it");
@@ -133,6 +134,29 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
             ejectUsb();
         };
         s.rows.push_back(std::move(eject));
+    }
+    if (drive.needsFormat) {
+        Row format;
+        format.label = i18n.tr("cards.usb_format", "Format the USB drive");
+        format.detail = drive.unreadable ? i18n.tr("cards.usb_format_desc_unreadable", "The console cannot read it. Deletes everything on it")
+                                         : i18n.tr("cards.usb_format_desc_fat32", "It is in FAT32. Deletes everything on it");
+        format.value = [name = drive.formatName]() { return name; };
+        format.onA = [this]() {
+            m_sheet.close();
+            askFormatUsb();
+        };
+        s.rows.push_back(std::move(format));
+    }
+    if (const bool usb3 = usb3Enabled(); usb3 || drive.module >= 2) {
+        Row fast;
+        fast.label = i18n.tr("cards.usb3", "USB 3.0");
+        fast.detail = i18n.tr("cards.usb3_desc", "Faster drives in the dock. Applies when the console restarts");
+        fast.toggle = [usb3]() { return usb3; };
+        fast.onChange = [this](int) {
+            m_sheet.close();
+            askUsb3();
+        };
+        s.rows.push_back(std::move(fast));
     }
     Row lang;
     lang.label = i18n.tr("cards.set_language", "Language");

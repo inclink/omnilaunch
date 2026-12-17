@@ -12,6 +12,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <dirent.h>
 #include <set>
 #include <string>
 #include <sys/stat.h>
@@ -26,6 +28,9 @@ constexpr const char* kRequest = "sdmc:/config/OmniLaunch/cart_install/request.t
 constexpr const char* kCancel = "sdmc:/config/OmniLaunch/cart_install/cancel";
 constexpr const char* kDrive = "sdmc:/config/OmniLaunch/cart_install/drive.txt";
 constexpr const char* kEject = "sdmc:/config/OmniLaunch/cart_install/eject.txt";
+constexpr const char* kFormat = "sdmc:/config/OmniLaunch/cart_install/format.txt";
+constexpr const char* kFiles = "sdmc:/config/OmniLaunch/cart_install/files.txt";
+constexpr const char* kFilesDone = "sdmc:/config/OmniLaunch/cart_install/files_done.txt";
 constexpr const char* kIconsFixed = "sdmc:/config/OmniLaunch/cart_install/usb_icons_fixed";
 constexpr const char* kProgress = "sdmc:/config/OmniLaunch/cart_install/progress.txt";
 
@@ -1199,37 +1204,192 @@ struct Pace {
     }
 };
 
+// Reads the console while the piece before goes out to the drive: two buffers
+// and a thread of its own for writing. With little memory, one after the other.
+constexpr std::size_t kPiece = std::size_t(256) << 10; // the most a drive takes in one command
+alignas(0x1000) u8 g_writerStack[0x4000];
+
+u64 nowNs() { return armTicksToNs(armGetSystemTick()); }
+
+class DriveWriter {
+public:
+    DriveWriter() {
+        mutexInit(&m_lock);
+        condvarInit(&m_changed);
+        for (auto& slot : m_slots)
+            slot.data = static_cast<u8*>(std::malloc(kPiece));
+        if (m_slots[0].data && m_slots[1].data &&
+            R_SUCCEEDED(threadCreate(&m_thread, run, this, g_writerStack, sizeof(g_writerStack), 0x3E, -2))) {
+            if (R_SUCCEEDED(threadStart(&m_thread)))
+                m_threaded = true;
+            else
+                threadClose(&m_thread);
+        }
+        g_chunk = m_slots[0].data ? kPiece : sizeof(g_fallbackBuf);
+    }
+    ~DriveWriter() {
+        if (m_threaded) {
+            mutexLock(&m_lock);
+            m_stop = true;
+            condvarWakeAll(&m_changed);
+            mutexUnlock(&m_lock);
+            threadWaitForExit(&m_thread);
+            threadClose(&m_thread);
+        }
+        for (auto& slot : m_slots)
+            std::free(slot.data);
+    }
+    DriveWriter(const DriveWriter&) = delete;
+    DriveWriter& operator=(const DriveWriter&) = delete;
+
+    /// Where the next piece is read to, g_chunk bytes; waits for one to be free.
+    u8* next() {
+        if (!m_threaded)
+            return any();
+        mutexLock(&m_lock);
+        while (m_slots[m_in].full)
+            condvarWait(&m_changed, &m_lock);
+        u8* data = m_slots[m_in].data;
+        mutexUnlock(&m_lock);
+        return data;
+    }
+    /// Sends what next() gave. An error may be of an earlier piece.
+    Result push(s64 offset, std::size_t size) {
+        if (!m_threaded)
+            return m_rc = timedWrite(offset, any(), size);
+        mutexLock(&m_lock);
+        auto& slot = m_slots[m_in];
+        slot.offset = offset;
+        slot.size = size;
+        slot.full = true;
+        m_in ^= 1;
+        condvarWakeAll(&m_changed);
+        const Result rc = m_rc;
+        mutexUnlock(&m_lock);
+        return rc;
+    }
+    /// All of it written (or not): the module can be asked other things.
+    Result drain() {
+        if (!m_threaded)
+            return std::exchange(m_rc, 0);
+        mutexLock(&m_lock);
+        while (m_slots[0].full || m_slots[1].full)
+            condvarWait(&m_changed, &m_lock);
+        const Result rc = std::exchange(m_rc, 0);
+        mutexUnlock(&m_lock);
+        return rc;
+    }
+    /// A buffer of g_chunk bytes, for anything else, after drain().
+    u8* any() { return m_slots[0].data ? m_slots[0].data : g_fallbackBuf; }
+    u64 writingNs() const { return m_ns; }
+    bool threaded() const { return m_threaded; }
+
+private:
+    struct Slot {
+        u8* data = nullptr;
+        s64 offset = 0;
+        std::size_t size = 0;
+        bool full = false;
+    };
+    Result timedWrite(s64 offset, const u8* data, std::size_t size) {
+        const u64 start = nowNs();
+        const Result rc = g_usb.write(offset, data, size);
+        m_ns += nowNs() - start;
+        return rc;
+    }
+    static void run(void* arg) {
+        auto& self = *static_cast<DriveWriter*>(arg);
+        int out = 0;
+        mutexLock(&self.m_lock);
+        while (true) {
+            auto& slot = self.m_slots[out];
+            if (!slot.full) {
+                if (self.m_stop)
+                    break;
+                condvarWait(&self.m_changed, &self.m_lock);
+                continue;
+            }
+            // After an error the rest is let go of, not written.
+            Result rc = self.m_rc;
+            if (R_SUCCEEDED(rc)) {
+                mutexUnlock(&self.m_lock);
+                rc = self.timedWrite(slot.offset, slot.data, slot.size);
+                mutexLock(&self.m_lock);
+            }
+            self.m_rc = rc;
+            slot.full = false;
+            out ^= 1;
+            condvarWakeAll(&self.m_changed);
+        }
+        mutexUnlock(&self.m_lock);
+    }
+
+    Mutex m_lock;
+    CondVar m_changed;
+    Thread m_thread{};
+    Slot m_slots[2];
+    int m_in = 0;
+    Result m_rc = 0;
+    u64 m_ns = 0;
+    bool m_threaded = false, m_stop = false;
+};
+
+double megabytesPerSecond(s64 bytes, u64 ns) {
+    return ns > 0 ? static_cast<double>(bytes) / 1048576.0 / (static_cast<double>(ns) / 1e9) : 0.0;
+}
+
+// A date as FAT keeps it, in the console's time zone; 0 when it is not known.
+// Within a timebudget::FullScope: the daemon does not keep the clocks open.
+u32 fatTime(u64 posix) {
+    TimeCalendarTime c{};
+    TimeCalendarAdditionalInfo info{};
+    if (posix == 0 || R_FAILED(timeToCalendarTimeWithMyRule(posix, &c, &info)) || c.year < 1980 || c.year > 2107)
+        return 0;
+    return static_cast<u32>(c.year - 1980) << 25 | static_cast<u32>(c.month) << 21 | static_cast<u32>(c.day) << 16 |
+           static_cast<u32>(c.hour) << 11 | static_cast<u32>(c.minute) << 5 | static_cast<u32>(c.second) / 2;
+}
+u32 fatTimeNow() {
+    timebudget::FullScope clocks;
+    return fatTime(static_cast<u64>(std::max<std::time_t>(std::time(nullptr), 0)));
+}
+
 const char* writeReason(Result r) {
     g_lastRc = r;
     return r == usb_module::kNoSpace ? "usbspace" : r == usb_module::kTooLarge ? "fat32" : "usbwrite";
 }
 
 // Writes the NSP and leaves the hash of each content, as it left the console.
-const char* writeNsp(Storages& st, std::vector<Piece>& pieces, s32 drive, u8* buf, Pace& pace) {
+const char* writeNsp(Storages& st, std::vector<Piece>& pieces, s32 drive, DriveWriter& out, Pace& pace) {
     const auto header = nspHeader(pieces);
     s64 size = static_cast<s64>(header.size()), at = 0;
     for (const auto& p : pieces)
         size += p.size;
-    if (Result r = g_usb.begin(drive, size); R_FAILED(r))
+    if (Result r = g_usb.begin(drive, size, fatTimeNow()); R_FAILED(r))
         return writeReason(r);
     if (Result r = g_usb.write(0, header.data(), header.size()); R_FAILED(r))
         return writeReason(r);
     at = static_cast<s64>(header.size());
+    u64 started = nowNs(), reading = 0;
     for (auto& p : pieces) {
         Sha256Context sha;
         sha256ContextCreate(&sha);
         for (s64 off = 0; off < p.size;) {
+            const u64 before = nowNs();
             waitWhileGameInFront(pace.appId, pace.done, pace.total);
+            started += nowNs() - before; // the wait is not the drive's
             if (exists(kCancel))
                 return "cancel";
+            u8* buf = out.next();
             const std::size_t n = static_cast<std::size_t>(std::min<s64>(static_cast<s64>(g_chunk), p.size - off));
+            const u64 start = nowNs();
             if (Result r = ncmContentStorageReadContentIdFile(&st.cs[Storages::index(p.storage)], buf, n, &p.info.content_id, off);
                 R_FAILED(r)) {
                 g_lastRc = r;
                 return "read";
             }
             sha256ContextUpdate(&sha, buf, n);
-            if (Result r = g_usb.write(at, buf, n); R_FAILED(r))
+            reading += nowNs() - start;
+            if (Result r = out.push(at, n); R_FAILED(r))
                 return writeReason(r);
             off += static_cast<s64>(n);
             at += static_cast<s64>(n);
@@ -1237,6 +1397,11 @@ const char* writeNsp(Storages& st, std::vector<Piece>& pieces, s32 drive, u8* bu
         }
         sha256ContextGetHash(&sha, p.hash);
     }
+    if (Result r = out.drain(); R_FAILED(r))
+        return writeReason(r);
+    dlog("speed: %.1f MB/s to the drive (console %.1f, drive %.1f, %s)", megabytesPerSecond(size, nowNs() - started),
+         megabytesPerSecond(size, reading), megabytesPerSecond(size, out.writingNs()),
+         out.threaded() ? "both at once" : "one after the other");
     for (int copy = 1;; ++copy) {
         const std::string name = nspName(pace.appId, copy);
         const Result r = g_usb.finish(name.data(), name.size());
@@ -1299,14 +1464,13 @@ const char* verifyDrive(Storages& st, const std::vector<Piece>& pieces, bool wri
     return nullptr;
 }
 
-u8* takeBuffer() {
-    for (std::size_t want : {std::size_t(512) << 10, std::size_t(256) << 10, std::size_t(128) << 10})
-        if (u8* buf = static_cast<u8*>(std::malloc(want))) {
-            g_chunk = want;
-            return buf;
-        }
-    g_chunk = sizeof(g_fallbackBuf);
-    return nullptr;
+// The drive a copy goes to: the one with the most room.
+const usb_module::Drive* roomiest(const usb_module::Drive* drives, s32 count) {
+    const usb_module::Drive* target = nullptr;
+    for (s32 i = 0; i < count; ++i)
+        if ((drives[i].state == 1 || drives[i].state == 2) && (!target || drives[i].free > target->free))
+            target = &drives[i];
+    return target;
 }
 
 // Opens what both steps need and runs one of them, always leaving the module
@@ -1358,10 +1522,7 @@ void copyToUsb(u64 appId) {
             return "toomany";
         usb_module::Drive drives[4] = {};
         const s32 count = g_usb.listDrives(drives, 4);
-        const usb_module::Drive* target = nullptr;
-        for (s32 i = 0; i < count; ++i)
-            if ((drives[i].state == 1 || drives[i].state == 2) && (!target || drives[i].free > target->free))
-                target = &drives[i];
+        const usb_module::Drive* target = roomiest(drives, count);
         if (!target)
             return "nodrive";
         s64 bytes = 0;
@@ -1375,16 +1536,16 @@ void copyToUsb(u64 appId) {
             g_lastRc = r;
             return "drive";
         }
-        u8* own = takeBuffer();
-        u8* buf = own ? own : g_fallbackBuf;
+        DriveWriter out;
         const bool written = found < 0;
         pace.total = written ? bytes * 2 : bytes; // written, then read back
         dlog("%zu contents, %lld bytes, %s", pieces.size(), static_cast<long long>(bytes),
              written ? "to copy" : "already on the drive");
         const char* reason = nullptr;
         if (written) {
-            reason = writeNsp(st, pieces, target->drive, buf, pace);
+            reason = writeNsp(st, pieces, target->drive, out, pace);
             if (reason) {
+                out.drain();
                 g_usb.cancel();
             } else {
                 waitWhileGameInFront(appId, pace.done, pace.total);
@@ -1396,12 +1557,13 @@ void copyToUsb(u64 appId) {
         }
         if (!reason) {
             g_activity = "check";
-            reason = verifyDrive(st, pieces, written, buf, pace);
+            const u64 started = nowNs();
+            reason = verifyDrive(st, pieces, written, out.any(), pace);
+            dlog("speed: %.1f MB/s reading it back", megabytesPerSecond(bytes, nowNs() - started));
         }
         // A copy of ours that is not right, or not wanted any more.
         if (reason && written && R_SUCCEEDED(g_usb.discard()))
             readAgain = true;
-        std::free(own);
         good = "ondrive";
         return reason;
     });
@@ -1463,6 +1625,280 @@ void removeFromConsole(u64 appId) {
     });
 }
 
+// ── Captures and videos to the drive, and formatting it ─────────────────────
+// The drive's "Prisma HOME" has a folder for each kind of file, and one under
+// ROMs for each system the owner has on the micro SD card.
+void makeFolders(s32 drive) {
+    for (const char* name : {"Capturas", "Videos", "Musica", "ROMs"})
+        if (Result r = g_usb.makeFolder(drive, name); R_FAILED(r)) {
+            dlog("folder %s rc=0x%X", name, r);
+            return;
+        }
+    DIR* dir = opendir("sdmc:/roms");
+    if (!dir)
+        return;
+    int made = 0;
+    while (const dirent* e = readdir(dir)) {
+        if (e->d_name[0] == '.' || made >= 100)
+            continue;
+        if (e->d_type == DT_DIR && R_SUCCEEDED(g_usb.makeFolder(drive, std::string("ROMs/") + e->d_name)))
+            ++made;
+    }
+    closedir(dir);
+}
+
+// The console names its captures with their date: 2025121620574400-<...>.jpg
+u32 captureFatTime(const std::string& name, const struct stat& st) {
+    int y = 0, mo = 0, d = 0, h = 0, mi = 0, sec = 0;
+    if (name.size() > 16 && std::all_of(name.begin(), name.begin() + 14, [](char c) { return c >= '0' && c <= '9'; }) &&
+        std::sscanf(name.c_str(), "%4d%2d%2d%2d%2d%2d", &y, &mo, &d, &h, &mi, &sec) == 6 && y >= 2017 && y <= 2107 &&
+        mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && h < 24 && mi < 60 && sec < 60)
+        return static_cast<u32>(y - 1980) << 25 | static_cast<u32>(mo) << 21 | static_cast<u32>(d) << 16 |
+               static_cast<u32>(h) << 11 | static_cast<u32>(mi) << 5 | static_cast<u32>(sec) / 2;
+    if (st.st_mtime <= 0)
+        return 0;
+    timebudget::FullScope clocks;
+    return fatTime(static_cast<u64>(st.st_mtime));
+}
+
+// "Capturas/x.jpg", "Capturas/x (2).jpg"...
+std::string driveName(const std::string& path, int copy) {
+    const std::string file = path.substr(path.find_last_of('/') + 1);
+    const auto dot = file.find_last_of('.');
+    std::string stem = file.substr(0, dot), ext = dot == std::string::npos ? std::string() : file.substr(dot);
+    if (stem.size() > 180) {
+        std::size_t cut = 180;
+        while (cut > 0 && (static_cast<unsigned char>(stem[cut]) & 0xC0) == 0x80)
+            --cut;
+        stem.resize(cut);
+    }
+    if (copy > 1)
+        stem += " (" + std::to_string(copy) + ")";
+    const bool video = ext == ".mp4" || ext == ".MP4";
+    return (video ? "Videos/" : "Capturas/") + stem + ext;
+}
+
+// One file, checked against the original. Null once the drive has it.
+const char* copyFile(const std::string& path, s64 size, u32 date, s32 drive, DriveWriter& out, Pace& pace) {
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f)
+        return "read";
+    std::setvbuf(f, nullptr, _IONBF, 0);
+    const char* reason = nullptr;
+    u8 original[SHA256_HASH_SIZE] = {};
+    bool hashed = false;
+    auto stopped = [&]() {
+        waitWhileGameInFront(pace.appId, pace.done, pace.total);
+        return exists(kCancel);
+    };
+    auto hashDrive = [&](u8* hash) -> const char* {
+        Sha256Context sha;
+        sha256ContextCreate(&sha);
+        for (s64 off = 0; off < size;) {
+            if (stopped())
+                return "cancel";
+            const std::size_t n = static_cast<std::size_t>(std::min<s64>(static_cast<s64>(g_chunk), size - off));
+            if (Result r = g_usb.readFile(off, out.any(), n); R_FAILED(r)) {
+                g_lastRc = r;
+                return "drive";
+            }
+            sha256ContextUpdate(&sha, out.any(), n);
+            off += static_cast<s64>(n);
+            pace.add(static_cast<s64>(n));
+        }
+        sha256ContextGetHash(&sha, hash);
+        return nullptr;
+    };
+    const s64 doneBefore = pace.done;
+    int copy = 1;
+    // Perhaps it is there already; another file with its name stays.
+    for (; !reason && copy <= 20; ++copy) {
+        s64 there = 0;
+        const Result r = g_usb.openFile(drive, driveName(path, copy), there);
+        if (r == usb_module::kNotFound)
+            break;
+        if (R_FAILED(r)) {
+            g_lastRc = r;
+            reason = "drive";
+            break;
+        }
+        if (there != size)
+            continue;
+        if (!hashed) {
+            Sha256Context sha;
+            sha256ContextCreate(&sha);
+            for (s64 off = 0; off < size && !reason;) {
+                const std::size_t n = static_cast<std::size_t>(std::min<s64>(static_cast<s64>(g_chunk), size - off));
+                if (stopped())
+                    reason = "cancel";
+                else if (std::fread(out.any(), 1, n, f) != n)
+                    reason = "read";
+                sha256ContextUpdate(&sha, out.any(), n);
+                off += static_cast<s64>(n);
+            }
+            sha256ContextGetHash(&sha, original);
+            hashed = true;
+        }
+        u8 hash[SHA256_HASH_SIZE];
+        if (!reason)
+            reason = hashDrive(hash);
+        g_usb.closeFile();
+        pace.done = doneBefore;
+        if (!reason && std::memcmp(hash, original, sizeof(hash)) == 0) {
+            std::fclose(f);
+            pace.add(size * 2);
+            return nullptr;
+        }
+    }
+    if (!reason && copy > 20)
+        reason = "usbwrite";
+    if (!reason) {
+        std::rewind(f);
+        if (Result r = g_usb.beginFile(drive, size, date); R_FAILED(r)) {
+            reason = writeReason(r);
+        } else {
+            Sha256Context sha;
+            sha256ContextCreate(&sha);
+            for (s64 off = 0; off < size && !reason;) {
+                if (stopped()) {
+                    reason = "cancel";
+                    break;
+                }
+                u8* buf = out.next();
+                const std::size_t n = static_cast<std::size_t>(std::min<s64>(static_cast<s64>(g_chunk), size - off));
+                if (std::fread(buf, 1, n, f) != n) {
+                    reason = "read";
+                    break;
+                }
+                sha256ContextUpdate(&sha, buf, n);
+                if (Result w = out.push(off, n); R_FAILED(w))
+                    reason = writeReason(w);
+                off += static_cast<s64>(n);
+                pace.add(static_cast<s64>(n));
+            }
+            sha256ContextGetHash(&sha, original);
+            if (Result w = out.drain(); R_FAILED(w) && !reason)
+                reason = writeReason(w);
+            while (!reason) {
+                const Result w = g_usb.finishFile(driveName(path, copy));
+                if (R_SUCCEEDED(w))
+                    break;
+                if (w != usb_module::kExists || ++copy > 20)
+                    reason = writeReason(w);
+            }
+            if (reason) {
+                g_usb.cancel();
+            } else {
+                u8 hash[SHA256_HASH_SIZE];
+                s64 there = 0;
+                if (Result w = g_usb.openFile(drive, driveName(path, copy), there); R_FAILED(w)) {
+                    g_lastRc = w;
+                    reason = "drive";
+                } else {
+                    reason = there == size ? hashDrive(hash) : "differs";
+                    g_usb.closeFile();
+                    if (!reason && std::memcmp(hash, original, sizeof(hash)) != 0)
+                        reason = "differs";
+                }
+                if (reason)
+                    g_usb.discard();
+            }
+        }
+    }
+    std::fclose(f);
+    return reason;
+}
+
+// files.txt has the paths, one on each line. files_done.txt, the ones that the
+// drive now has, for the menu to ask whether they go from the console.
+void copyFilesToUsb(u64 id) {
+    g_activity = "tousb";
+    g_lastRc = 0;
+    std::remove(kFilesDone);
+    Pace pace{id};
+    writeProgress(id, 0, 0, Copying, g_activity);
+    struct Item { std::string path; s64 size; u32 date; };
+    std::vector<Item> items;
+    std::vector<std::string> done;
+    const char* reason = nullptr;
+    if (FILE* f = std::fopen(kFiles, "r")) {
+        char line[1024];
+        while (std::fgets(line, sizeof(line), f)) {
+            std::string path(line);
+            while (!path.empty() && (path.back() == '\n' || path.back() == '\r'))
+                path.pop_back();
+            struct stat st{};
+            if (path.rfind("sdmc:/", 0) != 0 || stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0)
+                continue;
+            items.push_back({path, static_cast<s64>(st.st_size), captureFatTime(path.substr(path.find_last_of('/') + 1), st)});
+            pace.total += static_cast<s64>(st.st_size) * 2; // written, then read back
+        }
+        std::fclose(f);
+    }
+    std::remove(kFiles);
+    dlog("start %zu files to the USB drive, %lld bytes", items.size(), static_cast<long long>(pace.total / 2));
+    if (items.empty()) {
+        reason = "read";
+    } else if (!g_usb.open() || !g_usb.takesFiles()) {
+        reason = "nomodule";
+    } else {
+        usb_module::Drive drives[4] = {};
+        const s32 count = g_usb.listDrives(drives, 4);
+        const usb_module::Drive* target = roomiest(drives, count);
+        if (!target) {
+            reason = "nodrive";
+        } else {
+            makeFolders(target->drive);
+            DriveWriter out;
+            const u64 started = nowNs();
+            for (const auto& item : items) {
+                reason = copyFile(item.path, item.size, item.date, target->drive, out, pace);
+                if (reason) {
+                    dlog("  %s: %s rc=0x%X", item.path.c_str(), reason, g_lastRc);
+                    break;
+                }
+                done.push_back(item.path);
+            }
+            dlog("speed: %.1f MB/s, copied and checked", megabytesPerSecond(pace.done / 2, nowNs() - started));
+        }
+    }
+    if (!done.empty())
+        if (FILE* f = std::fopen(kFilesDone, "w")) {
+            for (const auto& path : done)
+                std::fprintf(f, "%s\n", path.c_str());
+            std::fclose(f);
+        }
+    g_activity = nullptr;
+    std::remove(kCancel);
+    const bool cancelled = reason && std::strcmp(reason, "cancel") == 0;
+    dlog("files end: %zu of %zu, %s rc=0x%X", done.size(), items.size(), reason ? reason : "done", g_lastRc);
+    writeProgress(id, pace.done, pace.total, cancelled ? Cancelled : reason ? Failed : Done, reason ? reason : "files");
+}
+
+// The owner was asked twice. The module only touches the drive that still has
+// that capacity and serial, and never one a game is open from.
+void formatDrive(u64 capacity, s32 drive, u32 serial) {
+    const char* said = "none";
+    Result r = 0;
+    if (g_usb.open() && g_usb.takesFiles()) {
+        dlog("format drive %d, %llu bytes, serial %08X", drive, static_cast<unsigned long long>(capacity), serial);
+        const u64 started = nowNs();
+        r = g_usb.format(drive, capacity, serial, fatTimeNow());
+        dlog("format rc=0x%X in %.1f s", r, static_cast<double>(nowNs() - started) / 1e9);
+        said = R_SUCCEEDED(r) ? "ok" : r == usb_module::kInUse ? "busy"
+             : r == MAKERESULT(505, 18) ? "none" : "failed"; // 18: not connected, or another drive
+        if (R_SUCCEEDED(r))
+            makeFolders(drive);
+    }
+    const std::string tmp = std::string(kFormat) + ".tmp";
+    if (FILE* f = std::fopen(tmp.c_str(), "w")) {
+        std::fprintf(f, "%s %X\n", said, r);
+        std::fclose(f);
+        std::remove(kFormat);
+        std::rename(tmp.c_str(), kFormat);
+    }
+}
+
 void ejectDrives() {
     const char* said = "none";
     Result last = 0;
@@ -1487,8 +1923,10 @@ void ejectDrives() {
     }
 }
 
-// drive.txt: "<drives> <free bytes> <capacity> <exFAT>" of the one a copy would
-// go to, so the menu only offers what can be done. Written when it changes.
+// drive.txt: "<drives> <free bytes> <capacity> <exFAT> <module>" of the one a
+// copy would go to, so the menu only offers what can be done; and, for a drive
+// that should be formatted, "format <drive> <capacity> <serial> <fat32 or
+// unreadable> <games> <name>". Written when it changes.
 void noteDrive(bool force) {
     static std::string s_last = "?";
     static u64 s_next = 0;
@@ -1499,10 +1937,17 @@ void noteDrive(bool force) {
     int count = 0;
     u64 free = 0, capacity = 0;
     int exfat = 0;
+    u32 module = 0;
+    char format[160] = {};
     if (g_usb.open()) {
+        module = g_usb.version();
         usb_module::Drive drives[4] = {};
         const s32 listed = g_usb.listDrives(drives, 4);
         for (s32 i = 0; i < listed; ++i) {
+            if (module >= 2 && !format[0] && (drives[i].state == 0 || (drives[i].state != 3 && !drives[i].exfat)))
+                std::snprintf(format, sizeof(format), "format %d %llX %X %s %u %.47s\n", drives[i].drive,
+                              static_cast<unsigned long long>(drives[i].capacity), drives[i].serial,
+                              drives[i].state == 0 ? "unreadable" : "fat32", drives[i].games, drives[i].name);
             if (drives[i].state != 1 && drives[i].state != 2)
                 continue;
             if (drives[i].counting && !force)
@@ -1515,9 +1960,9 @@ void noteDrive(bool force) {
             }
         }
     }
-    char line[96];
-    std::snprintf(line, sizeof(line), "%d %llu %llu %d\n", count, static_cast<unsigned long long>(free),
-                  static_cast<unsigned long long>(capacity), exfat);
+    char line[288];
+    std::snprintf(line, sizeof(line), "%d %llu %llu %d %u\n%s", count, static_cast<unsigned long long>(free),
+                  static_cast<unsigned long long>(capacity), exfat, module, format);
     if (s_last == line)
         return;
     mkdir(kDir, 0777);
@@ -1566,6 +2011,7 @@ void worker(void*) {
     }
     std::remove(kDrive);
     std::remove(kEject);
+    std::remove(kFormat);
     int iconsIn = 10; // seconds: ns is busy at first
     while (true) {
         svcSleepThread(1'000'000'000ULL);
@@ -1580,12 +2026,20 @@ void worker(void*) {
         unsigned long long id = 0;
         int storage = 0;
         int fromUsb = 0;
-        const int n = std::fscanf(f, "%llx %d %d", &id, &storage, &fromUsb);
+        unsigned serial = 0;
+        const int n = std::fscanf(f, "%llx %d %d %x", &id, &storage, &fromUsb, &serial);
         std::fclose(f);
         std::remove(kRequest);
         std::remove(kCancel);
         if (n >= 3 && fromUsb == 4) {
             ejectDrives();
+            noteDrive(true);
+        } else if (n >= 3 && fromUsb == 5) {
+            copyFilesToUsb(id);
+            noteDrive(true);
+        } else if (fromUsb == 6) {
+            if (n >= 4 && id != 0)
+                formatDrive(id, storage, serial);
             noteDrive(true);
         } else if (n >= 3 && id != 0 && (fromUsb == 2 || fromUsb == 3)) {
             if (fromUsb == 2)

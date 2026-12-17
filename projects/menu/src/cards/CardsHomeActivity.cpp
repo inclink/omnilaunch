@@ -953,6 +953,8 @@ void CardsHomeActivity::onUpdate(float dt) {
     pollShare(); // after: a transfer's progress is shown in the same island
     pollCartInstall();
     pollEjectUsb();
+    pollFormatUsb();
+    watchUsbDrive();
     pollOtherSwitch();
     if (m_time > 2.f)
         pumpAutoArt();

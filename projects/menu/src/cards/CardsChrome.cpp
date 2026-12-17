@@ -484,7 +484,7 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
     // Wide (percentage and bar) only for a while after a page change; the
     // rest of the time a small badge with the console filling up.
     const float installFull = st.installProgress < 0.f ? 0.f
-        : st.installExpanded ? std::clamp(m_pill.measure(st.installLabel + " 100%").x * 0.8f + 84.f, 180.f, 310.f)
+        : st.installExpanded ? std::clamp(m_pill.measure(st.installLabel + " 100%" + st.installSpeed).x * 0.8f + 84.f, 180.f, 340.f)
                              : kInstallBadge; // compact: room for the console
     // USB: just wide enough for its trident and "PC" (OmniLaunch-Mod).
     const float usbFull = 40.f + m_pill.measure("PC").x + 18.f;
@@ -655,7 +655,7 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
             if (glow > 0.f)
                 r.drawRoundedRect({body.x + 3.f * k, body.y - 1.5f, body.width - 6.f * k, 1.5f}, kInstallInk.withAlpha(a * glow), 0.75f);
             if (w > 0.f && m_islandW[kInstall] > kInstallBadge + 20.f) {
-                const std::string text = st.installLabel + " " + std::to_string(static_cast<int>(p * 100.f)) + "%";
+                const std::string text = st.installLabel + " " + std::to_string(static_cast<int>(p * 100.f)) + "%" + st.installSpeed;
                 const float ts = 0.8f;
                 const nxui::Vec2 tsz = m_pill.measure(text);
                 r.drawText(text, {cap.x + kInstallBadge, y - 4.f - tsz.y * ts * 0.5f}, &m_pill, kWhite.withAlpha(a), ts);

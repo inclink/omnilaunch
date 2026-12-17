@@ -35,7 +35,7 @@ std::string gigabytes(long long bytes) {
 
 void CardsHomeActivity::askCartInstall(std::uint64_t titleId, const std::string& title, bool fromUsb) {
     auto& i18n = nxui::I18n::instance();
-    if (cartInstallActive()) {
+    if (usbBusy()) {
         showToast(i18n.tr("cards.install_busy", "A game is already being installed"));
         return;
     }
@@ -259,7 +259,7 @@ void CardsHomeActivity::requestDaemonCopy(std::uint64_t titleId, const std::stri
     m_cartInstall.title = title;
     m_cartInstall.pending = true;
     m_cartInstall.pendingSince = m_time;
-    m_cartInstall.doing = what == 2 ? "tousb" : what == 3 ? "moving" : "";
+    m_cartInstall.doing = what == 2 || what == 5 ? "tousb" : what == 3 ? "moving" : "";
     m_audio.playSfx(Sfx::ConfirmPositive);
 }
 
@@ -281,9 +281,18 @@ std::string CardsHomeActivity::installDoingText() const {
                          : i18n.tr("cards.installing", "Installing");
 }
 
+std::string CardsHomeActivity::installSpeedText() const {
+    if (m_cartInstall.speed <= 0.f || m_cartInstall.paused)
+        return {};
+    char text[32];
+    std::snprintf(text, sizeof(text), m_cartInstall.speed < 10.f ? "  \u00B7  %.1f MB/s" : "  \u00B7  %.0f MB/s",
+                  static_cast<double>(m_cartInstall.speed));
+    return text;
+}
+
 std::string CardsHomeActivity::installStatusText() const {
     const int pct = static_cast<int>(std::clamp(cartInstallFraction(), 0.f, 1.f) * 100.f);
-    return installDoingText() + (m_cartInstall.doing == "moving" ? std::string() : " " + std::to_string(pct) + "%");
+    return installDoingText() + (m_cartInstall.doing == "moving" ? std::string() : " " + std::to_string(pct) + "%" + installSpeedText());
 }
 
 void CardsHomeActivity::pollCartInstall() {
@@ -316,11 +325,24 @@ void CardsHomeActivity::pollCartInstall() {
             m_cartInstall.paused = n >= 5 && std::strcmp(reason, "paused") == 0;
             if (state == 1 && n >= 5 && (!std::strcmp(reason, "tousb") || !std::strcmp(reason, "check") || !std::strcmp(reason, "moving")))
                 m_cartInstall.doing = reason;
-            const bool onDrive = state == 2 && std::strcmp(reason, "ondrive") == 0;
+            // The speed, over a few seconds so that it can be read.
+            auto& c = m_cartInstall;
+            if (state != 1 || c.paused || c.speedAt < 0.f || done < c.speedFrom) {
+                c.speedFrom = done;
+                c.speedAt = m_time;
+                if (c.paused) c.speed = 0.f;
+            } else if (m_time - c.speedAt >= 2.f && done > c.speedFrom) {
+                c.speed = static_cast<float>(static_cast<double>(done - c.speedFrom) / 1048576.0) / (m_time - c.speedAt);
+                c.speedFrom = done;
+                c.speedAt = m_time;
+            }
+            const bool files = id == kUsbFilesId;
+            const bool onDrive = state == 2 && (files || std::strcmp(reason, "ondrive") == 0);
             const bool usbMove = !m_cartInstall.doing.empty();
             if (m_cartInstall.title.empty()) {
                 const int at = m_catalog.indexOf(id);
                 if (at >= 0) m_cartInstall.title = m_catalog.at(at).app.title;
+                if (files) m_cartInstall.title = nxui::I18n::instance().tr("cards.usb_files_title", "Captures and videos");
             }
             if (state != 1) {
                 auto& i18n = nxui::I18n::instance();
@@ -328,7 +350,9 @@ void CardsHomeActivity::pollCartInstall() {
                 std::filesystem::remove(kProgress, ec);
                 if (wasActive || !first || onDrive) { // this one asks something: never lost
                     const std::string r = reason;
-                    if (onDrive) {
+                    if (onDrive && files) {
+                        askRemoveFiles();
+                    } else if (onDrive) {
                         askRemoveFromConsole(id, m_cartInstall.title);
                     } else if (state == 2 && (r == "moved" || r == "replug")) {
                         m_audio.playSfx(Sfx::ConfirmPositive);
@@ -356,7 +380,8 @@ void CardsHomeActivity::pollCartInstall() {
                             focusManager().setFocus(m_userSelect.get());
                         }
                     } else if (state == 4) {
-                        showToast(usbMove ? i18n.tr("cards.usb_move_cancelled", "Copy cancelled. The game is still on the console")
+                        showToast(files ? i18n.tr("cards.usb_files_cancelled", "Copy cancelled. Nothing was deleted from the console")
+                                : usbMove ? i18n.tr("cards.usb_move_cancelled", "Copy cancelled. The game is still on the console")
                                           : i18n.tr("cards.install_cancelled", "Install cancelled"));
                     } else {
                         const std::string why =
@@ -378,9 +403,11 @@ void CardsHomeActivity::pollCartInstall() {
                         std::snprintf(code, sizeof(code), " (%s %X)", reason, rc);
                         if (m_userSelect) {
                             m_audio.playSfx(Sfx::ModalShow);
-                            m_userSelect->show(usbMove ? i18n.tr("cards.usb_move_failed_title", "The game is still on the console")
+                            m_userSelect->show(files ? i18n.tr("cards.usb_files_failed", "Not everything was copied")
+                                                       : usbMove ? i18n.tr("cards.usb_move_failed_title", "The game is still on the console")
                                                        : i18n.tr("cards.install_failed_title", "The game was not installed"),
-                                               m_cartInstall.title + "\n\n" + why +
+                                               (files ? i18n.tr("cards.usb_files_safe", "Nothing was deleted from the console.")
+                                                      : m_cartInstall.title) + "\n\n" + why +
                                                    (r == "space" || r == "usbspace" || r == "fat32" || r == "nodrive" ? "" : code),
                                                {{i18n.tr("button.ok", "OK"), []() {}, true}}, 0, {});
                             focusManager().setFocus(m_userSelect.get());
@@ -406,6 +433,7 @@ void CardsHomeActivity::pollCartInstall() {
     }
     m_status.installProgress = cartInstallActive() ? cartInstallFraction() : -1.f;
     m_status.installLabel = installDoingText();
+    m_status.installSpeed = installSpeedText();
     // Wide with its percentage just after it starts and after a page change.
     m_status.installExpanded = m_cartInstall.pending || m_time - m_cartInstall.pendingSince < 4.f;
 }

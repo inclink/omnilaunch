@@ -117,7 +117,7 @@ void CardsHomeActivity::updateLock(float dt) {
 
 // Nothing under way that sleeping would cut short.
 bool CardsHomeActivity::idleSleepAllowed() {
-    if (m_launching || m_leaving || cartInstallActive() || m_fetch.running() || deleteRunning() || m_shareOpen)
+    if (m_launching || m_leaving || usbBusy() || m_fetch.running() || deleteRunning() || m_shareOpen)
         return false;
     const SysUpdateState update = sysUpdateState();
     if (update == SysUpdateState::Downloading || update == SysUpdateState::Ready)

@@ -892,8 +892,9 @@ void CardsHomeActivity::beginShareSend(int only) {
     startShareDiscovery();
     m_shareStage = 1;
     m_sharePeerFocus = 0;
+    m_shareUsb = m_shareMusicMode ? UsbDrive{} : usbDrive();
     m_audio.playSfx(Sfx::ModalShow);
-    if (!m_receiver || !m_receiver->running())
+    if (!m_shareUsb.takesFiles() && (!m_receiver || !m_receiver->running()))
         showToast(nxui::I18n::instance().tr("cards.receive_no_wifi", "Connect to a Wi-Fi network to receive files."));
 }
 
@@ -1104,7 +1105,20 @@ void CardsHomeActivity::handleShareInput() {
         return;
     }
     if (m_shareStage == 1) {
-        const int peers = m_receiver ? static_cast<int>(m_receiver->peers().size()) : 0;
+        // The USB drive first, when there is one, then the devices.
+        const int usb = m_shareUsb.takesFiles() ? 1 : 0;
+        const int peers = usb + (m_receiver ? static_cast<int>(m_receiver->peers().size()) : 0);
+        const auto choose = [this, usb](int row) {
+            if (row >= usb) {
+                startShareSend(row - usb);
+            } else if (m_cartInstall.id == kUsbFilesId && cartInstallActive()) {
+                cancelCartInstall();
+                m_shareStage = 0;
+                m_shareOnly = -1;
+            } else {
+                copyShotsToUsb();
+            }
+        };
         const bool tap = in.touchUp();
         if (in.isDown(B::B) || (tap && !kDevicePanel.contains(in.touchX(), in.touchY()))) {
             m_shareStage = 0;
@@ -1116,13 +1130,13 @@ void CardsHomeActivity::handleShareInput() {
         if (tap) {
             for (int i = 0; i < peers && i < 5; ++i) {
                 const nxui::Rect r{kDevicePanel.x + 30.f, kDevicePanel.y + 96.f + 74.f * i, kDevicePanel.width - 60.f, 64.f};
-                if (r.contains(in.touchX(), in.touchY())) { startShareSend(i); return; }
+                if (r.contains(in.touchX(), in.touchY())) { choose(i); return; }
             }
             return;
         }
         if ((in.isDown(B::DUp) || in.isDown(B::LStickU)) && m_sharePeerFocus > 0) { --m_sharePeerFocus; m_audio.playSfx(Sfx::Navigate); }
         if ((in.isDown(B::DDown) || in.isDown(B::LStickD)) && m_sharePeerFocus + 1 < peers) { ++m_sharePeerFocus; m_audio.playSfx(Sfx::Navigate); }
-        if (in.isDown(B::A) && peers > 0) startShareSend(std::min(m_sharePeerFocus, peers - 1));
+        if (in.isDown(B::A) && peers > 0) choose(std::min(m_sharePeerFocus, peers - 1));
         return;
     }
 
@@ -1262,6 +1276,8 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
                         : n == 0 && m_shareAlbumMode && !m_albumShots.empty()
                               ? t.tr("cards.gallery_empty_filter", "No items in this filter")
                         : n == 0 ? t.tr("cards.share_empty", "No captures in the Album yet")
+                        : m_cartInstall.id == kUsbFilesId && cartInstallActive()
+                              ? t.tr("cards.usb_files_header", "USB drive") + ": " + installStatusText()
                         : sel > 0 ? std::to_string(sel) + " " + t.tr("cards.share_chosen", "chosen")
                         : m_shareMusicMode
                             ? t.tr("cards.music_share_many_hint", "A: mark · X: send · B: back")
@@ -1495,8 +1511,10 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
         if (m_shareStage == 1) {
             m_chrome.textMid(ren, lf, t.tr("cards.share_to", "Send to"), p.x + 30.f, p.y + 44.f, white);
             const auto peers = m_receiver ? m_receiver->peers() : std::vector<localsend::Peer>{};
+            const int usb = m_shareUsb.takesFiles() ? 1 : 0;
+            const int rows = usb + static_cast<int>(peers.size());
             if (peers.empty()) {
-                float y = p.y + 130.f;
+                float y = p.y + 130.f + 74.f * usb;
                 for (const auto& line : m_chrome.wrap(sf, t.tr("cards.share_none",
                                                                  "Looking for devices... Open LocalSend on your phone or "
                                                                  "computer, on the same Wi-Fi."), p.width - 60.f, 3)) {
@@ -1506,16 +1524,28 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
                 // Three dots that pulse while it looks.
                 for (int k = 0; k < 3; ++k) {
                     const float ph = std::sin(m_time * 4.f - k * 0.8f) * 0.5f + 0.5f;
-                    ren.drawCircle({p.x + p.width * 0.5f - 20.f + 20.f * k, p.y + 300.f}, 5.f + 2.f * ph,
+                    ren.drawCircle({p.x + p.width * 0.5f - 20.f + 20.f * k, p.y + 300.f + 37.f * usb}, 5.f + 2.f * ph,
                                    CardsChrome::kWhite.withAlpha((0.3f + 0.6f * ph) * a), 16);
                 }
             }
-            for (int i = 0; i < static_cast<int>(peers.size()) && i < 5; ++i) {
+            for (int i = 0; i < rows && i < 5; ++i) {
                 const nxui::Rect r{p.x + 30.f, p.y + 96.f + 74.f * i, p.width - 60.f, 64.f};
-                const bool focus = i == std::min(m_sharePeerFocus, static_cast<int>(peers.size()) - 1);
+                const bool focus = i == std::min(m_sharePeerFocus, rows - 1);
                 ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (focus ? 0.14f : 0.06f) * a}, 16.f);
                 if (focus) ren.drawRoundedRectOutline(r, CardsChrome::accent(ring * a), 16.f, 2.f);
-                const auto& pr = peers[static_cast<std::size_t>(i)];
+                if (i < usb) {
+                    const bool copying = m_cartInstall.id == kUsbFilesId && cartInstallActive();
+                    char room[48];
+                    std::snprintf(room, sizeof(room), "%.1f GB ", static_cast<double>(m_shareUsb.free) / (1024.0 * 1024.0 * 1024.0));
+                    m_chrome.icon(ren, "usb", r.x + 34.f, r.y + 32.f, 26.f, white);
+                    m_chrome.textMarquee(ren, lf, copying ? t.tr("cards.usb_move_cancel", "Stop the copy")
+                                                          : t.tr("cards.usb_files_to", "USB drive"),
+                                         r.x + 66.f, r.y + 24.f, r.width - 90.f, white);
+                    m_chrome.textMarquee(ren, sf, copying ? installStatusText() : room + t.tr("cards.install_free", "free"),
+                                         r.x + 66.f, r.y + 46.f, r.width - 90.f, dim);
+                    continue;
+                }
+                const auto& pr = peers[static_cast<std::size_t>(i - usb)];
                 m_chrome.icon(ren, pr.deviceType == "mobile" ? "pad" : "browser", r.x + 34.f, r.y + 32.f, 26.f, white);
                 m_chrome.textMarquee(ren, lf, pr.alias, r.x + 66.f, r.y + 24.f, r.width - 90.f, white);
                 m_chrome.textMarquee(ren, sf, pr.deviceModel.empty() ? pr.ip : pr.deviceModel + "  ·  " + pr.ip,

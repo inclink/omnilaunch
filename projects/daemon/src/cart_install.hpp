@@ -7,8 +7,12 @@
 //   request.txt   "<application id hex> <storage: 5 = SD card, 4 = system memory>"
 //                 and an optional third number: 1 copy it from the USB drive,
 //                 2 copy it to the USB drive, 3 take it off the console (the
-//                 drive has it), 4 eject the drives (id 0)
-//   drive.txt     the USB drive, for the menu ("<drives> <free> <size> <exFAT>")
+//                 drive has it), 4 eject the drives (id 0), 5 copy the files
+//                 of files.txt to it, 6 format it ("<capacity hex> <drive> 6
+//                 <serial hex>", as drive.txt gave them)
+//   drive.txt     the USB drive, for the menu (see noteDrive)
+//   files_done.txt the files of files.txt that the drive now has
+//   format.txt    how the formatting went: ok, busy, none, failed
 //   eject.txt     how an ejection went: ok, busy, none, failed
 //   cancel        present: stop and clean up
 //   progress.txt  "<id hex> <bytes done> <bytes total> <state> <reason>"

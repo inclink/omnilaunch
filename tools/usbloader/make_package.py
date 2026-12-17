@@ -2,11 +2,12 @@
 """Puts together Atmosphère 1.12.2 with USB Loader NX and Xenosphere.
 
     make_package.py --ams ATMOSPHERE.zip --xeno XENOSPHERE.zip --uln USB-LOADER-NX.zip
-                    --loader loader-uln-xeno.kip --out FOLDER
+                    --loader loader-uln-xeno.kip --mitm ams_mitm-1.4.0-prisma1.kip --out FOLDER
 
 The base is the official package3. Only three of its parts change:
   mesosphere  Xenosphere's kernel from its zip, with one instruction changed (see POOL)
-  ams_mitm    USB Loader NX's module, byte for byte from its zip
+  ams_mitm    USB Loader NX's module, built by .github/workflows/usbloader-mitm.yml
+              with sm-sesion-propia.patch (the release hangs at boot on this console)
   Loader      built by .github/workflows/usbloader-loader.yml (both projects)
 stratosphere.romfs and every Hekate file stay as they are on the card.
 """
@@ -38,7 +39,10 @@ def more_system_memory(kernel):
 
 # Off at first: with it on, every SD access of Vista and RetroArch goes through
 # ams.mitm, which is where the memory is short.
-CONFIG = '[format]\nversion = 1\n\n[usbloadernx]\nhomebrew_access = 0\n'
+CONFIG = '[format]\nversion = 1\n\n[usbloadernx]\nhomebrew_access = 0\nhide_when_removed = 1\n'
+
+# The way back: the card's package3 before USB Loader NX, as its own entry.
+INI = '[PRISMA SIN USB (RESPALDO)]\r\npkg3=atmosphere/package3-sinusb\r\nemummc_force_disable=1\r\n'
 
 
 def parse(data):
@@ -80,13 +84,12 @@ def build(base, kernel, kips):
 
 def main():
     ap = argparse.ArgumentParser()
-    for name in ('ams', 'xeno', 'uln', 'loader', 'out'):
+    for name in ('ams', 'xeno', 'uln', 'loader', 'mitm', 'out'):
         ap.add_argument('--' + name, required=True)
     args = ap.parse_args()
     read = lambda path, name: zipfile.ZipFile(path).read(name)
     base = read(args.ams, 'atmosphere/package3')
     kernel = read(args.xeno, 'atmosphere/mesosphere.bin')
-    uln = read(args.uln, 'usb-loader-nx/SD/atmosphere/package3')
     assert parse(read(args.xeno, 'atmosphere/package3'))[1]['mesosphere']['blob'] == kernel
 
     # The method is right if it gives back the official file and Xenosphere's own.
@@ -95,7 +98,7 @@ def main():
     assert build(base, official['mesosphere']['blob'], {}) == base, 'cannot rebuild the official package3'
     assert build(base, kernel, {'Loader': parse(xeno)[1]['Loader']['blob']}) == xeno, "cannot rebuild Xenosphere's package3"
 
-    new = {'Loader': open(args.loader, 'rb').read(), 'ams_mitm': parse(uln)[1]['ams_mitm']['blob']}
+    new = {'Loader': open(args.loader, 'rb').read(), 'ams_mitm': open(args.mitm, 'rb').read()}
     kernel = more_system_memory(kernel)
     result = build(base, kernel, new)
     for name, part in parse(result)[1].items():
@@ -105,7 +108,9 @@ def main():
 
     files = {
         'atmosphere/package3': result,
+        'atmosphere/package3-sinusb': xeno,
         'atmosphere/mesosphere.bin': kernel,
+        'bootloader/ini/prisma-pruebas.ini': INI.encode(),
         'usbloadernx/config.ini': CONFIG.encode(),
         'usbloadernx/templates/config.ini': read(args.uln, 'usb-loader-nx/SD/usbloadernx/templates/config.ini'),
         'switch/USBLoaderNX-Manager.nro': read(args.uln, 'usb-loader-nx/SD/switch/USBLoaderNX-Manager.nro'),

@@ -136,10 +136,25 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 69 | ver `git log` («Ronda 69») | Búsqueda de mandos con dibujos grandes; textos cortos, estilo consola, en todo el menú; avisos de Mandos que se quitan solos; mantener arriba o abajo avanza en todas las ventanas (build 107) |
 | 70 (parte 1) | ver `git log` («Ronda 70») | Apagar y reiniciar sin corte seco: cierra el juego, retira el almacenamiento externo y funde a negro (build 109; la 108 se canceló) |
 | 70 (parte 2) | ver `git log` («Ronda 70, parte 2») | Wi-Fi con pantalla propia: buscar, contraseña y conectar; la de Nintendo queda de respaldo (build 112) |
+| 71 | ver `git log` («Ronda 71») | Wi-Fi y Mandos encima de Ajustes; Ronda H completa (certificado de LocalSend, recibir solo del aceptado, xmake fijo); la copia al disco se detiene antes de suspender (build 113) |
 
 ## Pendientes (en orden)
 
-**Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. La 70 quedó completa; falta que pruebe el Wi-Fi (build 112). Sigue lo pendiente de la Ronda H (puntos 2, 3 y 5; falta su «sí»).**
+**Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. La 70 y la 71 quedaron completas; la Ronda H también. Falta que pruebe la build 113.**
+- **Ronda 71 — hecha** (build 113; «sí» el 2026-12-17). **Nada de esto está probado en su consola.**
+  - **Wi-Fi de la build 112, probado por el dueño el 2026-12-17: buscar, contraseña y conectar funcionan.** Solo falló que al salir regresaba al menú y no a Ajustes.
+  1. **Wi-Fi y Mandos encima de Ajustes:** desde Ajustes ya no se cierra la hoja (`CardsSettingsSystem.cpp`); se dibujan después de `m_sheet.render` (`CardsHomeDraw.cpp`) y su entrada va antes que la de la hoja.
+     B o tocar fuera regresa a Ajustes en la misma fila (`reopenSettings` refresca la hoja abierta: el nombre de la red se actualiza). HOME cierra los dos (`CardsHomeSystem.cpp`). La causa exacta de que antes no volviera no se encontró: con esto ya no se cierra.
+  2. **Ronda H 2, LocalSend al enviar** (`LocalSendSender.cpp`, `peerAllowed`): `CURLOPT_CERTINFO` y, en el primer `read` de cada petición (también `prepare-upload`, que ahora usa `readBody`), el SHA-256 del certificado (DER, del PEM de «Cert:») contra la huella anunciada, sin importar mayúsculas.
+     LocalSend la calcula así (`fingerprint_from_cert_der`, hex en mayúsculas). Distinto: no sale ni un byte, estado `Untrusted`, aviso «no es el dispositivo de la lista». Sin certificado legible, o sin huella con HTTPS: se envía y queda en el log. HTTP: no se compara.
+     - Confirmado en el código de devkitPro (`switch/curl`, 7.69.1): el backend libnx sí llena `CERTINFO` (cadena con `GetServerCertChain`), y `PINNEDPUBLICKEY` regresa OK antes de comparar (`if(!retcode) return retcode;`).
+     - Prueba en la PC: el emisor real contra un servidor HTTPS falso (huella buena, mala y vacía): con la mala el servidor no recibió nada.
+     - Log del menú: `[localsend] certificate … is not the announced …` o `certificate not readable`.
+  3. **Ronda H 3, al recibir** (`LocalSendServer.cpp`): `upload` y `cancel` solo de la IP aceptada (`m_senderIp`) y con su `sessionId`. v1 solo contesta `info` y `register` (404 a lo demás). Log: `upload refused: another device` / `session`, `v1 … refused`.
+  4. **Ronda H 5:** `xmake-version: sha@27c879e1…ae27e`, el commit de la build 112 (`v3.1.3+HEAD.27c879e18`). Para cambiarlo, el de una build buena. `xmake repo --update` sigue tomando el índice de paquetes más nuevo.
+  5. **Disco al suspender** (`letGoForSleep` en `cart_install.cpp`, llamado en `startSleepSequence`): el módulo USB suelta el disco al dormir **sin** guardar (`DetachDrive` por suspensión, sin `Flush`).
+     Sin un archivo abierto no hay nada pendiente (`f_close` → `CTRL_SYNC` → SYNCHRONIZE CACHE). Por eso solo se cuida lo que escribe: copia al disco (2, 7) y capturas (5) se cancelan limpio (12 s máx.) y el menú avisa al despertar (motivo `sleep`, `cards.usb_stopped_sleep`); un formateo (6) termina antes (60 s máx.).
+     Log del daemon: `before sleep: copy ended after N ms`. No cubre suspensiones que la consola decida sola sin pasar por el daemon.
 - **Ronda 64 — hecha** (builds 100 y 101; «sí» a los 6 puntos el 2026-12-17). **Confirmado por el dueño el 2026-12-17: con la build 101 el módulo quedó permanente.** Falta que diga si la actualización usó un solo reinicio. El módulo USB se instala solo y las actualizaciones usan un solo reinicio.
   1. **Módulo** (`CardsUsbModule.cpp`, todo en el menú): los archivos van en `romfs/usbmodule` (`ams_mitm` de `prisma3` y el Loader). Con el `package3` de la consola arma `package3-prueba`
      (`switchu/package3.hpp`) y solo acepta el SHA-256 `653042588f…b771`, idéntico al de `Prisma-USB-ronda-63.zip`. Bases que acepta: Xenosphere 1.12.2, `prisma1` y `prisma2`. Cualquier otra, firmware fuera de 21–22 o emuMMC: dice el motivo y no toca nada.
@@ -462,8 +477,8 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 - **Cómo revisar un movimiento así:** comparar las líneas del original con las de los archivos nuevos (no debe faltar ninguna) y luego el código compilado
   de cada función (`-S -O0 -fno-pie`), además de `hostcheck.sh` y `linkcheck.sh`.
 
-**Ronda H — plan ya explicado al dueño el 2026-12-16; falta su «sí»** (nada aplicado todavía)
-- **Los puntos 1, 4 y 6 ya están (ronda 68).** Quedan 2, 3 y 5.
+**Ronda H — hecha** (1, 4 y 6 en la ronda 68; 2, 3 y 5 en la 71)
+- **Los puntos 1, 4 y 6 ya están (ronda 68). 2, 3 y 5 en la ronda 71 (build 113).**
 - 1) Actualizador: exigir `digest` y nombre exacto `OmniLaunch.zip`. 2) LocalSend al enviar: comparar el certificado con el `fingerprint`; si no coincide, no enviar.
   3) Al recibir: solo el dispositivo aprobado (misma IP) y su sesión; se cierra v1. 4) Números dañados de la configuración: ignorarlos. 5) Fijar xmake (la build 88 usó `v3.1.3+HEAD.bf6bb8ad0`). 6) README con los enlaces del fork.
 - **Ojo con el punto 2:** el curl de la Switch (7.69.1, backend libnx) **no aplica `CURLOPT_PINNEDPUBLICKEY`** aunque acepte la opción: regresa antes de comparar.
@@ -476,6 +491,19 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
   El espacio libre ya se comprueba: ese punto de la auditoría está resuelto.
 - Menores: `std::atoi` sin validar (`Config.hpp`, `CardsCatalog.cpp`); `xmake-version: branch@dev` sin fijar; el README apunta al proyecto original.
 - Ese documento es para trabajar con Copilot (ramas, PR, prompts): **aquí manda el flujo de este archivo**. Su sección 4 (colores, medidas, movimiento) sirve de guía de diseño; verificar los números de línea.
+
+**Ronda Batería — pedida el 2026-12-17; el dueño la dejó «para mucho después»** (nada hecho)
+- Origen: un texto que le dio ChatGPT, revisado con él. Todo dentro de Prisma (daemon + menú), sin instalar nada aparte; ChargeCap y nx-battery-limiter solo como referencia.
+- **Parte 1:** pantalla de batería (salud, carga, temperatura, estado; diagnóstico desplegable), límite 80/85/90/95/100 % (85 de fábrica, apagado de fábrica) con margen de 5 puntos, y carga **Automática** o **Suave**.
+  - No hay modo «Rápida»: la consola ya carga rápido sola con PD; nunca tocar el chip de carga ni el de la pila (i2c), ni límites eléctricos.
+  - **El porcentaje se muestra real**, con una marca «limitada a 85 %». El dueño aceptó no mostrarlo como 100 %.
+  - `psm` (IPsmServer): 2 Enable/3 DisableBatteryCharging, 4 IsBatteryChargingEnabled, 10/11 Enable/DisableFastBatteryCharging, `GetBatteryAgePercentage` (en libnx), ChargeInfoFields (no está en esta libnx: llamarlo a mano y verificar).
+    Ciclos y capacidad: probablemente «No disponible».
+  - Volver a revisar en cada vuelta (el sistema reactiva la carga solo). Al arrancar el daemon y al apagar la opción: reanudar la carga. Si el cargador no da suficiente (`IsEnoughPowerSupplied`), reanudar.
+  - Aviso de vez en cuando para cargar a 100 % una vez (el indicador se desajusta si siempre se limita); sin descargas automáticas.
+- **Parte 2:** historial de salud (una lectura al día, gráfica).
+- **Suspendida o apagada no protege:** carga a 100 % (Prisma no corre). Ya se le explicó. No despertar la consola con alarmas: cada despertar prende los USB y el disco.
+- **Idea relacionada (no aprobada):** medir cada cuánto la consola se despierta a medias en suspensión (el dueño oye que la PC conecta y desconecta y el disco arranca). Es del sistema (descargas, avisos), no de Prisma.
 
 **Ronda I — Velocidad y errores**
 - Medir antes de cambiar: arranque, abrir pestañas, biblioteca y memoria, con los logs de su consola. Arreglar solo lo que los números señalen.

@@ -52,6 +52,7 @@ En «Acerca de» se llama **Prisma HOME**. El fork es `inclink/omnilaunch`.
    bash /home/claude/tools/hostcheck.sh <archivos .cpp del menú cambiados>   # debe decir: compile: OK
    bash /home/claude/tools/linkcheck.sh | grep _ZN                         # no debe imprimir nada
    ```
+   - Ojo: la Switch compila en C++ estricto. Funciones como `strnlen` pasan aquí y fallan en GitHub (build 104).
    - Para el daemon:
      ```
      aarch64-linux-gnu-g++ -std=gnu++20 -fsyntax-only -Wall -D__SWITCH__ -include /home/claude/gen/defs.h -Iprojects/common/include -Iprojects/daemon/src -I/home/claude/gen -I/home/claude/libnx/nx/include -idirafter /home/claude/stubs -idirafter /usr/include -idirafter /usr/include/x86_64-linux-gnu projects/daemon/src/<archivo>.cpp
@@ -131,7 +132,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 65 | ver `git log` («Ronda 65») | Cartucho directo al almacenamiento externo; logo suave; Álbum en Multimedia; solo la marca USB; íconos de DS completos; sonidos propios; registro de RetroArch (build 98) |
 | 66 | ver `git log` («Ronda 66») | Tarjeta traslúcida sin su cartucho y vuelta a su color al ponerlo; marca con el cartucho real; dibujo y logo de micro SD; una animación por camino al copiar (build 102) |
 | 67 | ver `git log` («Ronda 67») | Pantalla propia de Mandos: buscar, ordenar, batería, vibrar, juntar o separar Joy-Con y desconectar (build 103) |
-| 68 | ver `git log` («Ronda 68») | Mandos, parte 2: solo los conectados y sin huecos, vibración, luces al buscar, dibujos con su color; actualizador más estricto (builds 104 y 105) |
+| 68 | ver `git log` («Ronda 68») | Mandos, parte 2: solo los conectados y sin huecos, vibración, luces al buscar, dibujos con su color; actualizador más estricto (build 106; la 104 no compiló y la 105 se canceló) |
 
 ## Pendientes (en orden)
 
@@ -186,7 +187,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
   - **Orden y juegos (visto en su consola):** al abrir un juego con un solo mando en J4 o J8, el juego lo pone como primero. Con el juego ya abierto, si lo mueve de J1 a otro lugar y vuelve al juego, el mando ya no manda:
     el juego sigue esperando a J1. Se arregla en la 68 sin dejar huecos. Juntar, separar y desconectar: sin confirmar.
   - Revisado con el código real de la pantalla en la PC: una consola simulada (cambiar, ordenar, juntar, separar, buscar, desconectar, cerrar) y dibujado con cairo.
-- **Ronda 68 — hecha** (build 104; los puntos añadidos, build 105). **Nada de esto está probado en su consola.** Todo en el menú; el daemon no cambió.
+- **Ronda 68 — hecha** (build 106). **Nada de esto está probado en su consola.** Todo en el menú; el daemon no cambió.
   1. **Solo los conectados, sin huecos** (`compactPads` en `CardsPads.cpp`): J1, J2, J3… al abrir, al mover y cuando uno se va. «Cambiar de lugar» intercambia dos mandos. Los Joy-Con de la consola son una tarjeta más, sin número: se eligen y vibran.
   2. **Vibrar:** el dueño lo notó en **modo portátil**; en sobremesa sí vibró. **Causa sin confirmar.** Lo que cambió: el valor se manda en cada cuadro (antes, una vez), el Mando Pro usa sus dos motores,
      cada motor va por separado, y mientras vibra hay una sesión de permiso (`hidBeginPermitVibrationSession`, siempre se cierra en `quiet`). Los avisos (`Rumble.cpp`) igual, sin la sesión.

@@ -4,6 +4,7 @@
 #include <switch.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -140,8 +141,10 @@ void listArchive(std::FILE* out, const Bytes& raw) {
                 if (at >= b.size())
                     break;
                 const char* name = reinterpret_cast<const char*>(b.data() + at);
-                std::fprintf(out, "    %.*s %u\n", static_cast<int>(strnlen(name, std::min<std::size_t>(256, b.size() - at))),
-                             name, to >= from ? to - from : 0);
+                const std::size_t most = std::min<std::size_t>(256, b.size() - at);
+                const void* end = std::memchr(name, 0, most);
+                const int len = static_cast<int>(end ? static_cast<const char*>(end) - name : static_cast<std::ptrdiff_t>(most));
+                std::fprintf(out, "    %.*s %u\n", len, name, to >= from ? to - from : 0);
             }
         }
     }

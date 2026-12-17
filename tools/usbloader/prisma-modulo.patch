@@ -825,7 +825,7 @@ index e141bc7..4641072 100644
      static_assert(impl::IsIService<Service>);
  
 diff --git a/src/ams_mitm/usbl/usbl_usb_volume_manager.cpp b/src/ams_mitm/usbl/usbl_usb_volume_manager.cpp
-index 2d2505c..3fb6c31 100644
+index 2d2505c..717e8e1 100644
 --- a/src/ams_mitm/usbl/usbl_usb_volume_manager.cpp
 +++ b/src/ams_mitm/usbl/usbl_usb_volume_manager.cpp
 @@ -18,12 +18,14 @@
@@ -853,9 +853,9 @@ index 2d2505c..3fb6c31 100644
 +            s32 interface_id;
 +            u16 vendor_id;
 +            u16 product_id;
-+            os::Tick ejected_at;
-+            os::Tick seen_at;
-+            bool in_use;
++            os::Tick ejected_at = os::Tick(0);
++            os::Tick seen_at = os::Tick(0);
++            bool in_use = false;
 +        };
 +        constinit EjectedDrive g_ejected_drives[MaxDrives] = {};
 +

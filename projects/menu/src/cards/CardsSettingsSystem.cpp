@@ -121,6 +121,19 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
         saveConfig("cards usb mode");
     };
     s.rows.push_back(std::move(mtp));
+    if (const UsbDrive drive = usbDrive(); drive.count > 0) {
+        Row eject;
+        eject.label = i18n.tr("cards.usb_eject", "Eject the USB drive");
+        eject.detail = i18n.tr("cards.usb_eject_desc", "Before unplugging it");
+        char free[48];
+        std::snprintf(free, sizeof(free), "%.1f GB ", static_cast<double>(drive.free) / (1024.0 * 1024.0 * 1024.0));
+        eject.value = [text = free + i18n.tr("cards.install_free", "free")]() { return text; };
+        eject.onA = [this]() {
+            m_sheet.close();
+            ejectUsb();
+        };
+        s.rows.push_back(std::move(eject));
+    }
     Row lang;
     lang.label = i18n.tr("cards.set_language", "Language");
     lang.detail = i18n.tr("cards.set_language_desc2", "Left/Right to change the OmniLaunch language");

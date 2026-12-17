@@ -181,7 +181,20 @@ private:
         float pendingSince = 0.f;
         float polledAt = -1.f;
         std::string title;
+        std::string doing;      // "tousb", "check" or "moving"; else installing
     } m_cartInstall;
+    // From the console to a USB drive, and letting go of it (CardsUsbGames.cpp).
+    struct UsbDrive {
+        int count = 0;          // drives a copy could go to; 0 with none, or an older module
+        long long free = 0, size = 0;
+    };
+    static UsbDrive usbDrive();
+    void askMoveToUsb(std::uint64_t titleId, const std::string& title);
+    void askRemoveFromConsole(std::uint64_t titleId, const std::string& title);
+    void requestDaemonCopy(std::uint64_t titleId, const std::string& title, int storage, int what);
+    void ejectUsb();
+    void pollEjectUsb();
+    float m_ejectAskedAt = -1.f, m_ejectPolledAt = 0.f;
     void askCartInstall(std::uint64_t titleId, const std::string& title, bool fromUsb = false);
     // Prisma HOME updates from the mod's GitHub releases (OmniLaunch-Mod,
     // CardsSystemUpdate.cpp).
@@ -204,6 +217,7 @@ private:
     void pollSystemUpdate();
     void tickSystemUpdateReboot();
     std::string installStatusText() const; // "Installing 45%" / "Paused 45%"
+    std::string installDoingText() const;
     // The install window (OmniLaunch-Mod): the game's cover, one short line,
     // then where to put it (with the free space of each) or, with a default
     // place set in Settings, just Install / Cancel.

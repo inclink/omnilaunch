@@ -1,4 +1,6 @@
 #include "cart_install.hpp"
+#include "daemon_state.hpp"
+#include "usb_module.hpp"
 
 #include <switchu/file_log.hpp>
 #include <switchu/usb_loader.hpp>
@@ -10,8 +12,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 #include <string>
 #include <sys/stat.h>
+#include <utility>
 #include <vector>
 
 namespace switchu::daemon::cart_install {
@@ -20,6 +24,9 @@ namespace {
 constexpr const char* kDir = "sdmc:/config/OmniLaunch/cart_install";
 constexpr const char* kRequest = "sdmc:/config/OmniLaunch/cart_install/request.txt";
 constexpr const char* kCancel = "sdmc:/config/OmniLaunch/cart_install/cancel";
+constexpr const char* kDrive = "sdmc:/config/OmniLaunch/cart_install/drive.txt";
+constexpr const char* kEject = "sdmc:/config/OmniLaunch/cart_install/eject.txt";
+constexpr const char* kIconsFixed = "sdmc:/config/OmniLaunch/cart_install/usb_icons_fixed";
 constexpr const char* kProgress = "sdmc:/config/OmniLaunch/cart_install/progress.txt";
 
 // The daemon has little memory of its own: the copy uses the biggest buffer
@@ -63,6 +70,9 @@ void writeProgress(u64 id, s64 done, s64 total, int state, const char* reason);
 // A game in front (OmniLaunch-Mod): the install waits. Reading the card for
 // both slows the game, and the game's record must not change while it runs.
 std::atomic<bool> g_gameInFront{false};
+std::atomic<u64> g_openGame{0}; // in front or behind HOME
+// What the copy is doing, for the menu: "-" installing, "tousb" or "check".
+const char* g_activity = nullptr;
 
 void waitWhileGameInFront(u64 id, s64 done, s64 total) {
     if (!g_gameInFront.load())
@@ -72,7 +82,7 @@ void waitWhileGameInFront(u64 id, s64 done, s64 total) {
     while (g_gameInFront.load() && !exists(kCancel))
         svcSleepThread(500'000'000ULL);
     dlog("install resumed");
-    writeProgress(id, done, total, Copying, nullptr);
+    writeProgress(id, done, total, Copying, g_activity);
 }
 
 void writeProgress(u64 id, s64 done, s64 total, int state, const char* reason) {
@@ -977,6 +987,9 @@ void installFromUsb(u64 appId, NcmStorageId storage) {
                 ncmContentMetaDatabaseRemove(&sdDb, &job.key);
             ncmContentMetaDatabaseCommit(&sdDb);
         }
+        // The icon kept until now carries the module's USB mark.
+        std::free(std::exchange(buf, nullptr));
+        core::refreshControlData(appId);
         finish(Done, checked ? nullptr : "unchecked", total, total);
     } while (false);
 
@@ -991,6 +1004,555 @@ void installFromUsb(u64 appId, NcmStorageId storage) {
     ncmExit();
 }
 
+// ── From the console to a USB drive ──────────────────────────────────────────
+// The game, its update and its DLC go into one NSP in the drive's games
+// folder; the module checks and serves that file like any other. Nothing leaves
+// the console until the owner says so, after the copy has been read back.
+// Tickets stay in the console's own store: such a game plays from the drive on
+// this console only. Saved games are never touched.
+usb_module::Client g_usb;
+
+struct Piece {
+    NcmContentInfo info;
+    NcmStorageId storage;
+    s64 size = 0;
+    u8 hash[SHA256_HASH_SIZE] = {};
+};
+struct Installed {
+    NcmContentMetaKey key;
+    NcmStorageId storage;
+    std::vector<Piece> pieces;
+};
+
+struct Storages {
+    NcmContentMetaDatabase db[2]{};
+    NcmContentStorage cs[2]{};
+    bool dbOk[2] = {}, csOk[2] = {};
+    static constexpr NcmStorageId kIds[2] = {NcmStorageId_SdCard, NcmStorageId_BuiltInUser};
+
+    bool open() {
+        for (int i = 0; i < 2; ++i) {
+            dbOk[i] = R_SUCCEEDED(ncmOpenContentMetaDatabase(&db[i], kIds[i]));
+            csOk[i] = R_SUCCEEDED(ncmOpenContentStorage(&cs[i], kIds[i]));
+        }
+        return (dbOk[0] && csOk[0]) || (dbOk[1] && csOk[1]);
+    }
+    ~Storages() {
+        for (int i = 0; i < 2; ++i) {
+            if (csOk[i]) ncmContentStorageClose(&cs[i]);
+            if (dbOk[i]) ncmContentMetaDatabaseClose(&db[i]);
+        }
+    }
+    static int index(NcmStorageId id) { return id == NcmStorageId_SdCard ? 0 : 1; }
+};
+
+// Everything the console itself has of a game, 0 ok, else the reason.
+const char* listInstalled(Storages& st, u64 appId, std::vector<Installed>& out) {
+    const auto served = usb_loader::loadContentsOf(appId);
+    for (int i = 0; i < 2; ++i) {
+        if (!st.dbOk[i] || !st.csOk[i])
+            continue;
+        std::vector<NcmContentMetaKey> keys(256);
+        s32 listed = 0, written = 0;
+        if (Result r = ncmContentMetaDatabaseList(&st.db[i], &listed, &written, keys.data(), static_cast<s32>(keys.size()),
+                                                  NcmContentMetaType_Unknown, appId, 0, UINT64_MAX,
+                                                  NcmContentInstallType_Full);
+            R_FAILED(r)) {
+            g_lastRc = r;
+            return "list";
+        }
+        if (listed > written)
+            return "toomany";
+        for (s32 k = 0; k < written; ++k) {
+            Installed item{keys[static_cast<std::size_t>(k)], Storages::kIds[i], {}};
+            NcmContentInfo infos[32] = {};
+            s32 ni = 0;
+            bool onDrive = false;
+            for (s32 start = 0;; start += ni) {
+                if (Result r = ncmContentMetaDatabaseListContentInfo(&st.db[i], &ni, infos, 32, &item.key, start); R_FAILED(r)) {
+                    g_lastRc = r;
+                    return "list";
+                }
+                for (s32 c = 0; c < ni; ++c) {
+                    if (infos[c].content_type == NcmContentType_DeltaFragment)
+                        continue;
+                    usb_loader::ContentId id;
+                    std::memcpy(id.data(), infos[c].content_id.c, id.size());
+                    onDrive = onDrive || served.count(id) != 0;
+                    Piece piece{infos[c], Storages::kIds[i]};
+                    bool has = false;
+                    Result r = ncmContentStorageHas(&st.cs[i], &has, &infos[c].content_id);
+                    if (R_SUCCEEDED(r) && has)
+                        r = ncmContentStorageGetSizeFromContentId(&st.cs[i], &piece.size, &infos[c].content_id);
+                    if (R_FAILED(r) || !has) {
+                        g_lastRc = r;
+                        dlog("  %016llX: a content is missing (rc=0x%X)", static_cast<unsigned long long>(item.key.id), r);
+                        return "incomplete";
+                    }
+                    item.pieces.push_back(piece);
+                }
+                if (ni < 32)
+                    break;
+            }
+            dlog("  %016llX v%u type 0x%X storage %d: %zu contents%s", static_cast<unsigned long long>(item.key.id),
+                 item.key.version, item.key.type, item.storage, item.pieces.size(), onDrive ? ", on a drive" : "");
+            if (!onDrive)
+                out.push_back(std::move(item));
+        }
+    }
+    if (std::none_of(out.begin(), out.end(), [appId](const Installed& i) {
+            return i.key.type == NcmContentMetaType_Application && i.key.id == appId;
+        }))
+        return "nogame";
+    return nullptr;
+}
+
+// What goes to the drive: each content once, of the newest of each title.
+std::vector<Piece> piecesToCopy(const std::vector<Installed>& installed) {
+    std::vector<Piece> pieces;
+    for (const auto& item : installed) {
+        const bool older = std::any_of(installed.begin(), installed.end(), [&](const Installed& o) {
+            return o.key.id == item.key.id && o.key.type == item.key.type && o.key.version > item.key.version;
+        });
+        if (older)
+            continue;
+        for (const auto& p : item.pieces)
+            if (std::none_of(pieces.begin(), pieces.end(), [&](const Piece& q) {
+                    return std::memcmp(&q.info.content_id, &p.info.content_id, sizeof(NcmContentId)) == 0;
+                }))
+                pieces.push_back(p);
+    }
+    return pieces;
+}
+
+std::vector<NcmContentId> idsOf(const std::vector<Piece>& pieces) {
+    std::vector<NcmContentId> ids;
+    for (const auto& p : pieces)
+        ids.push_back(p.info.content_id);
+    return ids;
+}
+
+// The header of the NSP (PFS0), padded so the contents start on a sector.
+std::vector<u8> nspHeader(const std::vector<Piece>& pieces) {
+    std::string names;
+    struct Entry { s64 offset, size; u32 name, pad; };
+    static_assert(sizeof(Entry) == 0x18);
+    std::vector<Entry> entries;
+    s64 offset = 0;
+    for (const auto& p : pieces) {
+        char name[48] = {};
+        for (int i = 0; i < 16; ++i)
+            std::snprintf(name + i * 2, 3, "%02x", p.info.content_id.c[i]);
+        std::strcat(name, p.info.content_type == NcmContentType_Meta ? ".cnmt.nca" : ".nca");
+        entries.push_back({offset, p.size, static_cast<u32>(names.size()), 0});
+        offset += p.size;
+        names.append(name, std::strlen(name) + 1);
+    }
+    const std::size_t fixed = 0x10 + entries.size() * sizeof(Entry);
+    names.resize(((fixed + names.size() + 0x1FF) & ~std::size_t{0x1FF}) - fixed, '\0');
+    const u32 head[4] = {0x30534650, static_cast<u32>(entries.size()), static_cast<u32>(names.size()), 0}; // "PFS0"
+    std::vector<u8> out(fixed + names.size());
+    std::memcpy(out.data(), head, sizeof(head));
+    std::memcpy(out.data() + 0x10, entries.data(), entries.size() * sizeof(Entry));
+    std::memcpy(out.data() + fixed, names.data(), names.size());
+    return out;
+}
+
+// "Name [0100...].nsp", with nothing a drive's file system refuses.
+std::string nspName(u64 appId, int copy) {
+    std::string name;
+    control_cache::Meta meta{};
+    if (control_cache::readMeta(appId, meta))
+        for (const char* p = meta.name; *p; ++p) {
+            const unsigned char c = static_cast<unsigned char>(*p);
+            name += c < 0x20 || c == 0x7F || std::strchr("\\/:*?\"<>|", c) ? ' ' : static_cast<char>(c);
+        }
+    if (name.size() > 120) {
+        std::size_t cut = 120;
+        while (cut > 0 && (static_cast<unsigned char>(name[cut]) & 0xC0) == 0x80)
+            --cut;
+        name.resize(cut);
+    }
+    const auto first = name.find_first_not_of(" .");
+    name = first == std::string::npos ? std::string() : name.substr(first);
+    while (!name.empty() && name.back() == ' ')
+        name.pop_back();
+    char id[40];
+    if (copy > 1)
+        std::snprintf(id, sizeof(id), "[%016llX] (%d).nsp", static_cast<unsigned long long>(appId), copy);
+    else
+        std::snprintf(id, sizeof(id), "[%016llX].nsp", static_cast<unsigned long long>(appId));
+    return name.empty() ? id : name + " " + id;
+}
+
+struct Pace {
+    u64 appId;
+    s64 done = 0, total = 0;
+    u64 lastWrite = 0;
+    void add(s64 n) {
+        done += n;
+        const u64 now = armTicksToNs(armGetSystemTick()) / 1000000ULL;
+        if (now - lastWrite >= 700) {
+            lastWrite = now;
+            writeProgress(appId, done, total, Copying, g_activity);
+        }
+    }
+};
+
+const char* writeReason(Result r) {
+    g_lastRc = r;
+    return r == usb_module::kNoSpace ? "usbspace" : r == usb_module::kTooLarge ? "fat32" : "usbwrite";
+}
+
+// Writes the NSP and leaves the hash of each content, as it left the console.
+const char* writeNsp(Storages& st, std::vector<Piece>& pieces, s32 drive, u8* buf, Pace& pace) {
+    const auto header = nspHeader(pieces);
+    s64 size = static_cast<s64>(header.size()), at = 0;
+    for (const auto& p : pieces)
+        size += p.size;
+    if (Result r = g_usb.begin(drive, size); R_FAILED(r))
+        return writeReason(r);
+    if (Result r = g_usb.write(0, header.data(), header.size()); R_FAILED(r))
+        return writeReason(r);
+    at = static_cast<s64>(header.size());
+    for (auto& p : pieces) {
+        Sha256Context sha;
+        sha256ContextCreate(&sha);
+        for (s64 off = 0; off < p.size;) {
+            waitWhileGameInFront(pace.appId, pace.done, pace.total);
+            if (exists(kCancel))
+                return "cancel";
+            const std::size_t n = static_cast<std::size_t>(std::min<s64>(static_cast<s64>(g_chunk), p.size - off));
+            if (Result r = ncmContentStorageReadContentIdFile(&st.cs[Storages::index(p.storage)], buf, n, &p.info.content_id, off);
+                R_FAILED(r)) {
+                g_lastRc = r;
+                return "read";
+            }
+            sha256ContextUpdate(&sha, buf, n);
+            if (Result r = g_usb.write(at, buf, n); R_FAILED(r))
+                return writeReason(r);
+            off += static_cast<s64>(n);
+            at += static_cast<s64>(n);
+            pace.add(static_cast<s64>(n));
+        }
+        sha256ContextGetHash(&sha, p.hash);
+    }
+    for (int copy = 1;; ++copy) {
+        const std::string name = nspName(pace.appId, copy);
+        const Result r = g_usb.finish(name.data(), name.size());
+        if (R_SUCCEEDED(r)) {
+            dlog("written: %s", name.c_str());
+            return nullptr;
+        }
+        // Another file has that name (an incomplete dump, say): it stays.
+        if (r == usb_module::kExists && copy < 9)
+            continue;
+        g_lastRc = r;
+        return "usbwrite";
+    }
+}
+
+// Reads the drive's copy back. `written`: just copied, its hashes are known.
+const char* verifyDrive(Storages& st, const std::vector<Piece>& pieces, bool written, u8* buf, Pace& pace) {
+    auto hashOf = [&](const Piece& p, bool fromDrive, u8* out) -> const char* {
+        Sha256Context sha;
+        sha256ContextCreate(&sha);
+        for (s64 off = 0; off < p.size;) {
+            waitWhileGameInFront(pace.appId, pace.done, pace.total);
+            if (exists(kCancel))
+                return "cancel";
+            const std::size_t n = static_cast<std::size_t>(std::min<s64>(static_cast<s64>(g_chunk), p.size - off));
+            const Result r = fromDrive
+                ? g_usb.read(p.info.content_id, off, buf, n)
+                : ncmContentStorageReadContentIdFile(&st.cs[Storages::index(p.storage)], buf, n, &p.info.content_id, off);
+            if (R_FAILED(r)) {
+                g_lastRc = r;
+                dlog("check: read rc=0x%X at %lld (%s)", r, static_cast<long long>(off), fromDrive ? "drive" : "console");
+                return fromDrive ? "drive" : "read";
+            }
+            sha256ContextUpdate(&sha, buf, n);
+            off += static_cast<s64>(n);
+            if (fromDrive)
+                pace.add(static_cast<s64>(n));
+        }
+        sha256ContextGetHash(&sha, out);
+        return nullptr;
+    };
+    for (const auto& p : pieces) {
+        u8 drive[SHA256_HASH_SIZE], console[SHA256_HASH_SIZE];
+        if (const char* reason = hashOf(p, true, drive))
+            return reason;
+        if (written) {
+            if (std::memcmp(drive, p.hash, sizeof(drive)) != 0)
+                return "differs";
+            continue;
+        }
+        // A copy that was already there: right when it matches its own name,
+        // or, for a repacked one, what the console has.
+        if (std::memcmp(drive, p.info.content_id.c, sizeof(p.info.content_id.c)) == 0)
+            continue;
+        if (const char* reason = hashOf(p, false, console))
+            return reason;
+        if (std::memcmp(drive, console, sizeof(drive)) != 0)
+            return "differs";
+    }
+    return nullptr;
+}
+
+u8* takeBuffer() {
+    for (std::size_t want : {std::size_t(512) << 10, std::size_t(256) << 10, std::size_t(128) << 10})
+        if (u8* buf = static_cast<u8*>(std::malloc(want))) {
+            g_chunk = want;
+            return buf;
+        }
+    g_chunk = sizeof(g_fallbackBuf);
+    return nullptr;
+}
+
+// Opens what both steps need and runs one of them, always leaving the module
+// and ncm as they should be. The reason it failed, or null.
+template <class Step>
+void withDrive(u64 appId, const char* what, Step step) {
+    dlog("start %016llX %s", static_cast<unsigned long long>(appId), what);
+    g_lastRc = 0;
+    Pace pace{appId};
+    writeProgress(appId, 0, 0, Copying, g_activity);
+    const char* reason = nullptr;
+    const char* good = nullptr;
+    bool checking = false, readAgain = false;
+    if (Result r = ncmInitialize(); R_FAILED(r)) {
+        g_lastRc = r;
+        reason = "ncm";
+    } else {
+        {
+            Storages st;
+            std::vector<Installed> installed;
+            if (!g_usb.open())
+                reason = "nomodule";
+            else if (!st.open())
+                reason = "storage";
+            else
+                reason = listInstalled(st, appId, installed);
+            if (!reason)
+                reason = step(st, installed, pace, checking, readAgain, good);
+        }
+        if (checking) {
+            waitWhileGameInFront(appId, pace.done, pace.total);
+            g_usb.finishCheck(appId, readAgain);
+        }
+        ncmExit();
+    }
+    const bool cancelled = reason && std::strcmp(reason, "cancel") == 0;
+    g_activity = nullptr;
+    std::remove(kCancel);
+    dlog("%016llX end: %s rc=0x%X", static_cast<unsigned long long>(appId), reason ? reason : good ? good : "done", g_lastRc);
+    writeProgress(appId, pace.done, pace.total, cancelled ? Cancelled : reason ? Failed : Done, reason ? reason : good);
+}
+
+void copyToUsb(u64 appId) {
+    g_activity = "tousb";
+    withDrive(appId, "to the USB drive", [&](Storages& st, std::vector<Installed>& installed, Pace& pace, bool& checking,
+                                             bool& readAgain, const char*& good) -> const char* {
+        auto pieces = piecesToCopy(installed);
+        if (pieces.size() > 250)
+            return "toomany";
+        usb_module::Drive drives[4] = {};
+        const s32 count = g_usb.listDrives(drives, 4);
+        const usb_module::Drive* target = nullptr;
+        for (s32 i = 0; i < count; ++i)
+            if ((drives[i].state == 1 || drives[i].state == 2) && (!target || drives[i].free > target->free))
+                target = &drives[i];
+        if (!target)
+            return "nodrive";
+        s64 bytes = 0;
+        for (const auto& p : pieces)
+            bytes += p.size;
+        const auto ids = idsOf(pieces);
+        // Perhaps the drive already has it (copied from there before).
+        s32 found = -1;
+        checking = true;
+        if (Result r = g_usb.check(ids.data(), ids.size(), found); R_FAILED(r)) {
+            g_lastRc = r;
+            return "drive";
+        }
+        u8* own = takeBuffer();
+        u8* buf = own ? own : g_fallbackBuf;
+        const bool written = found < 0;
+        pace.total = written ? bytes * 2 : bytes; // written, then read back
+        dlog("%zu contents, %lld bytes, %s", pieces.size(), static_cast<long long>(bytes),
+             written ? "to copy" : "already on the drive");
+        const char* reason = nullptr;
+        if (written) {
+            reason = writeNsp(st, pieces, target->drive, buf, pace);
+            if (reason) {
+                g_usb.cancel();
+            } else {
+                waitWhileGameInFront(appId, pace.done, pace.total);
+                if (Result r = g_usb.check(ids.data(), ids.size(), found); R_FAILED(r) || found < 0) {
+                    g_lastRc = r;
+                    reason = "differs"; // the module does not take the file
+                }
+            }
+        }
+        if (!reason) {
+            g_activity = "check";
+            reason = verifyDrive(st, pieces, written, buf, pace);
+        }
+        // A copy of ours that is not right, or not wanted any more.
+        if (reason && written && R_SUCCEEDED(g_usb.discard()))
+            readAgain = true;
+        std::free(own);
+        good = "ondrive";
+        return reason;
+    });
+}
+
+// The owner said yes: the console's copy goes and the drive's one is played.
+void removeFromConsole(u64 appId) {
+    g_activity = "moving";
+    withDrive(appId, "off the console", [&](Storages& st, std::vector<Installed>& installed, Pace&, bool& checking, bool&,
+                                            const char*& good) -> const char* {
+        waitWhileGameInFront(appId, 0, 0);
+        if (g_openGame.load() == appId)
+            return "open";
+        const auto ids = idsOf(piecesToCopy(installed));
+        s32 found = -1;
+        checking = true;
+        if (Result r = g_usb.check(ids.data(), ids.size(), found); R_FAILED(r) || found < 0) {
+            g_lastRc = r;
+            return "gone"; // unplugged meanwhile: nothing is deleted
+        }
+        Service am{};
+        if (Result r = nsGetApplicationManagerInterface(&am); R_FAILED(r)) {
+            g_lastRc = r;
+            return "ns";
+        }
+        const Result rec = deleteRecord(&am, appId);
+        dlog("delete record rc=0x%X", rec);
+        if (R_FAILED(rec)) {
+            serviceClose(&am);
+            g_lastRc = rec;
+            return "record";
+        }
+        bool changed[2] = {};
+        for (const auto& item : installed) {
+            const int i = Storages::index(item.storage);
+            const Result r = ncmContentMetaDatabaseRemove(&st.db[i], &item.key);
+            changed[i] = true;
+            if (R_FAILED(r))
+                dlog("meta remove rc=0x%X", r);
+        }
+        for (int i = 0; i < 2; ++i)
+            if (changed[i])
+                ncmContentMetaDatabaseCommit(&st.db[i]);
+        for (const auto& item : installed)
+            for (const auto& p : item.pieces)
+                if (Result r = ncmContentStorageDelete(&st.cs[Storages::index(item.storage)], &p.info.content_id); R_FAILED(r))
+                    dlog("content delete rc=0x%X", r);
+        // The module puts it back on HOME, from the drive.
+        checking = false;
+        g_usb.finishCheck(appId, true);
+        std::vector<ContentStorageRecord> now;
+        const Result r = listRecordContentMeta(&am, appId, now);
+        serviceClose(&am);
+        dlog("now played from the drive: rc=0x%X, %zu records", r, now.size());
+        if (R_SUCCEEDED(r) && !now.empty())
+            core::refreshControlData(appId);
+        good = R_SUCCEEDED(r) && !now.empty() ? "moved" : "replug";
+        return nullptr;
+    });
+}
+
+void ejectDrives() {
+    const char* said = "none";
+    Result last = 0;
+    if (g_usb.open()) {
+        usb_module::Drive drives[4] = {};
+        const s32 count = g_usb.listDrives(drives, 4);
+        for (s32 i = 0; i < count; ++i) {
+            const Result r = g_usb.eject(drives[i].drive);
+            dlog("eject '%.47s' rc=0x%X", drives[i].name, r);
+            if (R_FAILED(r))
+                last = r;
+        }
+        if (count > 0)
+            said = R_SUCCEEDED(last) ? "ok" : last == usb_module::kInUse ? "busy" : "failed";
+    }
+    const std::string tmp = std::string(kEject) + ".tmp";
+    if (FILE* f = std::fopen(tmp.c_str(), "w")) {
+        std::fprintf(f, "%s\n", said);
+        std::fclose(f);
+        std::remove(kEject);
+        std::rename(tmp.c_str(), kEject);
+    }
+}
+
+// drive.txt: "<drives> <free bytes> <capacity> <exFAT>" of the one a copy would
+// go to, so the menu only offers what can be done. Written when it changes.
+void noteDrive(bool force) {
+    static std::string s_last = "?";
+    static u64 s_next = 0;
+    const u64 now = armTicksToNs(armGetSystemTick()) / 1000000ULL;
+    if (!force && now < s_next)
+        return;
+    s_next = now + 3000;
+    int count = 0;
+    u64 free = 0, capacity = 0;
+    int exfat = 0;
+    if (g_usb.open()) {
+        usb_module::Drive drives[4] = {};
+        const s32 listed = g_usb.listDrives(drives, 4);
+        for (s32 i = 0; i < listed; ++i) {
+            if (drives[i].state != 1 && drives[i].state != 2)
+                continue;
+            if (drives[i].counting && !force)
+                return; // in a moment, with its free space
+            ++count;
+            if (count == 1 || drives[i].free > free) {
+                free = drives[i].free;
+                capacity = drives[i].capacity;
+                exfat = drives[i].exfat;
+            }
+        }
+    }
+    char line[96];
+    std::snprintf(line, sizeof(line), "%d %llu %llu %d\n", count, static_cast<unsigned long long>(free),
+                  static_cast<unsigned long long>(capacity), exfat);
+    if (s_last == line)
+        return;
+    mkdir(kDir, 0777);
+    if (FILE* f = std::fopen(kDrive, "w")) {
+        std::fputs(line, f);
+        std::fclose(f);
+        s_last = line;
+    }
+}
+
+// Once: the games copied from a drive before this version kept the icon with
+// the USB mark. The log says which ones they are.
+void fixOldUsbIcons() {
+    if (exists(kIconsFixed))
+        return;
+    std::set<u64> copied;
+    if (FILE* f = std::fopen("sdmc:/config/OmniLaunch/cart_install/log.txt", "r")) {
+        char line[256];
+        while (std::fgets(line, sizeof(line), f)) {
+            unsigned long long id = 0;
+            if (std::strstr(line, " from USB to storage ") && std::sscanf(line, "start %llx", &id) == 1 && id != 0)
+                copied.insert(id);
+        }
+        std::fclose(f);
+    }
+    const auto onDrive = usb_loader::loadTitleIds();
+    for (u64 id : copied)
+        if (!onDrive.count(id)) {
+            dlog("icon of %016llX read again", static_cast<unsigned long long>(id));
+            core::refreshControlData(id);
+        }
+    if (FILE* f = std::fopen(kIconsFixed, "w"))
+        std::fclose(f);
+}
+
 void worker(void*) {
     // A copy cut off by a restart is not running any more.
     if (FILE* f = std::fopen(kProgress, "r")) {
@@ -1002,8 +1564,16 @@ void worker(void*) {
         if (n == 4 && state == Copying)
             writeProgress(id, d, t, Failed, "restart");
     }
+    std::remove(kDrive);
+    std::remove(kEject);
+    int iconsIn = 10; // seconds: ns is busy at first
     while (true) {
         svcSleepThread(1'000'000'000ULL);
+        if (!g_gameInFront.load()) {
+            if (iconsIn > 0 && --iconsIn == 0)
+                fixOldUsbIcons();
+            noteDrive(false);
+        }
         FILE* f = std::fopen(kRequest, "r");
         if (!f)
             continue;
@@ -1014,7 +1584,16 @@ void worker(void*) {
         std::fclose(f);
         std::remove(kRequest);
         std::remove(kCancel);
-        if (n >= 2 && id != 0 && (storage == NcmStorageId_SdCard || storage == NcmStorageId_BuiltInUser)) {
+        if (n >= 3 && fromUsb == 4) {
+            ejectDrives();
+            noteDrive(true);
+        } else if (n >= 3 && id != 0 && (fromUsb == 2 || fromUsb == 3)) {
+            if (fromUsb == 2)
+                copyToUsb(id);
+            else
+                removeFromConsole(id);
+            noteDrive(true);
+        } else if (n >= 2 && id != 0 && (storage == NcmStorageId_SdCard || storage == NcmStorageId_BuiltInUser)) {
             dlog("request %016llX storage %d", id, storage);
             if (n >= 3 && fromUsb == 1)
                 installFromUsb(id, static_cast<NcmStorageId>(storage));
@@ -1034,6 +1613,9 @@ void start() {
     threadStart(&g_thread);
 }
 
-void setGameInFront(bool inFront) { g_gameInFront.store(inFront); }
+void setGameInFront(bool inFront, unsigned long long openGame) {
+    g_gameInFront.store(inFront);
+    g_openGame.store(openGame);
+}
 
 } // namespace switchu::daemon::cart_install

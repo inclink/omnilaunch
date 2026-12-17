@@ -167,9 +167,30 @@ void CardsHomeActivity::openCardOptions(bool full) {
     // Game card: install it on the console (OmniLaunch-Mod), or stop that.
     // From a USB drive (USB Loader NX) the same, from the drive.
     const bool fromUsb = card.app.usbIconMarked && !card.app.isGameCard();
-    if ((card.app.isGameCardInserted() || (fromUsb && !suspended)) && !card.isRom) {
-        if (cartInstallActive() && m_cartInstall.id == titleId) {
-            add(i18n.tr("cards.install_cancel", "Stop installing"), "power", [this]() {
+    const UsbDrive drive = usbDrive();
+    const bool toUsb = drive.count > 0 && !suspended && !fromUsb && !card.app.isUsbGame() && !card.app.isGameCard() &&
+                       !card.isHomebrew && !card.isRom && !card.needsDownload && (titleId >> 56) == 0x01;
+    const bool copying = cartInstallActive() && m_cartInstall.id == titleId;
+    if (toUsb && !copying) {
+        add(i18n.tr("cards.usb_move_opt", "Move to the USB drive"), "usb", [this, titleId, title = card.app.title]() {
+            m_cardOptReturn.valid = false;
+            closeCardOptions();
+            askMoveToUsb(titleId, title);
+        });
+        m_cardOptItems.back().essential = true;
+    }
+    if (fromUsb && !suspended && drive.count > 0) {
+        add(i18n.tr("cards.usb_eject", "Eject the USB drive"), "usb", [this]() {
+            m_cardOptReturn.valid = false;
+            closeCardOptions();
+            ejectUsb();
+        });
+        m_cardOptItems.back().essential = true;
+    }
+    if ((card.app.isGameCardInserted() || (fromUsb && !suspended) || (copying && m_cartInstall.doing != "moving")) && !card.isRom) {
+        if (copying) {
+            add(m_cartInstall.doing.empty() ? i18n.tr("cards.install_cancel", "Stop installing")
+                                            : i18n.tr("cards.usb_move_cancel", "Stop the copy"), "power", [this]() {
                 closeCardOptions();
                 cancelCartInstall();
             }, true);

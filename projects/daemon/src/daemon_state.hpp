@@ -145,6 +145,8 @@ void cancelViewPolling(const char* reason);
 bool sendViewFlagsUpdates();
 Result startControlCacheWorker();
 void stopControlCacheWorker();
+// Name and icon of a title read again from its content, now (any thread).
+void refreshControlData(uint64_t titleId);
 
 // menu_messages.cpp
 smi::SystemStatus buildSystemStatus(

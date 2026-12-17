@@ -7,9 +7,13 @@
 #include "cards/CardsLayout.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
+#include "widgets/OverlayDialog.hpp"
+#include <nxui/core/I18n.hpp>
 #include <nxui/core/Animation.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <unordered_map>
 
 namespace cards {
@@ -214,6 +218,121 @@ void CardsHomeActivity::drawUsbLeaving(nxui::Renderer& ren) {
         else
             ren.drawRoundedRect(r, {0.20f, 0.23f, 0.31f, 0.88f}, layout::kCardRadius);
     }
+}
+
+// ── From the console to the drive, and letting go of it ─────────────────────
+// The daemon does both (cart_install.cpp there) and says in drive.txt whether
+// there is a drive that can take a game.
+namespace {
+constexpr const char* kDriveFile = "sdmc:/config/OmniLaunch/cart_install/drive.txt";
+constexpr const char* kEjectFile = "sdmc:/config/OmniLaunch/cart_install/eject.txt";
+constexpr const char* kRequestFile = "sdmc:/config/OmniLaunch/cart_install/request.txt";
+constexpr float kEjectTimeout = 45.f; // a hard drive takes a while to stop
+} // namespace
+
+CardsHomeActivity::UsbDrive CardsHomeActivity::usbDrive() {
+    UsbDrive d;
+    if (FILE* f = std::fopen(kDriveFile, "r")) {
+        if (std::fscanf(f, "%d %lld %lld", &d.count, &d.free, &d.size) != 3)
+            d = {};
+        std::fclose(f);
+    }
+    return d;
+}
+
+void CardsHomeActivity::askMoveToUsb(std::uint64_t titleId, const std::string& title) {
+    auto& i18n = nxui::I18n::instance();
+    if (cartInstallActive()) {
+        showToast(i18n.tr("cards.install_busy", "A game is already being installed"));
+        return;
+    }
+    if (!m_userSelect)
+        return;
+    char free[48];
+    std::snprintf(free, sizeof(free), "%.1f GB", static_cast<double>(usbDrive().free) / (1024.0 * 1024.0 * 1024.0));
+    m_audio.playSfx(Sfx::ModalShow);
+    std::vector<OverlayDialog::ButtonDef> options;
+    options.push_back({i18n.tr("button.cancel", "Cancel"), []() {}, true});
+    options.push_back({i18n.tr("cards.usb_move_go", "Copy"), [this, titleId, title]() {
+        requestDaemonCopy(titleId, title, 0, 2);
+    }, true});
+    m_userSelect->show(i18n.tr("cards.usb_move_opt", "Move to the USB drive"),
+                       title + "\n\n" +
+                           i18n.tr("cards.usb_move_body", "It is copied and checked in the background. Do not unplug the drive. "
+                                                          "When it ends you choose whether to delete it from the console.") +
+                           "\n\n" + i18n.tr("cards.usb_free", "Free on the drive") + ": " + free,
+                       std::move(options), 1, {});
+    focusManager().setFocus(m_userSelect.get());
+}
+
+// The copy is on the drive and was read back: only now can the console's go.
+void CardsHomeActivity::askRemoveFromConsole(std::uint64_t titleId, const std::string& title) {
+    if (!m_userSelect)
+        return;
+    auto& i18n = nxui::I18n::instance();
+    m_audio.playSfx(Sfx::ConfirmPositive);
+    std::vector<OverlayDialog::ButtonDef> options;
+    options.push_back({i18n.tr("cards.usb_keep_both", "Keep it here too"), []() {}, true});
+    options.push_back({i18n.tr("cards.usb_free_console", "Delete from the console"), [this, titleId, title]() {
+#ifdef SWITCHU_MENU
+        if (isRunningCard(titleId)) {
+            showToast(nxui::I18n::instance().tr("cards.usb_close_first", "Close the game first"));
+            return;
+        }
+#endif
+        requestDaemonCopy(titleId, title, 0, 3);
+    }, true});
+    m_userSelect->show(i18n.tr("cards.usb_on_drive", "It is on the USB drive"),
+                       title + "\n\n" +
+                           i18n.tr("cards.usb_on_drive_body", "The copy was checked and is complete. Delete it from the console to free its space? "
+                                                              "Your saved games stay."),
+                       std::move(options), 0, {});
+    focusManager().setFocus(m_userSelect.get());
+}
+
+void CardsHomeActivity::ejectUsb() {
+    auto& i18n = nxui::I18n::instance();
+    if (cartInstallActive()) {
+        showToast(i18n.tr("cards.usb_eject_copying", "Wait until the copy ends"), "usb");
+        return;
+    }
+    if (m_ejectAskedAt >= 0.f)
+        return;
+    std::remove(kEjectFile);
+    FILE* f = std::fopen(kRequestFile, "w");
+    if (!f)
+        return;
+    std::fputs("0 0 4\n", f);
+    std::fclose(f);
+    m_ejectAskedAt = m_ejectPolledAt = m_time;
+    m_audio.playSfx(Sfx::ConfirmPositive);
+    showToast(i18n.tr("cards.usb_ejecting", "Ejecting the USB drive..."), "usb");
+}
+
+void CardsHomeActivity::pollEjectUsb() {
+    if (m_ejectAskedAt < 0.f || m_time - m_ejectPolledAt < 0.3f)
+        return;
+    m_ejectPolledAt = m_time;
+    char said[16] = {};
+    if (FILE* f = std::fopen(kEjectFile, "r")) {
+        if (std::fscanf(f, "%15s", said) != 1)
+            said[0] = 0;
+        std::fclose(f);
+    }
+    if (!said[0] && m_time - m_ejectAskedAt < kEjectTimeout)
+        return;
+    m_ejectAskedAt = -1.f;
+    std::remove(kEjectFile);
+    auto& i18n = nxui::I18n::instance();
+    DebugLog::log("[usb] eject: %s", said[0] ? said : "no answer");
+    if (!std::strcmp(said, "ok"))
+        showToast(i18n.tr("cards.usb_ejected", "You can unplug the USB drive now"), "usb");
+    else if (!std::strcmp(said, "busy"))
+        showToast(i18n.tr("cards.usb_eject_busy", "Close the game that is open from the drive first"), "usb");
+    else if (!std::strcmp(said, "none"))
+        showToast(i18n.tr("cards.usb_not_there", "The USB drive is not connected."), "usb");
+    else
+        showToast(i18n.tr("cards.usb_eject_failed", "The drive could not be ejected. Turn the console off before unplugging it"), "usb");
 }
 
 } // namespace cards

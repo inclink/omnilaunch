@@ -113,7 +113,16 @@ bool CardsCatalog::poll(AppListLoader& loader, const AppConfig& config) {
     // OmniLaunch-Mod: the icons already shown are kept (setPage parks and
     // adopts them), so a refresh (a game card in or out) does not flash grey
     // tiles while every icon decodes again.
+    // One that moved between the console and a USB drive has another icon: the
+    // drive's module draws its mark on it.
+    std::vector<std::uint64_t> otherIcon;
+    for (const auto& a : apps)
+        for (const auto& b : m_all)
+            if (a.titleId == b.titleId && a.usbIconMarked != b.usbIconMarked)
+                otherIcon.push_back(a.titleId);
     m_all = std::move(apps);
+    for (auto id : otherIcon)
+        dropIcon(id);
     publishOptionalPages(config);
     const auto pageStart = Clock::now();
     setPage(m_page, config);

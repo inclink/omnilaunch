@@ -385,6 +385,31 @@ bool sendViewFlagsUpdates() {
     return false;
 }
 
+void refreshControlData(uint64_t titleId) {
+    // ns keeps a copy of its own, and answers from it.
+    Service am{};
+    if (R_SUCCEEDED(nsGetApplicationManagerInterface(&am))) {
+        const Result rc = serviceDispatchIn(&am, 404, titleId); // InvalidateApplicationControlCache
+        serviceClose(&am);
+        if (R_FAILED(rc))
+            switchu::FileLog::log("[control-cache] ns keeps 0x%016lX rc=0x%X", titleId, rc);
+    }
+    std::unique_ptr<NsApplicationControlData> data(new (std::nothrow) NsApplicationControlData());
+    size_t size = 0;
+    Result rc = 0;
+    if (data && R_SUCCEEDED(rc = nsGetApplicationControlData(NsApplicationControlSource_Storage, titleId, data.get(),
+                                                            sizeof(*data), &size)) && size > sizeof(NacpStruct)) {
+        switchu::control_cache::writeFromControlData(titleId, *data, size);
+        switchu::FileLog::log("[control-cache] read 0x%016lX again", titleId);
+    } else {
+        switchu::FileLog::log("[control-cache] could not read 0x%016lX again rc=0x%X", titleId, rc);
+        switchu::control_cache::forget(titleId);
+        enqueueControlCacheTitles({titleId});
+    }
+    g_controlCacheRefreshPending.store(true);
+    g_controlCacheRefreshDelay.store(60);
+}
+
 static Thread g_controlCacheThread = {};
 static std::atomic<bool> g_controlCacheRunning{false};
 static bool g_controlCacheStarted = false;

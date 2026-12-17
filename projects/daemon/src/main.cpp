@@ -758,7 +758,9 @@ int main(int argc, char* argv[]) {
         }
         ensureWallClock();
         mainLoop();
-        switchu::daemon::cart_install::setGameInFront(switchu::daemon::app::hasForeground());
+        switchu::daemon::cart_install::setGameInFront(
+            switchu::daemon::app::hasForeground(),
+            switchu::daemon::app::isRunning() ? switchu::daemon::app::suspendedTitleId() : 0);
         // The daemon never closes its log, so drain the write buffer on a timer.
         switchu::FileLog::flushIfStale();
         svcSleepThread(10'000'000ULL);

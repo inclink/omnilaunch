@@ -952,6 +952,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     pollReceive();
     pollShare(); // after: a transfer's progress is shown in the same island
     pollCartInstall();
+    pollEjectUsb();
     pollOtherSwitch();
     if (m_time > 2.f)
         pumpAutoArt();

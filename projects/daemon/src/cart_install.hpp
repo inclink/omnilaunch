@@ -5,6 +5,11 @@
 // in sdmc:/config/OmniLaunch/cart_install/ and shows the progress the worker
 // writes there:
 //   request.txt   "<application id hex> <storage: 5 = SD card, 4 = system memory>"
+//                 and an optional third number: 1 copy it from the USB drive,
+//                 2 copy it to the USB drive, 3 take it off the console (the
+//                 drive has it), 4 eject the drives (id 0)
+//   drive.txt     the USB drive, for the menu ("<drives> <free> <size> <exFAT>")
+//   eject.txt     how an ejection went: ok, busy, none, failed
 //   cancel        present: stop and clean up
 //   progress.txt  "<id hex> <bytes done> <bytes total> <state> <reason>"
 //                 state 1 copying, 2 done, 3 failed, 4 cancelled
@@ -15,8 +20,9 @@
 namespace switchu::daemon::cart_install {
 
 void start();
-// The daemon's main loop says whether a game is in front; the copy waits then.
-void setGameInFront(bool inFront);
+// The daemon's main loop says whether a game is in front (the copy waits then)
+// and which one is open, in front or not.
+void setGameInFront(bool inFront, unsigned long long openGame);
 //   progress reason "paused" while it waits.
 
 } // namespace switchu::daemon::cart_install

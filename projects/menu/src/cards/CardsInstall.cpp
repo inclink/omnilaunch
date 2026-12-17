@@ -25,6 +25,9 @@ constexpr const char* kDir = "sdmc:/config/OmniLaunch/cart_install";
 constexpr const char* kRequest = "sdmc:/config/OmniLaunch/cart_install/request.txt";
 constexpr const char* kCancel = "sdmc:/config/OmniLaunch/cart_install/cancel";
 constexpr const char* kProgress = "sdmc:/config/OmniLaunch/cart_install/progress.txt";
+// Where the copy comes from and goes, "<id hex> <from> <to>" (CopyPlace): only
+// this menu reads it, to draw the right one when it opens halfway through.
+constexpr const char* kRoute = "sdmc:/config/OmniLaunch/cart_install/route.txt";
 
 std::string gigabytes(long long bytes) {
     char buf[32];
@@ -173,8 +176,7 @@ void CardsHomeActivity::drawInstallDialog(nxui::Renderer& ren) {
         if (m_installDlgUsb) {
             m_chrome.icon(ren, "usb", badge.x + 21.f, badge.y + 21.f, 26.f, CardsChrome::kInstallInk.withAlpha(a));
         } else {
-            ren.drawRoundedRect({badge.x + 13.f, badge.y + 10.f, 16.f, 22.f}, CardsChrome::kInstallInk.withAlpha(a), 3.f);
-            ren.drawRect({badge.x + 17.f, badge.y + 14.f, 8.f, 3.f}, {0.f, 0.f, 0.f, 0.6f * a});
+            m_chrome.icon(ren, "gamecard", badge.x + 21.f, badge.y + 21.f, 31.f, CardsChrome::kWhite.withAlpha(a));
         }
     }
 
@@ -221,11 +223,15 @@ void CardsHomeActivity::drawInstallDialog(nxui::Renderer& ren) {
             if (c.storage == kInstallOnDrive)
                 m_chrome.icon(ren, "usb", ix, iy, 34.f, ink);
             else if (c.storage == 5)
-                CardsChrome::drawMicroSdIcon(ren, ix, iy, 34.f, a);
+                m_chrome.drawMicroSdIcon(ren, ix, iy, 40.f, a);
             else
                 CardsChrome::drawConsoleIcon(ren, ix, iy, 24.f, -1.f, a);
             const float lx = r.x + 72.f, room = r.width - 90.f;
-            m_chrome.textMarquee(ren, lf, c.label, lx, r.y + (c.detail.empty() ? h * 0.5f : 24.f), room,
+            const bool sd = c.storage == 5;
+            if (sd) // its logo, where the row has room for it
+                m_chrome.iconWide(ren, "microsd_logo", r.right() - 18.f - 29.f, r.y + 23.f, 27.f,
+                                  CardsChrome::kWhite.withAlpha(0.85f * a));
+            m_chrome.textMarquee(ren, lf, c.label, lx, r.y + (c.detail.empty() ? h * 0.5f : 24.f), room - (sd ? 72.f : 0.f),
                                  CardsChrome::kWhite.withAlpha(a));
             if (!c.detail.empty()) {
                 m_chrome.textMarquee(ren, sf, c.detail, lx, r.y + 48.f, room * 0.55f,
@@ -275,7 +281,36 @@ void CardsHomeActivity::requestDaemonCopy(std::uint64_t titleId, const std::stri
     m_cartInstall.pending = true;
     m_cartInstall.pendingSince = m_time;
     m_cartInstall.doing = what == 2 || what == 5 ? "tousb" : what == 3 ? "moving" : what == 7 ? "cardusb" : "";
+    const CopyPlace onConsole = storage == 5 ? CopyPlace::MicroSd : CopyPlace::Console;
+    m_cartInstall.from = what == 0 || what == 7 ? CopyPlace::GameCard
+                       : what == 1 ? CopyPlace::External
+                       : what == 5 ? CopyPlace::Captures : CopyPlace::Console;
+    m_cartInstall.to = what == 0 || what == 1 ? onConsole : CopyPlace::External;
+    if (FILE* route = std::fopen(kRoute, "w")) {
+        std::fprintf(route, "%016llx %d %d\n", static_cast<unsigned long long>(titleId),
+                     static_cast<int>(m_cartInstall.from), static_cast<int>(m_cartInstall.to));
+        std::fclose(route);
+    }
     m_audio.playSfx(Sfx::ConfirmPositive);
+}
+
+// The menu opened with a copy already running: its route, as it was asked, or
+// the closest one that what the daemon is doing allows.
+void CardsHomeActivity::restoreCopyRoute() {
+    auto& c = m_cartInstall;
+    if (FILE* f = std::fopen(kRoute, "r")) {
+        unsigned long long id = 0;
+        int from = 0, to = 0;
+        const int n = std::fscanf(f, "%llx %d %d", &id, &from, &to);
+        std::fclose(f);
+        if (n == 3 && id == c.id && from >= 1 && from <= 5 && to >= 1 && to <= 5) {
+            c.from = static_cast<CopyPlace>(from);
+            c.to = static_cast<CopyPlace>(to);
+            return;
+        }
+    }
+    c.from = c.id == kUsbFilesId ? CopyPlace::Captures : c.fromCard() ? CopyPlace::GameCard : CopyPlace::Console;
+    c.to = c.doing.empty() ? CopyPlace::Console : CopyPlace::External;
 }
 
 void CardsHomeActivity::cancelCartInstall() {
@@ -341,6 +376,8 @@ void CardsHomeActivity::pollCartInstall() {
             if (state == 1 && n >= 5 && (!std::strcmp(reason, "tousb") || !std::strcmp(reason, "check") || !std::strcmp(reason, "moving") ||
                                          !std::strcmp(reason, "cardusb") || !std::strcmp(reason, "cardcheck")))
                 m_cartInstall.doing = reason;
+            if (first)
+                restoreCopyRoute();
             // The speed, over a few seconds so that it can be read.
             auto& c = m_cartInstall;
             if (state != 1 || c.paused || c.speedAt < 0.f || done < c.speedFrom) {
@@ -365,6 +402,7 @@ void CardsHomeActivity::pollCartInstall() {
                 auto& i18n = nxui::I18n::instance();
                 std::error_code ec;
                 std::filesystem::remove(kProgress, ec);
+                std::filesystem::remove(kRoute, ec);
                 if (wasActive || !first || onDrive) { // this one asks something: never lost
                     const std::string r = reason;
                     if (onDrive && files) {
@@ -454,6 +492,11 @@ void CardsHomeActivity::pollCartInstall() {
     m_status.installProgress = cartInstallActive() ? cartInstallFraction() : -1.f;
     m_status.installLabel = installDoingText();
     m_status.installSpeed = installSpeedText();
+    if (cartInstallActive()) { // the island keeps its drawings while it closes
+        m_status.installFrom = m_cartInstall.from;
+        m_status.installTo = m_cartInstall.to;
+        m_status.installPaused = m_cartInstall.paused;
+    }
     // Wide with its percentage just after it starts and after a page change.
     m_status.installExpanded = m_cartInstall.pending || m_time - m_cartInstall.pendingSince < 4.f;
 }

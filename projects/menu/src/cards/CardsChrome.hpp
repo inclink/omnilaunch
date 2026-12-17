@@ -19,6 +19,10 @@ namespace nxui { class GpuDevice; class Renderer; }
 
 namespace cards {
 
+/// Where a copy comes from or goes to (the install island). The numbers are
+/// kept in cart_install/route.txt: do not renumber.
+enum class CopyPlace { None = 0, GameCard = 1, Console = 2, MicroSd = 3, External = 4, Captures = 5 };
+
 struct StatusSnapshot {
     std::string clock;        // "16:25"
     int batteryPercent = -1;  // -1 unknown
@@ -35,6 +39,8 @@ struct StatusSnapshot {
     float installProgress = -1.f; // OmniLaunch-Mod: a game card being installed (0..1), < 0 none
     std::string installLabel;     // "Installing" (localised), shown with the percentage
     std::string installSpeed;     // "  ·  32 MB/s", or empty
+    CopyPlace installFrom = CopyPlace::GameCard, installTo = CopyPlace::Console;
+    bool installPaused = false;   // nothing moves while it waits
     bool installExpanded = false; // show the percentage (for a while after a page change)
     int wifiBars = -2;            // OmniLaunch-Mod: 0..3 Wi-Fi signal, 4 wired, -1 not connected, -2 not known yet
 };
@@ -75,7 +81,12 @@ public:
     /// memory", its screen filled to `fill` (0..1, <0 = plain); and a micro
     /// SD card. Centred on (cx, cy); h is the height.
     static void drawConsoleIcon(nxui::Renderer& r, float cx, float cy, float h, float fill, float a);
-    static void drawMicroSdIcon(nxui::Renderer& r, float cx, float cy, float h, float a);
+    void drawMicroSdIcon(nxui::Renderer& r, float cx, float cy, float h, float a);
+    /// The place's own drawing, about 24 high at scale 1; `fill` fills the console's screen.
+    void drawCopyPlace(nxui::Renderer& r, CopyPlace place, float cx, float cy, float scale, float fill, float a);
+    /// Origin, what travels and destination, inside `box`. Too narrow for
+    /// both, the origin goes and things come in from the left edge.
+    void drawCopyRoute(nxui::Renderer& r, const StatusSnapshot& st, const nxui::Rect& box, float cy, float time, float a);
     static void drawWave(nxui::Renderer& r, const float* bands, const float* peaks, int count, float maxH,
                          const nxui::Color& color, int style, float vis, bool glow = true);
     void drawBackground(nxui::Renderer& r, const nxui::Texture* current, float currentAlpha,
@@ -94,6 +105,8 @@ public:
     void glassCircle(nxui::Renderer& r, float cx, float cy, float d, bool focused, const char* icon,
                      float iconSize, float time);
     void icon(nxui::Renderer& r, const char* name, float cx, float cy, float size, const nxui::Color& tint);
+    /// The same for a picture that is not square, by its height.
+    void iconWide(nxui::Renderer& r, const char* name, float cx, float cy, float h, const nxui::Color& tint);
     void textMid(nxui::Renderer& r, nxui::Font& f, const std::string& s, float x, float cy, const nxui::Color& c);
     std::string fit(nxui::Font& f, const std::string& s, float maxWidth);
     /// Word-wraps `s` to `maxWidth`; at most `maxLines`, the last one ending in
@@ -128,6 +141,7 @@ public:
     static nxui::Color accent(float a = 1.f);
 
 private:
+    const nxui::Texture* iconTexture(const char* name);
     nxui::Font m_pill;
     nxui::Font m_title;
     nxui::Font m_label;

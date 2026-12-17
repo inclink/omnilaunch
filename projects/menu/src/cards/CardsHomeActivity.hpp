@@ -184,6 +184,7 @@ private:
         // "tousb", "check" or "moving"; "cardusb" and "cardcheck" from the game
         // card to a drive; empty installing on the console.
         std::string doing;
+        CopyPlace from = CopyPlace::GameCard, to = CopyPlace::Console; // for the island
         bool fromCard() const { return doing.empty() || doing.compare(0, 4, "card") == 0; }
         float speed = 0.f;      // MB/s, 0 not known yet
         long long speedFrom = 0;
@@ -240,6 +241,7 @@ private:
     void askMoveToUsb(std::uint64_t titleId, const std::string& title);
     void askRemoveFromConsole(std::uint64_t titleId, const std::string& title);
     static constexpr int kInstallOnDrive = 100; // a place to install: not an ncm storage
+    void restoreCopyRoute();
     void requestDaemonCopy(std::uint64_t titleId, const std::string& title, int storage, int what);
     void ejectUsb();
     void pollEjectUsb();
@@ -319,6 +321,11 @@ private:
     void drawCard(nxui::Renderer& ren, int index, const nxui::Rect& r, float chosen);
     float iconFade(std::uint64_t id, bool hasIcon, bool* underlay = nullptr); // 0..1, a new icon fades in
     bool pageJustOpened() const;
+    // A game whose card is out shows see-through, and gets its colour back
+    // when the card goes in: from which look it goes, and since when.
+    struct CardSeat { bool here; float from; float at; };
+    std::unordered_map<std::uint64_t, CardSeat> m_cardSeats;
+    float cardPresence(const AppEntry& app, float* waking);
     struct IconSeen { float at; bool under; }; // when its icon arrived (-1 waiting); glass shown meanwhile
     std::unordered_map<std::uint64_t, IconSeen> m_iconShownAt;
     bool libraryReturnRect(int index, nxui::Rect& r) const;

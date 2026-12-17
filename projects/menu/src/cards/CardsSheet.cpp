@@ -26,6 +26,7 @@ constexpr int kVisibleRows = 7;
 // The Settings content card is 506 px tall: nine rows fit, and the rows past
 // them were only reachable by walking down blind (no sign they existed).
 constexpr int kVisibleRowsTwoCols = 8;
+constexpr float kValueIconW = 32.f; // Row::valueIcon and its gap
 // A detail longer than its row wraps instead of ending in "...": each extra
 // line makes that row this much taller, up to kMaxDetailLines lines.
 constexpr float kDetailLineH = 21.f;
@@ -594,7 +595,8 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                 std::string value = (row.value && !row.toggle) ? row.value() : std::string();
                 if (row.onChange && !value.empty() && !row.slider)
                     value = "\u2039  " + value + "  \u203A";
-                const float valueW = value.empty() ? 0.f : sf.measure(value).x;
+                const std::string valueIcon = row.valueIcon && !value.empty() ? row.valueIcon() : std::string();
+                const float valueW = (value.empty() ? 0.f : sf.measure(value).x) + (valueIcon.empty() ? 0.f : kValueIconW);
                 // Sliders keep one width for their value ("100%" the widest):
                 // the bar no longer jumps left at 100 (OmniLaunch-Mod).
                 const float vw = row.toggle ? 60.f
@@ -637,7 +639,11 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                                            row.slider(), focus, a);
                 chrome.textMarquee(ren, lf, row.label, r.x + 20.f, labelY, textW, ink);
                 if (!value.empty())
-                    chrome.textMid(ren, sf, value, r.right() - 16.f - valueW, r.y + r.height * 0.5f, valInk);
+                    chrome.textMid(ren, sf, value, r.right() - 16.f - valueW + (valueIcon.empty() ? 0.f : kValueIconW),
+                                   r.y + r.height * 0.5f, valInk);
+                if (!valueIcon.empty())
+                    chrome.icon(ren, valueIcon.c_str(), r.right() - 16.f - valueW + 12.f, r.y + r.height * 0.5f, 26.f,
+                                CardsChrome::kWhite.withAlpha((row.enabled ? 1.f : 0.75f) * a));
                 if (row.progress) {
                     const float f = std::clamp(row.progress(), 0.f, 1.f);
                     const nxui::Rect bar{r.x + 20.f, r.y + 40.f, std::min(300.f, r.width * 0.5f), 6.f};
@@ -705,7 +711,8 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                 std::string value = (row.value && !row.toggle) ? row.value() : std::string();
                 if (row.onChange && !value.empty() && !row.slider)
                     value = "\u2039  " + value + "  \u203A";
-                const float valueW = value.empty() ? 0.f : sf.measure(value).x;
+                const std::string valueIcon = row.valueIcon && !value.empty() ? row.valueIcon() : std::string();
+                const float valueW = (value.empty() ? 0.f : sf.measure(value).x) + (valueIcon.empty() ? 0.f : kValueIconW);
                 // Sliders keep one width for their value ("100%" the widest):
                 // the bar no longer jumps left at 100 (OmniLaunch-Mod).
                 const float vw = row.toggle ? 60.f
@@ -734,7 +741,11 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                                            row.slider(), focus, a);
                 chrome.textMarquee(ren, lf, row.label, r.x + 16.f, labelY, textW, ink);
                 if (!value.empty())
-                    chrome.textMid(ren, sf, value, r.right() - 16.f - valueW, r.y + r.height * 0.5f, ink);
+                    chrome.textMid(ren, sf, value, r.right() - 16.f - valueW + (valueIcon.empty() ? 0.f : kValueIconW),
+                                   r.y + r.height * 0.5f, ink);
+                if (!valueIcon.empty())
+                    chrome.icon(ren, valueIcon.c_str(), r.right() - 16.f - valueW + 12.f, r.y + r.height * 0.5f, 26.f,
+                                CardsChrome::kWhite.withAlpha((row.enabled ? 1.f : 0.75f) * a));
                 if (row.progress) {
                     const float f = std::clamp(row.progress(), 0.f, 1.f);
                     const nxui::Rect bar{r.x + 16.f, r.y + 40.f, std::min(300.f, r.width * 0.5f), 6.f};

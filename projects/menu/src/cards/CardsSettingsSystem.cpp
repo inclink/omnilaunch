@@ -353,6 +353,7 @@ void CardsHomeActivity::addAboutSettings(SettingsMap& all) {
         }
     }
     freeSd.value = [freeText]() { return freeText; };
+    freeSd.valueIcon = []() { return std::string("microsd_small"); };
     freeSd.enabled = false;
     s.rows.push_back(std::move(freeSd));
     all["about"] = std::move(s);

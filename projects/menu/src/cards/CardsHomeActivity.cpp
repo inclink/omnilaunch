@@ -2092,6 +2092,11 @@ void CardsHomeActivity::trackGameCards(bool firstLoad) {
     const bool out = !firstLoad && std::any_of(m_insertedCards.begin(), m_insertedCards.end(), [&now](std::uint64_t id) {
         return std::find(now.begin(), now.end(), id) == now.end();
     });
+    if (out || m_gameCardFocus)
+        for (const auto& a : m_catalog.all())
+            if (a.isGameCard())
+                DebugLog::log("[cards] game card %016llX flags=%08X in=%d opens=%d", static_cast<unsigned long long>(a.titleId),
+                              a.viewFlags, a.isGameCardInserted(), a.canLaunch());
     if (out && !cartInstallActive() && m_time - m_cartInstalledAt > 15.f && m_time - m_usbLeftSoundAt > 3.f &&
         !m_lock.isLocked() && !m_launching && !m_leaving) {
         m_usbLeftSoundAt = m_time;

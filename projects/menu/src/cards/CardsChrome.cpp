@@ -131,9 +131,9 @@ void CardsChrome::drawArt(nxui::Renderer& r, const nxui::Texture* tex, float alp
     }
 }
 
-void CardsChrome::icon(nxui::Renderer& r, const char* name, float cx, float cy, float size, const nxui::Color& tint) {
+const nxui::Texture* CardsChrome::iconTexture(const char* name) {
     if (!name || !*name)
-        return; // a circle with no glyph (e.g. a picture drawn over it)
+        return nullptr; // a circle with no glyph (e.g. a picture drawn over it)
     auto it = m_icons.find(name);
     if (it == m_icons.end()) {
         auto tex = std::make_unique<nxui::Texture>();
@@ -143,8 +143,20 @@ void CardsChrome::icon(nxui::Renderer& r, const char* name, float cx, float cy, 
         }
         it = m_icons.emplace(name, std::move(tex)).first;
     }
-    if (it->second && it->second->valid())
-        r.drawTexture(it->second.get(), {cx - size * 0.5f, cy - size * 0.5f, size, size}, tint);
+    return it->second && it->second->valid() ? it->second.get() : nullptr;
+}
+
+void CardsChrome::icon(nxui::Renderer& r, const char* name, float cx, float cy, float size, const nxui::Color& tint) {
+    if (const nxui::Texture* tex = iconTexture(name))
+        r.drawTexture(tex, {cx - size * 0.5f, cy - size * 0.5f, size, size}, tint);
+}
+
+void CardsChrome::iconWide(nxui::Renderer& r, const char* name, float cx, float cy, float h, const nxui::Color& tint) {
+    const nxui::Texture* tex = iconTexture(name);
+    if (!tex || tex->height() <= 0)
+        return;
+    const float w = h * static_cast<float>(tex->width()) / static_cast<float>(tex->height());
+    r.drawTexture(tex, {cx - w * 0.5f, cy - h * 0.5f, w, h}, tint);
 }
 
 void CardsChrome::textMid(nxui::Renderer& r, nxui::Font& f, const std::string& s, float x, float cy,
@@ -311,19 +323,85 @@ void CardsChrome::drawConsoleIcon(nxui::Renderer& r, float cx, float cy, float h
 }
 
 void CardsChrome::drawMicroSdIcon(nxui::Renderer& r, float cx, float cy, float h, float a) {
-    // A micro SD card: the step on the right side, gold contacts at the top.
-    const float w = h * 0.74f;
-    const float x = cx - w * 0.5f, y = cy - h * 0.5f;
-    const nxui::Color body{0.92f, 0.93f, 0.95f, a};
-    const float rr = h * 0.08f;
-    r.drawRoundedRect({x, y, w * 0.80f, h * 0.48f}, body, rr);              // top, narrower
-    r.drawRoundedRect({x, y + h * 0.40f, w, h * 0.60f}, body, rr);          // bottom, full width
-    r.drawTriangle({x + w * 0.80f - 1.f, y + h * 0.30f}, {x + w * 0.80f - 1.f, y + h * 0.41f},
-                   {x + w, y + h * 0.41f}, body);                           // the slant of the step
-    for (int i = 0; i < 4; ++i)                                             // contacts
-        r.drawRoundedRect({x + w * (0.10f + 0.17f * i), y + h * 0.06f, w * 0.11f, h * 0.22f},
-                          {0.85f, 0.67f, 0.25f, a}, 1.f);
-    r.drawRoundedRect({x + w * 0.18f, y + h * 0.62f, w * 0.64f, h * 0.22f}, {0.f, 0.f, 0.f, 0.18f * a}, 2.f); // label
+    // Textures have no mipmaps: the small sizes use a picture already reduced.
+    icon(r, h < 30.f ? "microsd_small" : "microsd", cx, cy, h, kWhite.withAlpha(a));
+}
+
+void CardsChrome::drawCopyPlace(nxui::Renderer& r, CopyPlace place, float cx, float cy, float scale, float fill,
+                                float a) {
+    switch (place) {
+    case CopyPlace::GameCard: icon(r, "gamecard", cx, cy, 26.f * scale, kWhite.withAlpha(a)); break;
+    case CopyPlace::MicroSd: drawMicroSdIcon(r, cx, cy, 25.f * scale, a); break;
+    case CopyPlace::External: icon(r, "usb", cx, cy, 25.f * scale, kWhite.withAlpha(a)); break;
+    case CopyPlace::Captures: {
+        // A photo: white border, sky, a sun and two hills.
+        const float w = 25.f * scale, h = 19.f * scale;
+        const nxui::Rect out{cx - w * 0.5f, cy - h * 0.5f, w, h};
+        const nxui::Rect in = out.expanded(-2.f * scale);
+        r.drawRoundedRect(out, kWhite.withAlpha(a), 3.f * scale);
+        r.drawRect(in, {0.16f, 0.38f, 0.62f, a});
+        r.drawCircle({in.x + in.width * 0.26f, in.y + in.height * 0.32f}, 2.2f * scale, {1.f, 0.85f, 0.35f, a}, 14);
+        const float b = in.bottom();
+        r.drawTriangle({in.x, b}, {in.x + in.width * 0.62f, b}, {in.x + in.width * 0.31f, b - in.height * 0.45f},
+                       {0.75f, 0.88f, 1.f, a});
+        r.drawTriangle({in.x + in.width * 0.34f, b}, {in.right(), b}, {in.x + in.width * 0.68f, b - in.height * 0.68f},
+                       {0.92f, 0.96f, 1.f, a});
+        break;
+    }
+    case CopyPlace::Console:
+    case CopyPlace::None: drawConsoleIcon(r, cx, cy, 15.f * scale, fill, a); break;
+    }
+}
+
+void CardsChrome::drawCopyRoute(nxui::Renderer& r, const StatusSnapshot& st, const nxui::Rect& box, float cy,
+                                float time, float a) {
+    const float both = std::clamp((box.width - 66.f) / 30.f, 0.f, 1.f); // room for the origin too
+    auto half = [](CopyPlace p) { return p == CopyPlace::Console || p == CopyPlace::None ? 19.f : 12.f; };
+    const float fromX = box.x + 10.f + half(st.installFrom);
+    const float toX = box.x + box.width * 0.5f + (box.width * 0.5f - 10.f - half(st.installTo)) * both;
+    const float x0 = (fromX + half(st.installFrom)) * both + (box.x - 4.f) * (1.f - both);
+    const float x1 = toX - half(st.installTo) * 0.55f;
+    // The way between them: three faint dots, two bars while it waits.
+    const float gapMid = (fromX + half(st.installFrom) + toX - half(st.installTo)) * 0.5f;
+    if (st.installPaused) {
+        for (int i = -1; i <= 1; i += 2)
+            r.drawRoundedRect({gapMid + i * 3.5f - 1.5f, cy - 5.f, 3.f, 10.f}, kWhite.withAlpha(0.8f * a * both), 1.5f);
+    } else {
+        for (int i = -1; i <= 1; ++i)
+            r.drawCircle({gapMid + i * 6.f, cy}, 1.3f, kWhite.withAlpha(0.28f * a * both), 10);
+    }
+    if (both > 0.01f)
+        drawCopyPlace(r, st.installFrom, fromX, cy, 1.f, 0.f, a * both * (st.installPaused ? 0.6f : 1.f));
+    // Two pieces on the way, half a cycle apart; the destination swells a
+    // little as each one gets in.
+    constexpr float kCycle = 1.7f;
+    float landed = 0.f;
+    float pieceAt[2];
+    for (int i = 0; i < 2; ++i) {
+        pieceAt[i] = std::fmod(time / kCycle + 0.5f * i, 1.f);
+        if (!st.installPaused && pieceAt[i] > 0.62f && pieceAt[i] < 0.92f)
+            landed = std::max(landed, std::sin((pieceAt[i] - 0.62f) / 0.30f * 3.14159f));
+    }
+    const float swell = (1.f + 0.07f * landed) * (1.f + 0.25f * (1.f - both));
+    drawCopyPlace(r, st.installTo, toX, cy, swell, std::clamp(st.installProgress, 0.f, 1.f),
+                  a * (st.installPaused ? 0.6f : 1.f));
+    if (st.installPaused)
+        return;
+    for (float t01 : pieceAt) {
+        const float t = std::clamp(t01 / 0.70f, 0.f, 1.f);
+        if (t >= 1.f)
+            continue;
+        const float e = t * t * (3.f - 2.f * t);
+        const float fa = a * std::clamp(t / 0.18f, 0.f, 1.f) * std::clamp((1.f - t) / 0.18f, 0.f, 1.f);
+        const float px = x0 + (x1 - x0) * e, py = cy - 6.f * std::sin(e * 3.14159f);
+        const float s = 1.f - 0.35f * e;
+        if (st.installFrom == CopyPlace::Captures) {
+            drawCopyPlace(r, CopyPlace::Captures, px, py, 0.46f * s, 0.f, fa);
+        } else {
+            const float d = 8.f * s;
+            r.drawRoundedRect({px - d * 0.5f, py - d * 0.5f, d, d}, kInstallInk.withAlpha(fa), 2.2f * s);
+        }
+    }
 }
 
 void CardsChrome::drawWave(nxui::Renderer& r, const float* bands, const float* peaks, int count, float maxH,
@@ -473,8 +551,9 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
                           st.installProgress >= 0.f};
     const bool receiving = st.receiveProgress >= 0.f;
     constexpr float kBadge = 40.f, kGap = 10.f;
-    // The install badge keeps room for its console (it was cut at 40).
-    constexpr float kInstallBadge = 60.f;
+    // The install badge keeps room for where the copy comes from and where it
+    // goes; with no room left for both, only for where it goes.
+    constexpr float kInstallBadge = 104.f, kInstallSmall = 60.f;
     auto minW = [&](int i) { return i == kInstall ? kInstallBadge : kBadge; };
     // Right to left from the clock: USB (small, fixed), a game card being
     // installed, the transfer, then the song, which gives up width first (its
@@ -484,8 +563,8 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
     // Wide (percentage and bar) only for a while after a page change; the
     // rest of the time a small badge with the console filling up.
     const float installFull = st.installProgress < 0.f ? 0.f
-        : st.installExpanded ? std::clamp(m_pill.measure(st.installLabel + " 100%" + st.installSpeed).x * 0.8f + 84.f, 180.f, 340.f)
-                             : kInstallBadge; // compact: room for the console
+        : st.installExpanded ? std::clamp(m_pill.measure(st.installLabel + " 100%" + st.installSpeed).x * 0.8f + kInstallBadge + 24.f, 224.f, 384.f)
+                             : kInstallBadge; // compact: origin and destination
     // USB: just wide enough for its trident and "PC" (OmniLaunch-Mod).
     const float usbFull = 40.f + m_pill.measure("PC").x + 18.f;
     const float kFull[4] = {150.f, 280.f, usbFull, installFull};
@@ -524,8 +603,12 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
             total -= target[i] - minW(i);
             target[i] = minW(i);
         }
-        if (want[kMusic] && total > room)
+        if (want[kMusic] && total > room) {
+            total -= target[kMusic] - kBadge;
             target[kMusic] = kBadge;
+        }
+        if (total > room && want[kInstall])
+            target[kInstall] = std::min(target[kInstall], kInstallSmall);
     }
     // Each width follows a soft spring with a little overshoot: a new island
     // pops out of a dot and settles, a leaving one shrinks back into it.
@@ -615,46 +698,20 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
                 r.drawRoundedRect({cap.x + 6.f, cap.bottom() - 6.f, (w - 12.f) * p, 3.f}, chargeColor().withAlpha(a), 1.5f);
             }
         } else if (i == kInstall) {
-            // A game card going into a Switch (OmniLaunch-Mod), drawn small
-            // and flat after the real thing: the tablet (black bezel, dark
-            // screen that fills with the progress) between the two Joy-Con,
-            // all the same height; the card (red label at the top, a small
-            // arrow at the bottom) drops in bottom first through the top slot.
+            // From where to where (OmniLaunch-Mod): the game card, the console,
+            // the micro SD card, the external storage or the captures, each
+            // with its own drawing, and small pieces going from one to the other.
             const float p = std::clamp(st.installProgress, 0.f, 1.f);
-            // A little bigger than the other badges (OmniLaunch-Mod).
-            // The console, centred in the badge and a size up; drawn smaller
-            // when the badge is squeezed, never cut (OmniLaunch-Mod).
             const float badgeW = std::min(w, kInstallBadge);
-            const float fit = std::clamp((badgeW - 8.f) / 52.f, 0.3f, 1.f);
-            const float H = 22.f * fit;
-            const float k = H / 17.f;
-            const float icx = cap.x + badgeW * 0.5f;
-            const float iconCy = y + 3.f * fit;
-            drawConsoleIcon(r, icx, iconCy, H, p, a);
-            const nxui::Rect body{icx - 27.f * k * 0.5f, iconCy - H * 0.5f, 27.f * k, H};
-            // The card, dropping in with a soft settle, then fading.
-            const float cycle = 1.7f;
-            const float t = std::fmod(time, cycle) / cycle;
-            float e = std::clamp(t / 0.55f, 0.f, 1.f);
-            const float c1 = 1.4f, c3 = c1 + 1.f; // ease out back
-            e = 1.f + c3 * std::pow(e - 1.f, 3.f) + c1 * std::pow(e - 1.f, 2.f);
-            const float fade = t < 0.75f ? 1.f : std::max(0.f, 1.f - (t - 0.75f) / 0.2f);
-            const float cw = 11.f * k, ch = 14.f * k;
-            const float startY = cap.y - ch, endY = body.y - ch + 5.f * k; // its bottom ends inside the slot
-            const float cy0 = startY + (endY - startY) * e;
-            const float cx0 = icx - cw * 0.5f;
-            r.pushClipRect({cap.x, cap.y, std::max(1.f, badgeW), std::max(0.f, body.y - cap.y)});
-            const float fa = a * fade;
-            r.drawRoundedRect({cx0, cy0, cw, ch}, {0.20f, 0.21f, 0.23f, fa}, 1.5f * k);
-            r.drawRect({cx0 + k, cy0 + k, cw - 2.f * k, 3.f * k}, {0.90f, 0.10f, 0.12f, fa});
-            r.drawRect({cx0 + k, cy0 + 4.f * k, cw - 2.f * k, 5.f * k}, {1.f, 1.f, 1.f, fa});
-            r.drawTriangle({icx - 1.6f * k, cy0 + ch - 2.2f * k}, {icx + 1.6f * k, cy0 + ch - 2.2f * k},
-                           {icx, cy0 + ch - 0.6f * k}, {0.f, 0.f, 0.f, 0.7f * fa});
-            r.popClipRect();
-            const float glow = t > 0.42f && t < 0.75f ? std::sin((t - 0.42f) / 0.33f * 3.14159f) : 0.f;
-            if (glow > 0.f)
-                r.drawRoundedRect({body.x + 3.f * k, body.y - 1.5f, body.width - 6.f * k, 1.5f}, kInstallInk.withAlpha(a * glow), 0.75f);
-            if (w > 0.f && m_islandW[kInstall] > kInstallBadge + 20.f) {
+            const bool wide = m_islandW[kInstall] > kInstallBadge + 20.f;
+            drawCopyRoute(r, st, {cap.x, cap.y, badgeW, cap.height}, wide ? y : y - 3.f, time, a);
+            if (!wide && badgeW > 40.f) { // its text has a bar of its own
+                const nxui::Rect bar{cap.x + 16.f, cap.bottom() - 6.f, badgeW - 32.f, 3.f};
+                r.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.22f * a}, 1.5f);
+                if (p > 0.f)
+                    r.drawRoundedRect({bar.x, bar.y, std::max(3.f, bar.width * p), 3.f}, kInstallInk.withAlpha(a), 1.5f);
+            }
+            if (wide) {
                 const std::string text = st.installLabel + " " + std::to_string(static_cast<int>(p * 100.f)) + "%" + st.installSpeed;
                 const float ts = 0.8f;
                 const nxui::Vec2 tsz = m_pill.measure(text);

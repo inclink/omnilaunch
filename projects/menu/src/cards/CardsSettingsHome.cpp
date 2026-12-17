@@ -210,6 +210,9 @@ void CardsHomeActivity::addHomeSettings(SettingsMap& all) {
              : v == 4 ? t.tr("cards.install_nand", "System memory")
                       : t.tr("cards.install_ask", "No preference");
     };
+    cartTarget.valueIcon = [this]() {
+        return std::string(m_core.config().cartInstallTarget == 5 ? "microsd_small" : "");
+    };
     cartTarget.onChange = [this](int d) {
         static const int kSteps[] = {0, 5, 4};
         int& v = m_core.config().cartInstallTarget;

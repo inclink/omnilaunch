@@ -21,6 +21,7 @@ public:
     struct Row {
         std::string label;
         std::function<std::string()> value;   // drawn right-aligned, re-read each frame
+        std::function<std::string()> valueIcon; // CardsChrome picture left of the value; empty = none
         std::function<void()> onA;            // A on the row
         std::function<void(int)> onChange;    // Left/Right (-1 / +1)
         std::function<float()> progress;      // 0..1 bar under the label; empty = none

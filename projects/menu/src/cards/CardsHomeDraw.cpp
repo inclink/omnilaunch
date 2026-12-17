@@ -75,6 +75,30 @@ float CardsHomeActivity::iconFade(std::uint64_t id, bool hasIcon, bool* underlay
     return t * t * (3.f - 2.f * t);
 }
 
+// 1 = it can be opened, 0 = its game card is out and it is nowhere else (not
+// installed, not on the external storage). `waking`: 0..1 while the colour
+// comes back, else 1.
+float CardsHomeActivity::cardPresence(const AppEntry& app, float* waking) {
+    *waking = 1.f;
+    if (!app.isGameCard())
+        return 1.f;
+    const bool here = app.isGameCardInserted() || app.canLaunch();
+    const auto [it, added] = m_cardSeats.try_emplace(app.titleId, CardSeat{here, here ? 1.f : 0.f, -10.f});
+    CardSeat& seat = it->second;
+    auto now = [&]() {
+        const float t = std::clamp((m_time - seat.at) / (seat.here ? 0.75f : 0.40f), 0.f, 1.f);
+        return seat.from + ((seat.here ? 1.f : 0.f) - seat.from) * t * t * (3.f - 2.f * t);
+    };
+    if (!added && seat.here != here) {
+        seat.from = now(); // taken out halfway through: from how it looks now
+        seat.here = here;
+        seat.at = m_time;
+    }
+    if (here)
+        *waking = std::clamp((m_time - seat.at) / 0.9f, 0.f, 1.f);
+    return now();
+}
+
 void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rect& card, float chosen) {
     // PS5-style square tile: the installed icon fills the tile edge to edge.
     // System tiles, downloads and titles without an icon get a glass tile.
@@ -90,7 +114,10 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
     const float arrive = (wantsIcon && iconHere) ? iconFade(id, true, &underlay) : 1.f;
     // An icon arriving on a card that was not drawn: the whole card fades in.
     const float cardA = underlay ? 1.f : arrive;
-    const float shadow = (0.22f + 0.18f * chosen) * cardA;
+    float waking = 1.f;
+    const float here = cardPresence(entry.app, &waking);
+    const float solid = 0.40f + 0.60f * here;
+    const float shadow = (0.22f + 0.18f * chosen) * cardA * (0.25f + 0.75f * here);
     ren.drawRoundedRect({card.x - 2.f, card.y + 4.f + 4.f * chosen, card.width + 4.f, card.height + 4.f},
                         {0.f, 0.f, 0.f, shadow}, layout::kCardRadius + 2.f);
 
@@ -117,10 +144,10 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
         // no pop while scrolling the library.
         const float fade = arrive;
         if (fade < 1.f && underlay)
-            ren.drawRoundedRect(card, {0.20f, 0.23f, 0.31f, 0.88f}, layout::kCardRadius);
-        ren.drawTextureRounded(entry.icon.get(), card, layout::kCardRadius, CardsChrome::kWhite.withAlpha(fade));
+            ren.drawRoundedRect(card, {0.20f, 0.23f, 0.31f, 0.88f * solid}, layout::kCardRadius);
+        ren.drawTextureRounded(entry.icon.get(), card, layout::kCardRadius, CardsChrome::kWhite.withAlpha(fade * solid));
     } else {
-        ren.drawRoundedRect(card, {0.20f, 0.23f, 0.31f, 0.88f}, layout::kCardRadius);
+        ren.drawRoundedRect(card, {0.20f, 0.23f, 0.31f, 0.88f * solid}, layout::kCardRadius);
         ren.drawRoundedRectOutline(card, {1.f, 1.f, 1.f, 0.12f}, layout::kCardRadius, 1.f);
         if (hasIcon) {
             const float side = card.width * (entry.needsDownload ? 0.46f : 0.58f);
@@ -140,7 +167,14 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
     }
     // Neighbours dimmed.
     if (chosen < 1.f)
-        ren.drawRoundedRect(card, {0.f, 0.f, 0.f, 0.30f * (1.f - chosen) * cardA}, layout::kCardRadius);
+        ren.drawRoundedRect(card, {0.f, 0.f, 0.f, 0.30f * (1.f - chosen) * cardA * solid}, layout::kCardRadius);
+    if (waking < 1.f) {
+        // Its card just went in: a soft light over it and a ring that spreads.
+        ren.drawRoundedRect(card, {1.f, 1.f, 1.f, 0.26f * std::sin(waking * 3.14159f)}, layout::kCardRadius);
+        const float grow = 4.f + 20.f * nxui::Easing::outCubic(waking);
+        ren.drawRoundedRectOutline(card.expanded(grow), {1.f, 1.f, 1.f, 0.75f * (1.f - waking)},
+                                   layout::kCardRadius + grow, 3.f);
+    }
 #ifdef SWITCHU_MENU
     if (isRunningCard(id) ||
         (m_leavePreviewSuspendedTitleId != 0 && m_leavePreviewSuspendedTitleId == id)) {
@@ -157,21 +191,13 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
     }
 #endif
     if (entry.app.isGameCard()) {
-        // Game card badge (OmniLaunch-Mod): a small cartridge at the lower
-        // right, bright while it is in the slot, faint when it is not.
+        // Game card badge (OmniLaunch-Mod): the card itself, reduced, at the
+        // lower right; fainter while it is out of the slot.
         const bool in = entry.app.isGameCardInserted();
         const float k = std::clamp(card.width / 150.f, 0.6f, 1.25f);
-        const float bw = 15.f * k, bh = 18.f * k;
-        const nxui::Vec2 c{card.right() - 17.f * k, card.bottom() - 17.f * k};
-        ren.drawCircle(c, 15.f * k, {0.f, 0.f, 0.f, in ? 0.55f : 0.40f}, 28);
-        const nxui::Color ink = CardsChrome::kWhite.withAlpha(in ? 1.f : 0.5f);
-        const float x = c.x - bw * 0.5f, y = c.y - bh * 0.5f;
-        ren.drawRoundedRect({x, y, bw, bh}, ink, 2.f * k);
-        // The cut corner and the label of a Switch game card.
-        const float cut = 4.5f * k;
-        ren.drawTriangle({x + bw - cut, y - 0.5f}, {x + bw + 0.5f, y - 0.5f}, {x + bw + 0.5f, y + cut},
-                         {0.f, 0.f, 0.f, 1.f});
-        ren.drawRoundedRect({x + 2.5f * k, y + bh * 0.42f, bw - 5.f * k, bh * 0.40f}, {0.f, 0.f, 0.f, 0.55f}, 1.5f * k);
+        const nxui::Vec2 c{card.right() - 18.f * k, card.bottom() - 18.f * k};
+        ren.drawCircle(c, 16.f * k, {0.f, 0.f, 0.f, in ? 0.55f : 0.40f}, 28);
+        m_chrome.icon(ren, "gamecard", c.x, c.y, 25.f * k, CardsChrome::kWhite.withAlpha(in ? 1.f : 0.6f));
     }
     if (entry.app.isUsbGame() && !entry.app.usbIconMarked && !entry.app.isGameCard()) {
         // On the external drive: its mark at the lower right.

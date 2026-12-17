@@ -5,14 +5,14 @@
 </div>
 
 <p align="center">
-  <a rel="LICENSE" href="https://github.com/ncarvalho99/omnilaunch/blob/master/LICENSE">
+  <a rel="LICENSE" href="https://github.com/inclink/omnilaunch/blob/master/LICENSE">
     <img src="https://img.shields.io/static/v1?label=license&message=GPLV3&labelColor=111111&color=0057da&style=for-the-badge" alt="License">
   </a>
-  <a rel="VERSION" href="https://github.com/ncarvalho99/omnilaunch/releases/latest">
-    <img src="https://img.shields.io/github/v/release/ncarvalho99/omnilaunch?labelColor=111111&color=06f&style=for-the-badge" alt="Version">
+  <a rel="VERSION" href="https://github.com/inclink/omnilaunch/releases/latest">
+    <img src="https://img.shields.io/github/v/release/inclink/omnilaunch?labelColor=111111&color=06f&style=for-the-badge" alt="Version">
   </a>
-  <a rel="BUILD" href="https://github.com/ncarvalho99/omnilaunch/actions">
-      <img src="https://img.shields.io/github/actions/workflow/status/ncarvalho99/omnilaunch/switch.yml?branch=master&labelColor=111111&color=06f&style=for-the-badge" alt="Build">
+  <a rel="BUILD" href="https://github.com/inclink/omnilaunch/actions">
+      <img src="https://img.shields.io/github/actions/workflow/status/inclink/omnilaunch/switch.yml?branch=master&labelColor=111111&color=06f&style=for-the-badge" alt="Build">
   </a>
 </p>
 
@@ -323,9 +323,9 @@ For existing OmniLaunch installations, the built-in updater is the easiest and s
 5. *Note:* The in-app updater refreshes the menu, background daemon, and primary loader. To perform a full standalone refresh of secondary tools (such as the standalone Homebrew Menu loader copy), use the manual SD card archive method.
 
 ### Fresh Installation
-1. Download the latest `OmniLaunch-1.4.0.zip` from the [Releases](https://github.com/ncarvalho99/omnilaunch/releases) page and verify its SHA-256 checksum against `SHA256SUMS.txt`.
+1. Download the latest `OmniLaunch.zip` from the [Releases](https://github.com/inclink/omnilaunch/releases) page and compare its SHA-256 with the one GitHub shows next to the file.
 2. Power off your Nintendo Switch and insert your microSD card into your computer.
-3. Extract the contents of `OmniLaunch-1.4.0.zip` directly to the root of your microSD card, merging folders and overwriting existing files when prompted:
+3. Extract the contents of `OmniLaunch.zip` directly to the root of your microSD card, merging folders and overwriting existing files when prompted:
    - `atmosphere/contents/0100000000001000/exefs.nsp` (Background daemon sysmodule)
    - `atmosphere/contents/0100000000001E00/exefs.nsp` (In-game notification module)
    - `switch/OmniLaunch/` (Launcher binaries, assets, fonts, and licenses)
@@ -336,7 +336,7 @@ For existing OmniLaunch installations, the built-in updater is the easiest and s
 
 ### Manual SD Card Upgrade & Rollback
 1. **Back up** `sdmc:/config/OmniLaunch` and `sdmc:/atmosphere/contents/0100000000001000` to your PC before upgrading.
-2. Extract the `OmniLaunch-1.4.0.zip` archive to the SD card root, allowing files to overwrite. The archive does not delete user configuration, custom music, or downloaded themes.
+2. Extract the `OmniLaunch.zip` archive to the SD card root, allowing files to overwrite. The archive does not delete user configuration, custom music, or downloaded themes.
 3. **Rollback:** If you ever need to revert to a previous release, restore your backed up `atmosphere/contents/0100000000001000` folder and extract the previous release archive over the SD card root.
 
 ### Audio Notice for Fresh Installations
@@ -450,7 +450,7 @@ OmniLaunch is an active project following a comprehensive process of implementat
 
 If you encounter any issues:
 - **Telegram:** Reach out directly to the developer at [https://t.me/ncarvalho99](https://t.me/ncarvalho99)
-- **GitHub Issues:** Open an issue following the template at [GitHub Issues](https://github.com/ncarvalho99/omnilaunch/issues). **Console logs (`sdmc:/config/OmniLaunch/menu.log` or `log.txt`) and Atmosphère crash reports are strictly required.** Issues opened without logs cannot be diagnosed.
+- **GitHub Issues:** Open an issue following the template at [GitHub Issues](https://github.com/inclink/omnilaunch/issues). **Console logs (`sdmc:/config/OmniLaunch/menu.log` or `log.txt`) and Atmosphère crash reports are strictly required.** Issues opened without logs cannot be diagnosed.
 
 ---
 

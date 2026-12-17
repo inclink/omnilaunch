@@ -307,10 +307,8 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
     {
         std::vector<int> moved;
         for (const auto& m : config.cards.pageMoves)
-            if (m.size() > 17) {
-                const int p = std::atoi(m.c_str() + 17);
-                if (retro::isRetroPage(p)) moved.push_back(p);
-            }
+            if (const int p = config.cards.pageOfMove(m); p >= 0 && retro::isRetroPage(p))
+                moved.push_back(p);
         retro::setMovedPages(moved);
     }
     auto& i18n = nxui::I18n::instance();

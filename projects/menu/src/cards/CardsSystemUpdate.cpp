@@ -43,6 +43,7 @@ constexpr const char* kLatestUrl = "https://api.github.com/repos/inclink/omnilau
 constexpr const char* kBuildFile = "sdmc:/switch/OmniLaunch/build.txt";
 constexpr const char* kDir = "sdmc:/config/OmniLaunch/update";
 constexpr const char* kPart = "sdmc:/config/OmniLaunch/update/update.zip.part";
+constexpr const char* kAsset = "OmniLaunch.zip"; // what switch.yml publishes
 constexpr const char* kZip = "sdmc:/config/OmniLaunch/update/update.zip";
 constexpr const char* kReady = "sdmc:/config/OmniLaunch/update/ready";
 // "The daemon that starts is already the archive's" (update_apply.cpp).
@@ -68,6 +69,10 @@ int buildOfTag(const std::string& tag) {
 std::string lower(std::string s) {
     for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
+}
+
+bool isSha256(const std::string& s) {
+    return s.size() == 64 && s.find_first_not_of("0123456789abcdef") == std::string::npos;
 }
 
 #ifdef SWITCHU_MENU
@@ -173,8 +178,7 @@ void CardsHomeActivity::checkSystemUpdate(bool manual) {
                     latest = buildOfTag(json.value("tag_name", ""));
                     if (json.contains("assets") && json["assets"].is_array())
                         for (const auto& asset : json["assets"]) {
-                            const std::string name = lower(asset.value("name", ""));
-                            if (name.size() < 4 || name.compare(name.size() - 4, 4, ".zip") != 0) continue;
+                            if (asset.value("name", "") != kAsset) continue; // no other file will do
                             url = asset.value("browser_download_url", "");
                             size = asset.value("size", 0ULL);
                             sha = asset.value("digest", "");
@@ -183,6 +187,8 @@ void CardsHomeActivity::checkSystemUpdate(bool manual) {
                         }
                     if (latest <= 0 || url.empty())
                         error = "no build in the latest release";
+                    else if (!isSha256(lower(sha)))
+                        error = "the latest release has no checksum"; // nothing to check the download against
                     else
                         result = SysUpdateState::Checked;
                 }
@@ -253,7 +259,7 @@ void CardsHomeActivity::startSystemUpdate() {
                     error = "incomplete download";
                 }
 #ifdef SWITCHU_MENU
-                else if (!sha.empty() && sha256Of(kPart) != sha) {
+                else if (!isSha256(sha) || sha256Of(kPart) != sha) {
                     error = "checksum mismatch";
                 }
 #endif

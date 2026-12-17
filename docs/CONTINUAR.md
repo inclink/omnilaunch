@@ -131,10 +131,11 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 65 | ver `git log` («Ronda 65») | Cartucho directo al almacenamiento externo; logo suave; Álbum en Multimedia; solo la marca USB; íconos de DS completos; sonidos propios; registro de RetroArch (build 98) |
 | 66 | ver `git log` («Ronda 66») | Tarjeta traslúcida sin su cartucho y vuelta a su color al ponerlo; marca con el cartucho real; dibujo y logo de micro SD; una animación por camino al copiar (build 102) |
 | 67 | ver `git log` («Ronda 67») | Pantalla propia de Mandos: buscar, ordenar, batería, vibrar, juntar o separar Joy-Con y desconectar (build 103) |
+| 68 | ver `git log` («Ronda 68») | Mandos, parte 2: solo los conectados y sin huecos, vibración, luces al buscar, dibujos con su color; actualizador más estricto (builds 104 y 105) |
 
 ## Pendientes (en orden)
 
-**Lista del dueño del 2026-12-16 (noche). Rondas propuestas; va antes que lo demás. Falta su «sí» a la 69.**
+**Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. Sigue la 69; falta su «sí».**
 - **Ronda 64 — hecha** (builds 100 y 101; «sí» a los 6 puntos el 2026-12-17). **Confirmado por el dueño el 2026-12-17: con la build 101 el módulo quedó permanente.** Falta que diga si la actualización usó un solo reinicio. El módulo USB se instala solo y las actualizaciones usan un solo reinicio.
   1. **Módulo** (`CardsUsbModule.cpp`, todo en el menú): los archivos van en `romfs/usbmodule` (`ams_mitm` de `prisma3` y el Loader). Con el `package3` de la consola arma `package3-prueba`
      (`switchu/package3.hpp`) y solo acepta el SHA-256 `653042588f…b771`, idéntico al de `Prisma-USB-ronda-63.zip`. Bases que acepta: Xenosphere 1.12.2, `prisma1` y `prisma2`. Cualquier otra, firmware fuera de 21–22 o emuMMC: dice el motivo y no toca nada.
@@ -185,19 +186,26 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
   - **Orden y juegos (visto en su consola):** al abrir un juego con un solo mando en J4 o J8, el juego lo pone como primero. Con el juego ya abierto, si lo mueve de J1 a otro lugar y vuelve al juego, el mando ya no manda:
     el juego sigue esperando a J1. Se arregla en la 68 sin dejar huecos. Juntar, separar y desconectar: sin confirmar.
   - Revisado con el código real de la pantalla en la PC: una consola simulada (cambiar, ordenar, juntar, separar, buscar, desconectar, cerrar) y dibujado con cairo.
-- **Ronda 68 — Mandos, parte 2** (pedida por el dueño el 2026-12-17 al probar la 103; los puntos 1 a 5 los pidió directo, no hace falta otro «sí»).
-  1. **Solo los mandos conectados**, sin los ocho lugares vacíos, y elegir el orden entre ellos. Sin huecos: siempre J1, J2, J3… seguidos (compactar con `swapPads` al abrir, al mover y al desconectar uno). Así el juego abierto no se queda sin J1.
-  2. **Vibrar no funciona.** Causa sin confirmar. Usa lo mismo que los avisos (`core/Rumble.cpp`): preguntarle si ese aviso vibra (Ajustes, al activarlo vibra una vez) y pedir las líneas `[pads] buzz` del log.
-     Sospechas, en orden: el permiso de vibración del applet (`hid:sys` 504 `SetAruidValidForVibration`, `hidBeginPermitVibrationSession`) y que el valor se manda una sola vez y no en cada cuadro. Registrar el resultado de cada llamada.
-  3. **Buscar:** debajo del texto, los cuatro cuadritos de luz del mando, animados como cuando sincroniza. La barra del tiempo se consume por los dos lados y termina en el centro.
-  4. **Quitar el botón «Pantalla de Nintendo»** y cambiar los avisos que la mencionan (`pads_failed`, `pads_no_move`, `pads_no_change`). «Cambiar botones» se queda.
-  5. **Imágenes de cada mando** (Pro, Joy-Con, NES, SNES, N64, Genesis). Prefiere las que ya trae la consola. Nunca van en el repo ni en la build (regla 3): Prisma las leería de la propia consola (`romfsMountDataStorageFromProgram` sobre el applet de mandos,
-     `0100000000001003`). **Sin comprobar** que se deje abrir ni qué dibujos trae; vendrían en formatos de Nintendo (SZS y BNTX) que hay que decodificar. Si no sirve: dibujos propios más detallados, con el color real del mando.
-  6. **Mandos de PS4, PS5 y Xbox** (necesita MissionControl): la consola los ve como Mando Pro, pero su fabricante y modelo (`vid`, `pid`) están en `setsysGetBluetoothDevicesSettings`; se unen por la dirección de `hidsysGetUniquePadBluetoothAddress`.
-     La tabla de modelos está en `mc_mitm/source/controllers/*.hpp` de github.com/ndeadly/MissionControl. Reconocerlos se puede programar aunque no lo tenga; las imágenes de esos mandos, dibujo propio y sin logotipos.
-     **Instalar MissionControl: falta su «sí».** Es un módulo de arranque (`010000000000bd00`) con parches de Bluetooth. La 0.15.2 agregó el firmware 22.5.0. Antes: ver si ya lo tiene, medir la memoria (`system free` 7–8 MB) y respaldo completo.
-     Los Xbox con firmware 5 o más nuevo usan Bluetooth LE y no son compatibles.
-- **Ronda 69 — Wi-Fi con el estilo de Prisma** (buscar redes, contraseña, conectar), con el mismo respaldo.
+- **Ronda 68 — hecha** (build 104; los puntos añadidos, build 105). **Nada de esto está probado en su consola.** Todo en el menú; el daemon no cambió.
+  1. **Solo los conectados, sin huecos** (`compactPads` en `CardsPads.cpp`): J1, J2, J3… al abrir, al mover y cuando uno se va. «Cambiar de lugar» intercambia dos mandos. Los Joy-Con de la consola son una tarjeta más, sin número: se eligen y vibran.
+  2. **Vibrar:** el dueño lo notó en **modo portátil**; en sobremesa sí vibró. **Causa sin confirmar.** Lo que cambió: el valor se manda en cada cuadro (antes, una vez), el Mando Pro usa sus dos motores,
+     cada motor va por separado, y mientras vibra hay una sesión de permiso (`hidBeginPermitVibrationSession`, siempre se cierra en `quiet`). Los avisos (`Rumble.cpp`) igual, sin la sesión.
+     Si sigue fallando: pedir en el log del menú `[pads] buzz …` (`docked=0` es portátil) y las dos líneas `[pads] motor …`. `actual` en 0 = la consola no acepta el valor; `actual` igual a `sent` = lo acepta y el mando no responde.
+     Preguntar también qué mando era (Pro, Joy-Con sueltos o puestos en la consola).
+  3. **Buscar:** cuatro luces que van y vienen, y la barra se consume hacia el centro.
+  4. **Se quitó «Pantalla de Nintendo»** y sus avisos. «Cambiar botones» se queda.
+  5. **Dibujos propios** (`tools/make_pad_art.py` → `romfs/icons/cards/pads`): dos capas, el cuerpo se multiplica por el color real del mando.
+     **Las imágenes de la consola siguen pendientes:** al abrir Mandos, una sola vez, Prisma anota qué trae la consola (solo nombres, medidas y formatos, sin copiar nada) en `config/OmniLaunch/pads_images.txt` (`PadImagesProbe.cpp`).
+     Con esa lista se decide si vale la pena leerlas (regla 3: nunca en el repo ni en la build).
+  6. **MissionControl y los mandos de PS4, PS5 y Xbox: en pausa** (2026-12-17: pidió ignorarlo por el momento). Lo investigado: el fabricante y modelo están en `setsysGetBluetoothDevicesSettings`, unidos por `hidsysGetUniquePadBluetoothAddress`;
+     la tabla de modelos, en `mc_mitm/source/controllers/*.hpp` de github.com/ndeadly/MissionControl. Es un módulo de arranque (`010000000000bd00`); la 0.15.2 agregó el firmware 22.5.0. Antes de instalarlo: su «sí», medir memoria y respaldo completo.
+  7. **Añadido de la Ronda H** (pidió adelantar más puntos): el actualizador exige el archivo `OmniLaunch.zip` y su SHA-256 (`digest`); sin eso no instala. Números dañados en `pageMoves`: se ignoran. README con los enlaces del fork.
+  - **Prueba en la PC:** `bash tools/pads_test/test.sh <carpeta>`: la pantalla real con una consola simulada; revisa orden, huecos, vibración y búsqueda, y deja imágenes de cada paso.
+- **Ronda 69 — Wi-Fi con el estilo de Prisma** (buscar redes, contraseña, conectar). **Falta explicársela y su «sí»: guarda redes en la consola.** Deja la pantalla de Nintendo como respaldo.
+  - **Primero leer `config/OmniLaunch/wifi_probe.txt`** (`WifiProbe.cpp`; se escribe una sola vez, al dejar abierta la pantalla de Mandos unos 15 segundos). Trae la respuesta cruda de la búsqueda: el formato cambió en el firmware 19 (`GetScanData` es la orden 47)
+    y no está documentado. Tiene los nombres de las redes cercanas, sin contraseñas: no subirlo al repo.
+  - Cada red guardada es un `SfNetworkProfileData` (libnx ya lo tiene). Seguridad: 1 abierta, 4 WPA, 6 WPA2. Cifrado: 1 ninguno, 3 TKIP, 4 AES. Para guardar (`SetNetworkProfile`, orden 9) hace falta `nifm:a`; el archivo dice si el menú lo puede abrir.
+    Para conectarse a una en particular: `IRequest`, orden 9 (`SetNetworkProfileId`) y luego `Submit`. Órdenes: switchbrew.org/wiki/Network_Interface_services.
 
 
 Plan armado el 2026-12-15 con la lista de mejoras del dueño. Cada ronda va en un chat nuevo (regla 7).
@@ -423,6 +431,7 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
   de cada función (`-S -O0 -fno-pie`), además de `hostcheck.sh` y `linkcheck.sh`.
 
 **Ronda H — plan ya explicado al dueño el 2026-12-16; falta su «sí»** (nada aplicado todavía)
+- **Los puntos 1, 4 y 6 ya están (ronda 68).** Quedan 2, 3 y 5.
 - 1) Actualizador: exigir `digest` y nombre exacto `OmniLaunch.zip`. 2) LocalSend al enviar: comparar el certificado con el `fingerprint`; si no coincide, no enviar.
   3) Al recibir: solo el dispositivo aprobado (misma IP) y su sesión; se cierra v1. 4) Números dañados de la configuración: ignorarlos. 5) Fijar xmake (la build 88 usó `v3.1.3+HEAD.bf6bb8ad0`). 6) README con los enlaces del fork.
 - **Ojo con el punto 2:** el curl de la Switch (7.69.1, backend libnx) **no aplica `CURLOPT_PINNEDPUBLICKEY`** aunque acepte la opción: regresa antes de comparar.

@@ -220,12 +220,24 @@ struct AppConfig {
         // tab): "<id hex>,<page>". A port installed as a Switch title can
         // live on its console's tab, for example.
         std::vector<std::string> pageMoves;
+        /// The page of one of those lines; -1 if the line is damaged.
+        static int pageOfMove(const std::string& m) {
+            int page = 0;
+            if (m.size() < 18 || m.size() > 21)
+                return -1;
+            for (std::size_t i = 17; i < m.size(); ++i) {
+                if (m[i] < '0' || m[i] > '9')
+                    return -1;
+                page = page * 10 + (m[i] - '0');
+            }
+            return page;
+        }
         int movedPage(std::uint64_t id) const {
             char key[24];
             std::snprintf(key, sizeof(key), "%016llx,", static_cast<unsigned long long>(id));
             for (const auto& m : pageMoves)
                 if (m.rfind(key, 0) == 0)
-                    return std::atoi(m.c_str() + 17);
+                    return pageOfMove(m);
             return -1;
         }
         void setMovedPage(std::uint64_t id, int page) {

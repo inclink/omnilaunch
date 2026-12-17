@@ -87,7 +87,7 @@ Están en `C:\Users\marti\Desktop\OmniLaunch-Mod`:
 
 Se editan con las herramientas del dispositivo, siempre que la PC esté prendida y el escritorio conectado: stage → editar → convertir a CRLF → commit con `expectedMtimeMs`.
 
-**Pendiente:** documentar estas rondas, que aún no están en esos archivos.
+El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12-16). **Pendiente:** pasarlas a `04-MIS-PETICIONES.md` y `GUIA-COMPLETA.md`.
 
 | Ronda | Commit | Resumen |
 |---|---|---|
@@ -126,6 +126,7 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 
 | 61 | ver `git log` («Mover juegos de la consola al disco USB») | Mover juegos al disco USB, expulsarlo, e ícono sin la marca USB (build 95; falta instalar el módulo nuevo) |
 | 62 | ver `git log` («entran y salen juntos») | Cascada suave de los juegos USB; módulo USB permanente (build 96) |
+| 63 | ver `git log` («Ronda USB») | Copia al disco más rápida y con MB/s, formatear el disco, carpetas `Prisma HOME` en el disco, capturas y videos al disco, USB 3.0 opcional (build 97; necesita el módulo `prisma3`) |
 
 ## Pendientes (en orden)
 
@@ -270,14 +271,23 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
     - **Cascada arreglada (ronda 62, build 96; falta que la vea):** el módulo avisa de cada juego por separado y la lista se recargaba con cada aviso. `usbGamesSettling` (daemon, `main.cpp`)
       espera 0.9 s sin avisos y a que todos tengan nombre e ícono (8 s como máximo). En el menú solo caen los que caben en pantalla, con su ícono listo (`m_usbHoldUntil`),
       y no se recarga la lista mientras se mueven (`m_usbBusyUntil`). Los nombres e íconos de los juegos USB ya no se olvidan al quitar el disco.
-    - **Siguiente ronda USB — propuesta al dueño el 2026-12-16, falta su «sí» y qué partes:**
-      1. **Velocidad:** medir primero y mostrar los MB/s al copiar. USB 3 viene apagado por el sistema (`[usb] usb30_force_enabled` en `system_settings.ini`); encenderlo puede estorbar a los
-         controles y al Wi-Fi de 2.4 GHz: opción con aviso. La escritura va por *cluster* y sin leer y escribir a la vez: ahí hay margen.
-      2. **Formatear desde Prisma:** ofrecerlo con FAT32, NTFS o un disco que no se lee; nunca solo, con doble confirmación y el nombre y tamaño del disco. exFAT con *clusters* grandes
-         (`FF_USE_MKFS` de FatFs). Hoy el módulo rechaza los discos que no puede montar: hay que dejar que los ofrezca.
-      3. **Carpetas:** los juegos de Switch deben seguir en `usbloadernx/games` (el módulo los busca ahí, con hasta dos niveles de subcarpetas). Lo demás, en `Prisma HOME/` del disco
-         (`Capturas`, `Videos`, `Musica`, `ROMs/<sistema>`).
-      4. **Mover capturas y videos**, y después ROMs. Jugar ROMs desde el disco necesita `homebrew_access`: medir memoria antes.
+    - **Ronda USB 63 — hecha** (aprobada: «sí a todo»; build 97 y módulo `v1.4.0-prisma3`, `PrismaVersion` 2). **Nada de esto está probado en consola.**
+      1. **Velocidad:** el módulo escribe los archivos de una sola pieza directo al disco, en comandos de 256 KB (antes, por *cluster*); en el daemon, `DriveWriter` lee de la consola
+         y escribe en el disco a la vez. Los MB/s salen junto al porcentaje y quedan en `cart_install/log.txt` (líneas `speed:`, con consola y disco por separado): **pedírselas antes de tocar más**.
+         USB 3.0: Ajustes › Consola, apagado de fábrica y con aviso. Cambia solo `[usb] usb30_force_enabled` en `atmosphere/config/system_settings.ini` (`core/SystemSettingsIni.hpp`);
+         el original queda en `system_settings.ini.prisma-respaldo`.
+      2. **Formatear** (`HandleFormat` en el módulo, `askFormatUsb` en el menú): solo con FAT32 o un disco que no se lee. Dos confirmaciones; el módulo revisa tamaño y serie, y se niega con un juego
+         del disco abierto. Deja exFAT (clusters de 128 KB desde 32 GB) con nombre `PRISMA`. Un disco que no se lee avisa solo, una vez.
+      3. **Carpetas:** `Prisma HOME/` del disco con `Capturas`, `Videos`, `Musica` y `ROMs/<las mismas carpetas de sdmc:/roms>`. Se crean al formatear y al copiar la primera captura.
+      4. **Capturas y videos:** Galería › X › «Disco USB» (primer lugar de «Enviar a»; desde ahí mismo se detiene). Petición `5`, con `files.txt` y `files_done.txt`. Se comprueban uno por uno y al final
+         se pregunta si se borran de la consola. Si ya están en el disco no se repiten; con mismo nombre y otro contenido, «(2)».
+      - **Pruebas en la PC:** `tools/usbloader/test/test.sh <USB Loader NX con el parche> [fast]` (rama `usbloader-xenosphere`): el código real del módulo sobre imágenes exFAT y FAT32, con `fsck`.
+        Antes de subir el módulo, revisarlo también con `aarch64-linux-gnu-g++-14 -fsyntax-only` y los encabezados de Atmosphère: compilarlo en GitHub tarda 20 min.
+      - **Entregado, falta que lo pruebe:** `Prisma-USB-ronda-63.zip` (`package3-prueba`, SHA-256 `653042588f42…b771`; módulo `d5247cab…d98d`, en `usbloader-build`). Va en la entrada de Hekate
+        «PRISMA USB NUEVO (PRUEBA)», no toca el arranque normal. Armado igual que el de `prisma2`, que salió idéntico al ya probado (`75f4438d…`). Ocupa unos 20 KB más de memoria.
+        Si lo prueba bien: armar el permanente con ese mismo archivo como `atmosphere/package3`, como se hizo con `Prisma-USB-definitivo.zip`.
+        Orden de la prueba, un paso a la vez: arrancar y abrir un juego del disco; copiar un juego y ver los MB/s; capturas; USB 3.0; formatear solo si hay un disco sin nada importante.
+      - **Siguiente parte (no empezada):** mover ROMs al disco y jugarlas desde ahí (necesita `homebrew_access`: medir memoria antes) y ver en la Galería lo que ya está en el disco.
     - Para probar arranques, siempre con una entrada aparte de Hekate (`make_tests.py`), sin tocar `package3`.
     - Al dueño darle **un solo paso a la vez**: dos pruebas juntas lo confundieron.
   - **Paquete de esa prueba:** `Prisma-USB-Loader-NX-Xenosphere.zip`; `package3` SHA-256 `ce78a785…49da`, `mesosphere.bin` `322588d4…4c80`.

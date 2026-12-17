@@ -517,7 +517,7 @@ void CardsHomeActivity::openMusicShare(const std::vector<std::string>& paths) {
     }
     if (songs.empty()) {
         showToast(nxui::I18n::instance().tr("cards.music_share_unavailable",
-                                             "The selected song files are unavailable."));
+                                             "The songs are not available."));
         return;
     }
     m_shareOpen = true;
@@ -895,7 +895,7 @@ void CardsHomeActivity::beginShareSend(int only) {
     m_shareUsb = m_shareMusicMode ? UsbDrive{} : usbDrive();
     m_audio.playSfx(Sfx::ModalShow);
     if (!m_shareUsb.takesFiles() && (!m_receiver || !m_receiver->running()))
-        showToast(nxui::I18n::instance().tr("cards.receive_no_wifi", "Connect to a Wi-Fi network to receive files."));
+        showToast(nxui::I18n::instance().tr("cards.receive_no_wifi", "Connect to a Wi-Fi network"));
 }
 
 // The tile above (rows < 0) or below. With the dates between them the rows
@@ -980,8 +980,8 @@ void CardsHomeActivity::handleGamePanelInput() {
         return;
     }
     int f = m_gamePanelFocus;
-    if (in.isDown(B::DUp) || in.isDown(B::LStickU)) --f;
-    if (in.isDown(B::DDown) || in.isDown(B::LStickD)) ++f;
+    if (in.isStep(B::DUp) || in.isStep(B::LStickU)) --f;
+    if (in.isStep(B::DDown) || in.isStep(B::LStickD)) ++f;
     if (in.isDown(B::L)) f -= kGameRows;
     if (in.isDown(B::R)) f += kGameRows;
     f = std::clamp(f, 0, rows - 1);
@@ -1113,7 +1113,7 @@ void CardsHomeActivity::handleShareInput() {
                 startShareSend(row - usb);
             } else if (!m_shareUsb.takesFiles()) {
                 showToast(nxui::I18n::instance().tr("cards.usbmod_needed_where",
-                                                    "It needs the new USB module: Settings, Console, USB module"), "usb");
+                                                    "Requires the new USB module (Settings › Console)"), "usb");
             } else if (m_cartInstall.id == kUsbFilesId && cartInstallActive()) {
                 cancelCartInstall();
                 m_shareStage = 0;
@@ -1137,8 +1137,8 @@ void CardsHomeActivity::handleShareInput() {
             }
             return;
         }
-        if ((in.isDown(B::DUp) || in.isDown(B::LStickU)) && m_sharePeerFocus > 0) { --m_sharePeerFocus; m_audio.playSfx(Sfx::Navigate); }
-        if ((in.isDown(B::DDown) || in.isDown(B::LStickD)) && m_sharePeerFocus + 1 < peers) { ++m_sharePeerFocus; m_audio.playSfx(Sfx::Navigate); }
+        if ((in.isStep(B::DUp) || in.isStep(B::LStickU)) && m_sharePeerFocus > 0) { --m_sharePeerFocus; m_audio.playSfx(Sfx::Navigate); }
+        if ((in.isStep(B::DDown) || in.isStep(B::LStickD)) && m_sharePeerFocus + 1 < peers) { ++m_sharePeerFocus; m_audio.playSfx(Sfx::Navigate); }
         if (in.isDown(B::A) && peers > 0) choose(std::min(m_sharePeerFocus, peers - 1));
         return;
     }
@@ -1220,11 +1220,11 @@ void CardsHomeActivity::handleShareInput() {
     }
     if (n == 0) return;
     int f = m_shareFocus;
-    if (in.isDown(B::DLeft) || in.isDown(B::LStickL)) f -= 1;
-    if (in.isDown(B::DRight) || in.isDown(B::LStickR)) f += 1;
+    if (in.isStep(B::DLeft) || in.isStep(B::LStickL)) f -= 1;
+    if (in.isStep(B::DRight) || in.isStep(B::LStickR)) f += 1;
     f = std::clamp(f, 0, n - 1);
-    if (in.isDown(B::DUp) || in.isDown(B::LStickU)) f = shareNeighbor(f, -1);
-    if (in.isDown(B::DDown) || in.isDown(B::LStickD)) f = shareNeighbor(f, 1);
+    if (in.isStep(B::DUp) || in.isStep(B::LStickU)) f = shareNeighbor(f, -1);
+    if (in.isStep(B::DDown) || in.isStep(B::LStickD)) f = shareNeighbor(f, 1);
     if (f != m_shareFocus) { m_shareFocus = f; m_audio.playSfx(Sfx::Navigate); }
     const bool song = m_shots[static_cast<std::size_t>(m_shareFocus)].audio;
     if (in.isDown(B::A) && !song) {
@@ -1454,7 +1454,7 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
                 }
             } else {
                 const std::string status = m_sharePreviewFailed
-                    ? t.tr("cards.gallery_video_failed", "This video could not be played.")
+                    ? t.tr("cards.gallery_video_failed", "The video could not be played.")
                     : t.tr("cards.share_thumb_loading", "Loading preview...");
                 centred(sf, status, 640.f, 350.f, dim.withAlpha(k * a));
             }
@@ -1519,8 +1519,7 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
             if (peers.empty()) {
                 float y = p.y + 130.f + 74.f * usb;
                 for (const auto& line : m_chrome.wrap(sf, t.tr("cards.share_none",
-                                                                 "Looking for devices... Open LocalSend on your phone or "
-                                                                 "computer, on the same Wi-Fi."), p.width - 60.f, 3)) {
+                                                                 "Looking for devices... Open LocalSend on the same Wi-Fi."), p.width - 60.f, 3)) {
                     m_chrome.textMid(ren, sf, line, p.x + 30.f, y, dim);
                     y += 26.f;
                 }
@@ -1541,11 +1540,11 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
                     char room[48];
                     std::snprintf(room, sizeof(room), "%.1f GB ", static_cast<double>(m_shareUsb.free) / (1024.0 * 1024.0 * 1024.0));
                     m_chrome.icon(ren, "usb", r.x + 34.f, r.y + 32.f, 26.f, white);
-                    m_chrome.textMarquee(ren, lf, copying ? t.tr("cards.usb_move_cancel", "Stop the copy")
+                    m_chrome.textMarquee(ren, lf, copying ? t.tr("cards.usb_move_cancel", "Stop copy")
                                                           : t.tr("cards.usb_files_to", "External storage"),
                                          r.x + 66.f, r.y + 24.f, r.width - 90.f, white);
                     m_chrome.textMarquee(ren, sf, copying ? installStatusText()
-                                         : !m_shareUsb.takesFiles() ? t.tr("cards.usbmod_needed", "Needs the new USB module")
+                                         : !m_shareUsb.takesFiles() ? t.tr("cards.usbmod_needed", "Requires the new USB module")
                                                                     : room + t.tr("cards.install_free", "free"),
                                          r.x + 66.f, r.y + 46.f, r.width - 90.f, dim);
                     continue;

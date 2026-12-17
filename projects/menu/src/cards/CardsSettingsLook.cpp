@@ -49,7 +49,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
         const int idx = std::clamp(m_core.config().cards.glass, 0, 2);
         return t.tr(std::string("cards.glass_") + std::to_string(idx), CardsChrome::kGlassNames[idx]);
     };
-    gl.detail = i18n.tr("cards.set_menu_bg_desc", "How much of the HOME shows behind Settings and the other menus");
+    gl.detail = i18n.tr("cards.set_menu_bg_desc", "Visibility of the HOME behind the menus");
     gl.onChange = [this](int d) {
         auto& c = m_core.config();
         c.cards.glass = (c.cards.glass + d + 3) % 3;
@@ -62,7 +62,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
     hz.label = i18n.tr("cards.set_darken", "Darken background");
     hz.value = [this]() { return std::to_string(m_core.config().cards.haze) + "%"; };
     hz.slider = [this]() { return m_core.config().cards.haze / 90.f; };
-    hz.detail = i18n.tr("cards.set_darken_desc", "Dims the game's art so the icons stand out");
+    hz.detail = i18n.tr("cards.set_darken_desc", "Makes the icons stand out");
     hz.onChange = [this](int d) {
         auto& c = m_core.config();
         c.cards.haze = std::clamp(c.cards.haze + d * 5, 0, 90);
@@ -74,7 +74,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
 
     Row lockDim;
     lockDim.label = i18n.tr("cards.set_lock_dim", "Darken the lock screen");
-    lockDim.detail = i18n.tr("cards.set_lock_dim_desc", "How dark the game's art is behind the clock");
+    lockDim.detail = i18n.tr("cards.set_lock_dim_desc", "Darkens the art behind the clock");
     lockDim.value = [this]() { return std::to_string(m_core.config().cards.lockDim) + "%"; };
     lockDim.slider = [this]() { return m_core.config().cards.lockDim / 90.f; };
     lockDim.onChange = [this](int d) {
@@ -93,7 +93,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
 
     Row runColor;
     runColor.label = i18n.tr("cards.set_run_color", "Game in progress glow");
-    runColor.detail = i18n.tr("cards.set_run_color_desc", "The soft light around the game that is open");
+    runColor.detail = i18n.tr("cards.set_run_color_desc", "Light around the open game");
     runColor.value = [this]() {
         auto& t = nxui::I18n::instance();
         return m_core.config().cards.runGlowWhite ? t.tr("cards.color_white", "White")
@@ -108,7 +108,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
 
     Row defBg;
     defBg.label = i18n.tr("cards.set_default_bg", "Default background");
-    defBg.detail = i18n.tr("cards.set_default_bg_desc", "For games and apps without art of their own");
+    defBg.detail = i18n.tr("cards.set_default_bg_desc", "For games without their own picture");
     defBg.value = [this]() {
         const auto& p = m_core.config().defaultBgPicture;
         return p.empty() ? nxui::I18n::instance().tr("cards.default_bg_blue", "Deep blue (drawn)")
@@ -119,7 +119,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
 
     Row wave;
     wave.label = i18n.tr("cards.set_wave", "Music wave");
-    wave.detail = i18n.tr("cards.set_wave_desc", "Bars along the bottom of the HOME that move with the music");
+    wave.detail = i18n.tr("cards.set_wave_desc", "Bars that move with the music");
     wave.value = [this]() { return onOff(m_core.config().waveEnabled); };
     wave.toggle = [this]() { return m_core.config().waveEnabled; };
     wave.onChange = [this](int) {
@@ -195,7 +195,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
     bgm.label = i18n.tr("cards.set_bg_motion", "Background drift");
     bgm.value = [this]() { return onOff(m_core.config().cards.bgMotion); };
     bgm.toggle = [this]() { return m_core.config().cards.bgMotion; };
-    bgm.detail = i18n.tr("cards.set_bg_motion_desc", "The background art slowly zooms and pans");
+    bgm.detail = i18n.tr("cards.set_bg_motion_desc", "Gentle motion");
     bgm.onChange = [this](int) {
         auto& c = m_core.config();
         c.cards.bgMotion = !c.cards.bgMotion;
@@ -229,7 +229,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
     s.rows.push_back(std::move(clock));
     Row wallRow; // HomeNX "Background"
     wallRow.label = i18n.tr("cards.set_wallpaper", "Background picture");
-    wallRow.detail = i18n.tr("cards.set_wallpaper_desc", "One of your pictures behind everything");
+    wallRow.detail = i18n.tr("cards.set_wallpaper_desc", "One picture for the whole menu");
     wallRow.value = [this]() {
         const auto& c = m_core.config().cards;
         if (c.shuffleWall)
@@ -242,7 +242,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
     s.rows.push_back(std::move(wallRow));
     Row shuffleWall; // HomeNX "Shuffle background"
     shuffleWall.label = i18n.tr("cards.set_shuffle_wall", "Shuffle background");
-    shuffleWall.detail = i18n.tr("cards.set_shuffle_wall_desc", "Another of your pictures at every start");
+    shuffleWall.detail = i18n.tr("cards.set_shuffle_wall_desc", "Changes at every start");
     shuffleWall.toggle = [this]() { return m_core.config().cards.shuffleWall; };
     shuffleWall.onChange = [this](int) {
         auto& c = m_core.config();
@@ -253,7 +253,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
     s.rows.push_back(std::move(shuffleWall));
     Row batt;
     batt.label = i18n.tr("cards.set_batt_color", "Battery colour while charging");
-    batt.detail = i18n.tr("cards.set_batt_color_desc", "Below 20 % the battery turns red");
+    batt.detail = i18n.tr("cards.set_batt_color_desc", "Red at 20% or less");
     batt.value = [this]() {
         auto& t = nxui::I18n::instance();
         return m_core.config().batteryChargeColor == 1 ? t.tr("cards.wave_c1", "White") : t.tr("cards.wave_c2", "Green");
@@ -266,7 +266,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
     s.rows.push_back(std::move(batt));
     Row battNum;
     battNum.label = i18n.tr("cards.set_batt_number", "Battery percentage");
-    battNum.detail = i18n.tr("cards.set_batt_number_desc", "The number inside the battery; off leaves only the level");
+    battNum.detail = i18n.tr("cards.set_batt_number_desc", "Shows the number inside the battery");
     battNum.value = [this]() { return onOff(m_core.config().batteryNumber); };
     battNum.toggle = [this]() { return m_core.config().batteryNumber; };
     battNum.onChange = [this](int) {
@@ -343,7 +343,7 @@ void CardsHomeActivity::addSoundSettings(SettingsMap& all) {
     s.rows.push_back(std::move(shuffle));
     Row repeat; // HomeNX "Repeat song"
     repeat.label = i18n.tr("cards.set_repeat", "Repeat song");
-    repeat.detail = i18n.tr("cards.set_repeat_desc", "Play the same song again");
+    repeat.detail = i18n.tr("cards.set_repeat_desc", "Repeats the current song");
     repeat.toggle = [this]() { return m_audio.isRepeat(); };
     repeat.onChange = [this](int) {
         auto& c = m_core.config();
@@ -366,7 +366,7 @@ void CardsHomeActivity::addSoundSettings(SettingsMap& all) {
     s.rows.push_back(std::move(sounds));
     Row buzz;
     buzz.label = i18n.tr("cards.set_rumble", "Vibrate for notices");
-    buzz.detail = i18n.tr("cards.set_rumble_desc", "A soft tap on the controller when files arrive or updates are found");
+    buzz.detail = i18n.tr("cards.set_rumble_desc", "The controller vibrates when a notice arrives");
     buzz.value = [this]() { return onOff(m_core.config().rumbleNotify); };
     buzz.toggle = [this]() { return m_core.config().rumbleNotify; };
     buzz.onChange = [this](int) {
@@ -379,7 +379,7 @@ void CardsHomeActivity::addSoundSettings(SettingsMap& all) {
     s.rows.push_back(std::move(buzz));
     Row led; // OmniLaunch-Mod
     led.label = i18n.tr("cards.set_notice_led", "HOME button light for notices");
-    led.detail = i18n.tr("cards.set_notice_led_desc", "The controller's HOME button lights up when a notice arrives");
+    led.detail = i18n.tr("cards.set_notice_led_desc", "Lights up when a notice arrives");
     led.toggle = [this]() { return m_core.config().cards.noticeLed; };
     led.onChange = [this](int) {
         auto& c = m_core.config().cards;
@@ -391,7 +391,7 @@ void CardsHomeActivity::addSoundSettings(SettingsMap& all) {
     m_core.audioServices().refreshNotice(m_core.threadPool());
     Row tone;
     tone.label = i18n.tr("cards.set_notice_sound", "Notice sound");
-    tone.detail = i18n.tr("cards.set_notice_sound_desc", "Plays when a notice appears; the music gets quieter meanwhile");
+    tone.detail = i18n.tr("cards.set_notice_sound_desc", "The music gets quieter during a notice");
     tone.toggle = [this]() { return m_core.config().cards.noticeSound; };
     tone.onChange = [this](int) {
         auto& c = m_core.config().cards;
@@ -401,7 +401,7 @@ void CardsHomeActivity::addSoundSettings(SettingsMap& all) {
     s.rows.push_back(std::move(tone));
     Row file;
     file.label = i18n.tr("cards.set_notice_file", "Try the sound");
-    file.detail = i18n.tr("cards.set_notice_file_desc", "Put one WAV, OGG or MP3 in Prisma HOME/Sonidos (short, up to 1 MB)");
+    file.detail = i18n.tr("cards.set_notice_file_desc", "Copy a WAV, OGG or MP3 (1 MB max.) to Prisma HOME/Sonidos");
     file.value = [this]() {
         const std::string p = m_core.audioServices().noticePath();
         return p.empty() ? nxui::I18n::instance().tr("cards.notice_no_file", "No file")
@@ -411,7 +411,7 @@ void CardsHomeActivity::addSoundSettings(SettingsMap& all) {
         if (!m_audio.playNotice(m_core.config().sfxVolume)) {
             auto& svc = m_core.audioServices();
             if (!svc.noticePath().empty())
-                showToast(nxui::I18n::instance().tr("cards.notice_bad_file", "That sound cannot be used: try a short WAV"));
+                showToast(nxui::I18n::instance().tr("cards.notice_bad_file", "Sound file not supported"));
             svc.refreshNotice(m_core.threadPool());
             return;
         }

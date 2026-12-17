@@ -323,12 +323,12 @@ bool CardsNewsSheet::handleInput(nxui::Input& in, float dt, CardsChrome& chrome,
         audio.playSfx(Sfx::ModalHide);
         return true;
     }
-    if ((in.isDown(B::DUp) || in.isDown(B::LStickU)) && m_selected > 0) {
+    if ((in.isStep(B::DUp) || in.isStep(B::LStickU)) && m_selected > 0) {
         audio.playSfx(Sfx::Navigate);
         showItem(m_selected - 1, chrome);
         return true;
     }
-    if ((in.isDown(B::DDown) || in.isDown(B::LStickD)) && m_selected + 1 < count) {
+    if ((in.isStep(B::DDown) || in.isStep(B::LStickD)) && m_selected + 1 < count) {
         audio.playSfx(Sfx::Navigate);
         showItem(m_selected + 1, chrome);
         return true;

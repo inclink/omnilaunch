@@ -568,7 +568,7 @@ SteamGridDbManager::BrowseResult CardsArtSources::browseAll(
                       res.candidates.size());
         res.success = !res.candidates.empty();
         if (!res.success)
-            res.error = tr.tr("cards.rom_art_none", "Not in this library: change the name with Y, or try SteamGridDB");
+            res.error = tr.tr("cards.rom_art_none", "No results. Change the name with Y or use SteamGridDB");
         return res;
     }
 
@@ -579,7 +579,7 @@ SteamGridDbManager::BrowseResult CardsArtSources::browseAll(
         res.gameName = title;
         res.query = effFallback.empty() ? title : effFallback;
         res.kind = kind;
-        res.error = tr.tr("cards.art_logo_key", "Logos need your SteamGridDB key (Settings > Pictures)");
+        res.error = tr.tr("cards.art_logo_key", "Requires a SteamGridDB key (Settings › Pictures)");
         return res;
     }
     res = SteamGridDbManager::browse(apiKey, titleId, title, effFallback, kind);

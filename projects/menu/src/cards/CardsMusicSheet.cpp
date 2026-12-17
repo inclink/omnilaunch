@@ -298,12 +298,12 @@ void CardsMusicSheet::toggleMenuTrack(int row, const home::HomeAudio& service) {
     auto& i18n = nxui::I18n::instance();
     if (it != v.end()) {
         v.erase(it);
-        m_toast = v.empty() ? i18n.tr("cards.music_menu_default", "Menu music back to the default")
-                            : i18n.tr("cards.music_menu_removed", "No longer plays as menu music");
+        m_toast = v.empty() ? i18n.tr("cards.music_menu_default", "Menu music reset")
+                            : i18n.tr("cards.music_menu_removed", "Removed from the menu music");
         sfx(Sfx::ToggleOff);
     } else {
         v.push_back(path);
-        m_toast = i18n.tr("cards.music_menu_added", "Now plays as the menu's background music");
+        m_toast = i18n.tr("cards.music_menu_added", "Added to the menu music");
         sfx(Sfx::ThemeToggle);
     }
     m_toastTime = 2.2f;
@@ -421,7 +421,7 @@ void CardsMusicSheet::controlAction(int col, home::HomeAudio& service, AppConfig
         if (service.queue == home::HomeAudio::Queue::Home) {
             if (listTracks(service).empty()) {
                 m_toast = nxui::I18n::instance().tr("cards.music_empty_hint",
-                                                    "Copy MP3 files to Prisma HOME/Musica on the SD card, or send them with Receive files.");
+                                                    "Copy MP3 files to Prisma HOME/Musica.");
                 m_toastTime = 3.f;
             } else {
                 playRow(std::max(0, m_row), service, config);
@@ -474,10 +474,10 @@ bool CardsMusicSheet::handleInput(const nxui::Input& in, home::HomeAudio& servic
         if (in.isDown(B::B)) {
             m_trackMenuOpen = false;
             sfx(Sfx::ModalHide);
-        } else if (in.isDown(B::DUp) || in.isDown(B::LStickU)) {
+        } else if (in.isStep(B::DUp) || in.isStep(B::LStickU)) {
             m_trackAction = std::max(0, m_trackAction - 1);
             sfx(Sfx::Navigate);
-        } else if (in.isDown(B::DDown) || in.isDown(B::LStickD)) {
+        } else if (in.isStep(B::DDown) || in.isStep(B::LStickD)) {
             m_trackAction = std::min(4, m_trackAction + 1);
             sfx(Sfx::Navigate);
         } else if (in.isDown(B::A)) {
@@ -515,10 +515,10 @@ bool CardsMusicSheet::handleInput(const nxui::Input& in, home::HomeAudio& servic
         if (in.isDown(B::B)) {
             m_multiShareOpen = false;
             sfx(Sfx::ModalHide);
-        } else if (in.isDown(B::DUp) || in.isDown(B::LStickU)) {
+        } else if (in.isStep(B::DUp) || in.isStep(B::LStickU)) {
             m_row = std::max(0, m_row - 1);
             m_zone = 2;
-        } else if (in.isDown(B::DDown) || in.isDown(B::LStickD)) {
+        } else if (in.isStep(B::DDown) || in.isStep(B::LStickD)) {
             m_row = std::min(std::max(0, songs - 1), m_row + 1);
             m_zone = 2;
         } else if (in.isDown(B::A) && m_row >= 0 && m_row < songs &&
@@ -975,7 +975,7 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
         m_titleShown = song;
         m_titleSince = m_time;
     }
-    std::string sub = !local ? i18n.tr("cards.music_local_hint", "Pick a song: the menu music pauses while yours plays.")
+    std::string sub = !local ? i18n.tr("cards.music_local_hint", "Choose a song")
         : service.queue == home::HomeAudio::Queue::Themes ? i18n.tr("cards.music_theme_source", "Theme music")
         : albumOf(audio.currentTrackPath());
     if (local && now >= 0 && !queueTracks.empty()) {
@@ -1113,13 +1113,13 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
             chrome.textMarquee(ren, lf, "‹  " + m_album, kListX + slide, 116.f, kListW, white.withAlpha(al));
         if (songs == 0) {
             const std::string msg = m_list == List::Favorites
-                ? i18n.tr("cards.music_favs_empty", "No favourites yet: X on a song adds it.")
+                ? i18n.tr("cards.music_favs_empty", "No favourites. Press X on a song to add it.")
                 : m_list == List::Top
-                ? i18n.tr("cards.music_top_empty", "Play some songs and the ones you play most show here.")
+                ? i18n.tr("cards.music_top_empty", "No songs played yet.")
                 : m_list == List::Albums
-                ? i18n.tr("cards.music_albums_empty", "Put your songs in folders inside the music folder: each folder is an album.")
+                ? i18n.tr("cards.music_albums_empty", "Create folders in Prisma HOME/Musica to see albums.")
                 : i18n.tr("cards.music_empty_hint",
-                          "Copy MP3 files to Prisma HOME/Musica on the SD card, or send them with Receive files.");
+                          "Copy MP3 files to Prisma HOME/Musica.");
             float ly = kListTop + 40.f;
             for (const auto& line : chrome.wrap(sf, msg, kListW - 40.f, 3)) {
                 chrome.textMid(ren, sf, line, kListX + 20.f + slide, ly, muted.withAlpha(al));

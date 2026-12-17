@@ -81,7 +81,7 @@ void CardsHomeActivity::noticeUsbDrive() {
     }
     DebugLog::log("[usb] title %016llX came straight back (failed=%d)",
                   static_cast<unsigned long long>(m_returnOrigin.focusId), failed ? 1 : 0);
-    showToast(nxui::I18n::instance().tr("cards.usb_not_opened", "The game did not open. Check that the external storage is connected"),
+    showToast(nxui::I18n::instance().tr("cards.usb_not_opened", "The game could not be opened. Check the external storage"),
               "usb");
 #endif
 }
@@ -135,10 +135,9 @@ void CardsHomeActivity::openLiveTv() {
         if (!m_userSelect)
             return;
         m_audio.playSfx(Sfx::ModalShow);
-        m_userSelect->show(t.tr("cards.tv_missing_title", "Live TV needs an IPTV player"),
+        m_userSelect->show(t.tr("cards.tv_missing_title", "Player not installed"),
                            t.tr("cards.tv_missing_body",
-                                "Put tsvitch.nro (TsVitch, it comes with free channels) in the switch folder of the SD card, "
-                                "or send it with Receive files. Then open Live TV again."),
+                                "Copy tsvitch.nro to the switch folder of the micro SD card."),
                            {{t.tr("button.ok", "OK"), []() {}, true}}, 0, {});
         focusManager().setFocus(m_userSelect.get());
         return;
@@ -192,10 +191,9 @@ void CardsHomeActivity::launchRom(const CardEntry& card) {
             return;
         std::string want = std::string(sys->cores.empty() ? "" : sys->cores.front()) + "_libretro_libnx.nro";
         m_audio.playSfx(Sfx::ModalShow);
-        m_userSelect->show(t.tr("cards.retro_no_core_title", "Missing emulator"),
+        m_userSelect->show(t.tr("cards.retro_no_core_title", "Emulator not installed"),
                            t.tr("cards.retro_no_core_body",
-                                "This system opens with RetroArch. Copy RetroArch for Switch to the SD card "
-                                "(its cores go in /retroarch/cores/). Needed here:") + "\n" + want,
+                                "Copy RetroArch to the micro SD card, with this core in /retroarch/cores/:") + "\n" + want,
                            {{t.tr("button.ok", "OK"), []() {}, true}}, 0, {});
         focusManager().setFocus(m_userSelect.get());
         return;
@@ -254,7 +252,7 @@ void CardsHomeActivity::launchTitle(const CardEntry& card) {
         // both would read the card at once, and the game's record changes
         // at the end of the copy.
         showToast(nxui::I18n::instance().tr("cards.install_wait",
-                                            "It is being installed: you can play it when it finishes"));
+                                            "Installation in progress"));
         return;
     }
     if (card.needsDownload) {

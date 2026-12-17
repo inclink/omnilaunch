@@ -37,7 +37,8 @@ Result hidMergeSingleJoyAsDualJoy(HidNpadIdType a, HidNpadIdType b) { Fake& x = 
 static cairo_t* scratch() { static cairo_t* c = cairo_create(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 8, 8)); return c; }
 static void font(cairo_t* c, float s) { cairo_select_font_face(c, "Rounded Mplus 1c", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD); cairo_set_font_size(c, s); }
 nxui::Vec2 nxui::Font::measure(const std::string& s) { font(scratch(), size); cairo_text_extents_t e; cairo_text_extents(scratch(), s.c_str(), &e); return {static_cast<float>(e.x_advance), size * 1.2f}; }
-void cards::CardsChrome::textMid(nxui::Renderer& r, nxui::Font& f, const std::string& s2, float x, float y, const nxui::Color& k) { font(r.c, f.size); r.ink(k); cairo_move_to(r.c, x, y + f.size * 0.36f); cairo_show_text(r.c, s2.c_str()); cairo_new_path(r.c); }
+static std::string g_top; // the line under the title, as drawn
+void cards::CardsChrome::textMid(nxui::Renderer& r, nxui::Font& f, const std::string& s2, float x, float y, const nxui::Color& k) { if (std::abs(y - 112.f) < 1.f && x < 120.f && k.a > 0.5f) g_top = s2; font(r.c, f.size); r.ink(k); cairo_move_to(r.c, x, y + f.size * 0.36f); cairo_show_text(r.c, s2.c_str()); cairo_new_path(r.c); }
 std::vector<std::string> cards::CardsChrome::wrap(nxui::Font& f, const std::string& s2, float w, int) { std::vector<std::string> o{""}; std::string word; for (char ch : s2 + " ") { if (ch != ' ') { word += ch; continue; } const std::string t2 = o.back().empty() ? word : o.back() + " " + word; if (f.measure(t2).x > w) o.push_back(word); else o.back() = t2; word.clear(); } return o; }
 void cards::CardsChrome::iconWide(nxui::Renderer& r, const char* n, float cx, float cy, float h, const nxui::Color& k) {
     static std::map<std::string, cairo_surface_t*> all; auto& s2 = all[n]; if (!s2) { s2 = cairo_image_surface_create_from_png(("romfs/icons/cards/" + std::string(n) + ".png").c_str());
@@ -91,5 +92,19 @@ int main(int, char** v) {
     press(B::A); run(0.3f); press(B::DDown); press(B::A); run(1.f); shot("13-apart"); CHECK(g[1].style == HidNpadStyleTag_NpadJoyRight);
     press(B::A); run(0.3f); for (int i = 0; i < 2; ++i) press(B::DDown); press(B::A); run(1.5f); CHECK(g[0].style == HidNpadStyleTag_NpadJoyDual && !g[1].style);
     tap(5, 5); run(0.5f); CHECK(!h.m_pads);
+    std::printf("10. the line at the top goes back to the usual one\n");
+    const auto top = [] { return g_top; };
+    for (auto& f : g) f = {}; g[0] = pro(4, 0xFF2D2D2D); h.openPads(false); run(0.5f); const std::string usual = top();
+    press(B::DDown); press(B::A); run(0.5f); CHECK(top() != usual); shot("14-note"); run(3.f); CHECK(top() == usual);
+    press(B::A); run(0.4f); CHECK(top() != usual); press(B::DLeft); run(0.4f); CHECK(top() == usual);
+    g[1] = pro(3, 0xFF2D2D2D); run(4.f); press(B::DRight); press(B::A); run(0.5f); const std::string order = top(); CHECK(order != usual);
+    run(15.f); CHECK(top() == order); run(6.f); CHECK(top() == usual && who() == "43------");
+    std::printf("11. the pictures of the search\n");
+    press(B::DLeft); press(B::A); run(1.f); shot("15-search-pro"); run(1.95f); shot("16-search-turn"); run(1.5f); shot("17-search-pair");
+    press(B::B); run(0.5f); CHECK(top() == usual);
+    std::printf("12. held, the menu stops at its end\n");
+    press(B::DUp); press(B::A); run(0.2f); nxui::Input hold; hold.held = true; hold.down = static_cast<uint64_t>(B::DDown);
+    for (int i = 0; i < 9; ++i) h.handlePadsInput(hold);
+    shot("18-held"); h.closePads(); run(0.5f);
     std::printf("ALL OK\n");
 }

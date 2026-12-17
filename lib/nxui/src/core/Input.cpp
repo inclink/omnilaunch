@@ -12,6 +12,15 @@ constexpr float kPointerCenterX = kScreenWidth * 0.5f;
 constexpr float kPointerCenterY = kScreenHeight * 0.5f;
 constexpr float kGyroDeadzone = 0.002f;
 constexpr float kNavStickDisableThreshold = 0.30f;
+constexpr float kRepeatDelay = 0.38f; // a held direction starts to repeat
+constexpr float kRepeatRate = 0.10f;
+constexpr uint64_t kDirections =
+    static_cast<uint64_t>(Button::DUp) | static_cast<uint64_t>(Button::DDown) |
+    static_cast<uint64_t>(Button::DLeft) | static_cast<uint64_t>(Button::DRight) |
+    static_cast<uint64_t>(Button::LStickU) | static_cast<uint64_t>(Button::LStickD) |
+    static_cast<uint64_t>(Button::LStickL) | static_cast<uint64_t>(Button::LStickR) |
+    static_cast<uint64_t>(Button::RStickU) | static_cast<uint64_t>(Button::RStickD) |
+    static_cast<uint64_t>(Button::RStickL) | static_cast<uint64_t>(Button::RStickR);
 
 float applyGyroDeadzone(float value) {
     if (std::abs(value) <= kGyroDeadzone)
@@ -143,6 +152,15 @@ void Input::update() {
     m_kUp   = padGetButtonsUp(&m_pad);
     m_kHeld = padGetButtons(&m_pad);
 
+    // Any new press, of a direction or not, starts the wait again.
+    m_kRepeat = 0;
+    if (m_kDown != 0 || (m_kHeld & kDirections) == 0) {
+        m_repeatIn = kRepeatDelay;
+    } else if ((m_repeatIn -= dt) <= 0.f) {
+        m_repeatIn = kRepeatRate;
+        m_kRepeat = m_kHeld & kDirections;
+    }
+
     // Analog sticks
     HidAnalogStickState ls = padGetStickPos(&m_pad, 0);
     HidAnalogStickState rs = padGetStickPos(&m_pad, 1);
@@ -227,6 +245,7 @@ float Input::touchDuration() const {
 bool Input::isDown(Button b) const { return m_kDown & static_cast<uint64_t>(b); }
 bool Input::isUp(Button b)   const { return m_kUp   & static_cast<uint64_t>(b); }
 bool Input::isHeld(Button b) const { return m_kHeld & static_cast<uint64_t>(b); }
+bool Input::isStep(Button b) const { return (m_kDown | m_kRepeat) & static_cast<uint64_t>(b); }
 
 bool Input::hasUserActivity() const {
     constexpr float kActivityStickThreshold = 0.08f;

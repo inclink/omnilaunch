@@ -348,13 +348,13 @@ void CardsHomeActivity::openArtKindSheet(std::uint64_t titleId, SteamGridDbManag
         };
         if (entry.isRom) // both, the owner's choice
             web(tr.tr("cards.art_web_retro", "Search RetroArch's library"),
-                tr.tr("cards.art_web_retro_desc", "Boxes, title screens, snapshots and logos (libretro, no key)"), true);
+                tr.tr("cards.art_web_retro_desc", "Covers, snapshots and logos"), true);
         web(tr.tr("cards.art_web_grid", "Search SteamGridDB"),
             tr.tr("cards.art_web_grid_desc", "Pictures made by the community"), false);
     }
     Row sd;
     sd.label = tr.tr("cards.art_from_sd", "From the micro SD card");
-    sd.detail = tr.tr("cards.art_from_sd_desc", "A picture of yours from Prisma HOME/Imagenes");
+    sd.detail = tr.tr("cards.art_from_sd_desc", "Prisma HOME/Imagenes");
     sd.onA = [this, titleId, kind]() { openLocalImagePicker(titleId, kind); };
     rows.push_back(std::move(sd));
     if (CardsArtSources::hasOwn(titleId, kind)) {
@@ -609,11 +609,11 @@ void CardsHomeActivity::pollArtJobs() {
         // The real reason when it fails; the picture there was stays.
         switch (error) {
         case ArtError::None: showToast(tr.tr("cards.art_downloaded", "Artwork updated")); break;
-        case ArtError::NotFound: showToast(tr.tr("cards.art_err_gone", "That picture is no longer there: choose another")); break;
-        case ArtError::Network: showToast(tr.tr("cards.art_err_network", "The download failed: check the connection")); break;
-        case ArtError::TooBig: showToast(tr.tr("cards.art_err_big", "Picture too big: up to 16 MB and 3840 x 2160")); break;
-        case ArtError::Format: showToast(tr.tr("cards.art_err_format", "That file is not a real JPG or PNG")); break;
-        case ArtError::Damaged: showToast(tr.tr("cards.art_err_damaged", "The picture is damaged or incomplete")); break;
+        case ArtError::NotFound: showToast(tr.tr("cards.art_err_gone", "The picture is no longer available")); break;
+        case ArtError::Network: showToast(tr.tr("cards.art_err_network", "Download error. Check the connection")); break;
+        case ArtError::TooBig: showToast(tr.tr("cards.art_err_big", "Picture too large (16 MB, 3840 x 2160 max.)")); break;
+        case ArtError::Format: showToast(tr.tr("cards.art_err_format", "Format not supported. Use JPG or PNG")); break;
+        case ArtError::Damaged: showToast(tr.tr("cards.art_err_damaged", "The picture is damaged")); break;
         case ArtError::Save: showToast(tr.tr("cards.art_err_save", "It could not be saved on the SD card")); break;
         case ArtError::Superseded: break;
         }

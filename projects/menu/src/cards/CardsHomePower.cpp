@@ -118,8 +118,8 @@ bool CardsHomeActivity::handlePowerInput(nxui::Input& in) {
         closePowerMenu();
         return true;
     }
-    const bool up = in.isDown(B::DUp) || in.isDown(B::LStickU) || in.isDown(B::DLeft) || in.isDown(B::LStickL);
-    const bool down = in.isDown(B::DDown) || in.isDown(B::LStickD) || in.isDown(B::DRight) || in.isDown(B::LStickR);
+    const bool up = in.isStep(B::DUp) || in.isStep(B::LStickU) || in.isStep(B::DLeft) || in.isStep(B::LStickL);
+    const bool down = in.isStep(B::DDown) || in.isStep(B::LStickD) || in.isStep(B::DRight) || in.isStep(B::LStickR);
     if (up && m_powerSel > 0) {
         --m_powerSel;
         m_audio.playSfx(Sfx::Navigate);
@@ -180,13 +180,13 @@ void CardsHomeActivity::drawPower(nxui::Renderer& ren) {
 
     struct Def { std::string name, about; const char* icon; nxui::Color color; };
     const Def defs[4] = {
-        {i18n.tr("cards.power_sleep", "Sleep"), i18n.tr("cards.power_sleep_desc2", "Pick up right where you left off"),
+        {i18n.tr("cards.power_sleep", "Sleep"), i18n.tr("cards.power_sleep_desc2", "Continue where you left off"),
          "moon", {0.38f, 0.56f, 1.f, 1.f}},
-        {i18n.tr("cards.power_reboot", "Restart"), i18n.tr("cards.power_reboot_desc2", "Turn the console off and on again"),
+        {i18n.tr("cards.power_reboot", "Restart"), i18n.tr("cards.power_reboot_desc2", "Turns the console off and on"),
          "restart", {0.25f, 0.82f, 0.68f, 1.f}},
-        {i18n.tr("cards.power_off", "Turn off"), i18n.tr("cards.power_off_desc2", "Shut the console down completely"),
+        {i18n.tr("cards.power_off", "Turn off"), i18n.tr("cards.power_off_desc2", "Turns the console off"),
          "power", {1.f, 0.38f, 0.38f, 1.f}},
-        {i18n.tr("cards.power_hekate_short", "Hekate"), i18n.tr("cards.power_hekate_desc2", "Open the Hekate boot menu"),
+        {i18n.tr("cards.power_hekate_short", "Hekate"), i18n.tr("cards.power_hekate_desc2", "Boot menu"),
          "hekate", {0.70f, 0.50f, 1.f, 1.f}},
     };
     for (int i = 0; i < 4; ++i) {

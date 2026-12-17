@@ -301,14 +301,14 @@ void CardsHomeActivity::pollUsbPrompt() {
     auto& t = nxui::I18n::instance();
     m_audio.playSfx(Sfx::ModalShow);
     m_userSelect->show(
-        t.tr("cards.usb_prompt_title", "Connected to a computer?"),
+        t.tr("cards.usb_prompt_title", "Connected to a computer"),
         t.tr("cards.usb_prompt_body",
-             "Allow the computer to open the SD card? It shows up as a drive while the cable is connected."),
+             "Allow access to the micro SD card?"),
         {{t.tr("cards.usb_only_charge", "Only charge"), [mark]() { mark(kDeclined); }, true},
          {t.tr("cards.usb_allow", "Allow access"), [this, mark]() {
               mark(kAllowed);
               switchu::usb::mtpStart();
-              showToast(nxui::I18n::instance().tr("cards.usb_allowed", "The SD card is open on the computer"));
+              showToast(nxui::I18n::instance().tr("cards.usb_allowed", "Access to the micro SD card allowed"));
           }, true}},
         0, {});
     focusManager().setFocus(m_userSelect.get());

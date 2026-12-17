@@ -33,9 +33,11 @@ constexpr int kConsole = kSlots;    // the Joy-Con on the console: shown, outsid
 constexpr int kPlaces = kSlots + 1;
 constexpr int kButtons = 3; // under the controllers; 2 while the order is being set
 constexpr float kSearchFor = 60.f;
+constexpr float kNoteFor = 3.f;     // a notice at the top, then the usual line again
+constexpr float kOrderIdle = 20.f;  // nobody presses L + R: the order stays as it was
 const nxui::Rect kPanel{60.f, 44.f, 1160.f, 622.f};
 const nxui::Rect kAsk{390.f, 190.f, 500.f, 330.f};    // a menu; as tall as its rows
-const nxui::Rect kFind{390.f, 166.f, 500.f, 374.f};   // the search
+const nxui::Rect kFind{390.f, 142.f, 500.f, 420.f};   // the search
 
 enum class PadKind { None, Pro, Pair, Left, Right, Nes, Snes, N64, Genesis, Other };
 
@@ -210,6 +212,28 @@ void drawSyncLights(nxui::Renderer& ren, float cx, float cy, float now, float a)
     }
 }
 
+// The search shows what can be paired: a Pro Controller and a pair of Joy-Con
+// take turns, one slides out as the other comes in.
+void drawPairing(CardsChrome& chrome, nxui::Renderer& ren, float cx, float cy, float now, float a) {
+    constexpr float kEach = 3.2f, kSwap = 0.55f;
+    PadLook pro, pair;
+    pro.kind = PadKind::Pro;
+    pro.body = {0.40f, 0.42f, 0.48f, 1.f};
+    pair.kind = PadKind::Pair;
+    pair.body = {0.10f, 0.72f, 0.90f, 1.f};
+    pair.bodyR = {1.f, 0.36f, 0.32f, 1.f};
+    now = std::max(now, 0.f);
+    const bool first = static_cast<int>(now / kEach) % 2 == 0;
+    const float in = std::fmod(now, kEach) - (kEach - kSwap);
+    const float k = std::clamp(in / kSwap, 0.f, 1.f), e = k * k * (3.f - 2.f * k);
+    const float y = cy + 3.f * std::sin(now * 1.9f);
+    constexpr float kSize = 1.42f; // 136 px tall
+    if (e < 1.f)
+        drawLook(chrome, ren, first ? pro : pair, cx - 70.f * e, y, kSize * (1.f - 0.10f * e), a * (1.f - e));
+    if (e > 0.f)
+        drawLook(chrome, ren, first ? pair : pro, cx + 70.f * (1.f - e), y, kSize * (0.90f + 0.10f * e), a * e);
+}
+
 } // namespace
 
 struct CardsHomeActivity::Pads {
@@ -238,6 +262,7 @@ struct CardsHomeActivity::Pads {
     int item = 0;
     std::vector<int> order;       // slots, as they pressed L + R
     float orderFullAt = -1.f;
+    float orderAt = 0.f;          // the last time someone pressed, or it began
     float searchAt = 0.f, keepAt = 0.f;
     float settleUntil = 0.f;      // after a change, a blink is not a goodbye
     float frozenUntil = 0.f;      // the console takes a moment to show a change
@@ -246,6 +271,8 @@ struct CardsHomeActivity::Pads {
     float leavingAt = 0.f;
     std::string note;             // one line at the top, for a while
     float noteAt = -100.f;
+    std::string line, lineBefore; // what the top says, and what it said: one fades into the other
+    float lineAt = -100.f;
 
     // Buzz: one controller, a few steps. The level is sent again in every frame:
     // a controller may drop a single one, and some stop by themselves.
@@ -373,6 +400,14 @@ struct CardsHomeActivity::Pads {
             quiet();
     }
     void say(const std::string& text, float now) { note = text; noteAt = now; }
+    void hush() { noteAt = -100.f; }
+    void startOrder(float now) {
+        order.clear();
+        orderFullAt = -1.f;
+        orderAt = now;
+        mode = Mode::Order;
+        hush();
+    }
 
     /// Reads every controller; returns a slot where one has just arrived, or -1.
     int read(float now, bool first) {
@@ -451,7 +486,7 @@ void CardsHomeActivity::openPads(bool fromSettings, bool reorder) {
     p.back = fromSettings;
     p.focus = p.hereAt(0) ? 0 : p.hereAt(kConsole) ? kConsole : kPlaces; // nobody yet: straight on "Find"
     if (reorder && p.count() > 1)
-        p.mode = Pads::Mode::Order;
+        p.startOrder(m_time);
     // Once per console, and only while this screen is open: leaving the menu
     // waits for what the workers are doing.
     static std::atomic<bool> listing{false};
@@ -462,7 +497,7 @@ void CardsHomeActivity::openPads(bool fromSettings, bool reorder) {
                     const auto stop = [left]() { return left->load(); };
                     padimages::listOnce(stop);
                     if (!stop())
-                        wifiprobe::runOnce(stop); // for the Wi-Fi screen (round 69)
+                        wifiprobe::runOnce(stop); // for the Wi-Fi screen (round 70)
                 } catch (...) {}
                 listing = false;
             });
@@ -497,10 +532,11 @@ void CardsHomeActivity::startPadSearch() {
     Pads& p = *m_pads;
     m_core.startBluetooth();
     if (!bluetooth::IsAvailable() || !bluetooth::IsRadioEnabled()) {
-        p.say(nxui::I18n::instance().tr("cards.pads_bt_off", "Bluetooth is off: turn it on in Settings first"), m_time);
+        p.say(nxui::I18n::instance().tr("cards.pads_bt_off", "Bluetooth is off"), m_time);
         m_audio.playSfx(Sfx::ToggleOff);
         return;
     }
+    p.hush();
     p.mode = Pads::Mode::Search;
     p.askShows = Pads::Mode::Search;
     p.searchAt = p.keepAt = m_time;
@@ -536,7 +572,7 @@ void CardsHomeActivity::updatePads(float dt) {
         if (p.mode == Mode::Search) {
             stopPadSearch();
             p.focus = arrived;
-            p.say(t.tr("cards.pads_found", "Controller connected. To add another, search again"), m_time);
+            p.say(t.tr("cards.pads_found", "Controller connected"), m_time);
             DebugLog::log("[pads] found P%d after %.1f s", arrived + 1, m_time - p.searchAt);
         }
     }
@@ -545,10 +581,10 @@ void CardsHomeActivity::updatePads(float dt) {
     if (p.mode == Mode::Search) {
         if (bluetooth::GamepadPairingFailed()) {
             stopPadSearch();
-            p.say(t.tr("cards.pads_failed", "The search could not start. Turn Bluetooth off and on, and try again"), m_time);
+            p.say(t.tr("cards.pads_failed", "The search could not start. Restart Bluetooth"), m_time);
         } else if (m_time - p.searchAt > kSearchFor) {
             stopPadSearch();
-            p.say(t.tr("cards.pads_none", "No controller was found"), m_time);
+            p.say(t.tr("cards.pads_none", "No controllers found"), m_time);
             m_audio.playSfx(Sfx::ModalHide);
         } else if (m_time - p.keepAt > 4.f) {
             p.keepAt = m_time;
@@ -590,6 +626,7 @@ void CardsHomeActivity::updatePads(float dt) {
             if (both(HidNpadButton_L, HidNpadButton_R) || both(HidNpadButton_LeftSL, HidNpadButton_LeftSR) ||
                 both(HidNpadButton_RightSL, HidNpadButton_RightSR)) {
                 p.order.push_back(i);
+                p.orderAt = m_time;
                 p.startBuzz(i, m_time);
                 m_audio.playSfx(Sfx::Activate);
             }
@@ -603,6 +640,8 @@ void CardsHomeActivity::updatePads(float dt) {
                 p.orderFullAt = m_time;
             else if (m_time - p.orderFullAt > 0.7f)
                 finishPadOrder();
+        } else if (m_time - p.orderAt > kOrderIdle) {
+            runPadButton(1); // cancel
         }
     }
 }
@@ -616,7 +655,7 @@ bool CardsHomeActivity::swapPads(int a, int b) {
     const Result rc = hidSwapNpadAssignment(idOf(a), idOf(b));
     DebugLog::log("[pads] swap P%d P%d rc=0x%x", a + 1, b + 1, rc);
     if (R_FAILED(rc)) {
-        p.say(nxui::I18n::instance().tr("cards.pads_no_move", "The order could not be changed. Try again"), m_time);
+        p.say(nxui::I18n::instance().tr("cards.pads_no_move", "The order could not be changed"), m_time);
         return false;
     }
     auto& x = p.slots[static_cast<std::size_t>(a)];
@@ -688,9 +727,9 @@ void CardsHomeActivity::openPadMenu(int slot) {
     if (!console && p.count() > 1)
         p.items.push_back({t.tr("cards.pads_move", "Change its place"), Pads::ActMove});
     if (canBuzz(s.look.kind))
-        p.items.push_back({t.tr("cards.pads_buzz", "Make it vibrate"), Pads::ActBuzz});
+        p.items.push_back({t.tr("cards.pads_buzz", "Test vibration"), Pads::ActBuzz});
     if (!console && s.look.kind == PadKind::Pair)
-        p.items.push_back({t.tr("cards.pads_apart", "Use them separately"), Pads::ActApart});
+        p.items.push_back({t.tr("cards.pads_apart", "Separate Joy-Con"), Pads::ActApart});
     if (!console && (s.look.kind == PadKind::Left || s.look.kind == PadKind::Right)) {
         const PadKind other = s.look.kind == PadKind::Left ? PadKind::Right : PadKind::Left;
         for (int i = 0; i < kSlots; ++i)
@@ -719,7 +758,7 @@ void CardsHomeActivity::runPadMenu(int item) {
     const int act = p.items[static_cast<std::size_t>(item)].act;
     if (act == Pads::ActBuzz) { // the menu stays: it may take a second try
         if (settings::system_prefs::vibrationVolume() <= 0.01f)
-            p.say(t.tr("cards.pads_buzz_off", "Vibration is at 0 % in Settings"), m_time);
+            p.say(t.tr("cards.pads_buzz_off", "Vibration is off in Settings"), m_time);
         p.startBuzz(slot, m_time);
         return;
     }
@@ -727,6 +766,7 @@ void CardsHomeActivity::runPadMenu(int item) {
     m_audio.playSfx(Sfx::Activate);
     switch (act) {
     case Pads::ActMove:
+        p.hush();
         p.mode = Pads::Mode::Move;
         break;
     case Pads::ActApart: {
@@ -738,7 +778,7 @@ void CardsHomeActivity::runPadMenu(int item) {
             rc2 = hidSetNpadJoyAssignmentModeSingle(dest, HidNpadJoyDeviceType_Right);
         DebugLog::log("[pads] apart P%d rc=0x%x moved=%d dest=%d rc2=0x%x", slot + 1, rc, moved ? 1 : 0, static_cast<int>(dest), rc2);
         if (R_FAILED(rc))
-            p.say(t.tr("cards.pads_no_change", "It could not be changed. Try again"), m_time);
+            p.say(t.tr("cards.pads_no_change", "It could not be changed"), m_time);
         break;
     }
     case Pads::ActTogether: {
@@ -754,12 +794,12 @@ void CardsHomeActivity::runPadMenu(int item) {
         const Result rc = hidMergeSingleJoyAsDualJoy(idOf(slot), idOf(mate));
         DebugLog::log("[pads] together P%d P%d rc=0x%x", slot + 1, mate + 1, rc);
         if (R_FAILED(rc))
-            p.say(t.tr("cards.pads_no_change", "It could not be changed. Try again"), m_time);
+            p.say(t.tr("cards.pads_no_change", "It could not be changed"), m_time);
         break;
     }
     case Pads::ActDisconnect: {
         if (p.slots[static_cast<std::size_t>(slot)].look.wired) {
-            p.say(t.tr("cards.pads_wired", "It is connected by cable: unplug it"), m_time);
+            p.say(t.tr("cards.pads_wired", "Controller connected by cable"), m_time);
             break;
         }
         const Result rc = hidDisconnectNpad(idOf(slot));
@@ -790,13 +830,11 @@ void CardsHomeActivity::runPadButton(int button) {
     case 0: startPadSearch(); break;
     case 1:
         if (p.count() < 2) {
-            p.say(t.tr("cards.pads_order_none", "Sorting needs two or more wireless controllers"), m_time);
+            p.say(t.tr("cards.pads_order_none", "Two or more wireless controllers are needed"), m_time);
             m_audio.playSfx(Sfx::ToggleOff);
             break;
         }
-        p.order.clear();
-        p.orderFullAt = -1.f;
-        p.mode = Pads::Mode::Order;
+        p.startOrder(m_time);
         m_audio.playSfx(Sfx::ModalShow);
         break;
     default:
@@ -816,8 +854,8 @@ void CardsHomeActivity::handlePadsInput(nxui::Input& in) {
             m_waitRelease = false;
         return;
     }
-    const bool up = in.isDown(B::DUp) || in.isDown(B::LStickU), down = in.isDown(B::DDown) || in.isDown(B::LStickD);
-    const bool left = in.isDown(B::DLeft) || in.isDown(B::LStickL), right = in.isDown(B::DRight) || in.isDown(B::LStickR);
+    const bool up = in.isStep(B::DUp) || in.isStep(B::LStickU), down = in.isStep(B::DDown) || in.isStep(B::LStickD);
+    const bool left = in.isStep(B::DLeft) || in.isStep(B::LStickL), right = in.isStep(B::DRight) || in.isStep(B::LStickR);
     const bool tap = in.touchUp();
     const float tx = in.touchX(), ty = in.touchY();
 
@@ -846,8 +884,9 @@ void CardsHomeActivity::handlePadsInput(nxui::Input& in) {
             }
             return;
         }
-        if (up || down) {
-            p.item = (p.item + (down ? 1 : n - 1)) % n;
+        if (const int to = p.item + (down ? 1 : up ? -1 : 0);
+            to != p.item && (!in.isRepeating() || (to >= 0 && to < n))) { // held, it stops at the end
+            p.item = (to + n) % n;
             m_audio.playSfx(Sfx::Navigate);
         }
         if (in.isDown(B::B)) {
@@ -910,6 +949,7 @@ void CardsHomeActivity::handlePadsInput(nxui::Input& in) {
     const int to = left ? p.next(-1, 0) : right ? p.next(1, 0) : up ? p.next(0, -1) : down ? p.next(0, 1) : p.focus;
     if (to != p.focus) {
         p.focus = to;
+        p.hush(); // read, and on to something else
         m_audio.playSfx(Sfx::Navigate);
     }
     if (in.isDown(B::B)) {
@@ -951,15 +991,25 @@ void CardsHomeActivity::drawPads(nxui::Renderer& ren) {
 
     // Title, and under it what to do now (or what has just happened).
     m_chrome.textMid(ren, tf, t.tr("cards.tile_controllers", "Controllers"), panel.x + 34.f, panel.y + 34.f, white.withAlpha(a));
-    std::string line = t.tr("cards.pads_hint", "Choose a controller to move it, make it vibrate or disconnect it");
-    if (m_time - p.noteAt < 5.f)
+    std::string line = t.tr("cards.pads_hint", "Select a controller");
+    if (m_time - p.noteAt < kNoteFor)
         line = p.note;
     else if (p.mode == Mode::Move)
-        line = t.tr("cards.pads_move_hint", "Choose the one it changes places with");
+        line = t.tr("cards.pads_move_hint", "Select the new position");
     else if (p.mode == Mode::Order)
-        line = t.tr("cards.pads_order_hint", "Press L + R on each controller, in the order you want (SL + SR on a single Joy-Con)");
-    m_chrome.textMarquee(ren, sf, line, panel.x + 34.f, panel.y + 68.f, 1090.f,
-                         nxui::Color(0.80f, 0.83f, 0.90f, 0.9f * a));
+        line = t.tr("cards.pads_order_hint", "Press L + R on each controller, in player order. On a single Joy-Con, SL + SR");
+    if (line != p.line) {
+        p.lineBefore = p.line;
+        p.line = line;
+        p.lineAt = m_time;
+    }
+    const float turn = p.lineBefore.empty() ? 1.f : std::clamp((m_time - p.lineAt) / 0.30f, 0.f, 1.f);
+    auto topLine = [&](const std::string& s, float k, float dy) {
+        if (k > 0.f)
+            m_chrome.textMarquee(ren, sf, s, panel.x + 34.f, panel.y + 68.f + dy, 1090.f, nxui::Color(0.80f, 0.83f, 0.90f, 0.9f * a * k));
+    };
+    topLine(p.lineBefore, 1.f - turn * 2.f, -5.f * turn);
+    topLine(p.line, turn * 2.f - 1.f, 5.f * (1.f - turn));
 
     // The connected ones. The one being carried goes last, over the others.
     auto drawPlace = [&](int i) {
@@ -1019,7 +1069,10 @@ void CardsHomeActivity::drawPads(nxui::Renderer& ren) {
     if (carriedOne >= 0)
         drawPlace(carriedOne);
     if (std::none_of(p.slots.begin(), p.slots.end(), [](const Pads::Slot& s) { return s.in > 0.f; })) {
-        m_chrome.icon(ren, "pad", panel.x + panel.width * 0.5f, panel.y + 250.f, 72.f, white.withAlpha(0.35f * a));
+        PadLook ghost;
+        ghost.kind = PadKind::Pro;
+        ghost.body = {0.40f, 0.42f, 0.48f, 1.f};
+        drawLook(m_chrome, ren, ghost, panel.x + panel.width * 0.5f, panel.y + 226.f, 1.42f, 0.45f * a);
         centred(sf, t.tr("cards.pads_nobody", "No controllers connected"), panel.x + panel.width * 0.5f, panel.y + 316.f,
                 white.withAlpha(0.65f * a));
     }
@@ -1028,7 +1081,7 @@ void CardsHomeActivity::drawPads(nxui::Renderer& ren) {
     const bool ordering = p.mode == Mode::Order;
     const std::string labels[kButtons] = {
         ordering ? t.tr("cards.pads_done", "Done") : t.tr("cards.pads_search", "Find controllers"),
-        ordering ? t.tr("button.cancel", "Cancel") : t.tr("cards.pads_order", "Sort again"),
+        ordering ? t.tr("button.cancel", "Cancel") : t.tr("cards.pads_order", "Sort controllers"),
         t.tr("cards.pads_remap", "Change buttons"),
     };
     const int n = p.buttons();
@@ -1054,27 +1107,21 @@ void CardsHomeActivity::drawPads(nxui::Renderer& ren) {
         ren.drawRoundedRect(w, {0.11f, 0.12f, 0.17f, 0.97f * q}, 28.f);
         ren.drawRoundedRectOutline(w, {1.f, 1.f, 1.f, 0.16f * q}, 28.f, 1.5f);
         if (p.askShows == Mode::Search) {
-            const nxui::Vec2 c{w.x + w.width * 0.5f, w.y + 74.f};
-            for (int i = 0; i < 3; ++i) { // waves going out
-                const float o = std::fmod(m_time * 0.55f + static_cast<float>(i) / 3.f, 1.f);
-                ren.drawCircle(c, 24.f + 34.f * o, CardsChrome::accent(0.20f * (1.f - o) * q), 48);
-            }
-            ren.drawCircle(c, 26.f, CardsChrome::accent(q), 40);
-            m_chrome.icon(ren, "pad", c.x, c.y, 30.f, onAccent(q));
-            centred(lf, t.tr("cards.pads_searching", "Searching..."), c.x, w.y + 150.f, white.withAlpha(q));
-            float y = w.y + 180.f;
-            for (const auto& s : m_chrome.wrap(sf, t.tr("cards.pads_sync", "Hold the controller's small round sync button "
-                                                                            "until its lights move."), w.width - 60.f, 3)) {
-                centred(sf, s, c.x, y, white.withAlpha(0.75f * q));
+            const float cx = w.x + w.width * 0.5f;
+            drawPairing(m_chrome, ren, cx, w.y + 112.f, m_time - p.searchAt, q);
+            drawSyncLights(ren, cx, w.y + 214.f, m_time - p.searchAt, q);
+            centred(lf, t.tr("cards.pads_searching", "Searching..."), cx, w.y + 258.f, white.withAlpha(q));
+            float y = w.y + 292.f;
+            for (const auto& s : m_chrome.wrap(sf, t.tr("cards.pads_sync", "Hold down the SYNC Button."), w.width - 48.f, 2)) {
+                centred(sf, s, cx, y, white.withAlpha(0.75f * q));
                 y += 24.f;
             }
-            drawSyncLights(ren, c.x, w.y + 264.f, m_time - p.searchAt, q);
             const float leftover = std::clamp(1.f - (m_time - p.searchAt) / kSearchFor, 0.f, 1.f);
             const nxui::Rect stop{w.x + 130.f, w.bottom() - 62.f, w.width - 260.f, 44.f};
             // It runs out from both ends, to the middle.
             const float full = w.width - 120.f, now = std::max(4.f, full * leftover);
-            ren.drawRoundedRect({c.x - full * 0.5f, stop.y - 18.f, full, 4.f}, {1.f, 1.f, 1.f, 0.14f * q}, 2.f);
-            ren.drawRoundedRect({c.x - now * 0.5f, stop.y - 18.f, now, 4.f}, CardsChrome::accent(q), 2.f);
+            ren.drawRoundedRect({cx - full * 0.5f, stop.y - 18.f, full, 4.f}, {1.f, 1.f, 1.f, 0.14f * q}, 2.f);
+            ren.drawRoundedRect({cx - now * 0.5f, stop.y - 18.f, now, 4.f}, CardsChrome::accent(q), 2.f);
             ren.drawRoundedRect(stop, {1.f, 1.f, 1.f, 0.18f * q}, 22.f);
             ren.drawRoundedRectOutline(stop.expanded(3.f), CardsChrome::accent(q), 25.f, 2.5f);
             centred(sf, t.tr("cards.pads_stop", "Stop"), stop.x + stop.width * 0.5f, stop.y + 22.f, white.withAlpha(q));

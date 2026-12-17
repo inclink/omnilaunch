@@ -133,10 +133,11 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 66 | ver `git log` («Ronda 66») | Tarjeta traslúcida sin su cartucho y vuelta a su color al ponerlo; marca con el cartucho real; dibujo y logo de micro SD; una animación por camino al copiar (build 102) |
 | 67 | ver `git log` («Ronda 67») | Pantalla propia de Mandos: buscar, ordenar, batería, vibrar, juntar o separar Joy-Con y desconectar (build 103) |
 | 68 | ver `git log` («Ronda 68») | Mandos, parte 2: solo los conectados y sin huecos, vibración, luces al buscar, dibujos con su color; actualizador más estricto (build 106; la 104 no compiló y la 105 se canceló) |
+| 69 | ver `git log` («Ronda 69») | Búsqueda de mandos con dibujos grandes; textos cortos, estilo consola, en todo el menú; avisos de Mandos que se quitan solos; mantener arriba o abajo avanza en todas las ventanas |
 
 ## Pendientes (en orden)
 
-**Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. Sigue la 69; falta su «sí».**
+**Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. Sigue la 70 (Wi-Fi); falta su «sí».**
 - **Ronda 64 — hecha** (builds 100 y 101; «sí» a los 6 puntos el 2026-12-17). **Confirmado por el dueño el 2026-12-17: con la build 101 el módulo quedó permanente.** Falta que diga si la actualización usó un solo reinicio. El módulo USB se instala solo y las actualizaciones usan un solo reinicio.
   1. **Módulo** (`CardsUsbModule.cpp`, todo en el menú): los archivos van en `romfs/usbmodule` (`ams_mitm` de `prisma3` y el Loader). Con el `package3` de la consola arma `package3-prueba`
      (`switchu/package3.hpp`) y solo acepta el SHA-256 `653042588f…b771`, idéntico al de `Prisma-USB-ronda-63.zip`. Bases que acepta: Xenosphere 1.12.2, `prisma1` y `prisma2`. Cualquier otra, firmware fuera de 21–22 o emuMMC: dice el motivo y no toca nada.
@@ -202,7 +203,15 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
      la tabla de modelos, en `mc_mitm/source/controllers/*.hpp` de github.com/ndeadly/MissionControl. Es un módulo de arranque (`010000000000bd00`); la 0.15.2 agregó el firmware 22.5.0. Antes de instalarlo: su «sí», medir memoria y respaldo completo.
   7. **Añadido de la Ronda H** (pidió adelantar más puntos): el actualizador exige el archivo `OmniLaunch.zip` y su SHA-256 (`digest`); sin eso no instala. Números dañados en `pageMoves`: se ignoran. README con los enlaces del fork.
   - **Prueba en la PC:** `bash tools/pads_test/test.sh <carpeta>`: la pantalla real con una consola simulada; revisa orden, huecos, vibración y búsqueda, y deja imágenes de cada paso.
-- **Ronda 69 — Wi-Fi con el estilo de Prisma** (buscar redes, contraseña, conectar). **Falta explicársela y su «sí»: guarda redes en la consola.** Deja la pantalla de Nintendo como respaldo.
+- **Ronda 69 — hecha** (lo pidió directo el 2026-12-17, tras probar la 68: el módulo de Mandos va bien, vibra, se conecta y le gusta la búsqueda). **Nada de esto está probado en su consola.** Todo en el menú; el daemon no cambió.
+  1. **Buscar mandos** (`drawPairing`): sin círculos; el Mando Pro y los Joy-Con se turnan, grandes, con los dibujos de la 68. También «No hay mandos conectados» usa el dibujo nuevo.
+  2. **Regla de textos (para todo lo nuevo):** como los diría una consola. Una frase corta, sin explicar cómo funciona por dentro ni tranquilizar. Se conservan siempre los avisos de riesgo (no desconectar, se borra todo, no apagar).
+     Se reescribieron unos 240 de `cards.*` en español e inglés (y el texto de respaldo del código); varios seguían en inglés en `es-ES.json`.
+  3. **Línea de arriba en Mandos:** el aviso dura 3 s (`kNoteFor`) o hasta mover la selección, y el cambio es suave. «Ordenar mandos» se cancela solo tras 20 s sin que nadie presione (`kOrderIdle`).
+     Dijo que el texto «se mantenía fijo»: en la prueba de la PC sí se quitaba a los 5 s; si lo vuelve a ver, preguntar cuál texto es y cuántos mandos había.
+  4. **Mantener arriba o abajo:** `Input::isStep` (nxui) = presionado, o dirección mantenida (0.38 s y luego cada 0.10 s). Usarlo en lugar de `isDown` en toda lista nueva. Donde la lista da la vuelta, al mantener se detiene en el extremo (`isRepeating`).
+     Puesto en secciones de Ajustes, menú +, encendido, instalar, Mandos, Noticias, Galería, menús de música y puntos. Los diálogos (nxui) ya repetían.
+- **Ronda 70 — Wi-Fi con el estilo de Prisma** (buscar redes, contraseña, conectar). **Falta explicársela y su «sí»: guarda redes en la consola.** Deja la pantalla de Nintendo como respaldo.
   - **Primero leer `config/OmniLaunch/wifi_probe.txt`** (`WifiProbe.cpp`; se escribe una sola vez, al dejar abierta la pantalla de Mandos unos 15 segundos). Trae la respuesta cruda de la búsqueda: el formato cambió en el firmware 19 (`GetScanData` es la orden 47)
     y no está documentado. Tiene los nombres de las redes cercanas, sin contraseñas: no subirlo al repo.
   - Cada red guardada es un `SfNetworkProfileData` (libnx ya lo tiene). Seguridad: 1 abierta, 4 WPA, 6 WPA2. Cifrado: 1 ninguno, 3 TKIP, 4 AES. Para guardar (`SetNetworkProfile`, orden 9) hace falta `nifm:a`; el archivo dice si el menú lo puede abrir.

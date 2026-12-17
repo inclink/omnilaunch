@@ -237,7 +237,7 @@ void CardsHomeActivity::openSystemTile(std::uint64_t id) {
         m_userSelect->show(
             i18n.tr("cards.safe_blocked_title", "Online service unavailable"),
             i18n.tr("cards.safe_blocked_desc",
-                    "This online service is blocked by default to protect your console from bans."),
+                    "Blocked to protect the console from bans."),
             {{i18n.tr("button.ok", "OK"), []() {}, true}}, 0, {});
         focusManager().setFocus(m_userSelect.get());
         return;

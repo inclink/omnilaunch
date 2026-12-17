@@ -99,7 +99,7 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     // Never only charges.
     Row mtp;
     mtp.label = i18n.tr("cards.set_usb_mode", "When connected to a computer");
-    mtp.detail = i18n.tr("cards.set_usb_mode_desc", "Share the SD card over USB (MTP) or only charge");
+    mtp.detail = i18n.tr("cards.set_usb_mode_desc", "Access to the micro SD card over USB (MTP)");
     mtp.value = [this]() {
         auto& t = nxui::I18n::instance();
         const int m = m_core.config().usbMode;
@@ -124,7 +124,7 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     const UsbDrive drive = usbDrive();
     if (drive.count > 0) {
         Row eject;
-        eject.label = i18n.tr("cards.usb_eject", "Eject the external storage");
+        eject.label = i18n.tr("cards.usb_eject", "Eject external storage");
         eject.detail = i18n.tr("cards.usb_eject_desc", "Before unplugging it");
         char free[48];
         std::snprintf(free, sizeof(free), "%.1f GB ", static_cast<double>(drive.free) / (1024.0 * 1024.0 * 1024.0));
@@ -137,9 +137,9 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     }
     if (drive.needsFormat) {
         Row format;
-        format.label = i18n.tr("cards.usb_format", "Format the external storage");
-        format.detail = drive.unreadable ? i18n.tr("cards.usb_format_desc_unreadable", "The console cannot read it. Deletes everything on it")
-                                         : i18n.tr("cards.usb_format_desc_fat32", "It is in FAT32. Deletes everything on it");
+        format.label = i18n.tr("cards.usb_format", "Format external storage");
+        format.detail = drive.unreadable ? i18n.tr("cards.usb_format_desc_unreadable", "Cannot be read. All contents will be deleted")
+                                         : i18n.tr("cards.usb_format_desc_fat32", "FAT32. All contents will be deleted");
         format.value = [name = drive.formatName]() { return name; };
         format.onA = [this]() {
             m_sheet.close();
@@ -150,7 +150,7 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     checkUsbModule();
     Row module;
     module.label = i18n.tr("cards.usbmod", "USB module");
-    module.detail = i18n.tr("cards.usbmod_desc", "What lets the console use games on an external storage");
+    module.detail = i18n.tr("cards.usbmod_desc", "Games from external storage");
     module.value = [this]() { return usbModuleText(); };
     module.onA = [this]() {
         m_sheet.close();
@@ -163,8 +163,8 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
             if (!format && usb3Enabled())
                 continue;
             Row missing;
-            missing.label = format ? i18n.tr("cards.usb_format", "Format the external storage") : i18n.tr("cards.usb3", "USB 3.0");
-            missing.detail = i18n.tr("cards.usbmod_needed", "Needs the new USB module");
+            missing.label = format ? i18n.tr("cards.usb_format", "Format external storage") : i18n.tr("cards.usb3", "USB 3.0");
+            missing.detail = i18n.tr("cards.usbmod_needed", "Requires the new USB module");
             missing.onA = [this]() {
                 m_sheet.close();
                 askUsbModule();
@@ -175,7 +175,7 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     if (const bool usb3 = usb3Enabled(); usb3 || drive.module >= 2) {
         Row fast;
         fast.label = i18n.tr("cards.usb3", "USB 3.0");
-        fast.detail = i18n.tr("cards.usb3_desc", "Faster drives in the dock. Applies when the console restarts");
+        fast.detail = i18n.tr("cards.usb3_desc", "Faster in the dock. Applies after a restart");
         fast.toggle = [usb3]() { return usb3; };
         fast.onChange = [this](int) {
             m_sheet.close();
@@ -185,7 +185,7 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     }
     Row lang;
     lang.label = i18n.tr("cards.set_language", "Language");
-    lang.detail = i18n.tr("cards.set_language_desc2", "Left/Right to change the OmniLaunch language");
+    lang.detail = i18n.tr("cards.set_language_desc2", "OmniLaunch language");
     lang.value = [this]() {
         auto& t = nxui::I18n::instance();
         const std::string& tag = m_core.config().uiLanguageOverride;
@@ -250,7 +250,7 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
         Row r;
         r.label = docked ? i18n.tr("cards.set_sleep_tv", "Sleep on TV")
                          : i18n.tr("cards.set_sleep_handheld", "Sleep in handheld mode");
-        r.detail = i18n.tr("cards.set_sleep_desc", "After this long without a press");
+        r.detail = i18n.tr("cards.set_sleep_desc", "Time without activity");
         r.value = [docked]() {
             auto& t = nxui::I18n::instance();
             static const char* kHand[][2] = {{"settings.sleep.1min", "1 min"}, {"settings.sleep.3min", "3 min"},
@@ -277,7 +277,7 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     }
     Row bright;
     bright.label = i18n.tr("cards.set_auto_brightness", "Automatic brightness");
-    bright.detail = i18n.tr("cards.set_auto_brightness_desc", "In handheld mode it follows the room light");
+    bright.detail = i18n.tr("cards.set_auto_brightness_desc", "In handheld mode");
     bright.toggle = []() {
         bool on = false;
         return R_SUCCEEDED(lblIsAutoBrightnessControlEnabled(&on)) && on;
@@ -306,7 +306,7 @@ void CardsHomeActivity::addAboutSettings(SettingsMap& all) {
     // (and its licence) stay credited under it.
     ver.label = "Prisma HOME";
     ver.value = []() { return std::string(SWITCHU_VERSION); };
-    ver.detail = i18n.tr("cards.about_based", "Based on OmniLaunch (GPL-3.0). Automatic updates of the base project are off.");
+    ver.detail = i18n.tr("cards.about_based", "Based on OmniLaunch (GPL-3.0)");
     ver.enabled = false;
     s.rows.push_back(std::move(ver));
     Row games;
@@ -386,7 +386,7 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
     network.value = [ssid]() {
         return ssid.empty() ? nxui::I18n::instance().tr("cards.net_none", "None") : ssid;
     };
-    network.detail = i18n.tr("cards.net_network_desc", "Change it in the console network settings");
+    network.detail = i18n.tr("cards.net_network_desc", "Console network settings");
     network.onA = [this]() { m_sheet.close(); openSystemTile(pages::systemId(pages::SystemTile::Internet)); };
     s.rows.push_back(std::move(network));
     Row ipRow;
@@ -403,7 +403,7 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
     s.rows.push_back(std::move(r));
     Row check;
     check.label = i18n.tr("cards.net_check", "Check connection");
-    check.detail = i18n.tr("cards.net_check_desc", "Network state and a secure test request");
+    check.detail = i18n.tr("cards.net_check_desc", "Network status");
     check.onA = [this]() { startNetCheck(); };
     s.rows.push_back(std::move(check));
     Row speed;
@@ -413,7 +413,7 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
     s.rows.push_back(std::move(speed));
     Row other; // Ronda E
     other.label = i18n.tr("cards.other_title", "My other Switch");
-    other.detail = i18n.tr("cards.other_desc", "Link your two consoles to send games from one to the other");
+    other.detail = i18n.tr("cards.other_desc", "Links your two consoles");
     other.value = [name = otherSwitchName()]() { return name; };
     other.onA = [this]() { openOtherSwitchSheet(); };
     s.rows.push_back(std::move(other));
@@ -436,7 +436,7 @@ void CardsHomeActivity::addBluetoothSettings(SettingsMap& all) {
     s.rows.push_back(std::move(r));
     Row controllers;
     controllers.label = i18n.tr("cards.tile_controllers", "Controllers");
-    controllers.detail = i18n.tr("cards.pads_desc", "Find new ones, change the order, see their battery");
+    controllers.detail = i18n.tr("cards.pads_desc", "Connection, order and battery");
     controllers.onA = [this]() { m_sheet.close(); openPads(true); };
     s.rows.push_back(std::move(controllers));
 #ifdef SWITCHU_MENU
@@ -470,7 +470,7 @@ void CardsHomeActivity::addUpdatesSettings(SettingsMap& all) {
         {
             const int b = localBuild();
             sys.detail = b > 0 ? i18n.tr("cards.sysupd_installed", "Installed: build") + " " + std::to_string(b)
-                               : i18n.tr("cards.sysupd_installed_unknown", "Installed build unknown (installed by hand)");
+                               : i18n.tr("cards.sysupd_installed_unknown", "Installed build unknown");
         }
         sys.onA = [this, reopen]() {
             const auto st = sysUpdateState();

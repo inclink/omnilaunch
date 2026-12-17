@@ -132,7 +132,7 @@ void CardsHomeActivity::togglePin(const CardEntry& card) {
         showToast(t.tr("cards.panel_unpinned", "Removed from the shortcuts"));
     } else {
         if (c.panelPins.size() >= 3) {
-            showToast(t.tr("cards.panel_full", "Up to 3 shortcuts: remove one first"));
+            showToast(t.tr("cards.panel_full", "3 shortcuts maximum"));
             return;
         }
         c.panelPins.push_back(id);

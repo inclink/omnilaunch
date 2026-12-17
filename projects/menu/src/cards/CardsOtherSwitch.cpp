@@ -81,19 +81,19 @@ void CardsHomeActivity::openOtherSwitchSheet() {
         const bool ok = m_other.state == "ready" || m_other.state == "showing";
         if (!ok) {
             auto& t = nxui::I18n::instance();
-            showToast(m_other.state == "nonet" ? t.tr("cards.other_no_wifi", "Connect this console to Wi-Fi first")
+            showToast(m_other.state == "nonet" ? t.tr("cards.other_no_wifi", "Connect to a Wi-Fi network")
                                                : t.tr("cards.other_wait", "One moment..."), "wifi");
         }
         return ok;
     };
     Row state;
     state.label = tr.tr("cards.other_paired", "Paired console");
-    state.detail = tr.tr("cards.other_paired_desc", "Open this same screen on both consoles, on the same Wi-Fi");
+    state.detail = tr.tr("cards.other_paired_desc", "Open this screen on both consoles, on the same Wi-Fi");
     state.value = [this]() { return otherSwitchStateText(); };
     s.rows.push_back(std::move(state));
     Row show;
     show.label = tr.tr("cards.other_show", "Show a code");
-    show.detail = tr.tr("cards.other_show_desc", "To pair: show the code here and type it on the other console");
+    show.detail = tr.tr("cards.other_show_desc", "Type it on the other console");
     show.value = [this]() {
         const std::string& c = m_other.code;
         return c.size() == 6 ? c.substr(0, 3) + " " + c.substr(3) : std::string();
@@ -105,13 +105,13 @@ void CardsHomeActivity::openOtherSwitchSheet() {
     s.rows.push_back(std::move(show));
     Row type;
     type.label = tr.tr("cards.other_type", "Type the code");
-    type.detail = tr.tr("cards.other_type_desc", "The 6 numbers the other console shows");
+    type.detail = tr.tr("cards.other_type_desc", "The 6 digits on the other console");
     type.onA = [this, ready]() {
         if (!ready())
             return;
         auto& t = nxui::I18n::instance();
         requestText(t.tr("cards.other_type", "Type the code"),
-                    t.tr("cards.other_type_desc", "The 6 numbers the other console shows"), std::string(),
+                    t.tr("cards.other_type_desc", "The 6 digits on the other console"), std::string(),
                     [this](const std::string& typed) {
                         std::string code;
                         for (const char c : typed)
@@ -119,7 +119,7 @@ void CardsHomeActivity::openOtherSwitchSheet() {
                                 code += c;
                         if (code.size() != 6) {
                             if (!typed.empty())
-                                showToast(nxui::I18n::instance().tr("cards.other_six", "The code has 6 numbers"), "wifi");
+                                showToast(nxui::I18n::instance().tr("cards.other_six", "The code has 6 digits"), "wifi");
                             return;
                         }
                         otherSwitchCommand("join " + code);
@@ -128,7 +128,7 @@ void CardsHomeActivity::openOtherSwitchSheet() {
     s.rows.push_back(std::move(type));
     Row speed;
     speed.label = tr.tr("cards.other_speed", "Test the speed");
-    speed.detail = tr.tr("cards.other_speed_desc", "Takes 8 seconds and saves nothing. Try it with both consoles where you use them");
+    speed.detail = tr.tr("cards.other_speed_desc", "Length: 8 seconds");
     speed.value = [this]() { return m_other.kbps > 0 ? speedText(m_other.kbps) : std::string(); };
     speed.onA = [this, ready]() {
         if (!ready())
@@ -141,7 +141,7 @@ void CardsHomeActivity::openOtherSwitchSheet() {
     s.rows.push_back(std::move(speed));
     Row forget;
     forget.label = tr.tr("cards.other_forget", "Forget the other console");
-    forget.detail = tr.tr("cards.other_forget_desc", "To link them again, pair with a new code");
+    forget.detail = tr.tr("cards.other_forget_desc", "A new code is needed to pair it again");
     forget.onA = [this]() {
         if (m_other.peer.empty())
             return;
@@ -159,7 +159,7 @@ void CardsHomeActivity::openOtherSwitchSheet() {
 
 std::string CardsHomeActivity::otherSwitchStateText() const {
     auto& t = nxui::I18n::instance();
-    if (m_other.failed) return t.tr("cards.other_failed", "Did not start: restart the console");
+    if (m_other.failed) return t.tr("cards.other_failed", "Could not start. Restart the console");
     if (m_other.state.empty()) return t.tr("cards.other_starting", "Starting...");
     if (m_other.state == "nonet") return t.tr("cards.other_nonet", "No Wi-Fi");
     if (m_other.state == "joining") return t.tr("cards.other_joining", "Looking for the other console...");
@@ -250,11 +250,11 @@ void CardsHomeActivity::pollOtherSwitch() {
     }
     m_audio.playSfx(Sfx::ToggleOff);
     DebugLog::log("[other-switch] %s", error.c_str());
-    showToast(error == "badcode"  ? t.tr("cards.other_e_code", "Wrong code. The other console now shows a new one")
-            : error == "version"  ? t.tr("cards.other_e_version", "Update both consoles to the same build")
-            : error == "unpaired" ? t.tr("cards.other_e_unpaired", "The other console does not know this one: pair them again")
+    showToast(error == "badcode"  ? t.tr("cards.other_e_code", "Wrong code. Use the new code")
+            : error == "version"  ? t.tr("cards.other_e_version", "Both consoles need the same build")
+            : error == "unpaired" ? t.tr("cards.other_e_unpaired", "Pair the consoles again")
             : error == "refused"  ? t.tr("cards.other_e_refused", "The other console is not showing a code")
-                                  : t.tr("cards.other_e_network", "The other console was not found. Open this screen on both, on the same Wi-Fi"),
+                                  : t.tr("cards.other_e_network", "The other console was not found"),
               "wifi");
 }
 

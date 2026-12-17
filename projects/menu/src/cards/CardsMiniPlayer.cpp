@@ -278,7 +278,7 @@ void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
         m_chrome.textMid(ren, sf, r, tx + tw - sf.measure(r).x, by + 16.f, dim);
     } else {
         m_chrome.textMarquee(ren, tf, tr.tr("cards.mini_none", "Nothing playing"), tx, y + 40.f, titleW, white);
-        m_chrome.textMarquee(ren, sf, tr.tr("cards.mini_pick", "Play opens your music to choose a song"), tx, y + 70.f, tw, dim);
+        m_chrome.textMarquee(ren, sf, tr.tr("cards.mini_pick", "Choose a song"), tx, y + 70.f, tw, dim);
     }
 
     // Controls: shuffle, previous, play / pause, next, repeat, and the

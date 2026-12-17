@@ -138,10 +138,10 @@ void CardsHomeActivity::startNetCheck() {
     m_netCheck = promise->get_future();
     // Texts are looked up here, on the main thread; the worker only picks one.
     struct Texts { std::string connecting, offline, ok, failed; };
-    Texts texts{tr.tr("cards.net_connecting", "Not connected yet: the console is still connecting"),
+    Texts texts{tr.tr("cards.net_connecting", "Connecting..."),
                 tr.tr("cards.net_offline", "No internet connection"),
-                tr.tr("cards.net_ok", "Connected: secure request OK"),
-                tr.tr("cards.net_failed", "Connected, but the test request failed: ")};
+                tr.tr("cards.net_ok", "Connected"),
+                tr.tr("cards.net_failed", "Connected, with an error in the test: ")};
     m_core.threadPool().submit([service, promise, texts]() {
         std::string text;
         const net::NetState state = service->state();
@@ -250,7 +250,7 @@ void CardsHomeActivity::openSpeedTest() {
     up.value = value(3);
     Row run;
     run.label = i18n.tr("cards.speed_start", "Start test");
-    run.detail = i18n.tr("cards.speed_note", "About 20 seconds, with the OmniLaunch server");
+    run.detail = i18n.tr("cards.speed_note", "About 20 seconds");
     run.onA = [this]() { startSpeedTest(); };
     m_sheet.open(i18n.tr("cards.speed_test", "Connection test"),
                  {{std::string(), {run, status, signal, ping, down, up}}});

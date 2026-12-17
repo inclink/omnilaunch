@@ -137,7 +137,7 @@ void CardsHomeActivity::addHomeSettings(SettingsMap& all) {
                  : v == 1 ? t.tr("cards.music_screen_art", "Wave with covers")
                           : t.tr("cards.music_screen_black", "Wave on black");
         };
-        idle.detail = i18n.tr("cards.set_music_screen_desc", "After 30 seconds without touching anything while music plays");
+        idle.detail = i18n.tr("cards.set_music_screen_desc", "Appears after 30 seconds of inactivity");
         idle.onChange = [this](int d) {
             int& v = m_core.config().cards.musicScreen;
             v = (v + (d < 0 ? 2 : 1)) % 3;
@@ -150,7 +150,7 @@ void CardsHomeActivity::addHomeSettings(SettingsMap& all) {
         fps.label = i18n.tr("cards.set_music_screen_30fps", "30 FPS on music screen");
         fps.value = [this]() { return onOff(m_core.config().cards.musicScreen30Fps); };
         fps.toggle = [this]() { return m_core.config().cards.musicScreen30Fps; };
-        fps.detail = i18n.tr("cards.set_music_screen_30fps_desc", "Saves battery while the music screen is shown");
+        fps.detail = i18n.tr("cards.set_music_screen_30fps_desc", "Saves battery");
         fps.onChange = [this](int) {
             auto& c = m_core.config();
             c.cards.musicScreen30Fps = !c.cards.musicScreen30Fps;
@@ -192,7 +192,7 @@ void CardsHomeActivity::addHomeSettings(SettingsMap& all) {
     Row hbClose;
     hbClose.label = i18n.tr("cards.set_hb_close", "Close homebrew when going back to HOME");
     hbClose.detail = i18n.tr("cards.set_hb_close_desc",
-                             "A homebrew left open keeps running and slows the menu down");
+                             "Keeps the menu from slowing down");
     hbClose.value = [this]() { return onOff(m_core.config().closeHomebrewOnHome); };
     hbClose.toggle = [this]() { return m_core.config().closeHomebrewOnHome; };
     hbClose.onChange = [this](int) {
@@ -202,7 +202,7 @@ void CardsHomeActivity::addHomeSettings(SettingsMap& all) {
     s.rows.push_back(std::move(hbClose));
     Row cartTarget;
     cartTarget.label = i18n.tr("cards.set_install_target", "Install game cards on");
-    cartTarget.detail = i18n.tr("cards.set_install_target_desc", "The place that comes first in + > Install");
+    cartTarget.detail = i18n.tr("cards.set_install_target_desc", "Default destination");
     cartTarget.value = [this]() {
         auto& t = nxui::I18n::instance();
         const int v = m_core.config().cartInstallTarget;
@@ -224,7 +224,7 @@ void CardsHomeActivity::addHomeSettings(SettingsMap& all) {
     s.rows.push_back(std::move(cartTarget));
     Row scan;
     scan.label = i18n.tr("cards.set_scan", "Look for new software");
-    scan.detail = i18n.tr("cards.set_scan_desc", "Reads the installed list and the Homebrew folder again");
+    scan.detail = i18n.tr("cards.set_scan_desc", "Installed games and homebrew");
     scan.onA = [this]() {
         m_sheet.close();
         refreshCatalogue();

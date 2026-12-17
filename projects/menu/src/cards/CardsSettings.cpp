@@ -81,7 +81,7 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
         auto& rows = all["lock"].rows;
         Row boot;
         boot.label = i18n.tr("cards.set_lock_boot", "Show when turning on");
-        boot.detail = i18n.tr("cards.set_lock_boot_desc", "The console starts on the lock screen. With a PIN, always");
+        boot.detail = i18n.tr("cards.set_lock_boot_desc", "With a PIN, always on");
         boot.value = [this]() { return onOff(m_core.config().cards.lockBoot || m_lock.pinActive()); };
         boot.toggle = [this]() { return m_core.config().cards.lockBoot || m_lock.pinActive(); };
         boot.onChange = [this](int) {
@@ -94,7 +94,7 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
         rows.push_back(std::move(boot));
         Row wake;
         wake.label = i18n.tr("cards.set_wake_game", "Waking with a game open");
-        wake.detail = i18n.tr("cards.set_wake_game_desc", "With a PIN, the lock screen always comes first");
+        wake.detail = i18n.tr("cards.set_wake_game_desc", "With a PIN, the lock screen comes first");
         wake.value = [this]() {
             auto& t = nxui::I18n::instance();
             return m_core.config().cards.wakeToGame && !m_lock.pinActive()
@@ -125,7 +125,7 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
         };
         Row pin;
         pin.label = i18n.tr("cards.set_pin", "PIN");
-        pin.detail = i18n.tr("cards.set_pin_desc", "Asked when turning on and waking. If forgotten, delete config/OmniLaunch/lock_pin from the micro SD");
+        pin.detail = i18n.tr("cards.set_pin_desc", "If forgotten, delete config/OmniLaunch/lock_pin from the micro SD card");
         pin.value = [this]() { return onOff(m_lock.pinActive()); };
         pin.toggle = [this]() { return m_lock.pinActive(); };
         pin.onChange = [this, choose](int) {

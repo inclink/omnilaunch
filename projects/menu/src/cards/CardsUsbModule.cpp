@@ -372,7 +372,7 @@ void CardsHomeActivity::checkUsbModule() {
 void CardsHomeActivity::runUsbModule(bool keep) {
     auto& i18n = nxui::I18n::instance();
     if (usbBusy()) {
-        showToast(i18n.tr("cards.usb_eject_copying", "Wait until the copy ends"), "usb");
+        showToast(i18n.tr("cards.usb_eject_copying", "A copy is in progress"), "usb");
         return;
     }
     if (!m_usbMod || usbModuleBusy() || !m_core.threadPool().acceptingTasks())
@@ -383,8 +383,8 @@ void CardsHomeActivity::runUsbModule(bool keep) {
         m_usbMod->done = false;
         m_usbMod->error.clear();
     }
-    showToast(keep ? i18n.tr("cards.usbmod_keeping", "Saving the USB module. Do not turn the console off...")
-                   : i18n.tr("cards.usbmod_preparing", "Preparing the USB module. The console restarts by itself..."), "usb");
+    showToast(keep ? i18n.tr("cards.usbmod_keeping", "Saving. Do not turn off the console...")
+                   : i18n.tr("cards.usbmod_preparing", "Preparing. The console will restart..."), "usb");
     try {
         m_usbModJob = m_core.threadPool().submit([m = m_usbMod, keep]() {
             std::string error;
@@ -415,18 +415,18 @@ namespace {
 std::string reasonText(const std::string& why) {
     auto& t = nxui::I18n::instance();
     if (why == "base")
-        return t.tr("cards.usbmod_why_base", "The console's Atmosphère is not one this module was made for (1.12.2 with Xenosphere).");
+        return t.tr("cards.usbmod_why_base", "Requires Atmosphère 1.12.2 with Xenosphere.");
     if (why == "firmware")
-        return t.tr("cards.usbmod_why_firmware", "This module was made for firmware 21 and 22.");
+        return t.tr("cards.usbmod_why_firmware", "Requires firmware 21 or 22.");
     if (why == "emummc")
-        return t.tr("cards.usbmod_why_emummc", "The console started in emuMMC, where this module is not tested.");
+        return t.tr("cards.usbmod_why_emummc", "Not compatible with emuMMC.");
     if (why == "hekate")
-        return t.tr("cards.usbmod_why_hekate", "Hekate's settings are not the expected ones.");
+        return t.tr("cards.usbmod_why_hekate", "Hekate configuration not supported.");
     if (why == "files")
-        return t.tr("cards.usbmod_why_files", "The module's files are missing: update Prisma HOME again.");
+        return t.tr("cards.usbmod_why_files", "Module files are missing. Update Prisma HOME.");
     if (why == "space")
         return t.tr("cards.usbmod_why_space", "It needs 48 MB free on the micro SD.");
-    return t.tr("cards.usbmod_why_other", "The micro SD did not accept a file.") + " (" + why + ")";
+    return t.tr("cards.usbmod_why_other", "The micro SD card could not be written.") + " (" + why + ")";
 }
 } // namespace
 
@@ -437,11 +437,9 @@ void CardsHomeActivity::askTryUsbModule() {
     m_audio.playSfx(Sfx::ModalShow);
     m_userSelect->show(i18n.tr("cards.usbmod_try_title", "New USB module"),
                        i18n.tr("cards.usbmod_try_body",
-                               "It adds USB 3.0, formatting the drive and sending captures to it. The console restarts once to "
-                               "try it, and an open game closes. If it does not start, hold the power button until it turns off "
-                               "and turn it on: everything will be as before."),
+                               "Adds USB 3.0, formatting and copying captures. The console will restart and the open game will close.\n\nIf it does not start, hold the power button until it turns off and turn it on again: the previous module will be restored."),
                        {{i18n.tr("cards.usbmod_later", "Later"), []() {}, true},
-                        {i18n.tr("cards.usbmod_try", "Try it"), [this]() { runUsbModule(false); }, true}},
+                        {i18n.tr("cards.usbmod_try", "Try"), [this]() { runUsbModule(false); }, true}},
                        1, {});
     focusManager().setFocus(m_userSelect.get());
 }
@@ -453,11 +451,9 @@ void CardsHomeActivity::askKeepUsbModule() {
     m_audio.playSfx(Sfx::ModalShow);
     m_userSelect->show(i18n.tr("cards.usbmod_keep_title", "Keep the new USB module?"),
                        i18n.tr("cards.usbmod_keep_body",
-                               "It started well on this console. You can try your drive first and keep it later in Settings, "
-                               "Console, USB module. Keeping it changes one line of hekate_ipl.ini, with a copy of the original; "
-                               "the previous module stays in Hekate."),
-                       {{i18n.tr("cards.usbmod_not_yet", "Not yet"), []() {}, true},
-                        {i18n.tr("cards.usbmod_keep", "Keep it"), [this]() { runUsbModule(true); }, true}},
+                               "The module started correctly. hekate_ipl.ini will be modified, with a copy of the original. The previous module stays available in Hekate."),
+                       {{i18n.tr("cards.usbmod_not_yet", "Later"), []() {}, true},
+                        {i18n.tr("cards.usbmod_keep", "Keep"), [this]() { runUsbModule(true); }, true}},
                        0, {});
     focusManager().setFocus(m_userSelect.get());
 }
@@ -478,10 +474,10 @@ std::string CardsHomeActivity::usbModuleText() const {
     if (m.installed)
         return m.running >= kVersion ? t.tr("cards.usbmod_ok", "Up to date") : t.tr("cards.usbmod_restart", "Restart to use it");
     if (!m.why.empty())
-        return t.tr("cards.usbmod_no", "Not available: A to see why");
+        return t.tr("cards.usbmod_no", "Not available (A: reason)");
     if (m.running >= kVersion || m.stage == Stage::Passed)
-        return t.tr("cards.usbmod_trial", "It worked: A to keep it");
-    return t.tr("cards.usbmod_new", "New one: A to try it");
+        return t.tr("cards.usbmod_trial", "Tested (A: keep)");
+    return t.tr("cards.usbmod_new", "New version (A: try)");
 }
 
 void CardsHomeActivity::pollUsbModule() {
@@ -544,11 +540,11 @@ void CardsHomeActivity::pollUsbModule() {
 
     if (job != UsbModule::Job::Check) {
         if (!error.empty()) {
-            sayUsbModule(i18n.tr("cards.usbmod_failed_title", "The USB module was not installed"),
+            sayUsbModule(i18n.tr("cards.usbmod_failed_title", "The USB module could not be installed"),
                          reasonText(error) + " " + i18n.tr("cards.usbmod_untouched", "The console starts as before."));
         } else if (job == UsbModule::Job::Keep) {
             m_audio.playSfx(Sfx::ConfirmPositive);
-            showToast(i18n.tr("cards.usbmod_kept", "Done: the USB module stays"), "usb");
+            showToast(i18n.tr("cards.usbmod_kept", "USB module installed"), "usb");
             checkUsbModule(); // what Settings says
         } else {
             std::string hekateError;
@@ -557,7 +553,7 @@ void CardsHomeActivity::pollUsbModule() {
                 m_core.launcher().reboot();
             } else {
                 writeStage(Stage::Offered);
-                sayUsbModule(i18n.tr("cards.usbmod_failed_title", "The USB module was not installed"),
+                sayUsbModule(i18n.tr("cards.usbmod_failed_title", "The USB module could not be installed"),
                              hekateError + " " + i18n.tr("cards.usbmod_untouched", "The console starts as before."));
             }
         }
@@ -571,8 +567,8 @@ void CardsHomeActivity::pollUsbModule() {
     if (installed) {
         if (stage == Stage::None || stage == Stage::Trial) writeStage(Stage::Passed);
         if (asked)
-            showToast(running >= kVersion ? i18n.tr("cards.usbmod_latest", "You already have the newest USB module")
-                                          : i18n.tr("cards.usbmod_on_restart", "It is installed: restart the console to use it"), "usb");
+            showToast(running >= kVersion ? i18n.tr("cards.usbmod_latest", "The USB module is up to date")
+                                          : i18n.tr("cards.usbmod_on_restart", "Restart the console to use the USB module"), "usb");
         return;
     }
     // On trial, and here we are; or a trial that went well before this start.
@@ -583,9 +579,8 @@ void CardsHomeActivity::pollUsbModule() {
     }
     if (stage == Stage::Trial) {
         writeStage(Stage::Failed);
-        sayUsbModule(i18n.tr("cards.usbmod_trial_failed_title", "The new USB module did not start"),
-                     i18n.tr("cards.usbmod_trial_failed", "The console is back to the previous one and nothing changed. You can try "
-                                                          "again in Settings, Console, USB module."));
+        sayUsbModule(i18n.tr("cards.usbmod_trial_failed_title", "The USB module did not start"),
+                     i18n.tr("cards.usbmod_trial_failed", "The previous module was restored. You can try again in Settings › Console."));
         return;
     }
     if (!why.empty()) {

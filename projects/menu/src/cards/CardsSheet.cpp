@@ -187,7 +187,7 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
             return true;
         }
         if (!m_focusInContent) {
-            if (in.isDown(B::DUp) || in.isDown(B::LStickU)) {
+            if (in.isStep(B::DUp) || in.isStep(B::LStickU)) {
                 if (m_section > 0) {
                     --m_section;
                     m_row = 0;
@@ -198,7 +198,7 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
                 }
                 return true;
             }
-            if (in.isDown(B::DDown) || in.isDown(B::LStickD)) {
+            if (in.isStep(B::DDown) || in.isStep(B::LStickD)) {
                 if (m_section + 1 < n) {
                     ++m_section;
                     m_row = 0;

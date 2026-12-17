@@ -40,6 +40,10 @@ public:
     bool isDown(Button b)     const;   // Pressed this frame
     bool isUp(Button b)       const;   // Released this frame
     bool isHeld(Button b)     const;   // Currently held
+    // For moving through a list: pressed this frame, or a direction held long
+    // enough to repeat. Only directions repeat (D-pad and both sticks).
+    bool isStep(Button b)     const;
+    bool isRepeating()        const { return m_kRepeat != 0; } // this frame's step is a repeat, not a press
 
     // Analog sticks (normalized −1..+1)
     float leftStickX()  const { return m_lx; }
@@ -85,6 +89,8 @@ private:
     uint64_t m_kDown = 0;
     uint64_t m_kUp   = 0;
     uint64_t m_kHeld = 0;
+    uint64_t m_kRepeat = 0;
+    float m_repeatIn = 0.f;
     float m_lx = 0, m_ly = 0;
     float m_rx = 0, m_ry = 0;
     bool  m_hasHandheldSixAxis = false;

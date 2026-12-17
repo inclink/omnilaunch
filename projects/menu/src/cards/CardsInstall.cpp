@@ -39,12 +39,12 @@ std::string gigabytes(long long bytes) {
 void CardsHomeActivity::askCartInstall(std::uint64_t titleId, const std::string& title, bool fromUsb) {
     auto& i18n = nxui::I18n::instance();
     if (usbBusy()) {
-        showToast(i18n.tr("cards.install_busy", "A game is already being installed"));
+        showToast(i18n.tr("cards.install_busy", "An installation is already in progress"));
         return;
     }
 #ifdef SWITCHU_MENU
     if (isRunningCard(titleId)) { // it reads the card the game plays from
-        showToast(i18n.tr("cards.install_close_first", "Close the game first, then install it"));
+        showToast(i18n.tr("cards.install_close_first", "Close the game to install it"));
         return;
     }
 #endif
@@ -118,13 +118,11 @@ bool CardsHomeActivity::handleInstallDialogInput(nxui::Input& in) {
             }
         return true;
     }
-    const bool up = in.isDown(B::DUp) || in.isDown(B::LStickU) || in.isDown(B::DLeft) || in.isDown(B::LStickL);
-    const bool down = in.isDown(B::DDown) || in.isDown(B::LStickD) || in.isDown(B::DRight) || in.isDown(B::LStickR);
-    if (up && n > 0) {
-        m_installDlgSel = (m_installDlgSel + n - 1) % n;
-        m_audio.playSfx(Sfx::Navigate);
-    } else if (down && n > 0) {
-        m_installDlgSel = (m_installDlgSel + 1) % n;
+    const bool up = in.isStep(B::DUp) || in.isStep(B::LStickU) || in.isStep(B::DLeft) || in.isStep(B::LStickL);
+    const bool down = in.isStep(B::DDown) || in.isStep(B::LStickD) || in.isStep(B::DRight) || in.isStep(B::LStickR);
+    if (const int to = m_installDlgSel + (up ? -1 : down ? 1 : 0);
+        n > 0 && to != m_installDlgSel && (!in.isRepeating() || (to >= 0 && to < n))) { // held, it stops at the end
+        m_installDlgSel = (to + n) % n;
         m_audio.playSfx(Sfx::Navigate);
     }
     if (in.isDown(B::B)) {
@@ -182,16 +180,14 @@ void CardsHomeActivity::drawInstallDialog(nxui::Renderer& ren) {
 
     const float tx = art.right() + 40.f;
     const float colW = card.right() - 40.f - tx;
-    m_chrome.textMid(ren, sf, m_installDlgUsb ? i18n.tr("cards.usb_copy_title", "Copy from the external storage")
-                                              : i18n.tr("cards.install_title", "Install"), tx, card.y + 52.f,
+    m_chrome.textMid(ren, sf, m_installDlgUsb ? i18n.tr("cards.usb_copy_title", "Copy to the console")
+                                              : i18n.tr("cards.install_title", "Install game card"), tx, card.y + 52.f,
                      CardsChrome::kInstallInk.withAlpha(a));
     m_chrome.textMarquee(ren, tf, m_installDlgTitle, tx, card.y + 88.f, colW, CardsChrome::kWhite.withAlpha(a));
     float y = card.y + 128.f;
     const std::string body = m_installDlgUsb
-        ? i18n.tr("cards.usb_copy_body", "It copies in the background. Do not unplug the drive until it ends. "
-                                         "The copy on the drive stays there.")
-        : i18n.tr("cards.install_body", "It installs in the background: you can keep using the console. "
-                                        "Leave the game card in your Nintendo Switch until it ends.");
+        ? i18n.tr("cards.usb_copy_body", "Do not disconnect the external storage until the copy ends.")
+        : i18n.tr("cards.install_body", "Do not remove the game card until the installation ends.");
     for (const auto& line : m_chrome.wrap(sf, body,
                                           colW, 3)) {
         m_chrome.textMid(ren, sf, line, tx, y, CardsChrome::kWhite.withAlpha(0.75f * a));
@@ -255,8 +251,8 @@ void CardsHomeActivity::startCartInstall(std::uint64_t titleId, const std::strin
     else
         requestDaemonCopy(titleId, title, storage, fromUsb ? 1 : 0);
     if (m_cartInstall.pending)
-        showToast(fromUsb ? nxui::I18n::instance().tr("cards.usb_copy_started", "Copying from the external storage...")
-                          : nxui::I18n::instance().tr("cards.install_started", "Installing from the game card..."));
+        showToast(fromUsb ? nxui::I18n::instance().tr("cards.usb_copy_started", "Copying...")
+                          : nxui::I18n::instance().tr("cards.install_started", "Installing..."));
 }
 
 // `what`, as cart_install.hpp in the daemon says: 0 from the game card, 1 from
@@ -326,7 +322,7 @@ std::string CardsHomeActivity::installDoingText() const {
     const std::string& d = m_cartInstall.doing;
     return m_cartInstall.paused ? i18n.tr("cards.install_paused", "Paused")
          : d == "tousb"  ? i18n.tr("cards.usb_copying", "Copying")
-         : d == "check" || d == "cardcheck" ? i18n.tr("cards.usb_checking", "Checking")
+         : d == "check" || d == "cardcheck" ? i18n.tr("cards.usb_checking", "Verifying")
          : d == "moving" ? i18n.tr("cards.usb_moving", "Moving")
                          : i18n.tr("cards.installing", "Installing");
 }
@@ -414,8 +410,8 @@ void CardsHomeActivity::pollCartInstall() {
                         m_catalog.dropIcon(id);
                         m_refreshQueued = true;
                         m_refreshDelayFrames = 3;
-                        showToast(r == "moved" ? i18n.tr("cards.usb_moved", "Done: it is now played from the external storage")
-                                               : i18n.tr("cards.usb_replug", "It is on the drive. Unplug it and plug it back in to see it"),
+                        showToast(r == "moved" ? i18n.tr("cards.usb_moved", "Game moved to the external storage")
+                                               : i18n.tr("cards.usb_replug", "Copy complete. Reconnect the external storage"),
                                   "usb");
                     } else if (state == 2) {
                         m_catalog.dropIcon(id); // the one from the drive had its mark
@@ -428,42 +424,42 @@ void CardsHomeActivity::pollCartInstall() {
                                                m_cartInstall.title + "\n\n" +
                                                    (r == "unchecked"
                                                         ? i18n.tr("cards.usb_copy_unchecked",
-                                                                  "It is installed, but this dump could not be checked. Open it and try it before deleting your file.")
+                                                                  "Installed, but the copy could not be verified. Try the game before deleting the original.")
                                                     : r == "installed"
                                                         ? i18n.tr("cards.install_done_external",
-                                                                  "It is on the external storage: you can play it without the game card while the drive is connected.")
+                                                                  "Ready to play while the external storage is connected.")
                                                         : i18n.tr("cards.install_done_any",
-                                                                  "It is installed on the console: you can play it without the game card or the external storage.")),
+                                                                  "Ready to play.")),
                                                {{i18n.tr("button.ok", "OK"), []() {}, true}}, 0, {});
                             focusManager().setFocus(m_userSelect.get());
                         }
                     } else if (state == 4) {
-                        showToast(files ? i18n.tr("cards.usb_files_cancelled", "Copy cancelled. Nothing was deleted from the console")
-                                : usbMove ? i18n.tr("cards.usb_move_cancelled", "Copy cancelled. The game is still on the console")
+                        showToast(files ? i18n.tr("cards.usb_files_cancelled", "Copy cancelled")
+                                : usbMove ? i18n.tr("cards.usb_move_cancelled", "Copy cancelled")
                                           : i18n.tr("cards.install_cancelled", "Install cancelled"));
                     } else {
                         const std::string why =
-                            r == "space" ? i18n.tr("cards.install_no_space", "There is not enough free space")
-                          : r == "card" ? i18n.tr("cards.install_card_out", "The game card could not be read. Leave it in until it ends.")
-                          : r == "drive" ? i18n.tr("cards.usb_copy_drive", "The external storage could not be read. Leave it connected until it ends.")
-                          : r == "parts" ? i18n.tr("cards.usb_copy_parts", "The drive does not have the whole game, its update or its DLC.")
+                            r == "space" ? i18n.tr("cards.install_no_space", "Not enough free space")
+                          : r == "card" ? i18n.tr("cards.install_card_out", "The game card could not be read. Insert it again.")
+                          : r == "drive" ? i18n.tr("cards.usb_copy_drive", "The external storage could not be read.")
+                          : r == "parts" ? i18n.tr("cards.usb_copy_parts", "Files of the game, its update or its DLC are missing.")
                           : r == "keys" ? i18n.tr("cards.install_no_keys",
-                                                  "prod.keys is missing: make it on this console with Lockpick_RCM and put it in the switch folder of the micro SD card.")
-                          : r == "usbspace" ? i18n.tr("cards.usb_no_space", "There is not enough free space on the external storage.")
-                          : r == "fat32" ? i18n.tr("cards.usb_fat32", "The drive is FAT32, which does not take files over 4 GB. Format it as exFAT.")
-                          : r == "nodrive" || r == "gone" ? i18n.tr("cards.usb_not_there", "The external storage is not connected.")
-                          : r == "differs" ? i18n.tr("cards.usb_differs", "The copy on the drive is not the same as the one on the console, so it is not used.")
+                                                  "prod.keys is missing from the switch folder of the micro SD card. Lockpick_RCM creates it.")
+                          : r == "usbspace" ? i18n.tr("cards.usb_no_space", "Not enough free space on the external storage.")
+                          : r == "fat32" ? i18n.tr("cards.usb_fat32", "FAT32 does not support files over 4 GB. Format as exFAT in Settings › Console (all contents will be deleted).")
+                          : r == "nodrive" || r == "gone" ? i18n.tr("cards.usb_not_there", "External storage not connected.")
+                          : r == "differs" ? i18n.tr("cards.usb_differs", "The copy does not match the game on the console.")
                           : r == "open" ? i18n.tr("cards.usb_close_first", "Close the game first")
-                          : usbMove ? i18n.tr("cards.usb_move_failed", "It could not be copied to the external storage.")
+                          : usbMove ? i18n.tr("cards.usb_move_failed", "The game could not be copied.")
                                         : i18n.tr("cards.install_failed", "The game could not be installed");
                         // The step and its code, so the cause can be found.
                         char code[64];
                         std::snprintf(code, sizeof(code), " (%s %X)", reason, rc);
                         if (m_userSelect) {
                             m_audio.playSfx(Sfx::ModalShow);
-                            m_userSelect->show(files ? i18n.tr("cards.usb_files_failed", "Not everything was copied")
+                            m_userSelect->show(files ? i18n.tr("cards.usb_files_failed", "Copy incomplete")
                                                        : usbMove ? i18n.tr("cards.usb_move_failed_title", "The game is still on the console")
-                                                       : i18n.tr("cards.install_failed_title", "The game was not installed"),
+                                                       : i18n.tr("cards.install_failed_title", "Installation error"),
                                                (files ? i18n.tr("cards.usb_files_safe", "Nothing was deleted from the console.")
                                                       : m_cartInstall.title) + "\n\n" + why +
                                                    (r == "space" || r == "usbspace" || r == "fat32" || r == "nodrive" ? "" : code),
@@ -487,7 +483,7 @@ void CardsHomeActivity::pollCartInstall() {
         std::error_code ec;
         std::filesystem::remove(kRequest, ec);
         showToast(nxui::I18n::instance().tr("cards.install_no_daemon",
-                                            "The install did not start. Restart the console and try again."));
+                                            "The installation could not start. Restart the console."));
     }
     m_status.installProgress = cartInstallActive() ? cartInstallFraction() : -1.f;
     m_status.installLabel = installDoingText();

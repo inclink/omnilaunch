@@ -60,7 +60,7 @@ void CardsHomeActivity::openLocalImagePicker(std::uint64_t titleId, SteamGridDbM
     if (files.empty()) {
         Row empty;
         empty.label = tr.tr("cards.bg_sd_empty", "No pictures yet");
-        empty.detail = tr.tr("cards.bg_sd_empty_desc", "Put JPG or PNG files in Prisma HOME/Imagenes, or send them with Receive files");
+        empty.detail = tr.tr("cards.bg_sd_empty_desc", "Copy JPG or PNG files to Prisma HOME/Imagenes");
         empty.enabled = false;
         sec.rows.push_back(std::move(empty));
     }
@@ -81,7 +81,7 @@ void CardsHomeActivity::openLocalImagePicker(std::uint64_t titleId, SteamGridDbM
 void CardsHomeActivity::applyLocalPicture(std::uint64_t titleId, const std::string& file,
                                           SteamGridDbManager::ArtworkKind kind) {
     if (m_applyFuture.valid() || !m_core.threadPool().acceptingTasks()) {
-        showToast(nxui::I18n::instance().tr("cards.art_busy", "Wait for the other picture to finish"));
+        showToast(nxui::I18n::instance().tr("cards.art_busy", "Another picture is in progress"));
         return;
     }
     m_applyTitleId = titleId;
@@ -132,7 +132,7 @@ void CardsHomeActivity::openLocalIconPicker(std::uint64_t titleId, const std::ve
     if (files.empty()) {
         Row empty;
         empty.label = tr.tr("cards.bg_sd_empty", "No pictures yet");
-        empty.detail = tr.tr("cards.bg_sd_empty_desc", "Put JPG or PNG files in Prisma HOME/Imagenes, or send them with Receive files");
+        empty.detail = tr.tr("cards.bg_sd_empty_desc", "Copy JPG or PNG files to Prisma HOME/Imagenes");
         empty.enabled = false;
         sec.rows.push_back(std::move(empty));
     }
@@ -202,7 +202,7 @@ void CardsHomeActivity::openDefaultBgPicker() {
     if (files.empty()) {
         Row empty;
         empty.label = tr.tr("cards.bg_sd_empty", "No pictures yet");
-        empty.detail = tr.tr("cards.bg_sd_empty_desc", "Put JPG or PNG files in Prisma HOME/Imagenes, or send them with Receive files");
+        empty.detail = tr.tr("cards.bg_sd_empty_desc", "Copy JPG or PNG files to Prisma HOME/Imagenes");
         empty.enabled = false;
         sec.rows.push_back(std::move(empty));
     }

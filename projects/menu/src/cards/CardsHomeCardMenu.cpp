@@ -180,7 +180,7 @@ void CardsHomeActivity::openCardOptions(bool full) {
         m_cardOptItems.back().essential = true;
     }
     if (fromUsb && !suspended && drive.count > 0) {
-        add(i18n.tr("cards.usb_eject", "Eject the external storage"), "usb", [this]() {
+        add(i18n.tr("cards.usb_eject", "Eject external storage"), "usb", [this]() {
             m_cardOptReturn.valid = false;
             closeCardOptions();
             ejectUsb();
@@ -190,7 +190,7 @@ void CardsHomeActivity::openCardOptions(bool full) {
     if ((card.app.isGameCardInserted() || (fromUsb && !suspended) || (copying && m_cartInstall.doing != "moving")) && !card.isRom) {
         if (copying) {
             add(m_cartInstall.fromCard() ? i18n.tr("cards.install_cancel", "Stop installing")
-                                            : i18n.tr("cards.usb_move_cancel", "Stop the copy"), "power", [this]() {
+                                            : i18n.tr("cards.usb_move_cancel", "Stop copy"), "power", [this]() {
                 closeCardOptions();
                 cancelCartInstall();
             }, true);
@@ -299,7 +299,7 @@ void CardsHomeActivity::openCardOptions(bool full) {
                           if (m_hbFuture.valid() &&
                               m_hbFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
                               showToast(nxui::I18n::instance().tr("cards.hb_delete_busy",
-                                                                  "Wait for the homebrew update to finish"));
+                                                                  "A homebrew update is in progress"));
                               return;
                           }
                           std::error_code ec;
@@ -516,14 +516,16 @@ bool CardsHomeActivity::handleCardOptionsInput(nxui::Input& in) {
         }
         return true;
     }
-    const bool up = in.isDown(B::DUp) || in.isDown(B::LStickU);
-    const bool down = in.isDown(B::DDown) || in.isDown(B::LStickD);
-    const bool left = in.isDown(B::DLeft) || in.isDown(B::LStickL);
-    const bool right = in.isDown(B::DRight) || in.isDown(B::LStickR);
+    const bool up = in.isStep(B::DUp) || in.isStep(B::LStickU);
+    const bool down = in.isStep(B::DDown) || in.isStep(B::LStickD);
+    const bool left = in.isStep(B::DLeft) || in.isStep(B::LStickL);
+    const bool right = in.isStep(B::DRight) || in.isStep(B::LStickR);
     int s = m_cardOptSel;
-    // One list, top to bottom (OmniLaunch-Mod); it wraps around.
-    if ((up || left) && n > 0) s = s > 0 ? s - 1 : n - 1;
-    else if ((down || right) && n > 0) s = s + 1 < n ? s + 1 : 0;
+    // One list, top to bottom (OmniLaunch-Mod); it wraps around with a new
+    // press, and a held direction stops at the end.
+    const bool wraps = !in.isRepeating();
+    if ((up || left) && n > 0) s = s > 0 ? s - 1 : wraps ? n - 1 : s;
+    else if ((down || right) && n > 0) s = s + 1 < n ? s + 1 : wraps ? 0 : s;
     if (s != m_cardOptSel) {
         m_cardOptSel = s;
         m_audio.playSfx(Sfx::Navigate);

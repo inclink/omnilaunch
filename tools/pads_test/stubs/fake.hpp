@@ -45,6 +45,8 @@ enum class Button : uint64_t { A = HidNpadButton_A, B = HidNpadButton_B, Plus = 
     LStickL = HidNpadButton_StickLLeft, LStickR = HidNpadButton_StickLRight, LStickU = HidNpadButton_StickLUp, LStickD = HidNpadButton_StickLDown };
 struct Input { uint64_t down = 0; bool up = false; float x = 0, y = 0;
     bool isDown(Button b) const { return down & static_cast<uint64_t>(b); }
+    bool held = false; // a repeat, not a press
+    bool isStep(Button b) const { return isDown(b); } bool isRepeating() const { return held; }
     bool touchUp() const { return up; } float touchX() const { return x; } float touchY() const { return y; } };
 struct ThreadPool { bool acceptingTasks() const { return false; } std::future<void> submit(std::function<void()>) { return {}; } };
 }

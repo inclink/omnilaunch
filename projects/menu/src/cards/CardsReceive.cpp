@@ -302,8 +302,8 @@ void CardsHomeActivity::drawReceive(nxui::Renderer& ren) {
 
     if (st.phase == P::Error && !m_receiver->running()) {
         const std::string why = st.error == "wifi"
-            ? tr.tr("cards.receive_no_wifi", "Connect to a Wi-Fi network to receive files.")
-            : tr.tr("cards.receive_failed", "Receiving could not start. Try again in a moment.");
+            ? tr.tr("cards.receive_no_wifi", "Connect to a Wi-Fi network")
+            : tr.tr("cards.receive_failed", "Receive could not be turned on. Try again");
         m_chrome.textMid(ren, lf, why, 640.f - lf.measure(why).x * 0.5f, 340.f, white);
         hint(nxui::Button::B, tr.tr("hint.back", "Back"), 1220.f);
         return;
@@ -357,7 +357,7 @@ void CardsHomeActivity::drawReceive(nxui::Renderer& ren) {
             ren.drawRoundedRect(cap, nxui::Color(1.f, 1.f, 1.f, 0.08f * in), 20.f);
             m_chrome.textMid(ren, lf, ip, cap.x + 20.f, y, white);
             y += 34.f;
-            const std::string same = tr.tr("cards.receive_same_wifi", "Both must be on the same Wi-Fi.");
+            const std::string same = tr.tr("cards.receive_same_wifi", "Use the same Wi-Fi on both devices.");
             m_chrome.textMid(ren, sf, same, 640.f - sf.measure(same).x * 0.5f, y + 6.f, nxui::Color(1.f, 1.f, 1.f, 0.42f * in));
         }
     }

@@ -229,7 +229,7 @@ void CardsHomeActivity::startSystemUpdate() {
         m_sysUpd->error.clear();
     }
     m_sysUpdSeen = SysUpdateState::Downloading;
-    showToast(nxui::I18n::instance().tr("cards.sysupd_downloading", "Downloading the update in the background"));
+    showToast(nxui::I18n::instance().tr("cards.sysupd_downloading", "Downloading update..."));
     auto job = m_sysUpd;
     net::NetService* service = &m_core.net();
     try {
@@ -300,8 +300,7 @@ void CardsHomeActivity::askSystemUpdate() {
     auto& i18n = nxui::I18n::instance();
     const int latest = sysUpdateLatest();
     std::string body = i18n.tr("cards.sysupd_body",
-                               "Build {new} is ready (you have {old}). It downloads in the background; when it is "
-                               "done the console restarts to install it.");
+                               "Build {new} available (installed: {old}).\n\nThe console will restart when the download ends.");
     auto put = [&](const char* key, const std::string& v) {
         const auto at = body.find(key);
         if (at != std::string::npos) body.replace(at, std::strlen(key), v);
@@ -341,7 +340,7 @@ void CardsHomeActivity::pollSystemUpdate() {
         if (latest > localBuild()) {
             DebugLog::log("[sysupd] build %d available (running %d)", latest, localBuild());
             if (m_sheet.isOpen())
-                showToast(i18n.tr("cards.sysupd_available", "A Prisma HOME update is available"), "arrows");
+                showToast(i18n.tr("cards.sysupd_available", "Update available"), "arrows");
             else
                 askSystemUpdate();
         } else if (m_sysUpdManual) {
@@ -369,14 +368,13 @@ void CardsHomeActivity::pollSystemUpdate() {
             // A game is open: its progress would be lost. Ask.
             m_userSelect->show(i18n.tr("cards.sysupd_ready_title", "Update ready"),
                                i18n.tr("cards.sysupd_ready_game",
-                                       "Restart now to install it? The open game will close. Otherwise it installs "
-                                       "the next time the console restarts."),
+                                       "Restart the console to install it? The open game will close."),
                                {{i18n.tr("cards.sysupd_restart", "Restart"), [this]() { placeUpdateDaemon(); m_core.launcher().reboot(); }, true},
                                 {i18n.tr("cards.sysupd_later", "Later"), []() {}, false}},
                                0, {});
             focusManager().setFocus(m_userSelect.get());
         } else {
-            showToast(i18n.tr("cards.sysupd_restarting", "Update downloaded: restarting to install it"), "arrows");
+            showToast(i18n.tr("cards.sysupd_restarting", "Restarting to update..."), "arrows");
             m_sysUpdRebootAt = m_time + 3.f;
         }
     }
@@ -451,16 +449,16 @@ std::string CardsHomeActivity::sysUpdateStatusText() const {
         return i18n.tr("cards.sysupd_dl", "Downloading") + " " +
                std::to_string(static_cast<int>(sysUpdateProgress() * 100.f)) + "%";
     case SysUpdateState::Ready: return i18n.tr("cards.sysupd_ready", "Ready: restarting");
-    case SysUpdateState::Failed: return i18n.tr("cards.sysupd_try", "Could not check: A to try again");
+    case SysUpdateState::Failed: return i18n.tr("cards.sysupd_try", "Check failed (A: try again)");
     case SysUpdateState::Checked: {
         if (sysUpdateLatest() <= m_localBuild)
             return i18n.tr("cards.sysupd_none", "Prisma HOME is up to date");
-        std::string t = i18n.tr("cards.sysupd_new", "Build {n} available: A to update");
+        std::string t = i18n.tr("cards.sysupd_new", "Build {n} available");
         const auto at = t.find("{n}");
         if (at != std::string::npos) t.replace(at, 3, std::to_string(sysUpdateLatest()));
         return t;
     }
-    default: return i18n.tr("cards.sysupd_idle", "A to check for updates");
+    default: return i18n.tr("cards.sysupd_idle", "Check now");
     }
 }
 

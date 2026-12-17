@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <sys/stat.h>
 #include <vector>
 
@@ -13,8 +14,8 @@ namespace wifiprobe {
 
 namespace {
 
-constexpr const char* kOut = "sdmc:/config/OmniLaunch/wifi_probe.txt";
-constexpr const char* kPart = "sdmc:/config/OmniLaunch/wifi_probe.part";
+constexpr const char* kOut = "sdmc:/config/OmniLaunch/wifi_probe2.txt";
+constexpr const char* kPart = "sdmc:/config/OmniLaunch/wifi_probe2.part";
 
 void hex(std::FILE* out, const std::vector<std::uint8_t>& b, std::size_t n) {
     n = std::min(n, b.size());
@@ -42,9 +43,25 @@ Result general(const char* name, Closing& srv, Closing& out) {
     return serviceDispatchIn(&srv.s, 5, reserved, .in_send_pid = true, .out_num_objects = 1, .out_objects = &out.s);
 }
 
-/// False if it was stopped half way.
-bool scan(std::FILE* out, Service* igs, const std::function<bool()>& stop) {
-    Closing req;
+constexpr std::size_t kEntry = 0x34; // one network of the scan (18.0.1 IPC table)
+
+/// One network per line, so its fields line up from one to the next.
+void entries(std::FILE* out, const std::vector<std::uint8_t>& b, std::size_t count) {
+    for (std::size_t e = 0; e < std::min(count, b.size() / kEntry); ++e) {
+        std::fprintf(out, "  #%02u ", static_cast<unsigned>(e));
+        for (std::size_t k = 0; k < kEntry; ++k)
+            std::fprintf(out, "%s%02x", k % 4 ? "" : " ", b[e * kEntry + k]);
+        std::fputs("  ", out);
+        for (std::size_t k = 0; k < kEntry; ++k) {
+            const std::uint8_t c = b[e * kEntry + k];
+            std::fputc(c >= 32 && c < 127 ? c : '.', out);
+        }
+        std::fputc('\n', out);
+    }
+}
+
+/// False if it was stopped half way. `req` stays open: the answer is its.
+bool scan(std::FILE* out, Service* igs, Closing& req, const std::function<bool()>& stop) {
     Result rc = serviceDispatch(igs, 2, .out_num_objects = 1, .out_objects = &req.s);
     std::fprintf(out, "CreateScanRequest rc=0x%x\n", rc);
     if (R_FAILED(rc))
@@ -64,17 +81,86 @@ bool scan(std::FILE* out, Service* igs, const std::function<bool()>& stop) {
     }
     const Result result = serviceDispatch(&req.s, 2);
     std::fprintf(out, "scan: %d ms busy=%d rc=0x%x result=0x%x\n", waited, busy, rc, result);
-    // 47 since 19.0.0, 35 since 4.0.0: both, to see what changed.
-    for (const u32 cmd : {47u, 35u}) {
-        std::vector<std::uint8_t> buf(64 * 1024, 0);
-        s32 count = 0;
-        rc = serviceDispatchOut(igs, cmd, count, .buffer_attrs = {SfBufferAttr_HipcMapAlias | SfBufferAttr_Out},
-                                .buffers = {{buf.data(), buf.size()}});
-        std::fprintf(out, "GetScanData cmd=%u rc=0x%x count=%d\n", cmd, rc, count);
-        if (R_SUCCEEDED(rc) && count > 0)
-            hex(out, buf, 0x600);
-    }
     return true;
+}
+
+/// Order 47 takes a number nobody documents, and a refused order closes its
+/// session (that is what spoiled the first probe): a session for each try.
+void readScan(std::FILE* out) {
+    struct Try {
+        u32 cmd;
+        bool sends;
+        u32 value;
+    };
+    static constexpr Try kTries[] = {{47, true, 0},  {47, true, 1},    {47, true, 2},           {47, true, 3},
+                                     {47, true, 4},  {47, true, 8},    {47, true, 16},          {47, true, kEntry},
+                                     {47, true, 64}, {47, true, 1000}, {47, true, 0xFFFFFFFFu}, {35, false, 0}};
+    std::vector<std::uint8_t> shown;
+    for (const Try& t : kTries) {
+        Closing srv, igs;
+        if (const Result rc = general("nifm:s", srv, igs); R_FAILED(rc)) {
+            std::fprintf(out, "session rc=0x%x\n", rc);
+            return;
+        }
+        std::vector<std::uint8_t> buf(kEntry * 256, 0);
+        s32 count = 0;
+        const Result rc =
+            t.sends ? serviceDispatchInOut(&igs.s, t.cmd, t.value, count,
+                                           .buffer_attrs = {SfBufferAttr_HipcMapAlias | SfBufferAttr_Out},
+                                           .buffers = {{buf.data(), buf.size()}})
+                    : serviceDispatchOut(&igs.s, t.cmd, count,
+                                         .buffer_attrs = {SfBufferAttr_HipcMapAlias | SfBufferAttr_Out},
+                                         .buffers = {{buf.data(), buf.size()}});
+        std::fprintf(out, "GetScanData cmd=%u in=%s%u rc=0x%x count=%d", t.cmd, t.sends ? "" : "none/", t.value, rc,
+                     count);
+        if (R_FAILED(rc) || count <= 0) {
+            std::fputc('\n', out);
+            continue;
+        }
+        if (buf == shown) {
+            std::fputs(" (same as above)\n", out);
+            continue;
+        }
+        std::fputc('\n', out);
+        entries(out, buf, std::min<std::size_t>(static_cast<std::size_t>(count), 48));
+        shown = std::move(buf);
+    }
+}
+
+/// The network in use, seen three ways: what it is called and how it is
+/// protected is known, so it tells which byte is which in the list above.
+void current(std::FILE* out) {
+    {
+        Closing srv, igs;
+        if (R_FAILED(general("nifm:s", srv, igs)))
+            return;
+        struct {
+            u8 type, bars, state;
+        } st{};
+        const Result rc = serviceDispatchOut(&igs.s, 18, st);
+        std::fprintf(out, "connection rc=0x%x type=%u bars=%u state=%u\n", rc, st.type, st.bars, st.state);
+        std::vector<std::uint8_t> ap(kEntry, 0);
+        const Result seen = serviceDispatch(
+            &igs.s, 36, .buffer_attrs = {SfBufferAttr_FixedSize | SfBufferAttr_HipcPointer | SfBufferAttr_Out},
+            .buffers = {{ap.data(), ap.size()}});
+        std::fprintf(out, "GetCurrentAccessPoint rc=0x%x\n", seen);
+        if (R_SUCCEEDED(seen))
+            entries(out, ap, 1);
+    }
+    Closing srv, igs;
+    if (R_FAILED(general("nifm:s", srv, igs)))
+        return;
+    NifmSfNetworkProfileData p{};
+    const Result rc = serviceDispatch(
+        &igs.s, 5, .buffer_attrs = {SfBufferAttr_FixedSize | SfBufferAttr_HipcPointer | SfBufferAttr_Out},
+        .buffers = {{&p, sizeof(p)}});
+    const auto& w = p.wireless_setting_data;
+    // The password (w.passphrase) and the address of the console stay out.
+    std::fprintf(out, "current profile rc=0x%x kind=%u,%u,%u,%u ssid_len=%u wireless=%u,%u,%u ip_auto=%u dns_auto=%u mtu=%u\n",
+                 rc, p.unk_x112, p.unk_x113, p.unk_x114, p.unk_x115, w.ssid_len, w.unk_x21, w.unk_x22, w.unk_x23,
+                 p.ip_setting_data.ip_address_setting.is_automatic, p.ip_setting_data.dns_setting.is_automatic,
+                 static_cast<unsigned>(p.ip_setting_data.mtu));
+    std::memset(&p, 0, sizeof(p));
 }
 
 } // namespace
@@ -103,8 +189,13 @@ void runOnce(const std::function<bool()>& stop) {
                                                       .buffers = {{buf.data(), buf.size()}});
             std::fprintf(out, "EnumerateNetworkProfiles rc=0x%x count=%d\n", saved, count);
             if (R_SUCCEEDED(saved) && count > 0)
-                hex(out, buf, 0x180);
-            whole = scan(out, &igs.s, stop);
+                hex(out, buf, std::min<std::size_t>(static_cast<std::size_t>(count), 32) * 0x75);
+            Closing req;
+            whole = scan(out, &igs.s, req, stop);
+            if (whole) {
+                readScan(out);
+                current(out);
+            }
         }
     }
     if (whole) { // can this menu open the session that saves a network?

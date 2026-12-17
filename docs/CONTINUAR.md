@@ -134,7 +134,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 
 ## Pendientes (en orden)
 
-**Lista del dueño del 2026-12-16 (noche). Rondas propuestas; va antes que lo demás. Falta su «sí» a la 68.**
+**Lista del dueño del 2026-12-16 (noche). Rondas propuestas; va antes que lo demás. Falta su «sí» a la 69.**
 - **Ronda 64 — hecha** (builds 100 y 101; «sí» a los 6 puntos el 2026-12-17). **Confirmado por el dueño el 2026-12-17: con la build 101 el módulo quedó permanente.** Falta que diga si la actualización usó un solo reinicio. El módulo USB se instala solo y las actualizaciones usan un solo reinicio.
   1. **Módulo** (`CardsUsbModule.cpp`, todo en el menú): los archivos van en `romfs/usbmodule` (`ams_mitm` de `prisma3` y el Loader). Con el `package3` de la consola arma `package3-prueba`
      (`switchu/package3.hpp`) y solo acepta el SHA-256 `653042588f…b771`, idéntico al de `Prisma-USB-ronda-63.zip`. Bases que acepta: Xenosphere 1.12.2, `prisma1` y `prisma2`. Cualquier otra, firmware fuera de 21–22 o emuMMC: dice el motivo y no toca nada.
@@ -175,16 +175,29 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
      La isla mide 104 en lugar de 60; si no hay lugar (las cuatro islas y muchas pestañas) se queda en 60, solo con el destino.
   5. **Origen y destino:** `m_cartInstall.from` / `to` (`CopyPlace`). El menú los guarda en `cart_install/route.txt` al pedir la copia y los lee si se abre a media copia (`restoreCopyRoute`); lo borra al terminar.
   - Cómo se revisó: el código real de los dibujos, compilado en la PC con un `Renderer` falso que escribe las figuras, y dibujado con cairo.
-- **Ronda 67 — hecha** (build 103; «sí» a los 5 puntos el 2026-12-17). **Nada de esto está probado en su consola.** Todo en el menú (`CardsPads.cpp`); el daemon no cambió.
+- **Ronda 67 — hecha** (build 103; «sí» a los 5 puntos el 2026-12-17). **Probada por el dueño el 2026-12-17: le gustó; buscar, conectar y cambiar el orden funcionan. Vibrar no funciona** (ver la 68). Todo en el menú (`CardsPads.cpp`); el daemon no cambió.
   1. **Pantalla** (`openPads`): desde el mosaico Mandos y Ajustes › Mandos y Bluetooth. Ocho lugares (J1–J8) y, aparte, los Joy-Con puestos en la consola, que no entran en el orden. «Change grip/order» abre esta misma, ya ordenando.
      No cierra el juego suspendido, como sí pedía la de Nintendo. La batería son 4 barras: la consola solo da cinco niveles.
   2. **Buscar:** `btmsysStartGamepadPairing` en el hilo de `BluetoothManager` (`StartGamepadPairing`, `KeepGamepadPairing` cada 4 s). Se detiene al llegar uno, al salir, con HOME, al bloquear o a los 60 s.
   3. **Orden:** `hidSwapNpadAssignment`. «Ordenar de nuevo»: L + R (SL + SR en un solo Joy-Con), + para terminar antes.
   4. **Opciones** (A sobre un mando): cambiar de lugar, vibrar, juntar o separar Joy-Con, desconectar.
   5. **Respaldo:** «Pantalla de Nintendo» es el último botón (`openSystemTile(id, true)`). «Cambiar botones» abre la de Nintendo.
-  - **Por confirmar en su consola:** que el orden se conserve al abrir un juego; que buscar encuentre un mando nuevo; que juntar, separar y desconectar funcionen. En el log del menú, líneas `[pads]` y `[bt] gamepad pairing`.
+  - **Orden y juegos (visto en su consola):** al abrir un juego con un solo mando en J4 o J8, el juego lo pone como primero. Con el juego ya abierto, si lo mueve de J1 a otro lugar y vuelve al juego, el mando ya no manda:
+    el juego sigue esperando a J1. Se arregla en la 68 sin dejar huecos. Juntar, separar y desconectar: sin confirmar.
   - Revisado con el código real de la pantalla en la PC: una consola simulada (cambiar, ordenar, juntar, separar, buscar, desconectar, cerrar) y dibujado con cairo.
-- **Ronda 68 — Wi-Fi con el estilo de Prisma** (buscar redes, contraseña, conectar), con el mismo respaldo.
+- **Ronda 68 — Mandos, parte 2** (pedida por el dueño el 2026-12-17 al probar la 103; los puntos 1 a 5 los pidió directo, no hace falta otro «sí»).
+  1. **Solo los mandos conectados**, sin los ocho lugares vacíos, y elegir el orden entre ellos. Sin huecos: siempre J1, J2, J3… seguidos (compactar con `swapPads` al abrir, al mover y al desconectar uno). Así el juego abierto no se queda sin J1.
+  2. **Vibrar no funciona.** Causa sin confirmar. Usa lo mismo que los avisos (`core/Rumble.cpp`): preguntarle si ese aviso vibra (Ajustes, al activarlo vibra una vez) y pedir las líneas `[pads] buzz` del log.
+     Sospechas, en orden: el permiso de vibración del applet (`hid:sys` 504 `SetAruidValidForVibration`, `hidBeginPermitVibrationSession`) y que el valor se manda una sola vez y no en cada cuadro. Registrar el resultado de cada llamada.
+  3. **Buscar:** debajo del texto, los cuatro cuadritos de luz del mando, animados como cuando sincroniza. La barra del tiempo se consume por los dos lados y termina en el centro.
+  4. **Quitar el botón «Pantalla de Nintendo»** y cambiar los avisos que la mencionan (`pads_failed`, `pads_no_move`, `pads_no_change`). «Cambiar botones» se queda.
+  5. **Imágenes de cada mando** (Pro, Joy-Con, NES, SNES, N64, Genesis). Prefiere las que ya trae la consola. Nunca van en el repo ni en la build (regla 3): Prisma las leería de la propia consola (`romfsMountDataStorageFromProgram` sobre el applet de mandos,
+     `0100000000001003`). **Sin comprobar** que se deje abrir ni qué dibujos trae; vendrían en formatos de Nintendo (SZS y BNTX) que hay que decodificar. Si no sirve: dibujos propios más detallados, con el color real del mando.
+  6. **Mandos de PS4, PS5 y Xbox** (necesita MissionControl): la consola los ve como Mando Pro, pero su fabricante y modelo (`vid`, `pid`) están en `setsysGetBluetoothDevicesSettings`; se unen por la dirección de `hidsysGetUniquePadBluetoothAddress`.
+     La tabla de modelos está en `mc_mitm/source/controllers/*.hpp` de github.com/ndeadly/MissionControl. Reconocerlos se puede programar aunque no lo tenga; las imágenes de esos mandos, dibujo propio y sin logotipos.
+     **Instalar MissionControl: falta su «sí».** Es un módulo de arranque (`010000000000bd00`) con parches de Bluetooth. La 0.15.2 agregó el firmware 22.5.0. Antes: ver si ya lo tiene, medir la memoria (`system free` 7–8 MB) y respaldo completo.
+     Los Xbox con firmware 5 o más nuevo usan Bluetooth LE y no son compatibles.
+- **Ronda 69 — Wi-Fi con el estilo de Prisma** (buscar redes, contraseña, conectar), con el mismo respaldo.
 
 
 Plan armado el 2026-12-15 con la lista de mejoras del dueño. Cada ronda va en un chat nuevo (regla 7).

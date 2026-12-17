@@ -242,6 +242,13 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
       Prisma reconoce los juegos por `usbloadernx/data/known_contents.bin` (`usb_loader.hpp`). Al llegar van al principio de la fila, como los cartuchos (hasta 8; el resto, en la biblioteca).
       Si el disco se conecta con un juego abierto, al volver a HOME ya están ahí, sin animación. Sin probar en consola.
     - **Falta:** confirmar la versión fija y la animación, y ofrecer al dueño avisarle del fallo de arranque al autor de USB Loader NX.
+    - **Pedido el 2026-12-16 (aprobado): mover juegos entre el disco y la consola en los dos sentidos, y expulsar el disco de forma segura.** Por partes:
+      1. **Disco → consola o micro SD (hecho, sin probar en consola):** menú + › «Copiar a la consola». `installFromUsb` en `cart_install.cpp` (petición con un tercer campo, `1`).
+         `ncm` dice que los juegos del disco ya están en la micro SD: lo que hay de verdad sale de `known_contents.bin`. Copia todo a *placeholders*, compara el SHA-256 con el nombre de cada contenido
+         y solo al final entrega el juego: `ncmContentStorageDelete` hace que el módulo olvide el contenido (no borra nada del disco). La copia del disco se queda; el módulo la ignora después.
+      2. **Expulsar:** hoy el disco se abre en solo lectura, así que basta con cerrar el juego. Hará falta de verdad al escribir: orden nueva en el módulo (`usbl`), o sea otro `package3`.
+      3. **Consola → disco:** `FF_FS_READONLY 1` en `ffconf.h`; hay que dar escritura solo a `usbloadernx/games`, copiar con nombre temporal, comprobar y renombrar.
+         Reglas acordadas: probar en una memoria vacía, comprobar la copia antes de ofrecer borrar, nunca tocar partidas. Los juegos con ticket siguen ligados a su consola: no extraer tickets.
     - Para probar arranques, siempre con una entrada aparte de Hekate (`make_tests.py`), sin tocar `package3`.
     - Al dueño darle **un solo paso a la vez**: dos pruebas juntas lo confundieron.
   - **Paquete de esa prueba:** `Prisma-USB-Loader-NX-Xenosphere.zip`; `package3` SHA-256 `ce78a785…49da`, `mesosphere.bin` `322588d4…4c80`.

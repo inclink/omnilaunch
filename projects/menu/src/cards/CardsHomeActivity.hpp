@@ -182,7 +182,7 @@ private:
         float polledAt = -1.f;
         std::string title;
     } m_cartInstall;
-    void askCartInstall(std::uint64_t titleId, const std::string& title);
+    void askCartInstall(std::uint64_t titleId, const std::string& title, bool fromUsb = false);
     // Prisma HOME updates from the mod's GitHub releases (OmniLaunch-Mod,
     // CardsSystemUpdate.cpp).
     enum class SysUpdateState { Idle, Checking, Checked, Downloading, Ready, Failed };
@@ -218,13 +218,14 @@ private:
     float m_homeEmphasisAt = -100.f;
     std::uint64_t m_installDlgId = 0;
     std::string m_installDlgTitle;
+    bool m_installDlgUsb = false; // from a USB drive, not the game card
     std::vector<InstallChoice> m_installDlgChoices;
     int m_installDlgSel = 0;
     float m_installDlgIn = 0.f;
     std::vector<nxui::Rect> m_installDlgRects;
     bool handleInstallDialogInput(nxui::Input& in);
     void drawInstallDialog(nxui::Renderer& ren);
-    void startCartInstall(std::uint64_t titleId, const std::string& title, int storage);
+    void startCartInstall(std::uint64_t titleId, const std::string& title, int storage, bool fromUsb);
     void cancelCartInstall();
     void pollCartInstall();
     // "My other Switch" (CardsOtherSwitch.cpp): what its module last said.

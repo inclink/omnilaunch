@@ -165,18 +165,21 @@ void CardsHomeActivity::openCardOptions(bool full) {
 
 #ifdef SWITCHU_MENU
     // Game card: install it on the console (OmniLaunch-Mod), or stop that.
-    if (card.app.isGameCardInserted() && !card.isRom) {
+    // From a USB drive (USB Loader NX) the same, from the drive.
+    const bool fromUsb = card.app.usbIconMarked && !card.app.isGameCard();
+    if ((card.app.isGameCardInserted() || (fromUsb && !suspended)) && !card.isRom) {
         if (cartInstallActive() && m_cartInstall.id == titleId) {
             add(i18n.tr("cards.install_cancel", "Stop installing"), "power", [this]() {
                 closeCardOptions();
                 cancelCartInstall();
             }, true);
         } else {
-            add(i18n.tr("cards.install_opt", "Install on the console"), "download", [this, titleId]() {
+            add(fromUsb ? i18n.tr("cards.usb_copy_opt", "Copy to the console")
+                        : i18n.tr("cards.install_opt", "Install on the console"), "download", [this, titleId, fromUsb]() {
                 m_cardOptReturn.valid = false;
                 closeCardOptions();
                 const int at = m_catalog.indexOf(titleId);
-                askCartInstall(titleId, at >= 0 ? m_catalog.at(at).app.title : std::string());
+                askCartInstall(titleId, at >= 0 ? m_catalog.at(at).app.title : std::string(), fromUsb);
             });
         }
         m_cardOptItems.back().essential = true;

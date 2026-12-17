@@ -5,6 +5,8 @@
 #include <filesystem>
 #include <fstream>
 #include <istream>
+#include <array>
+#include <set>
 #include <unordered_set>
 
 // USB Loader NX (its module inside ams.mitm) keeps the contents of the games
@@ -36,6 +38,34 @@ inline std::unordered_set<std::uint64_t> parseKnownContents(std::istream& is) {
             titles.insert(applicationOf(id));
     }
     return titles;
+}
+
+using ContentId = std::array<std::uint8_t, 16>;
+
+/// The contents of one game (with its update and DLC) that a drive serves.
+inline std::set<ContentId> parseContentsOf(std::istream& is, std::uint64_t applicationId) {
+    std::set<ContentId> contents;
+    std::uint32_t header[4]{};
+    if (!is.read(reinterpret_cast<char*>(header), sizeof(header)) || header[0] != kMagic || header[1] != kVersion)
+        return contents;
+    const std::uint32_t count = header[2] < kMaxEntries ? header[2] : kMaxEntries;
+    char entry[kEntrySize];
+    for (std::uint32_t i = 0; i < count && is.read(entry, sizeof(entry)); ++i) {
+        std::uint64_t id = 0;
+        std::memcpy(&id, entry + kProgramIdOffset, sizeof(id));
+        if (applicationOf(id) != applicationId)
+            continue;
+        ContentId content;
+        std::memcpy(content.data(), entry, content.size());
+        contents.insert(content);
+    }
+    return contents;
+}
+
+inline std::set<ContentId> loadContentsOf(std::uint64_t applicationId,
+                                          const std::filesystem::path& path = kKnownContentsPath) {
+    std::ifstream file(path, std::ios::binary);
+    return file.is_open() ? parseContentsOf(file, applicationId) : std::set<ContentId>{};
 }
 
 inline std::unordered_set<std::uint64_t> loadTitleIds(const std::filesystem::path& path = kKnownContentsPath) {

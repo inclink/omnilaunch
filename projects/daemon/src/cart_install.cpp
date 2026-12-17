@@ -1,6 +1,7 @@
 #include "cart_install.hpp"
 
 #include <switchu/file_log.hpp>
+#include <switchu/usb_loader.hpp>
 #include <switch.h>
 
 #include <algorithm>
@@ -669,6 +670,327 @@ void install(u64 appId, NcmStorageId storage) {
     ncmExit();
 }
 
+// ── Games on a USB drive (USB Loader NX) ─────────────────────────────────────
+// Its module lists them in the micro SD's content database and answers ncm's
+// questions about them, so ncm says their contents are already on the card and
+// reads them from the drive. What is really on the drive comes from the
+// module's own list. The drive is only read: its copy stays, and the module
+// ignores it from then on, since the installed one wins.
+struct Staged {
+    NcmContentId content;
+    NcmPlaceHolderId placeholder;
+};
+
+// Copies one content to a placeholder, not registered yet: until every one is
+// complete the game goes on being the one on the drive. 0 ok, else the reason.
+const char* stageContent(NcmContentStorage& src, NcmContentStorage& dst, const NcmContentInfo& info, u8* buf, u64 appId,
+                         std::vector<Staged>& staged, bool& checked, s64& done, s64 total, u64& lastWrite,
+                         bool& cancelled) {
+    s64 size = 0;
+    if (Result r = ncmContentStorageGetSizeFromContentId(&src, &size, &info.content_id); R_FAILED(r)) {
+        g_lastRc = r;
+        dlog("size rc=0x%X", r);
+        return "drive";
+    }
+    Staged item{info.content_id, {}};
+    Result rc = ncmContentStorageGeneratePlaceHolderId(&dst, &item.placeholder);
+    if (R_SUCCEEDED(rc))
+        rc = ncmContentStorageCreatePlaceHolder(&dst, &info.content_id, &item.placeholder, size);
+    if (R_FAILED(rc)) {
+        g_lastRc = rc;
+        dlog("create placeholder rc=0x%X size=%lld", rc, static_cast<long long>(size));
+        return "create";
+    }
+    staged.push_back(item); // from here on the caller deletes it if this fails
+    dlog("usb content %02X%02X%02X%02X... %lld bytes", info.content_id.c[0], info.content_id.c[1],
+         info.content_id.c[2], info.content_id.c[3], static_cast<long long>(size));
+    Sha256Context sha;
+    sha256ContextCreate(&sha);
+    for (s64 off = 0; off < size;) {
+        waitWhileGameInFront(appId, done, total);
+        if (exists(kCancel)) {
+            cancelled = true;
+            return "cancel";
+        }
+        const std::size_t n = static_cast<std::size_t>(std::min<s64>(static_cast<s64>(g_chunk), size - off));
+        rc = ncmContentStorageReadContentIdFile(&src, buf, n, &info.content_id, off);
+        // The drive comes back on its own after the console sleeps.
+        for (int retry = 0; R_FAILED(rc) && retry < 30 && !exists(kCancel); ++retry) {
+            if (retry == 0)
+                dlog("read rc=0x%X at %lld: waiting for the drive", rc, static_cast<long long>(off));
+            svcSleepThread(1'000'000'000ULL);
+            rc = ncmContentStorageReadContentIdFile(&src, buf, n, &info.content_id, off);
+        }
+        if (R_FAILED(rc)) {
+            g_lastRc = rc;
+            dlog("read rc=0x%X at %lld", rc, static_cast<long long>(off));
+            return "drive";
+        }
+        sha256ContextUpdate(&sha, buf, n); // as it is on the drive
+        if (off == 0 && n >= 0xC00) {
+            const int kind = gameCardHeader(buf, true);
+            dlog("  header: %s", kind == 1 ? "game card -> download" : kind == 0 ? "download" : "not an NCA");
+        }
+        rc = ncmContentStorageWritePlaceHolder(&dst, &item.placeholder, static_cast<u64>(off), buf, n);
+        if (R_FAILED(rc)) {
+            g_lastRc = rc;
+            dlog("write rc=0x%X at %lld", rc, static_cast<long long>(off));
+            return "write";
+        }
+        off += static_cast<s64>(n);
+        done += static_cast<s64>(n);
+        const u64 now = armTicksToNs(armGetSystemTick()) / 1000000ULL;
+        if (now - lastWrite >= 700) {
+            lastWrite = now;
+            writeProgress(appId, done, total, Copying, nullptr);
+        }
+    }
+    // A content is named after its own SHA-256. A dump repacked with another
+    // header does not match and still plays, so it is said, not refused.
+    u8 hash[SHA256_HASH_SIZE];
+    sha256ContextGetHash(&sha, hash);
+    if (std::memcmp(hash, info.content_id.c, sizeof(info.content_id.c)) != 0) {
+        dlog("  its SHA-256 is not its name: not checked");
+        checked = false;
+    }
+    return nullptr;
+}
+
+void installFromUsb(u64 appId, NcmStorageId storage) {
+    dlog("start %016llX from USB to storage %d", static_cast<unsigned long long>(appId), storage);
+    writeProgress(appId, 0, 0, Copying, nullptr);
+    auto finish = [&](int state, const char* reason, s64 done, s64 total) {
+        writeProgress(appId, done, total, state, reason);
+        std::remove(kCancel);
+        dlog("%016llX end state=%d reason=%s (%lld/%lld)", static_cast<unsigned long long>(appId), state,
+             reason ? reason : "-", static_cast<long long>(done), static_cast<long long>(total));
+    };
+    g_lastRc = 0;
+    const auto onDrive = usb_loader::loadContentsOf(appId);
+    if (onDrive.empty()) {
+        finish(Failed, "nogame", 0, 0);
+        return;
+    }
+    if (!loadHeaderKey()) {
+        finish(Failed, "keys", 0, 0);
+        return;
+    }
+    if (Result r = ncmInitialize(); R_FAILED(r)) {
+        g_lastRc = r;
+        finish(Failed, "ncm", 0, 0);
+        return;
+    }
+    NcmContentMetaDatabase sdDb{}, dstDb{};
+    NcmContentStorage sdCs{}, dstCs{};
+    Service am{};
+    bool sdDbOk = false, dstDbOk = false, sdCsOk = false, dstCsOk = false, amOk = false;
+    u8* buf = nullptr;
+    s64 done = 0, total = 0;
+    std::vector<Job> jobs;
+    std::vector<Staged> staged;
+
+    do {
+        Result r1 = ncmOpenContentMetaDatabase(&sdDb, NcmStorageId_SdCard);
+        Result r2 = ncmOpenContentStorage(&sdCs, NcmStorageId_SdCard);
+        Result r3 = ncmOpenContentMetaDatabase(&dstDb, storage);
+        Result r4 = ncmOpenContentStorage(&dstCs, storage);
+        sdDbOk = R_SUCCEEDED(r1);
+        sdCsOk = R_SUCCEEDED(r2);
+        dstDbOk = R_SUCCEEDED(r3);
+        dstCsOk = R_SUCCEEDED(r4);
+        dlog("open sd rc=0x%X 0x%X target rc=0x%X 0x%X", r1, r2, r3, r4);
+        if (!sdDbOk || !sdCsOk || !dstDbOk || !dstCsOk) {
+            g_lastRc = R_FAILED(r1) ? r1 : R_FAILED(r2) ? r2 : R_FAILED(r3) ? r3 : r4;
+            finish(Failed, "storage", 0, 0);
+            break;
+        }
+        // The game, its update and its DLC, as far as the drive has them whole.
+        std::vector<NcmContentMetaKey> keys(256);
+        s32 listed = 0, written = 0;
+        if (Result r = ncmContentMetaDatabaseList(&sdDb, &listed, &written, keys.data(), static_cast<s32>(keys.size()),
+                                                  NcmContentMetaType_Unknown, appId, 0, UINT64_MAX,
+                                                  NcmContentInstallType_Full);
+            R_FAILED(r)) {
+            g_lastRc = r;
+            finish(Failed, "list", 0, 0);
+            break;
+        }
+        if (listed > written) { // never part of a game without saying so
+            finish(Failed, "toomany", 0, 0);
+            break;
+        }
+        const char* reason = nullptr;
+        for (s32 i = 0; i < written && !reason; ++i) {
+            Job job;
+            job.key = keys[static_cast<std::size_t>(i)];
+            u64 metaSize = 0, got = 0;
+            Result r = ncmContentMetaDatabaseGetSize(&sdDb, &metaSize, &job.key);
+            if (R_SUCCEEDED(r)) {
+                job.meta.resize(metaSize);
+                r = ncmContentMetaDatabaseGet(&sdDb, &job.key, &got, job.meta.data(), metaSize);
+                job.meta.resize(R_SUCCEEDED(r) ? got : 0);
+            }
+            NcmContentInfo infos[32] = {};
+            s32 ni = 0;
+            for (s32 start = 0; R_SUCCEEDED(r); start += ni) {
+                r = ncmContentMetaDatabaseListContentInfo(&sdDb, &ni, infos, 32, &job.key, start);
+                if (R_FAILED(r) || ni <= 0)
+                    break;
+                job.contents.insert(job.contents.end(), infos, infos + ni);
+                if (ni < 32)
+                    break;
+            }
+            if (R_FAILED(r)) {
+                g_lastRc = r;
+                dlog("meta %016llX rc=0x%X", static_cast<unsigned long long>(job.key.id), r);
+                reason = "list";
+                break;
+            }
+            std::size_t here = 0;
+            s64 bytes = 0;
+            for (const auto& info : job.contents) {
+                usb_loader::ContentId id;
+                std::memcpy(id.data(), info.content_id.c, id.size());
+                here += onDrive.count(id);
+                u64 sz = 0;
+                ncmContentInfoSizeToU64(&info, &sz);
+                bytes += static_cast<s64>(sz);
+            }
+            dlog("  %016llX v%u type 0x%X: %zu of %zu contents on the drive", static_cast<unsigned long long>(job.key.id),
+                 job.key.version, job.key.type, here, job.contents.size());
+            if (here == 0)
+                continue; // really installed on the micro SD: not touched
+            if (here != job.contents.size()) {
+                reason = "parts";
+                break;
+            }
+            total += bytes;
+            jobs.push_back(std::move(job));
+        }
+        if (!reason && std::none_of(jobs.begin(), jobs.end(), [appId](const Job& j) {
+                return j.key.type == NcmContentMetaType_Application && j.key.id == appId;
+            }))
+            reason = "nogame";
+        s64 freeSpace = 0;
+        if (!reason && R_SUCCEEDED(nsGetFreeSpaceSize(storage, &freeSpace)) && freeSpace < total + 64LL * 1024 * 1024)
+            reason = "space";
+        if (reason) {
+            finish(Failed, reason, 0, total);
+            break;
+        }
+        for (std::size_t want : {std::size_t(512) << 10, std::size_t(256) << 10, std::size_t(128) << 10}) {
+            buf = static_cast<u8*>(std::malloc(want));
+            if (buf) {
+                g_chunk = want;
+                break;
+            }
+        }
+        u8* const data = buf ? buf : g_fallbackBuf;
+        if (!buf)
+            g_chunk = sizeof(g_fallbackBuf);
+        writeProgress(appId, 0, total, Copying, nullptr);
+
+        u64 lastWrite = 0;
+        bool cancelled = false, checked = true;
+        for (const auto& job : jobs) {
+            for (const auto& info : job.contents) {
+                reason = stageContent(sdCs, dstCs, info, data, appId, staged, checked, done, total, lastWrite, cancelled);
+                if (reason) break;
+            }
+            if (reason) break;
+        }
+        if (!reason) {
+            waitWhileGameInFront(appId, done, total);
+            cancelled = exists(kCancel);
+        }
+        if (cancelled || reason) {
+            finish(cancelled ? Cancelled : Failed, cancelled ? "cancel" : reason, done, total);
+            break;
+        }
+        if (Result r = nsGetApplicationManagerInterface(&am); R_FAILED(r)) {
+            g_lastRc = r;
+            finish(Failed, "ns", done, total);
+            break;
+        }
+        amOk = true;
+        std::vector<ContentStorageRecord> old, records;
+        if (Result r = listRecordContentMeta(&am, appId, old); R_FAILED(r)) {
+            g_lastRc = r;
+            finish(Failed, "record", done, total);
+            break;
+        }
+
+        // All of it is here: hand the game over. Deleting a content that only
+        // the drive has makes the module forget it (nothing is deleted from
+        // the drive), and a real leftover makes room for the new one.
+        dlog("contents copied (%s); handing the game over", checked ? "all match" : "some not checked");
+        while (!staged.empty()) {
+            const Staged item = staged.back();
+            ncmContentStorageDelete(&sdCs, &item.content);
+            if (storage != NcmStorageId_SdCard)
+                ncmContentStorageDelete(&dstCs, &item.content);
+            if (Result r = ncmContentStorageRegister(&dstCs, &item.content, &item.placeholder); R_FAILED(r)) {
+                g_lastRc = r;
+                dlog("register rc=0x%X", r);
+                reason = "register";
+                break;
+            }
+            staged.pop_back();
+        }
+        for (std::size_t i = 0; i < jobs.size() && !reason; ++i)
+            if (Result r = ncmContentMetaDatabaseSet(&dstDb, &jobs[i].key, jobs[i].meta.data(), jobs[i].meta.size());
+                R_FAILED(r)) {
+                g_lastRc = r;
+                reason = "metaset";
+            }
+        if (!reason)
+            if (Result r = ncmContentMetaDatabaseCommit(&dstDb); R_FAILED(r)) {
+                g_lastRc = r;
+                reason = "commit";
+            }
+        if (reason) {
+            finish(Failed, reason, done, total);
+            break;
+        }
+        for (const auto& r : old)
+            if (r.storageId != NcmStorageId_GameCard &&
+                std::none_of(jobs.begin(), jobs.end(), [&](const Job& j) { return sameKey(j.key, r.key); }))
+                records.push_back(r);
+        for (const auto& job : jobs) {
+            ContentStorageRecord r{};
+            r.key = job.key;
+            r.storageId = static_cast<u8>(storage);
+            records.push_back(r);
+        }
+        deleteRecord(&am, appId);
+        if (Result r = pushRecord(&am, appId, records); R_FAILED(r)) {
+            dlog("push record rc=0x%X", r);
+            g_lastRc = r;
+            if (!old.empty())
+                pushRecord(&am, appId, old);
+            finish(Failed, "record", done, total);
+            break;
+        }
+        if (storage != NcmStorageId_SdCard) {
+            // The module's entries for the drive's copy in the micro SD list.
+            for (const auto& job : jobs)
+                ncmContentMetaDatabaseRemove(&sdDb, &job.key);
+            ncmContentMetaDatabaseCommit(&sdDb);
+        }
+        finish(Done, checked ? nullptr : "unchecked", total, total);
+    } while (false);
+
+    for (const auto& item : staged)
+        ncmContentStorageDeletePlaceHolder(&dstCs, &item.placeholder);
+    std::free(buf);
+    if (amOk) serviceClose(&am);
+    if (dstCsOk) ncmContentStorageClose(&dstCs);
+    if (sdCsOk) ncmContentStorageClose(&sdCs);
+    if (dstDbOk) ncmContentMetaDatabaseClose(&dstDb);
+    if (sdDbOk) ncmContentMetaDatabaseClose(&sdDb);
+    ncmExit();
+}
+
 void worker(void*) {
     // A copy cut off by a restart is not running any more.
     if (FILE* f = std::fopen(kProgress, "r")) {
@@ -687,13 +1009,17 @@ void worker(void*) {
             continue;
         unsigned long long id = 0;
         int storage = 0;
-        const int n = std::fscanf(f, "%llx %d", &id, &storage);
+        int fromUsb = 0;
+        const int n = std::fscanf(f, "%llx %d %d", &id, &storage, &fromUsb);
         std::fclose(f);
         std::remove(kRequest);
         std::remove(kCancel);
-        if (n == 2 && id != 0 && (storage == NcmStorageId_SdCard || storage == NcmStorageId_BuiltInUser)) {
+        if (n >= 2 && id != 0 && (storage == NcmStorageId_SdCard || storage == NcmStorageId_BuiltInUser)) {
             dlog("request %016llX storage %d", id, storage);
-            install(id, static_cast<NcmStorageId>(storage));
+            if (n >= 3 && fromUsb == 1)
+                installFromUsb(id, static_cast<NcmStorageId>(storage));
+            else
+                install(id, static_cast<NcmStorageId>(storage));
         }
     }
 }

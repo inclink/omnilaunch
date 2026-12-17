@@ -33,7 +33,7 @@ std::string gigabytes(long long bytes) {
 }
 } // namespace
 
-void CardsHomeActivity::askCartInstall(std::uint64_t titleId, const std::string& title) {
+void CardsHomeActivity::askCartInstall(std::uint64_t titleId, const std::string& title, bool fromUsb) {
     auto& i18n = nxui::I18n::instance();
     if (cartInstallActive()) {
         showToast(i18n.tr("cards.install_busy", "A game is already being installed"));
@@ -65,7 +65,7 @@ void CardsHomeActivity::askCartInstall(std::uint64_t titleId, const std::string&
         m_installDlgChoices.push_back(std::move(c));
     };
     const int target = m_core.config().cartInstallTarget;
-    if (target == 4 || target == 5) {
+    if (!fromUsb && (target == 4 || target == 5)) {
         // A place chosen in Settings: no question, just go (or not).
         storageChoice(target);
         m_installDlgChoices.back().label = i18n.tr("cards.install_go", "Install") + " · " + m_installDlgChoices.back().label;
@@ -79,6 +79,7 @@ void CardsHomeActivity::askCartInstall(std::uint64_t titleId, const std::string&
     m_installDlgChoices.push_back(std::move(cancel));
     m_installDlgId = titleId;
     m_installDlgTitle = title;
+    m_installDlgUsb = fromUsb;
     m_installDlgSel = 0;
     m_installDlgIn = 0.f;
     m_installDlgOpen = true;
@@ -95,7 +96,7 @@ bool CardsHomeActivity::handleInstallDialogInput(nxui::Input& in) {
         m_installDlgOpen = false;
         m_waitRelease = true;
         if (c.storage > 0)
-            startCartInstall(m_installDlgId, m_installDlgTitle, c.storage);
+            startCartInstall(m_installDlgId, m_installDlgTitle, c.storage, m_installDlgUsb);
         else
             m_audio.playSfx(Sfx::ModalHide);
     };
@@ -160,19 +161,27 @@ void CardsHomeActivity::drawInstallDialog(nxui::Renderer& ren) {
     {
         const nxui::Rect badge{art.right() - 54.f, art.bottom() - 54.f, 42.f, 42.f};
         ren.drawCircle({badge.x + 21.f, badge.y + 21.f}, 21.f, {0.05f, 0.06f, 0.09f, 0.85f * a}, 32);
-        ren.drawRoundedRect({badge.x + 13.f, badge.y + 10.f, 16.f, 22.f}, CardsChrome::kInstallInk.withAlpha(a), 3.f);
-        ren.drawRect({badge.x + 17.f, badge.y + 14.f, 8.f, 3.f}, {0.f, 0.f, 0.f, 0.6f * a});
+        if (m_installDlgUsb) {
+            m_chrome.icon(ren, "usb", badge.x + 21.f, badge.y + 21.f, 26.f, CardsChrome::kInstallInk.withAlpha(a));
+        } else {
+            ren.drawRoundedRect({badge.x + 13.f, badge.y + 10.f, 16.f, 22.f}, CardsChrome::kInstallInk.withAlpha(a), 3.f);
+            ren.drawRect({badge.x + 17.f, badge.y + 14.f, 8.f, 3.f}, {0.f, 0.f, 0.f, 0.6f * a});
+        }
     }
 
     const float tx = art.right() + 40.f;
     const float colW = card.right() - 40.f - tx;
-    m_chrome.textMid(ren, sf, i18n.tr("cards.install_title", "Install on the console"), tx, card.y + 52.f,
+    m_chrome.textMid(ren, sf, m_installDlgUsb ? i18n.tr("cards.usb_copy_title", "Copy from the USB drive")
+                                              : i18n.tr("cards.install_title", "Install on the console"), tx, card.y + 52.f,
                      CardsChrome::kInstallInk.withAlpha(a));
     m_chrome.textMarquee(ren, tf, m_installDlgTitle, tx, card.y + 88.f, colW, CardsChrome::kWhite.withAlpha(a));
     float y = card.y + 128.f;
-    for (const auto& line : m_chrome.wrap(sf, i18n.tr("cards.install_body",
-                                                      "It installs in the background: you can keep using the console. "
-                                                      "Leave the game card in your Nintendo Switch until it ends."),
+    const std::string body = m_installDlgUsb
+        ? i18n.tr("cards.usb_copy_body", "It copies in the background. Do not unplug the drive until it ends. "
+                                         "The copy on the drive stays there.")
+        : i18n.tr("cards.install_body", "It installs in the background: you can keep using the console. "
+                                        "Leave the game card in your Nintendo Switch until it ends.");
+    for (const auto& line : m_chrome.wrap(sf, body,
                                           colW, 3)) {
         m_chrome.textMid(ren, sf, line, tx, y, CardsChrome::kWhite.withAlpha(0.75f * a));
         y += 26.f;
@@ -223,7 +232,7 @@ void CardsHomeActivity::drawInstallDialog(nxui::Renderer& ren) {
     }
 }
 
-void CardsHomeActivity::startCartInstall(std::uint64_t titleId, const std::string& title, int storage) {
+void CardsHomeActivity::startCartInstall(std::uint64_t titleId, const std::string& title, int storage, bool fromUsb) {
     std::error_code ec;
     std::filesystem::create_directories(kDir, ec);
     std::filesystem::remove(kCancel, ec);
@@ -233,7 +242,7 @@ void CardsHomeActivity::startCartInstall(std::uint64_t titleId, const std::strin
         showToast(nxui::I18n::instance().tr("cards.install_failed", "The game could not be installed"));
         return;
     }
-    std::fprintf(f, "%016llx %d\n", static_cast<unsigned long long>(titleId), storage);
+    std::fprintf(f, "%016llx %d %d\n", static_cast<unsigned long long>(titleId), storage, fromUsb ? 1 : 0);
     std::fclose(f);
     DebugLog::log("[cart-install] asked %016llX storage %d", static_cast<unsigned long long>(titleId), storage);
     m_cartInstall = {};
@@ -242,7 +251,8 @@ void CardsHomeActivity::startCartInstall(std::uint64_t titleId, const std::strin
     m_cartInstall.pending = true;
     m_cartInstall.pendingSince = m_time;
     m_audio.playSfx(Sfx::ConfirmPositive);
-    showToast(nxui::I18n::instance().tr("cards.install_started", "Installing from the game card..."));
+    showToast(fromUsb ? nxui::I18n::instance().tr("cards.usb_copy_started", "Copying from the USB drive...")
+                      : nxui::I18n::instance().tr("cards.install_started", "Installing from the game card..."));
 }
 
 void CardsHomeActivity::cancelCartInstall() {
@@ -306,8 +316,11 @@ void CardsHomeActivity::pollCartInstall() {
                         if (m_userSelect) {
                             m_userSelect->show(i18n.tr("cards.install_done_title", "Installation complete"),
                                                m_cartInstall.title + "\n\n" +
-                                                   i18n.tr("cards.install_done_body",
-                                                           "It is installed on the console: you can play it without the game card."),
+                                                   (r == "unchecked"
+                                                        ? i18n.tr("cards.usb_copy_unchecked",
+                                                                  "It is installed, but this dump could not be checked. Open it and try it before deleting your file.")
+                                                        : i18n.tr("cards.install_done_any",
+                                                                  "It is installed on the console: you can play it without the game card or the USB drive.")),
                                                {{i18n.tr("button.ok", "OK"), []() {}, true}}, 0, {});
                             focusManager().setFocus(m_userSelect.get());
                         }
@@ -317,6 +330,8 @@ void CardsHomeActivity::pollCartInstall() {
                         const std::string why =
                             r == "space" ? i18n.tr("cards.install_no_space", "There is not enough free space")
                           : r == "card" ? i18n.tr("cards.install_card_out", "The game card could not be read. Leave it in until it ends.")
+                          : r == "drive" ? i18n.tr("cards.usb_copy_drive", "The USB drive could not be read. Leave it connected until it ends.")
+                          : r == "parts" ? i18n.tr("cards.usb_copy_parts", "The drive does not have the whole game, its update or its DLC.")
                           : r == "keys" ? i18n.tr("cards.install_no_keys",
                                                   "prod.keys is missing: make it on this console with Lockpick_RCM and put it in the switch folder of the micro SD card.")
                                         : i18n.tr("cards.install_failed", "The game could not be installed");

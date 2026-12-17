@@ -127,7 +127,7 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
     case SysAction::HomeDismiss:
         // E4: nothing leaves HOME while a delete runs (as Classic's progress
         // dialog); the result has to land in this frontend's preferences.
-        if (deleteRunning())
+        if (deleteRunning() || poweringOut())
             break;
         // D2: HOME during a frontend switch cancels it.
         if (m_switchQueued || m_switchFade >= 0.f) {

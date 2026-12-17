@@ -954,11 +954,13 @@ void CardsHomeActivity::onUpdate(float dt) {
     }
     pollReceive();
     pollShare(); // after: a transfer's progress is shown in the same island
-    pollCartInstall();
-    pollEjectUsb();
-    pollFormatUsb();
-    watchUsbDrive();
-    pollUsbModule();
+    if (!poweringOut()) { // it has the drive and its files to itself
+        pollCartInstall();
+        pollEjectUsb();
+        pollFormatUsb();
+        watchUsbDrive();
+        pollUsbModule();
+    }
     pollOtherSwitch();
     if (m_time > 2.f)
         pumpAutoArt();
@@ -1058,6 +1060,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     pollHomebrewUpdates();
     pollSystemUpdate();
     tickSystemUpdateReboot();
+    tickPowerOut();
     switchu::menu::frame_probe::mark("svc-hbupdates");
     switchu::menu::frame_probe::mark("svc-selfupdate");
     pollBrowserDownload();
@@ -1156,16 +1159,19 @@ void CardsHomeActivity::onUpdate(float dt) {
         if (m_hekateQueued && !(m_userSelect && m_userSelect->isActive())) {
             // Stage the payload (or RTC reason), then the standard reboot.
             m_hekateQueued = false;
-            std::string error;
-            if (hekate::prepareMenuReboot(error)) {
-                m_core.launcher().reboot();
-            } else {
+            startPowerOut(true, [this]() {
+                std::string error;
+                if (hekate::prepareMenuReboot(error)) {
+                    m_core.launcher().reboot();
+                    return;
+                }
+                endPowerOut();
                 auto& t = nxui::I18n::instance();
                 m_audio.playSfx(Sfx::ModalShow);
                 m_userSelect->show(t.tr("power.hekate_failed_title", "Cannot restart to Hekate"), error,
                                    {{t.tr("button.ok", "OK"), []() {}, true}}, 0, {});
                 focusManager().setFocus(m_userSelect.get());
-            }
+            });
         }
         if (m_deleteProgress)
             m_deleteProgress->update(dt);
@@ -1223,7 +1229,7 @@ void CardsHomeActivity::onUpdate(float dt) {
                 }
             }
         }
-        if (m_switchFade >= 0.f || m_leaving || m_musicIdle || wokeMusic) {
+        if (m_switchFade >= 0.f || m_leaving || m_musicIdle || wokeMusic || poweringOut()) {
             // no input
         } else if (m_framing) {
             if (m_waitRelease) {

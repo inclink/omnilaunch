@@ -693,6 +693,8 @@ int main(int argc, char* argv[]) {
     const auto uninstallResult = switchu::daemon::self_uninstall::applyStagedRequest();
     if (uninstallResult == switchu::daemon::self_uninstall::StagedRequestResult::Applied) {
         switchu::FileLog::flush();
+        switchu::daemon::cart_install::letGoForPower();
+        switchu::commitSdCard("power");
         requestPowerStateChange("self-uninstall applied", true);
         while (true)
             svcSleepThread(100'000'000ULL);
@@ -719,6 +721,8 @@ int main(int argc, char* argv[]) {
         switchu::daemon::mem::snapshot("update");
         switchu::FileLog::log("[update] applied; rebooting so the new daemon runs");
         switchu::FileLog::flush();
+        switchu::daemon::cart_install::letGoForPower();
+        switchu::commitSdCard("power");
         requestPowerStateChange("update applied", true);
         while (true)
             svcSleepThread(100'000'000ULL);

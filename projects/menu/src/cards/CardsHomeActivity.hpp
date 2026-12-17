@@ -730,6 +730,24 @@ private:
     mutable std::uint64_t m_runningRomId = 0; // the ROM handed to the core being launched
     void confirmPowerAction(int sel);
     void doPowerAction(int sel);
+    // Turning off or restarting, without a dry cut (CardsHomePower.cpp): the
+    // open game closes, the external storage is ejected, the screen fades to
+    // black and only then `go` runs. `canceled`: the owner stayed instead.
+    void startPowerOut(bool restart, std::function<void()> go, std::function<void()> canceled = {});
+    void tickPowerOut();
+    void drawPowerOut(nxui::Renderer& ren);
+    void endPowerOut();
+    bool poweringOut() const { return m_powerOut.step != PowerOut::Step::None; }
+    struct PowerOut {
+        enum class Step { None, Game, Drive, Ask, Fade, Go, Gone };
+        Step step = Step::None;
+        bool restart = false;
+        bool drive = false;   // there is one: the second line says so
+        float startedAt = 0.f, stepAt = 0.f, polledAt = 0.f, canceledAt = 0.f;
+        float in = 0.f, black = 0.f;
+        int blackFrames = 0;
+        std::function<void()> go, canceled;
+    } m_powerOut;
     bool atLastGame() const;
     void noteUse(std::uint64_t id);
     void goToLastGame();

@@ -3,6 +3,7 @@
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsMotion.hpp"
 #include "core/ButtonGlyph.hpp"
+#include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
 #include "widgets/OverlayDialog.hpp"
 #include <algorithm>
@@ -72,8 +73,11 @@ void CardsHomeActivity::confirmPowerAction(int sel) {
                                   "The console turns off completely. A game that is open will close.",
                                   "The console restarts into Hekate's boot menu. A game that is open will close."};
     const std::string title = t.tr(kTitleKeys[sel], kTitles[sel]);
+    std::string body = t.tr(kAskKeys[sel], kAsks[sel]);
+    if (sel != 0 && usbBusy())
+        body += "\n" + t.tr("cards.power_copy_stops", "The copy in progress will be canceled.");
     m_audio.playSfx(Sfx::ModalShow);
-    m_userSelect->show(title + "?", t.tr(kAskKeys[sel], kAsks[sel]),
+    m_userSelect->show(title + "?", body,
                        {{t.tr("button.cancel", "Cancel"), []() {}, true},
                         {title, [this, sel]() { doPowerAction(sel); }, true}},
                        0, {});
@@ -88,15 +92,214 @@ void CardsHomeActivity::doPowerAction(int sel) {
 #endif
     } else if (sel == 1) {
 #ifdef SWITCHU_MENU
-        m_core.launcher().reboot();
+        startPowerOut(true, [this]() { m_core.launcher().reboot(); });
 #endif
     } else if (sel == 2) {
 #ifdef SWITCHU_MENU
-        m_core.launcher().shutdown();
+        startPowerOut(false, [this]() { m_core.launcher().shutdown(); });
 #endif
     } else if (sel == 3) {
         m_hekateQueued = true;
     }
+}
+
+// ── Off without a dry cut ────────────────────────────────────────────────────
+// The daemon ejects the drive (request 8 in its cart_install.hpp): it also
+// stops a copy that is running, and answers once everything is on the card.
+namespace {
+constexpr const char* kPowerRequest = "sdmc:/config/OmniLaunch/cart_install/request.txt";
+constexpr const char* kPowerCancel = "sdmc:/config/OmniLaunch/cart_install/cancel";
+constexpr const char* kPowerAnswer = "sdmc:/config/OmniLaunch/cart_install/eject.txt";
+constexpr float kGameTimeout = 18.f;  // the daemon forces it at 15
+constexpr float kDriveTimeout = 45.f; // a hard drive takes a while to stop
+constexpr float kPowerSeen = 1.1f;    // long enough to be read
+constexpr float kPowerFade = 0.55f;
+constexpr float kGoneTimeout = 60.f;  // still on: give HOME back
+} // namespace
+
+void CardsHomeActivity::startPowerOut(bool restart, std::function<void()> go, std::function<void()> canceled) {
+    if (poweringOut())
+        return;
+    using Step = PowerOut::Step;
+    m_powerOut = {};
+    m_powerOut.restart = restart;
+    m_powerOut.go = std::move(go);
+    m_powerOut.canceled = std::move(canceled);
+    m_powerOut.startedAt = m_powerOut.stepAt = m_time;
+    m_powerOut.step = Step::Game;
+    m_afterClose = nullptr;
+#ifdef SWITCHU_MENU
+    if (m_core.launcher().suspendedTitleId() != 0)
+        m_core.launcher().terminateApplication();
+#endif
+    DebugLog::log("[power] %s: closing up", restart ? "restart" : "off");
+}
+
+void CardsHomeActivity::endPowerOut() {
+    m_powerOut = {};
+    m_audio.setMusicFade(1.f);
+    m_waitRelease = true;
+}
+
+void CardsHomeActivity::tickPowerOut() {
+    using Step = PowerOut::Step;
+    auto& p = m_powerOut;
+    if (p.step == Step::None)
+        return;
+    const auto next = [&](Step s) { p.step = s; p.stepAt = m_time; };
+    p.in = p.step == Step::Ask ? std::max(0.f, p.in - motion::kOutStep) : std::min(1.f, p.in + motion::kInStep);
+    m_audio.setMusicFade(1.f - p.in);
+    switch (p.step) {
+    case Step::Game: {
+#ifdef SWITCHU_MENU
+        if (m_core.launcher().suspendedTitleId() != 0 && m_time - p.stepAt < kGameTimeout)
+            return;
+#endif
+        const UsbDrive d = usbDrive();
+        if (d.module == 0 && !usbBusy()) { // no module and no copy: nothing to wait for
+            next(Step::Fade);
+            return;
+        }
+        p.drive = d.count > 0 || d.needsFormat;
+        std::remove(kPowerAnswer);
+        if (FILE* f = std::fopen(kPowerCancel, "w"))
+            std::fclose(f);
+        // Whole at once: the daemon looks for it all the time.
+        const std::string part = std::string(kPowerRequest) + ".tmp";
+        FILE* f = std::fopen(part.c_str(), "w");
+        bool asked = f && std::fputs("0 0 8\n", f) >= 0;
+        if (f)
+            asked = std::fclose(f) == 0 && asked;
+        std::remove(kPowerRequest);
+        asked = asked && std::rename(part.c_str(), kPowerRequest) == 0;
+        m_ejectAskedAt = -1.f;
+        if (!asked)
+            DebugLog::log("[power] the drive could not be asked for");
+        p.canceledAt = m_time;
+        next(Step::Drive);
+        return;
+    }
+    case Step::Drive: {
+        if (m_time - p.polledAt < 0.2f)
+            return;
+        p.polledAt = m_time;
+        char said[16] = {};
+        if (FILE* f = std::fopen(kPowerAnswer, "r")) {
+            if (std::fscanf(f, "%15s", said) != 1)
+                said[0] = 0;
+            std::fclose(f);
+        }
+        if (!said[0] && m_time - p.stepAt < kDriveTimeout) {
+            // Still not picked up: a copy that began this very moment took
+            // the order to stop with it.
+            if (m_time - p.canceledAt > 3.f) {
+                p.canceledAt = m_time;
+                std::error_code ec;
+                if (std::filesystem::exists(kPowerRequest, ec))
+                    if (FILE* f = std::fopen(kPowerCancel, "w"))
+                        std::fclose(f);
+            }
+            return;
+        }
+        std::remove(kPowerAnswer);
+        DebugLog::log("[power] external storage: %s after %.1f s", said[0] ? said : "no answer", m_time - p.stepAt);
+        if (!std::strcmp(said, "ok") || !std::strcmp(said, "none")) {
+            next(Step::Fade);
+            return;
+        }
+        if (!m_userSelect) {
+            next(Step::Fade);
+            return;
+        }
+        next(Step::Ask);
+        auto& t = nxui::I18n::instance();
+        m_audio.playSfx(Sfx::ModalShow);
+        m_userSelect->show(t.tr("cards.power_drive_title", "External storage in use"),
+                           t.tr("cards.power_drive_body", "It could not be ejected. Its data could be damaged."),
+                           {{t.tr("button.cancel", "Cancel"), [this]() {
+                                 const auto canceled = std::move(m_powerOut.canceled);
+                                 endPowerOut();
+                                 if (canceled)
+                                     canceled();
+                             }, true},
+                            {p.restart ? t.tr("cards.power_anyway_reboot", "Restart anyway")
+                                       : t.tr("cards.power_anyway_off", "Turn off anyway"),
+                             [this]() {
+                                 m_powerOut.step = PowerOut::Step::Fade;
+                                 m_powerOut.stepAt = m_time;
+                             }, true}},
+                           0, {});
+        focusManager().setFocus(m_userSelect.get());
+        return;
+    }
+    case Step::Ask:
+        // Closed with B: as Cancel.
+        if (m_time - p.stepAt > 0.5f && !(m_userSelect && m_userSelect->isActive())) {
+            const auto canceled = std::move(p.canceled);
+            endPowerOut();
+            if (canceled)
+                canceled();
+        }
+        return;
+    case Step::Fade:
+        if (p.in < 1.f || m_time - p.startedAt < kPowerSeen) {
+            p.stepAt = m_time;
+            return;
+        }
+        p.black = std::min(1.f, (m_time - p.stepAt) / kPowerFade);
+        // The black has to reach the screen: the next call does not return.
+        if (p.black >= 1.f && ++p.blackFrames > 4)
+            next(Step::Go);
+        return;
+    case Step::Go: {
+        next(Step::Gone);
+        const auto go = std::move(p.go);
+        if (go)
+            go();
+        return;
+    }
+    case Step::Gone:
+        if (m_time - p.stepAt > kGoneTimeout) {
+            DebugLog::log("[power] the console is still on");
+            endPowerOut();
+        }
+        return;
+    case Step::None:
+        return;
+    }
+}
+
+void CardsHomeActivity::drawPowerOut(nxui::Renderer& ren) {
+    const auto& p = m_powerOut;
+    if (p.in <= 0.f && p.black <= 0.f)
+        return;
+    const float a = 1.f - (1.f - p.in) * (1.f - p.in);
+    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.88f * a});
+    auto& i18n = nxui::I18n::instance();
+    auto& lf = m_chrome.labelFont();
+    auto& sf = m_chrome.smallFont();
+    // A ring of dots, one bright and its tail, around the icon.
+    constexpr int kDots = 12;
+    const float turn = m_time * 1.1f;
+    for (int i = 0; i < kDots; ++i) {
+        const float at = static_cast<float>(i) / kDots;
+        const float behind = turn - at - std::floor(turn - at);
+        const float angle = at * 6.2831853f;
+        ren.drawCircle({640.f + std::cos(angle) * 44.f, 316.f + std::sin(angle) * 44.f}, 3.5f,
+                       {1.f, 1.f, 1.f, (0.14f + 0.76f * (1.f - behind) * (1.f - behind)) * a}, 16);
+    }
+    m_chrome.icon(ren, p.restart ? "restart" : "power", 640.f, 316.f, 30.f, CardsChrome::kWhite.withAlpha(a));
+    const std::string title = p.restart ? i18n.tr("cards.power_restarting", "Restarting...")
+                                        : i18n.tr("cards.power_turning_off", "Turning off...");
+    m_chrome.textMid(ren, lf, title, 640.f - lf.measure(title).x * 0.5f, 404.f, CardsChrome::kWhite.withAlpha(a));
+    if (p.drive && p.step == PowerOut::Step::Drive) {
+        const std::string line = i18n.tr("cards.power_ejecting", "Ejecting the external storage");
+        const float in = std::clamp((m_time - p.stepAt) / 0.25f, 0.f, 1.f);
+        m_chrome.textMid(ren, sf, line, 640.f - sf.measure(line).x * 0.5f, 440.f,
+                         nxui::Color(0.80f, 0.83f, 0.90f, 0.85f * a * in));
+    }
+    if (p.black > 0.f)
+        ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, p.black});
 }
 
 bool CardsHomeActivity::handlePowerInput(nxui::Input& in) {

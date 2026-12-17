@@ -227,6 +227,16 @@ void startPowerSequence(const char* source, smi::SystemMessage action) {
     switchu::daemon::config_backup::stopDeferredBackup();
     daemon::notifier::stop("power");
     daemon::share::stop("power");
+    // A game left open may be one of the drive's: it closes first. From the
+    // menu's power options it already has, and the drive is already out.
+    if (daemon::app::isRunning()) {
+        daemon::app::beginTerminateWithin(4'000'000'000ULL);
+        for (int i = 0; i < 60 && daemon::app::isRunning(); ++i) {
+            daemon::app::pollTerminate();
+            svcSleepThread(100'000'000ULL);
+        }
+    }
+    daemon::cart_install::letGoForPower();
 
     // And then commit, which this deliberately did not do before.
     //
@@ -250,6 +260,7 @@ void startPowerSequence(const char* source, smi::SystemMessage action) {
         switchu::FileLog::log("[power] SD commit failed; power action canceled");
         switchu::FileLog::flush();
         g_powerSequenceStarted.store(false);
+        daemon::cart_install::powerCanceled();
         return;
     }
 

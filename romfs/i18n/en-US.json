@@ -2611,7 +2611,15 @@
     "pads_wired": "Controller connected by cable",
     "pads_buzz_off": "Vibration is off in Settings",
     "pads_order_none": "Two or more wireless controllers are needed",
-    "pads_nobody": "No controllers connected"
+    "pads_nobody": "No controllers connected",
+    "power_copy_stops": "The copy in progress will be canceled.",
+    "power_turning_off": "Turning off...",
+    "power_restarting": "Restarting...",
+    "power_ejecting": "Ejecting the external storage",
+    "power_drive_title": "External storage in use",
+    "power_drive_body": "It could not be ejected. Its data could be damaged.",
+    "power_anyway_off": "Turn off anyway",
+    "power_anyway_reboot": "Restart anyway"
   },
   "news": {
     "empty_title": "No news",

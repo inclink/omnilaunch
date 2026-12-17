@@ -547,15 +547,19 @@ void CardsHomeActivity::pollUsbModule() {
             showToast(i18n.tr("cards.usbmod_kept", "USB module installed"), "usb");
             checkUsbModule(); // what Settings says
         } else {
-            std::string hekateError;
-            if (hekate::prepareEntryReboot(entry, hekateError)) {
-                saveConfigNow("before the usb module's trial");
-                m_core.launcher().reboot();
-            } else {
+            startPowerOut(true, [this, entry]() {
+                std::string hekateError;
+                if (hekate::prepareEntryReboot(entry, hekateError)) {
+                    saveConfigNow("before the usb module's trial");
+                    m_core.launcher().reboot();
+                    return;
+                }
+                endPowerOut();
                 writeStage(Stage::Offered);
-                sayUsbModule(i18n.tr("cards.usbmod_failed_title", "The USB module could not be installed"),
-                             hekateError + " " + i18n.tr("cards.usbmod_untouched", "The console starts as before."));
-            }
+                auto& t = nxui::I18n::instance();
+                sayUsbModule(t.tr("cards.usbmod_failed_title", "The USB module could not be installed"),
+                             hekateError + " " + t.tr("cards.usbmod_untouched", "The console starts as before."));
+            }, []() { writeStage(Stage::Offered); });
         }
         return;
     }

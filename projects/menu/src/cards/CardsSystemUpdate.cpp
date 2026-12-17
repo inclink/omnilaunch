@@ -369,7 +369,7 @@ void CardsHomeActivity::pollSystemUpdate() {
             m_userSelect->show(i18n.tr("cards.sysupd_ready_title", "Update ready"),
                                i18n.tr("cards.sysupd_ready_game",
                                        "Restart the console to install it? The open game will close."),
-                               {{i18n.tr("cards.sysupd_restart", "Restart"), [this]() { placeUpdateDaemon(); m_core.launcher().reboot(); }, true},
+                               {{i18n.tr("cards.sysupd_restart", "Restart"), [this]() { startPowerOut(true, [this]() { placeUpdateDaemon(); m_core.launcher().reboot(); }); }, true},
                                 {i18n.tr("cards.sysupd_later", "Later"), []() {}, false}},
                                0, {});
             focusManager().setFocus(m_userSelect.get());
@@ -433,11 +433,14 @@ void CardsHomeActivity::placeUpdateDaemon() {
 }
 
 void CardsHomeActivity::tickSystemUpdateReboot() {
-    if (m_sysUpdRebootAt > 0.f && m_time >= m_sysUpdRebootAt) {
+    // Not over a copy, nor over something the owner is answering.
+    if (m_sysUpdRebootAt > 0.f && m_time >= m_sysUpdRebootAt && !usbBusy() && !overlayActive() && !poweringOut()) {
         m_sysUpdRebootAt = -1.f;
-        saveConfigNow("before update restart");
-        placeUpdateDaemon();
-        m_core.launcher().reboot();
+        startPowerOut(true, [this]() {
+            saveConfigNow("before update restart");
+            placeUpdateDaemon(); // only right before the restart
+            m_core.launcher().reboot();
+        });
     }
 }
 

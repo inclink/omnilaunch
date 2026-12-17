@@ -621,6 +621,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     }
 #endif
     drawChargeAnim(ren);
+    drawPowerOut(ren); // over everything: the last thing on screen
 }
 
 // A system tile (Music, Receive files...) with a background picture of the

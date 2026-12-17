@@ -134,10 +134,11 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 67 | ver `git log` («Ronda 67») | Pantalla propia de Mandos: buscar, ordenar, batería, vibrar, juntar o separar Joy-Con y desconectar (build 103) |
 | 68 | ver `git log` («Ronda 68») | Mandos, parte 2: solo los conectados y sin huecos, vibración, luces al buscar, dibujos con su color; actualizador más estricto (build 106; la 104 no compiló y la 105 se canceló) |
 | 69 | ver `git log` («Ronda 69») | Búsqueda de mandos con dibujos grandes; textos cortos, estilo consola, en todo el menú; avisos de Mandos que se quitan solos; mantener arriba o abajo avanza en todas las ventanas (build 107) |
+| 70 (parte 1) | ver `git log` («Ronda 70») | Apagar y reiniciar sin corte seco: cierra el juego, retira el almacenamiento externo y funde a negro (build 109; la 108 se canceló) |
 
 ## Pendientes (en orden)
 
-**Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. Sigue la 70 (Wi-Fi); falta su «sí».**
+**Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. Sigue la parte 2 de la 70 (Wi-Fi), ya aprobada; falta el archivo `wifi_probe.txt`.**
 - **Ronda 64 — hecha** (builds 100 y 101; «sí» a los 6 puntos el 2026-12-17). **Confirmado por el dueño el 2026-12-17: con la build 101 el módulo quedó permanente.** Falta que diga si la actualización usó un solo reinicio. El módulo USB se instala solo y las actualizaciones usan un solo reinicio.
   1. **Módulo** (`CardsUsbModule.cpp`, todo en el menú): los archivos van en `romfs/usbmodule` (`ams_mitm` de `prisma3` y el Loader). Con el `package3` de la consola arma `package3-prueba`
      (`switchu/package3.hpp`) y solo acepta el SHA-256 `653042588f…b771`, idéntico al de `Prisma-USB-ronda-63.zip`. Bases que acepta: Xenosphere 1.12.2, `prisma1` y `prisma2`. Cualquier otra, firmware fuera de 21–22 o emuMMC: dice el motivo y no toca nada.
@@ -211,7 +212,20 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
      Dijo que el texto «se mantenía fijo»: en la prueba de la PC sí se quitaba a los 5 s; si lo vuelve a ver, preguntar cuál texto es y cuántos mandos había.
   4. **Mantener arriba o abajo:** `Input::isStep` (nxui) = presionado, o dirección mantenida (0.38 s y luego cada 0.10 s). Usarlo en lugar de `isDown` en toda lista nueva. Donde la lista da la vuelta, al mantener se detiene en el extremo (`isRepeating`).
      Puesto en secciones de Ajustes, menú +, encendido, instalar, Mandos, Noticias, Galería, menús de música y puntos. Los diálogos (nxui) ya repetían.
-- **Ronda 70 — Wi-Fi con el estilo de Prisma** (buscar redes, contraseña, conectar). **Falta explicársela y su «sí»: guarda redes en la consola.** Deja la pantalla de Nintendo como respaldo.
+- **Ronda 70, parte 1 — Apagar sin corte seco: hecha** (build 109; la 108 se canceló; la pidió directo el 2026-12-17). **Nada de esto está probado en su consola.**
+  1. **Un solo camino** (`startPowerOut` en `CardsHomePower.cpp`) para apagar, reiniciar, Hekate, actualizar y probar el módulo USB: cierra el juego abierto, retira el almacenamiento externo, baja la música,
+     funde a negro y solo entonces apaga. Todo apagado o reinicio nuevo del menú debe pasar por ahí, no llamar directo a `launcher().reboot()`.
+  2. **Retirar el disco:** petición `8` (`cart_install.hpp`). Detiene la copia en curso, expulsa con la misma orden del módulo que «Expulsar» y contesta en `eject.txt` al final, con la micro SD ya guardada.
+     Si no se puede (o no contesta en 45 s), pregunta: cancelar o seguir de todos modos. Sin módulo y sin copia no espera nada.
+  3. **En el daemon** (`letGoForPower`): lo mismo para lo que no pasa por el menú (`startPowerSequence`: desinstalar, salir del modo seguro, avisos del sistema; y el reinicio al aplicar una actualización al arrancar).
+     El reinicio del menú va directo a la consola (`appletStartRebootSequence`) y el daemon no se entera: por eso lo pide el menú.
+  4. La actualización ya no reinicia a media copia ni sobre una ventana abierta: espera.
+  5. No cubre dejar presionado el botón de encendido 12 s (corte forzado) ni el instalador aparte (`projects/manager`). Suspender no cambió.
+  - **Se nota desde la siguiente actualización:** al pasar a esta build, quien reinicia es el menú viejo.
+  - En el log del menú: `[power] …`; en `cart_install/log.txt`: `before power: drives …`.
+  - **Prueba en la PC:** `bash tools/power_test/test.sh <carpeta>` (el código real con un daemon simulado, y dibujos).
+- **Ronda 70, parte 2 — Wi-Fi con el estilo de Prisma** (buscar redes, contraseña, conectar). **Ya dio su «sí» (2026-12-17).** Deja la pantalla de Nintendo como respaldo.
+  - **Detenida: falta `wifi_probe.txt`.** No está en `OmniLaunch-Mod` de su PC (revisado el 2026-12-17), y switchbrew no documenta el formato de la respuesta (revisado ese día). No adivinarlo.
   - **Primero leer `config/OmniLaunch/wifi_probe.txt`** (`WifiProbe.cpp`; se escribe una sola vez, al dejar abierta la pantalla de Mandos unos 15 segundos). Trae la respuesta cruda de la búsqueda: el formato cambió en el firmware 19 (`GetScanData` es la orden 47)
     y no está documentado. Tiene los nombres de las redes cercanas, sin contraseñas: no subirlo al repo.
   - Cada red guardada es un `SfNetworkProfileData` (libnx ya lo tiene). Seguridad: 1 abierta, 4 WPA, 6 WPA2. Cifrado: 1 ninguno, 3 TKIP, 4 AES. Para guardar (`SetNetworkProfile`, orden 9) hace falta `nifm:a`; el archivo dice si el menú lo puede abrir.
@@ -479,7 +493,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsHomeSystem.cpp`: avisos del daemon, botón HOME y USB a la computadora.
 - `CardsHomeFrames.cpp`: primer cuadro, imagen que se guarda al salir y log de rendimiento.
 - `CardsHomePages.cpp`: pestañas (`goToPage`, menú de puntos, en qué pestaña va cada juego), ordenar y mover.
-- `CardsHomeCardMenu.cpp`: menú +. `CardsHomePower.cpp`: apagado. `CardsHomeDelete.cpp`: borrar juegos.
+- `CardsHomeCardMenu.cpp`: menú +. `CardsHomePower.cpp`: apagado (`startPowerOut`). `CardsHomeDelete.cpp`: borrar juegos.
 - `CardsHomeArtwork.cpp`: imágenes de los juegos (elegir, encuadrar, descargar, clave de SteamGridDB).
 - `CardsHomeNet.cpp`: descarga de apps, revisión de conexión y prueba de velocidad.
 - `CardsHomeSheets.cpp`: guardar la configuración, panel rápido, notificaciones, logros, usuarios y texto.

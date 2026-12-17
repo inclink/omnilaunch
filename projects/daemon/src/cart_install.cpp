@@ -80,6 +80,9 @@ void writeProgress(u64 id, s64 done, s64 total, int state, const char* reason);
 // both slows the game, and the game's record must not change while it runs.
 std::atomic<bool> g_gameInFront{false};
 std::atomic<u64> g_openGame{0}; // in front or behind HOME
+// The console is about to turn off or restart (letGoForPower).
+std::atomic<bool> g_powerAsked{false}, g_powerReady{false};
+bool g_started = false;
 // What the copy is doing, for the menu: "-" installing, "tousb" or "check".
 const char* g_activity = nullptr;
 
@@ -2013,21 +2016,36 @@ void formatDrive(u64 capacity, s32 drive, u32 serial) {
     }
 }
 
-void ejectDrives() {
-    const char* said = "none";
+const char* ejectAll(usb_module::Client& usb) {
+    if (!usb.open())
+        return "none";
+    usb_module::Drive drives[4] = {};
+    const s32 count = usb.listDrives(drives, 4);
     Result last = 0;
-    if (g_usb.open()) {
-        usb_module::Drive drives[4] = {};
-        const s32 count = g_usb.listDrives(drives, 4);
-        for (s32 i = 0; i < count; ++i) {
-            const Result r = g_usb.eject(drives[i].drive);
-            dlog("eject '%.47s' rc=0x%X", drives[i].name, r);
-            if (R_FAILED(r))
-                last = r;
-        }
-        if (count > 0)
-            said = R_SUCCEEDED(last) ? "ok" : last == usb_module::kInUse ? "busy" : "failed";
+    for (s32 i = 0; i < count; ++i) {
+        const Result r = usb.eject(drives[i].drive);
+        dlog("eject '%.47s' rc=0x%X", drives[i].name, r);
+        if (R_FAILED(r))
+            last = r;
     }
+    if (count <= 0)
+        return "none";
+    return R_SUCCEEDED(last) ? "ok" : last == usb_module::kInUse ? "busy" : "failed";
+}
+
+// Before the power goes: a game closed a moment ago may still count as open.
+const char* ejectForPower(usb_module::Client& usb) {
+    const char* said = ejectAll(usb);
+    for (int i = 0; i < 10 && std::strcmp(said, "busy") == 0; ++i) {
+        svcSleepThread(500'000'000ULL);
+        said = ejectAll(usb);
+        if (std::strcmp(said, "none") == 0)
+            said = "ok"; // the last one went on this turn
+    }
+    return said;
+}
+
+void sayEject(const char* said) {
     const std::string tmp = std::string(kEject) + ".tmp";
     if (FILE* f = std::fopen(tmp.c_str(), "w")) {
         std::fprintf(f, "%s\n", said);
@@ -2212,7 +2230,18 @@ void worker(void*) {
     std::remove(kFormat);
     int iconsIn = 10; // seconds: ns is busy at first
     while (true) {
-        svcSleepThread(1'000'000'000ULL);
+        for (int i = 0; i < 10 && !g_powerAsked.load(); ++i)
+            svcSleepThread(100'000'000ULL);
+        if (g_powerAsked.load()) {
+            std::remove(kCancel);
+            std::remove(kRequest);
+            dlog("power: drives %s", ejectForPower(g_usb));
+            g_powerReady.store(true);
+            // Nothing else is written: the power is about to go.
+            while (g_powerAsked.load())
+                svcSleepThread(100'000'000ULL);
+            continue;
+        }
         if (!g_gameInFront.load()) {
             if (iconsIn > 0 && --iconsIn == 0)
                 fixOldUsbIcons();
@@ -2231,8 +2260,17 @@ void worker(void*) {
         std::remove(kRequest);
         std::remove(kCancel);
         if (n >= 3 && fromUsb == 4) {
-            ejectDrives();
+            sayEject(ejectAll(g_usb));
             noteDrive(true);
+        } else if (n >= 3 && fromUsb == 8) {
+            // The menu turns the console off or restarts it once this answers:
+            // the answer goes last, with everything else already on the card.
+            const char* said = ejectForPower(g_usb);
+            dlog("before power: drives %s", said);
+            noteDrive(true);
+            fsdevCommitDevice("sdmc");
+            sayEject(said);
+            fsdevCommitDevice("sdmc");
         } else if (n >= 3 && fromUsb == 5) {
             copyFilesToUsb(id);
             noteDrive(true);
@@ -2263,8 +2301,28 @@ void start() {
         dlog("threadCreate failed");
         return;
     }
-    threadStart(&g_thread);
+    g_started = R_SUCCEEDED(threadStart(&g_thread));
 }
+
+void letGoForPower() {
+    if (!g_started) { // at start-up, before the worker
+        usb_module::Client usb;
+        dlog("power at start-up: drives %s", ejectForPower(usb));
+        return;
+    }
+    g_powerReady.store(false);
+    if (FILE* f = std::fopen(kCancel, "w")) // a copy stops and cleans up
+        std::fclose(f);
+    g_powerAsked.store(true);
+    // A hard drive takes a while to stop; one that never answers must not
+    // leave the console on.
+    for (int i = 0; i < 250 && !g_powerReady.load(); ++i)
+        svcSleepThread(100'000'000ULL);
+    if (!g_powerReady.load())
+        dlog("power: the drives did not answer");
+}
+
+void powerCanceled() { g_powerAsked.store(false); }
 
 void setGameInFront(bool inFront, unsigned long long openGame) {
     g_gameInFront.store(inFront);

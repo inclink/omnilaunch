@@ -10,7 +10,8 @@
 //                 drive has it), 4 eject the drives (id 0), 5 copy the files
 //                 of files.txt to it, 6 format it ("<capacity hex> <drive> 6
 //                 <serial hex>", as drive.txt gave them), 7 from the game
-//                 card straight to the USB drive
+//                 card straight to the USB drive, 8 eject before the console
+//                 turns off or restarts (id 0; the answer is written last)
 //   drive.txt     the USB drive, for the menu (see noteDrive)
 //   files_done.txt the files of files.txt that the drive now has
 //   format.txt    how the formatting went: ok, busy, none, failed
@@ -29,5 +30,9 @@ void start();
 // and which one is open, in front or not.
 void setGameInFront(bool inFront, unsigned long long openGame);
 //   progress reason "paused" while it waits.
+// Right before the power goes: stops a copy, ejects the drives and leaves the
+// worker quiet. Waits for it, 25 s at most. powerCanceled() if it stays on.
+void letGoForPower();
+void powerCanceled();
 
 } // namespace switchu::daemon::cart_install

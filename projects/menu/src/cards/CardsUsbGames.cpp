@@ -110,7 +110,7 @@ void CardsHomeActivity::trackUsbGames(bool firstLoad, const std::vector<std::uin
         }
         DebugLog::log("[usb] %d game(s) left with the drive", static_cast<int>(left.size()));
     }
-    if (!left.empty() && m_time - m_usbLeftSoundAt > 3.f && !m_lock.isLocked() && !m_launching && !m_leaving) {
+    if (!left.empty() && m_time - m_usbLeftSoundAt > 3.f && !m_lock.isLocked() && !m_launching && !m_leaving && !poweringOut()) {
         m_usbLeftSoundAt = m_time;
         playCartSound(false);
     }

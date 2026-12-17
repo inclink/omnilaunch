@@ -2591,7 +2591,15 @@
     "pads_wired": "Mando conectado por cable",
     "pads_buzz_off": "La vibración está desactivada en Ajustes",
     "pads_order_none": "Se necesitan dos o más mandos inalámbricos",
-    "pads_nobody": "No hay mandos conectados"
+    "pads_nobody": "No hay mandos conectados",
+    "power_copy_stops": "La copia en curso se cancelará.",
+    "power_turning_off": "Apagando...",
+    "power_restarting": "Reiniciando...",
+    "power_ejecting": "Retirando el almacenamiento externo",
+    "power_drive_title": "Almacenamiento externo en uso",
+    "power_drive_body": "No se pudo retirar. Sus datos podrían dañarse.",
+    "power_anyway_off": "Apagar de todos modos",
+    "power_anyway_reboot": "Reiniciar de todos modos"
   },
   "news": {
     "empty_title": "Sin noticias",

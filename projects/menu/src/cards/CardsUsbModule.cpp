@@ -23,6 +23,7 @@
 #include <switchu/hekate_rtc_reason.hpp>
 #include <switchu/package3.hpp>
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstring>
 #include <cstdio>

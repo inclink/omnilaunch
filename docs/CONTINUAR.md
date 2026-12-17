@@ -67,7 +67,7 @@ En «Acerca de» se llama **Prisma HOME**. El fork es `inclink/omnilaunch`.
    - `gh workflow run switch.yml -R inclink/omnilaunch --ref master`
    - Esperar con bucles de `gh run view <id> --json status,conclusion` de menos de 590 s cada uno.
 5. **El workflow publica la build sola como release `b<número>`.** La consola se actualiza desde **Ajustes › Actualizaciones**, o con el aviso que sale al encender.
-   - Desde la build 99 debe reiniciarse **una sola vez** al actualizar. Si el menú no pudo poner el daemon antes, son dos: no es una falla.
+   - Desde la build 100 debe reiniciarse **una sola vez** al actualizar. Si el menú no pudo poner el daemon antes, son dos: no es una falla.
    - Al dueño solo hay que decirle el número de build. Ya no copia archivos a mano.
 6. Responder en español con lo que cambió, con viñetas y sin relatar los pasos.
 
@@ -127,13 +127,13 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 61 | ver `git log` («Mover juegos de la consola al disco USB») | Mover juegos al disco USB, expulsarlo, e ícono sin la marca USB (build 95; falta instalar el módulo nuevo) |
 | 62 | ver `git log` («entran y salen juntos») | Cascada suave de los juegos USB; módulo USB permanente (build 96) |
 | 63 | ver `git log` («Ronda USB») | Copia al disco más rápida y con MB/s, formatear el disco, carpetas `Prisma HOME` en el disco, capturas y videos al disco, USB 3.0 opcional (build 97; necesita el módulo `prisma3`) |
-| 64 | ver `git log` («Ronda 64») | El módulo USB se instala y se prueba desde Prisma; un solo reinicio al actualizar (build 99) |
+| 64 | ver `git log` («Ronda 64») | El módulo USB se instala y se prueba desde Prisma; un solo reinicio al actualizar (build 100) |
 | 65 | ver `git log` («Ronda 65») | Cartucho directo al almacenamiento externo; logo suave; Álbum en Multimedia; solo la marca USB; íconos de DS completos; sonidos propios; registro de RetroArch (build 98) |
 
 ## Pendientes (en orden)
 
 **Lista del dueño del 2026-12-16 (noche). Rondas propuestas; va antes que lo demás. Falta su «sí» a la 66 y la 67.**
-- **Ronda 64 — hecha** (build 99; «sí» a los 6 puntos el 2026-12-17). **Nada de esto está probado en su consola.** El módulo USB se instala solo y las actualizaciones usan un solo reinicio.
+- **Ronda 64 — hecha** (build 100, la 99 no compiló; «sí» a los 6 puntos el 2026-12-17). **Nada de esto está probado en su consola.** El módulo USB se instala solo y las actualizaciones usan un solo reinicio.
   1. **Módulo** (`CardsUsbModule.cpp`, todo en el menú): los archivos van en `romfs/usbmodule` (`ams_mitm` de `prisma3` y el Loader). Con el `package3` de la consola arma `package3-prueba`
      (`switchu/package3.hpp`) y solo acepta el SHA-256 `653042588f…b771`, idéntico al de `Prisma-USB-ronda-63.zip`. Bases que acepta: Xenosphere 1.12.2, `prisma1` y `prisma2`. Cualquier otra, firmware fuera de 21–22 o emuMMC: dice el motivo y no toca nada.
   2. **Prueba:** respaldo en `atmosphere/package3-respaldo` (leído de vuelta), entradas en `bootloader/ini/zz-prisma.ini` y un reinicio directo a «PRISMA PRUEBA». Su consola es Mariko: se usa la
@@ -141,7 +141,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
   3. **Dejarlo:** si HOME abre con el módulo nuevo, pregunta. Solo entonces cambia `atmosphere/package3` (y `mesosphere.bin` si existe). La entrada «PRISMA ANTERIOR (RESPALDO)» se queda en Hekate.
   4. Estado en `config/OmniLaunch/usb_module/state.txt`; en el log del menú, líneas `[usbmod]` y `[hekate] rtc reboot reason set entry=N`. Se ofrece solo una vez; después, Ajustes › Consola › Módulo USB.
   5. USB 3.0, formatear y el disco en «Enviar a» ya no se esconden con el módulo viejo: dicen que falta el nuevo.
-  6. **Un solo reinicio al actualizar** (`placeUpdateDaemon`): justo antes de reiniciar, el menú pone el daemon nuevo con el mismo diario de respaldo. Si no puede, son dos, como antes. **Pasar a la build 99 todavía usa dos**; se nota desde la siguiente. Log: `[sysupd] daemon in place: one restart`.
+  6. **Un solo reinicio al actualizar** (`placeUpdateDaemon`): justo antes de reiniciar, el menú pone el daemon nuevo con el mismo diario de respaldo. Si no puede, son dos, como antes. **Pasar a la build 100 todavía usa dos**; se nota desde la siguiente. Log: `[sysupd] daemon in place: one restart`.
   - Pruebas en la PC: `tools/usbmodule/test.sh` (armado) y `tools/usbmodule/steps.sh` (todos los pasos en una SD simulada, con su `hekate_ipl.ini`). Para un módulo nuevo: cambiar los `.kip`, `kWanted`, `kBases` y `kVersion`.
   - El respaldo de su configuración de arranque está en su PC: `Desktop/Respaldo-SD-Switch/2026-12-16_funciona` (entrada normal `CFW (SYSMMC)`, `autoboot=1`).
 - **Ronda 65 — hecha** (build 98; «sí a todo», y sí a instalar directo al almacenamiento externo). **Nada de esto está probado en su consola.**

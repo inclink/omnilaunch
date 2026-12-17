@@ -57,7 +57,7 @@ inline bool parse(const Bytes& b, std::vector<Part>& out) {
         p.size = read32(b, p.entry + 4);
         p.kind = b[p.entry + 8];
         const char* name = reinterpret_cast<const char*>(b.data() + p.entry + 16);
-        p.name.assign(name, strnlen(name, 16));
+        p.name.assign(name, std::find(name, name + 16, char{0}));
         if (p.off > kSize || p.size > kSize - p.off)
             return false;
         out.push_back(std::move(p));

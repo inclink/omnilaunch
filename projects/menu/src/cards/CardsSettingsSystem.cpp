@@ -38,7 +38,7 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     net.label = i18n.tr("cards.tile_internet", "Internet");
     net.onA = [this]() {
         m_sheet.close();
-        openSystemTile(pages::systemId(pages::SystemTile::Internet));
+        openWifi(true);
     };
     s.rows.push_back(std::move(net));
     Row pads;
@@ -386,8 +386,8 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
     network.value = [ssid]() {
         return ssid.empty() ? nxui::I18n::instance().tr("cards.net_none", "None") : ssid;
     };
-    network.detail = i18n.tr("cards.net_network_desc", "Console network settings");
-    network.onA = [this]() { m_sheet.close(); openSystemTile(pages::systemId(pages::SystemTile::Internet)); };
+    network.detail = i18n.tr("cards.net_network_desc", "Find and choose a network");
+    network.onA = [this]() { m_sheet.close(); openWifi(true); };
     s.rows.push_back(std::move(network));
     Row ipRow;
     ipRow.label = i18n.tr("cards.net_ip", "IP address");
@@ -399,7 +399,7 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
 #endif
     Row r;
     r.label = i18n.tr("cards.internet_settings", "Open console network settings");
-    r.onA = [this]() { m_sheet.close(); openSystemTile(pages::systemId(pages::SystemTile::Internet)); };
+    r.onA = [this]() { m_sheet.close(); openSystemTile(pages::systemId(pages::SystemTile::Internet), true); };
     s.rows.push_back(std::move(r));
     Row check;
     check.label = i18n.tr("cards.net_check", "Check connection");

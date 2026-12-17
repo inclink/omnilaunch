@@ -38,6 +38,7 @@ struct Renderer {
     void ink(const Color& k) { cairo_set_source_rgba(c, k.r, k.g, k.b, k.a); }
     void drawRoundedRect(const Rect& r, const Color& k, float rad) { rr(r, rad); ink(k); cairo_fill(c); }
     void drawRoundedRectOutline(const Rect& r, const Color& k, float rad, float t = 1.f) { rr(r, rad); ink(k); cairo_set_line_width(c, t); cairo_stroke(c); }
+    void pushClipRect(const Rect& r) { cairo_save(c); cairo_rectangle(c, r.x, r.y, r.width, r.height); cairo_clip(c); } void popClipRect() { cairo_restore(c); }
     void drawCircle(const Vec2& p, float rad, const Color& k, int = 32) { cairo_new_path(c); cairo_arc(c, p.x, p.y, rad, 0, 2 * M_PI); ink(k); cairo_fill(c); }
 };
 enum class Button : uint64_t { A = HidNpadButton_A, B = HidNpadButton_B, Plus = HidNpadButton_Plus, Minus = HidNpadButton_Minus,
@@ -47,6 +48,7 @@ struct Input { uint64_t down = 0; bool up = false; float x = 0, y = 0;
     bool isDown(Button b) const { return down & static_cast<uint64_t>(b); }
     bool held = false; // a repeat, not a press
     bool isStep(Button b) const { return isDown(b); } bool isRepeating() const { return held; }
+    bool pressed = false, touching = false; bool touchDown() const { return pressed; } bool isTouching() const { return touching; }
     bool touchUp() const { return up; } float touchX() const { return x; } float touchY() const { return y; } };
 struct ThreadPool { bool acceptingTasks() const { return false; } std::future<void> submit(std::function<void()>) { return {}; } };
 }

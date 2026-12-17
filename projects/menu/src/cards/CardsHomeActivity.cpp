@@ -260,6 +260,7 @@ bool CardsHomeActivity::onCreate() {
         if (m_padTest && m_padTest->isActive())
             m_padTest->hide();
         closePads();
+        closeWifi();
         if (m_moving)
             finishMove(false);
         m_closeConfirmQueued = false;
@@ -520,6 +521,7 @@ void CardsHomeActivity::onDestroy() {
     m_newsSheet.close();
     m_newsSheet.clearTextures();
     m_moving = false;
+    closeWifi(); // a connection half done is undone by its worker, before the wait
     // Stop our decodes and wait for our pool work before the Core loader is
     // handed to the next frontend.
     if (m_detailsPending)
@@ -572,6 +574,8 @@ void CardsHomeActivity::onDestroy() {
     m_padTest.reset();
     closePads();
     m_pads.reset();
+    closeWifi();
+    m_wifi.reset();
     m_profiles.reset();
     // Frontend-owned GPU resources (audit §6.1 rule 3).
     m_chrome.release();
@@ -1093,6 +1097,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     if (m_padTest)
         m_padTest->update(dt);
     updatePads(dt);
+    updateWifi(dt);
     pumpWallpaper();
     pumpBluetoothAudioSheet();
     switchu::menu::frame_probe::mark("cards-overlays");
@@ -1248,6 +1253,8 @@ void CardsHomeActivity::onUpdate(float dt) {
             handleDotsInput(app().input());
         } else if (padsOpen()) {
             handlePadsInput(app().input());
+        } else if (wifiOpen()) {
+            handleWifiInput(app().input());
         } else if (m_installDlgOpen) {
             handleInstallDialogInput(app().input());
         } else if (m_cardOptOpen) {

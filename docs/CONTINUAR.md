@@ -135,10 +135,11 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 68 | ver `git log` («Ronda 68») | Mandos, parte 2: solo los conectados y sin huecos, vibración, luces al buscar, dibujos con su color; actualizador más estricto (build 106; la 104 no compiló y la 105 se canceló) |
 | 69 | ver `git log` («Ronda 69») | Búsqueda de mandos con dibujos grandes; textos cortos, estilo consola, en todo el menú; avisos de Mandos que se quitan solos; mantener arriba o abajo avanza en todas las ventanas (build 107) |
 | 70 (parte 1) | ver `git log` («Ronda 70») | Apagar y reiniciar sin corte seco: cierra el juego, retira el almacenamiento externo y funde a negro (build 109; la 108 se canceló) |
+| 70 (parte 2) | ver `git log` («Ronda 70, parte 2») | Wi-Fi con pantalla propia: buscar, contraseña y conectar; la de Nintendo queda de respaldo (build 112) |
 
 ## Pendientes (en orden)
 
-**Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. Sigue la parte 2 de la 70 (Wi-Fi), ya aprobada; falta el archivo `wifi_probe2.txt` (build 111).**
+**Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. La 70 quedó completa; falta que pruebe el Wi-Fi (build 112). Sigue lo pendiente de la Ronda H (puntos 2, 3 y 5; falta su «sí»).**
 - **Ronda 64 — hecha** (builds 100 y 101; «sí» a los 6 puntos el 2026-12-17). **Confirmado por el dueño el 2026-12-17: con la build 101 el módulo quedó permanente.** Falta que diga si la actualización usó un solo reinicio. El módulo USB se instala solo y las actualizaciones usan un solo reinicio.
   1. **Módulo** (`CardsUsbModule.cpp`, todo en el menú): los archivos van en `romfs/usbmodule` (`ams_mitm` de `prisma3` y el Loader). Con el `package3` de la consola arma `package3-prueba`
      (`switchu/package3.hpp`) y solo acepta el SHA-256 `653042588f…b771`, idéntico al de `Prisma-USB-ronda-63.zip`. Bases que acepta: Xenosphere 1.12.2, `prisma1` y `prisma2`. Cualquier otra, firmware fuera de 21–22 o emuMMC: dice el motivo y no toca nada.
@@ -224,15 +225,19 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
   - **Se nota desde la siguiente actualización:** al pasar a esta build, quien reinicia es el menú viejo.
   - En el log del menú: `[power] …`; en `cart_install/log.txt`: `before power: drives …`.
   - **Prueba en la PC:** `bash tools/power_test/test.sh <carpeta>` (el código real con un daemon simulado, y dibujos).
-- **Ronda 70, parte 2 — Wi-Fi con el estilo de Prisma** (buscar redes, contraseña, conectar). **Ya dio su «sí» (2026-12-17).** Deja la pantalla de Nintendo como respaldo.
-  - **Detenida: falta `wifi_probe2.txt`** (build 111; la 110 se canceló). La primera prueba (`wifi_probe.txt`, leída el 2026-12-17) confirmó: firmware 22.5.0, la búsqueda tarda unos 4.4 s, el menú **sí puede abrir `nifm:a`**,
-    hay 8 redes guardadas y la lista sale bien (registros de 0x75; sus redes son WPA2 con AES: 6 y 4). **No trajo las redes cercanas:** las dos lecturas dieron `0xf601` (sesión cerrada).
-    Causa probable: la orden 47 (agregada en 18.0.1; según switchbrew.org/wiki/18.0.1 recibe 4 bytes, devuelve 4 y sus registros miden 0x34) se llamó sin ese número, y al cerrarse la sesión falló también la 35.
-  - **`wifi_probe2.txt`** prueba la 47 con varios números y la 35, cada una en su propia sesión, y anota la red conectada (`GetCurrentAccessPoint`, orden 36, y su seguridad) para saber qué byte es cuál.
-    Se escribe una sola vez en `config/OmniLaunch/`, **con el Wi-Fi conectado** y dejando abierta la pantalla de Mandos unos 20 segundos. El dueño lo copia a `OmniLaunch-Mod` en su PC.
-  - Qué campos trae cada red de 0x34 bytes no está documentado: sacarlo del archivo, no adivinarlo. Tiene los nombres de las redes cercanas, sin contraseñas: no subirlo al repo.
-  - Cada red guardada es un `SfNetworkProfileData` (libnx ya lo tiene). Seguridad: 1 abierta, 4 WPA, 6 WPA2. Cifrado: 1 ninguno, 3 TKIP, 4 AES. Para guardar (`SetNetworkProfile`, orden 9) hace falta `nifm:a`; el archivo dice si el menú lo puede abrir.
-    Para conectarse a una en particular: `IRequest`, orden 9 (`SetNetworkProfileId`) y luego `Submit`. Órdenes: switchbrew.org/wiki/Network_Interface_services.
+- **Ronda 70, parte 2 — Wi-Fi con el estilo de Prisma: hecha** (build 112). **Nada de esto está probado en su consola.** Todo en el menú; el daemon no cambió.
+  1. **Pantalla** (`CardsWifi.cpp`, `openWifi`): desde el mosaico Internet, Ajustes › Consola › Internet y Ajustes › Internet › Red. Redes cercanas con señal, candado y «Conectada» / «Guardada».
+     La contraseña se escribe con el teclado de Prisma (se ve al escribirla) y se conserva para corregirla mientras la pantalla siga abierta.
+  2. **«Ajustes de Nintendo»** es el respaldo: botón de la pantalla y Ajustes › Internet › Abrir ajustes de red (`openSystemTile(id, true)`). Ahí se quedan redes ocultas, WEP, empresas, IP fija, borrar redes y las que piden iniciar sesión (3400).
+  3. **Lógica** (`core/WifiControl`) y **órdenes a la consola** (`core/WifiNifm`; cada una en su propia sesión). La prueba `WifiProbe` ya se quitó.
+     - **Red cercana (0x34 bytes), confirmado con `wifi_probe2.txt`:** 0x00 largo del nombre, 0x01 nombre, 0x21 dirección del router, 0x28 señal en dBm, 0x2C barras, 0x2E canal, 0x30 seguridad, 0x31 y 0x32 cifrados, 0x33 la consola la admite.
+     - **Conectar:** `IRequest` (preset 2) con el identificador de la red guardada; se espera hasta 45 s y se comprueba que la red en uso sea esa.
+     - **Forma de la contraseña guardada, sin confirmar:** las fuentes no coinciden (largo + texto, o solo texto). `learnKeyForm` la saca de una red ya guardada; si no se puede leer, prueba una y luego la otra.
+     - Si no conecta, una red nueva **no queda guardada** y a una guardada se le regresa su contraseña anterior. Las que piden iniciar sesión o no tienen internet sí se quedan.
+     - Nunca se escribe el nombre de la red ni la contraseña en el log.
+  4. **Para pedirle si falla:** el código que sale en pantalla (`2110-XXXX`) y las líneas `[wifi]` del log del menú. `state 2` hasta `no answer` = la consola no soltó la red anterior (revisar el preset o la prioridad, órdenes 6 y 8);
+     `key form 0` = no se pudo leer la forma de la contraseña; `save rc=` distinto de 0 = no dejó guardar (las órdenes nuevas usan un registro más grande, 436 bytes).
+  - **Prueba en la PC:** `bash tools/wifi_test/test.sh <carpeta> [wifi_probe2.txt]` (la pantalla y la lógica reales con una consola simulada).
 
 
 Plan armado el 2026-12-15 con la lista de mejoras del dueño. Cada ronda va en un chat nuevo (regla 7).
@@ -509,6 +514,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsMiniPlayer.cpp`: mini reproductor (L+R) y `drawMusicScreen`.
 - `CardsInstall.cpp`: instalar cartuchos (diálogo y progreso).
 - `CardsPads.cpp`: Mandos (buscar, orden, batería y opciones de cada uno).
+- `CardsWifi.cpp`: Wi-Fi (redes, contraseña, conectar); la lógica en `core/WifiControl`.
 - `CardsReceive.cpp`: Recibir (LocalSend) y la luz del botón HOME.
 - `CardsShare.cpp`: Galería (álbumes, filtro por juego, borrar) y enviar capturas o canciones.
 - `CardsSystemUpdate.cpp`: actualizador. `CardsUsbModule.cpp`: instalar el módulo USB.

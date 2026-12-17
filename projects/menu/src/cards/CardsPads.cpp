@@ -11,7 +11,6 @@
 #include "core/ButtonGlyph.hpp"
 #include "core/DebugLog.hpp"
 #include "core/PadImagesProbe.hpp"
-#include "core/WifiProbe.hpp"
 #include "home/HomeCore.hpp"
 #include "home/HomeFrontend.hpp"
 #include "settings/SystemPrefs.hpp"
@@ -494,10 +493,7 @@ void CardsHomeActivity::openPads(bool fromSettings, bool reorder) {
         try {
             (void)m_core.threadPool().submit([left = p.left]() {
                 try {
-                    const auto stop = [left]() { return left->load(); };
-                    padimages::listOnce(stop);
-                    if (!stop())
-                        wifiprobe::runOnce(stop); // for the Wi-Fi screen (round 70)
+                    padimages::listOnce([left]() { return left->load(); });
                 } catch (...) {}
                 listing = false;
             });

@@ -38,7 +38,8 @@ bool CardsHomeActivity::overlayActive(bool ignoreFetch) const {
            (m_profiles && m_profiles->isActive()) ||
            (m_quick && m_quick->isActive()) || (m_deleteProgress && m_deleteProgress->isActive()) ||
            (!ignoreFetch && m_fetchProgress && m_fetchProgress->isActive()) ||
-           (m_picker && m_picker->isActive()) || (m_padTest && m_padTest->isActive()) || m_installDlgOpen || padsOpen();
+           (m_picker && m_picker->isActive()) || (m_padTest && m_padTest->isActive()) || m_installDlgOpen || padsOpen() ||
+           wifiOpen();
 }
 
 namespace {
@@ -207,7 +208,7 @@ void CardsHomeActivity::openNewsSheet() {
     m_newsSheet.open(m_core, m_chrome, m_time);
 }
 
-void CardsHomeActivity::openSystemTile(std::uint64_t id) {
+void CardsHomeActivity::openSystemTile(std::uint64_t id, bool nintendo) {
     using T = pages::SystemTile;
     const T tile = pages::systemTileOf(id);
     if (tile == T::News) {
@@ -222,6 +223,7 @@ void CardsHomeActivity::openSystemTile(std::uint64_t id) {
     if (tile == T::QuickSettings) { openQuickSettings(); return; }
     if (tile == T::Receive) { toggleReceive(); return; } // OmniLaunch-Mod: no screen, just on / off
     if (tile == T::Controllers) { openPads(false); return; }
+    if (tile == T::Internet && !nintendo) { openWifi(false); return; }
     if (tile == T::LiveTv) { openLiveTv(); return; }
     if (tile == T::Users) {
         openUsersSheet();
@@ -271,14 +273,14 @@ void CardsHomeActivity::openSystemTile(std::uint64_t id) {
 }
 
 void CardsHomeActivity::requestText(const std::string& title, const std::string& guide, const std::string& initial,
-                                    std::function<void(const std::string&)> onAccept) {
+                                    std::function<void(const std::string&)> onAccept, int maxLength) {
     if (!m_text)
         return;
     TextEntryScreen::Request req;
     req.title = title;
     req.guide = guide;
     req.initial = initial;
-    req.maxLength = 128;
+    req.maxLength = maxLength;
     m_text->onAccept([onAccept](const std::string& v) {
         if (onAccept)
             onAccept(v);

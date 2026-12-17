@@ -177,6 +177,10 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             m_waitRelease = true;
             break;
         }
+        if (wifiOpen()) {
+            closeWifi();
+            break;
+        }
         if (m_quick && m_quick->isActive()) {
             closeQuickSettings();
             m_overlayLatch = true;

@@ -496,7 +496,7 @@ private:
     void drawPageDots(nxui::Renderer& ren, const nxui::Rect& panel);
     void drawPanelButton(nxui::Renderer& ren, float cy);
     void drawMoveHint(nxui::Renderer& ren);
-    void openSystemTile(std::uint64_t id);
+    void openSystemTile(std::uint64_t id, bool nintendo = false); ///< nintendo: its own screen, if there are two
     // Controllers (CardsPads.cpp): who plays as whom, finding new ones, order.
     struct Pads;
     std::shared_ptr<Pads> m_pads;
@@ -514,6 +514,21 @@ private:
     bool swapPads(int a, int b);
     void compactPads();        ///< no gaps: P1, P2, P3...
     void finishPadOrder();
+    // Wi-Fi (CardsWifi.cpp): networks around, password, connecting.
+    struct Wifi;
+    std::shared_ptr<Wifi> m_wifi;
+    bool wifiOpen() const;
+    void openWifi(bool fromSettings);
+    void closeWifi(bool back = false); ///< back: to Settings, if it came from there
+    void updateWifi(float dt);
+    void handleWifiInput(nxui::Input& in);
+    void drawWifi(nxui::Renderer& ren);
+    void chooseWifi(int row);
+    void runWifiButton(int button);
+    void runWifiAsk(int item);
+    void askWifiPassword();
+    void startWifiConnect(const std::string& password);
+    void endWifiConnect();
     void startMove();
     void finishMove(bool keep);
     void handleMoveInput();
@@ -548,7 +563,7 @@ private:
     void loadSgdbKeyFromSd();
     void saveSgdbKey(const std::string& entered);
     void requestText(const std::string& title, const std::string& guide, const std::string& initial,
-                     std::function<void(const std::string&)> onAccept);
+                     std::function<void(const std::string&)> onAccept, int maxLength = 128);
     void renameSelected();
     void openArtSheet(std::uint64_t titleId);
     void openTitlePicker(std::uint64_t titleId, const std::string& title,

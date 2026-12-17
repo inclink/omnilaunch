@@ -9,19 +9,26 @@ import hashlib
 import os
 import zipfile
 
-from make_package import INI, build, parse
+from make_package import build, more_system_memory, parse
 
-ENTRY = '[PRISMA USB NUEVO (PRUEBA)]\r\npkg3=atmosphere/package3-prueba\r\nemummc_force_disable=1\r\n\r\n'
+ENTRY = '[PRISMA USB NUEVO (PRUEBA)]\r\npkg3=atmosphere/package3-prueba\r\nemummc_force_disable=1\r\n'
 
 
-def swap(base, mitm):
+def swap(base, mitm, loader=None):
     before = parse(base)[1]
-    assert build(base, before['mesosphere']['blob'], {}) == base, 'cannot rebuild the previous package3'
-    result = build(base, before['mesosphere']['blob'], {'ams_mitm': mitm})
+    kernel = before['mesosphere']['blob']
+    assert build(base, kernel, {}) == base, 'cannot rebuild the previous package3'
+    new = {'ams_mitm': mitm}
+    if loader:
+        # From Xenosphere's own package3, what make_package.py does.
+        kernel = more_system_memory(kernel)
+        new['Loader'] = loader
+    result = build(base, kernel, new)
     after = parse(result)[1]
     assert list(after) == list(before)
     for name, part in after.items():
-        assert part['blob'] == (mitm if name == 'ams_mitm' else before[name]['blob']), name
+        want = kernel if name == 'mesosphere' else new.get(name, before[name]['blob'])
+        assert part['blob'] == want, name
     return result
 
 
@@ -29,6 +36,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--from', dest='base', required=True)
     ap.add_argument('--mitm', required=True)
+    ap.add_argument('--loader', help="loader-uln-xeno.kip, when --from is Xenosphere's package3 and not one of ours")
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
     if zipfile.is_zipfile(args.base):
@@ -36,8 +44,8 @@ def main():
             base = z.read('atmosphere/package3')
     else:
         base = open(args.base, 'rb').read()
-    result = swap(base, open(args.mitm, 'rb').read())
-    files = {'atmosphere/package3-prueba': result, 'bootloader/ini/prisma-pruebas.ini': (ENTRY + INI).encode()}
+    result = swap(base, open(args.mitm, 'rb').read(), open(args.loader, 'rb').read() if args.loader else None)
+    files = {'atmosphere/package3-prueba': result, 'bootloader/ini/prisma-nuevo.ini': ENTRY.encode()}
     print(hashlib.sha256(base).hexdigest(), 'previous package3')
     for name, blob in files.items():
         path = os.path.join(args.out, name)

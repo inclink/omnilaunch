@@ -129,10 +129,11 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 63 | ver `git log` («Ronda USB») | Copia al disco más rápida y con MB/s, formatear el disco, carpetas `Prisma HOME` en el disco, capturas y videos al disco, USB 3.0 opcional (build 97; necesita el módulo `prisma3`) |
 | 64 | ver `git log` («Ronda 64») | El módulo USB se instala y se prueba desde Prisma; un solo reinicio al actualizar (builds 100 y 101) |
 | 65 | ver `git log` («Ronda 65») | Cartucho directo al almacenamiento externo; logo suave; Álbum en Multimedia; solo la marca USB; íconos de DS completos; sonidos propios; registro de RetroArch (build 98) |
+| 66 | ver `git log` («Ronda 66») | Tarjeta traslúcida sin su cartucho y vuelta a su color al ponerlo; marca con el cartucho real; dibujo y logo de micro SD; una animación por camino al copiar (build 102) |
 
 ## Pendientes (en orden)
 
-**Lista del dueño del 2026-12-16 (noche). Rondas propuestas; va antes que lo demás. Falta su «sí» a la 66, la 67 y la 68.**
+**Lista del dueño del 2026-12-16 (noche). Rondas propuestas; va antes que lo demás. Falta su «sí» a la 67 y la 68.**
 - **Ronda 64 — hecha** (builds 100 y 101; «sí» a los 6 puntos el 2026-12-17). **Confirmado por el dueño el 2026-12-17: con la build 101 el módulo quedó permanente.** Falta que diga si la actualización usó un solo reinicio. El módulo USB se instala solo y las actualizaciones usan un solo reinicio.
   1. **Módulo** (`CardsUsbModule.cpp`, todo en el menú): los archivos van en `romfs/usbmodule` (`ams_mitm` de `prisma3` y el Loader). Con el `package3` de la consola arma `package3-prueba`
      (`switchu/package3.hpp`) y solo acepta el SHA-256 `653042588f…b771`, idéntico al de `Prisma-USB-ronda-63.zip`. Bases que acepta: Xenosphere 1.12.2, `prisma1` y `prisma2`. Cualquier otra, firmware fuera de 21–22 o emuMMC: dice el motivo y no toca nada.
@@ -162,16 +163,17 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
      se usa `desmume` y, si no está, `melonds`; ninguno exige BIOS en su código actual. Si lo retoma: pedirle `config/OmniLaunch/retroarch/retroarch.log` y `loader.log` justo después del error, y si sus juegos son `.nds`, `.zip` o `.7z`.
   8. Sonidos propios: `Prisma HOME/Sonidos/Cartuchos/juego-entra.wav` y `juego-sale.wav`, en memoria al arrancar (`playCartSound`). Sin ellos, como antes.
   9. Al expulsar, la fila espera a que salga el último. Además, el juego de la derecha se dibujaba 52 px metido en el lugar del que salía (el tamaño extra de la tarjeta enfocada): corregido en `applyReflow`.
-- **Ronda 66 — Cartuchos, micro SD y animaciones de copia** (pedida por el dueño el 2026-12-17; va antes que Mandos). Explicar en corto y esperar su «sí».
-  1. **Imágenes de micro SD que mandó**, ya optimizadas en `romfs/icons/cards/`: `microsd.png` (96×96, cuerpo claro y contactos dorados) y `microsd_logo.png` (204×96, blanco). Todavía no las usa el código.
-     Usarlas donde se habla de la micro SD: `CardsChrome::drawMicroSdIcon` (diálogo de instalar y animaciones) y Ajustes (almacenamiento). El logo, solo donde haya espacio; en chico no se lee.
-  2. **Cartucho fuera:** al quitarlo, la tarjeta se queda pero debe verse algo traslúcida, como no disponible (hoy solo se atenúa la marca: `CardsHomeDraw.cpp`, `isGameCardInserted`).
-     Ojo: no atenuarla si el juego se puede abrir sin el cartucho (instalado o en el disco).
-  3. **Cartucho puesto:** la tarjeta vuelve a su color con una animación (`trackGameCards`, `focusInsertedGameCard`).
-  4. **Marca de cartucho:** la dibujada con figuras no parece un cartucho de Switch. Usar el que ya existe, `romfs/icons/gamecard.png` (256×256), reducido y revisado al tamaño de la marca.
-  5. **Una animación por camino al copiar** (hoy todas usan la del cartucho a la consola; la isla está en `CardsChrome.cpp`, cerca de `drawConsoleIcon`, y el camino en `m_cartInstall.doing`):
-     cartucho → consola, cartucho → micro SD, cartucho → almacenamiento externo, consola → externo, externo → consola, y capturas → externo. Origen y destino con su propio dibujo, y que se note hacia dónde va.
-     El menú guarda hoy solo `doing`, que no distingue micro SD de memoria ni «externo → consola»: hay que guardar también origen y destino, incluso si HOME se vuelve a abrir a media copia.
+- **Ronda 66 — hecha** (build 102; «sí a todo» el 2026-12-17). **Nada de esto está probado en su consola.** Todo en el menú; el daemon no cambió.
+  1. **Micro SD:** `microsd.png` en el diálogo de instalar, con `microsd_logo.png` a la derecha de esa fila. En chico (isla y Ajustes) se usa `microsd_small.png` (48×48): las texturas no tienen *mipmaps* y la grande se ve dentada.
+     En Ajustes sale junto al valor (`Row::valueIcon`, nuevo) en «Libre en la tarjeta SD» y en «Instalar cartuchos en» cuando está elegida la micro SD.
+  2. **Cartucho fuera / puesto** (`cardPresence` en `CardsHomeDraw.cpp`): la tarjeta queda al 40 % y vuelve a su color en 0.75 s, con una luz suave y un aro que se abre. Se aplica igual en la fila y en la biblioteca.
+     Solo se atenúa si el cartucho está fuera **y** la consola dice que no se puede abrir (`canLaunch`, que ya cuenta los del disco).
+     **Por confirmar:** que esa marca de la consola se apague al sacar el cartucho. Si la tarjeta no se atenúa, ver en el log del menú las líneas `[cards] game card … flags=… in=… opens=…`: con `in=0` debe decir `opens=0`.
+  3. **Marca:** `icons/cards/gamecard.png` (48×48), hecha de `romfs/icons/gamecard.png`, recortada y aclarada para que el gris se distinga del círculo oscuro. También en la esquina de la portada del diálogo.
+  4. **Animaciones de la isla** (`drawCopyRoute` y `drawCopyPlace` en `CardsChrome.cpp`): origen, piezas que viajan y destino. Con capturas viajan fotos. En pausa salen dos barras y nada se mueve.
+     La isla mide 104 en lugar de 60; si no hay lugar (las cuatro islas y muchas pestañas) se queda en 60, solo con el destino.
+  5. **Origen y destino:** `m_cartInstall.from` / `to` (`CopyPlace`). El menú los guarda en `cart_install/route.txt` al pedir la copia y los lee si se abre a media copia (`restoreCopyRoute`); lo borra al terminar.
+  - Cómo se revisó: el código real de los dibujos, compilado en la PC con un `Renderer` falso que escribe las figuras, y dibujado con cairo.
 - **Ronda 67 — Mandos con el estilo de Prisma** (buscar y emparejar, orden, batería), dejando la pantalla de Nintendo como respaldo. Hoy abrirla da un salto que se siente mal.
 - **Ronda 68 — Wi-Fi con el estilo de Prisma** (buscar redes, contraseña, conectar), con el mismo respaldo.
 
@@ -444,7 +446,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
   - `CardsSettingsHome.cpp` (pestañas, inicio), `CardsSettingsLook.cpp` (apariencia, sonido, imágenes), `CardsSettingsSystem.cpp` (consola, acerca de, internet, Bluetooth, actualizaciones).
 - `CardsHomeShared.hpp`: lo poco que usan varios de esos archivos.
 - `CardsSheet.cpp`: render de Ajustes (dos columnas, táctil, `Row::onMove`, `setSlider`).
-- `CardsChrome.cpp`: barra superior, islas, batería, Wi-Fi, `drawFramedArt`, `drawConsoleIcon` y `drawMicroSdIcon`.
+- `CardsChrome.cpp`: barra superior, islas, batería, Wi-Fi, `drawFramedArt`, `drawConsoleIcon`, `drawMicroSdIcon` y el camino de una copia (`drawCopyRoute`).
 - `CardsMusicSheet.cpp`: reproductor estilo iPad.
 - `CardsMiniPlayer.cpp`: mini reproductor (L+R) y `drawMusicScreen`.
 - `CardsInstall.cpp`: instalar cartuchos (diálogo y progreso).

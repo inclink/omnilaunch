@@ -147,8 +147,8 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
   8. Sonidos propios: son **dos**, `juego-entra.wav` y `juego-sale.wav`, los mismos para cartucho y para juegos USB (revisados el 2026-12-16: 44,100 Hz, 16 bits, 0.1 s, volumen parejo).
      Están en su PC, en `OmniLaunch-Mod\sonidos`. Irán en su micro SD, en una subcarpeta de `Prisma HOME/Sonidos` (el primer archivo suelto de ahí es el sonido de notificación). Cargarlos en memoria al arrancar.
      Con varios juegos USB, una sola vez por grupo. Hoy los juegos USB usan `Sfx::ModalShow` al llegar. No subirlos al repositorio: no se sabe de quién son (regla 1).
-     Después pidió unos propios que suenen mejor: `tools/make_cart_sounds.py` hace tres pares (`1-real`, `2-suave`, `3-tono`), también en `OmniLaunch-Mod\sonidos`. **Falta que elija.** Son originales:
-     el par elegido sí puede ir en el update, como sonido de fábrica, y sus archivos de la micro SD lo reemplazan si existen. El golpe suena a los 0.06–0.09 s: hacerlo coincidir con el momento en que encaja.
+     **Decidido: se queda con los suyos** (2026-12-16). Los pone él en `sdmc:/Prisma HOME/Sonidos/Cartuchos/` con esos nombres; Prisma debe leerlos de ahí y, si no están, seguir como hoy.
+     No usar los de `tools/make_cart_sounds.py` (tres propuestas que no eligió).
   9. Al expulsar el USB, el juego de la derecha (que no es USB) empieza a meterse en el lugar del que se está yendo antes de que salga. Causa probable, en `trackUsbGames` (`CardsUsbGames.cpp`):
      `m_reflowAt = at - kLeaveStep + kLeaveTime * 0.7f` cierra la fila cuando el último va al 70 % de su salida. Esperar a que termine de salir.
 - **Ronda 66 — Mandos con el estilo de Prisma** (buscar y emparejar, orden, batería), dejando la pantalla de Nintendo como respaldo. Hoy abrirla da un salto que se siente mal.

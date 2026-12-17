@@ -217,6 +217,23 @@ private:
     std::future<void> m_usbWatch;
     std::shared_ptr<UsbDrive> m_usbWatched;
     UsbDrive m_shareUsb;             // the first place in "Send to", when there is one
+    // The USB module that comes with Prisma (CardsUsbModule.cpp): tried once in
+    // a start of its own, and kept only if that start went well.
+    struct UsbModule;
+    std::shared_ptr<UsbModule> m_usbMod;
+    std::future<void> m_usbModJob;
+    bool m_usbModAsked = false;      // the owner opened it: answer even if there is nothing to do
+    bool m_usbModSettled = false;    // already offered or tried: quiet until Settings asks
+    float m_usbModLookedAt = 0.f;
+    bool usbModuleBusy() const;
+    void checkUsbModule();
+    void pollUsbModule();
+    void askUsbModule();             // from Settings: whatever comes next
+    void askTryUsbModule();
+    void askKeepUsbModule();
+    void runUsbModule(bool keep);
+    void sayUsbModule(const std::string& title, const std::string& body);
+    std::string usbModuleText() const;
     static bool usb3Enabled();
     bool setUsb3(bool on);
     void askUsb3();
@@ -248,6 +265,7 @@ private:
     void askSystemUpdate();
     void pollSystemUpdate();
     void tickSystemUpdateReboot();
+    void placeUpdateDaemon();
     std::string installStatusText() const; // "Installing 45%" / "Paused 45%"
     std::string installDoingText() const;
     std::string installSpeedText() const;  // "  ·  32 MB/s"

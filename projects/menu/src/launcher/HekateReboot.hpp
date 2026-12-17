@@ -19,5 +19,8 @@ namespace hekate {
 /// AppletLauncher::reboot(). On failure returns false and a player-facing
 /// reason in `error`; nothing was changed in that case except on the RTC path.
 bool prepareMenuReboot(std::string& error);
+/// The same, straight into entry `number` (1..15) of bootloader/ini, this once:
+/// the next start after it is the usual one (hekate_entries.hpp counts them).
+bool prepareEntryReboot(int number, std::string& error);
 
 } // namespace hekate

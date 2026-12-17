@@ -955,6 +955,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     pollEjectUsb();
     pollFormatUsb();
     watchUsbDrive();
+    pollUsbModule();
     pollOtherSwitch();
     if (m_time > 2.f)
         pumpAutoArt();

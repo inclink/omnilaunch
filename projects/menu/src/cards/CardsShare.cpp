@@ -1106,11 +1106,14 @@ void CardsHomeActivity::handleShareInput() {
     }
     if (m_shareStage == 1) {
         // The USB drive first, when there is one, then the devices.
-        const int usb = m_shareUsb.takesFiles() ? 1 : 0;
+        const int usb = m_shareUsb.count > 0 ? 1 : 0;
         const int peers = usb + (m_receiver ? static_cast<int>(m_receiver->peers().size()) : 0);
         const auto choose = [this, usb](int row) {
             if (row >= usb) {
                 startShareSend(row - usb);
+            } else if (!m_shareUsb.takesFiles()) {
+                showToast(nxui::I18n::instance().tr("cards.usbmod_needed_where",
+                                                    "It needs the new USB module: Settings, Console, USB module"), "usb");
             } else if (m_cartInstall.id == kUsbFilesId && cartInstallActive()) {
                 cancelCartInstall();
                 m_shareStage = 0;
@@ -1511,7 +1514,7 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
         if (m_shareStage == 1) {
             m_chrome.textMid(ren, lf, t.tr("cards.share_to", "Send to"), p.x + 30.f, p.y + 44.f, white);
             const auto peers = m_receiver ? m_receiver->peers() : std::vector<localsend::Peer>{};
-            const int usb = m_shareUsb.takesFiles() ? 1 : 0;
+            const int usb = m_shareUsb.count > 0 ? 1 : 0;
             const int rows = usb + static_cast<int>(peers.size());
             if (peers.empty()) {
                 float y = p.y + 130.f + 74.f * usb;
@@ -1541,7 +1544,9 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
                     m_chrome.textMarquee(ren, lf, copying ? t.tr("cards.usb_move_cancel", "Stop the copy")
                                                           : t.tr("cards.usb_files_to", "External storage"),
                                          r.x + 66.f, r.y + 24.f, r.width - 90.f, white);
-                    m_chrome.textMarquee(ren, sf, copying ? installStatusText() : room + t.tr("cards.install_free", "free"),
+                    m_chrome.textMarquee(ren, sf, copying ? installStatusText()
+                                         : !m_shareUsb.takesFiles() ? t.tr("cards.usbmod_needed", "Needs the new USB module")
+                                                                    : room + t.tr("cards.install_free", "free"),
                                          r.x + 66.f, r.y + 46.f, r.width - 90.f, dim);
                     continue;
                 }

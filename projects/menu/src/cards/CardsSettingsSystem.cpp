@@ -147,6 +147,31 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
         };
         s.rows.push_back(std::move(format));
     }
+    checkUsbModule();
+    Row module;
+    module.label = i18n.tr("cards.usbmod", "USB module");
+    module.detail = i18n.tr("cards.usbmod_desc", "What lets the console use games on an external storage");
+    module.value = [this]() { return usbModuleText(); };
+    module.onA = [this]() {
+        m_sheet.close();
+        askUsbModule();
+    };
+    s.rows.push_back(std::move(module));
+    if (drive.module < 2) {
+        // Said, not hidden: what is missing and where it comes from.
+        for (const bool format : {true, false}) {
+            if (!format && usb3Enabled())
+                continue;
+            Row missing;
+            missing.label = format ? i18n.tr("cards.usb_format", "Format the external storage") : i18n.tr("cards.usb3", "USB 3.0");
+            missing.detail = i18n.tr("cards.usbmod_needed", "Needs the new USB module");
+            missing.onA = [this]() {
+                m_sheet.close();
+                askUsbModule();
+            };
+            s.rows.push_back(std::move(missing));
+        }
+    }
     if (const bool usb3 = usb3Enabled(); usb3 || drive.module >= 2) {
         Row fast;
         fast.label = i18n.tr("cards.usb3", "USB 3.0");

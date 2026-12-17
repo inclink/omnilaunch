@@ -7,15 +7,18 @@
 // offers it. The download goes to config/OmniLaunch/update/update.zip; when
 // it is complete and verified the menu writes the "ready" marker and the
 // console restarts. The daemon puts the files in place at boot, before the
-// menu runs, with its rollback journal (update_apply.cpp), and restarts once
-// more so the new daemon is the one running. Nothing here replaces a file
-// that is in use.
+// menu runs, with its rollback journal (update_apply.cpp). Right before the
+// restart the menu puts the daemon's own files in place (placeUpdateDaemon), so
+// the new daemon is the one that starts and one restart is enough; if it could
+// not, the daemon restarts once more. Nothing else here replaces a file that is
+// in use.
 
 #include "cards/CardsHomeActivity.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
 #include "launcher/AppletLauncher.hpp"
 #include "net/NetService.hpp"
+#include "themeshop/ZipReader.hpp"
 #include "widgets/OverlayDialog.hpp"
 #include <nlohmann/json.hpp>
 #include <nxui/core/I18n.hpp>
@@ -29,6 +32,8 @@
 #include <mutex>
 #ifdef SWITCHU_MENU
 #include <switch.h>
+#include <switchu/install_txn.hpp>
+#include <switchu/sd_commit.hpp>
 #endif
 
 namespace cards {
@@ -40,6 +45,9 @@ constexpr const char* kDir = "sdmc:/config/OmniLaunch/update";
 constexpr const char* kPart = "sdmc:/config/OmniLaunch/update/update.zip.part";
 constexpr const char* kZip = "sdmc:/config/OmniLaunch/update/update.zip";
 constexpr const char* kReady = "sdmc:/config/OmniLaunch/update/ready";
+// "The daemon that starts is already the archive's" (update_apply.cpp).
+constexpr const char* kDaemonPlaced = "sdmc:/config/OmniLaunch/update/daemon";
+constexpr const char* kDaemonFolder = "atmosphere/contents/0100000000001000/";
 constexpr std::uint64_t kMaxBytes = 200ULL << 20;
 
 int buildOfTag(const std::string& tag) {
@@ -224,6 +232,7 @@ void CardsHomeActivity::startSystemUpdate() {
             std::error_code ec;
             std::filesystem::create_directories(kDir, ec);
             std::filesystem::remove(kReady, ec);
+            std::filesystem::remove(kDaemonPlaced, ec); // it spoke of the archive this one replaces
             std::filesystem::remove(kPart, ec);
             net::Download dl;
             dl.url = url;
@@ -356,7 +365,7 @@ void CardsHomeActivity::pollSystemUpdate() {
                                i18n.tr("cards.sysupd_ready_game",
                                        "Restart now to install it? The open game will close. Otherwise it installs "
                                        "the next time the console restarts."),
-                               {{i18n.tr("cards.sysupd_restart", "Restart"), [this]() { m_core.launcher().reboot(); }, true},
+                               {{i18n.tr("cards.sysupd_restart", "Restart"), [this]() { placeUpdateDaemon(); m_core.launcher().reboot(); }, true},
                                 {i18n.tr("cards.sysupd_later", "Later"), []() {}, false}},
                                0, {});
             focusManager().setFocus(m_userSelect.get());
@@ -367,10 +376,63 @@ void CardsHomeActivity::pollSystemUpdate() {
     }
 }
 
+// The daemon's files from the archive, in the same rollback journal the daemon
+// uses for the rest at boot. Only right before a restart: until then the old
+// daemon could take this half for a finished update and drop its backup.
+// Anything wrong puts them back, and the daemon does it all in two restarts.
+void CardsHomeActivity::placeUpdateDaemon() {
+#ifdef SWITCHU_MENU
+    namespace txn = switchu::install_txn;
+    std::error_code ec;
+    if (!std::filesystem::exists(kReady, ec) || std::filesystem::exists(kDaemonPlaced, ec))
+        return;
+    txn::g_syncHook = +[]() { return switchu::commitSdCard("update daemon"); };
+    if (std::filesystem::exists(txn::journalPath(txn::kUpdateBackupRoot), ec) || ec) {
+        DebugLog::log("[sysupd] the last update is not settled yet: two restarts");
+        return;
+    }
+    std::string error;
+    {
+        txn::Txn half(txn::kUpdateBackupRoot, txn::kCardRoot);
+        if (!half.begin()) {
+            error = "journal";
+        } else {
+            themeshop::ZipExtractPolicy policy;
+            policy.allowExecutablePayload = true;
+            policy.requiredRoots = {"atmosphere/", "switch/"};
+            policy.onlyRoots = {kDaemonFolder};
+            policy.txn = &half;
+            const auto result = themeshop::extractZipFile(kZip, txn::kCardRoot, {}, policy);
+            if (!result.success)
+                error = result.error.empty() ? "extract" : result.error;
+            else if (!half.completePass())
+                error = "journal";
+        }
+    }
+    if (error.empty()) {
+        // Last: it says that what starts next is the new one.
+        std::FILE* f = std::fopen(kDaemonPlaced, "w");
+        const bool wrote = f && std::fputs("1\n", f) >= 0;
+        if ((f && std::fclose(f) != 0) || !wrote || !txn::sync())
+            error = "marker";
+    }
+    if (!error.empty()) {
+        std::remove(kDaemonPlaced);
+        std::string failed;
+        const bool back = txn::rollback(txn::kUpdateBackupRoot, txn::kCardRoot, &failed);
+        txn::sync();
+        DebugLog::log("[sysupd] daemon not placed (%s), put back=%d %s: two restarts", error.c_str(), back ? 1 : 0, failed.c_str());
+        return;
+    }
+    DebugLog::log("[sysupd] daemon in place: one restart");
+#endif
+}
+
 void CardsHomeActivity::tickSystemUpdateReboot() {
     if (m_sysUpdRebootAt > 0.f && m_time >= m_sysUpdRebootAt) {
         m_sysUpdRebootAt = -1.f;
         saveConfigNow("before update restart");
+        placeUpdateDaemon();
         m_core.launcher().reboot();
     }
 }

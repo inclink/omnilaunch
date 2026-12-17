@@ -67,7 +67,7 @@ En «Acerca de» se llama **Prisma HOME**. El fork es `inclink/omnilaunch`.
    - `gh workflow run switch.yml -R inclink/omnilaunch --ref master`
    - Esperar con bucles de `gh run view <id> --json status,conclusion` de menos de 590 s cada uno.
 5. **El workflow publica la build sola como release `b<número>`.** La consola se actualiza desde **Ajustes › Actualizaciones**, o con el aviso que sale al encender.
-   - Al actualizar se reinicia **dos veces**: la segunda la hace el daemon tras instalar. Es normal.
+   - Desde la build 99 debe reiniciarse **una sola vez** al actualizar. Si el menú no pudo poner el daemon antes, son dos: no es una falla.
    - Al dueño solo hay que decirle el número de build. Ya no copia archivos a mano.
 6. Responder en español con lo que cambió, con viñetas y sin relatar los pasos.
 
@@ -127,16 +127,23 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 61 | ver `git log` («Mover juegos de la consola al disco USB») | Mover juegos al disco USB, expulsarlo, e ícono sin la marca USB (build 95; falta instalar el módulo nuevo) |
 | 62 | ver `git log` («entran y salen juntos») | Cascada suave de los juegos USB; módulo USB permanente (build 96) |
 | 63 | ver `git log` («Ronda USB») | Copia al disco más rápida y con MB/s, formatear el disco, carpetas `Prisma HOME` en el disco, capturas y videos al disco, USB 3.0 opcional (build 97; necesita el módulo `prisma3`) |
+| 64 | ver `git log` («Ronda 64») | El módulo USB se instala y se prueba desde Prisma; un solo reinicio al actualizar (build 99) |
 | 65 | ver `git log` («Ronda 65») | Cartucho directo al almacenamiento externo; logo suave; Álbum en Multimedia; solo la marca USB; íconos de DS completos; sonidos propios; registro de RetroArch (build 98) |
 
 ## Pendientes (en orden)
 
-**Lista del dueño del 2026-12-16 (noche). Rondas propuestas; va antes que lo demás. Falta su «sí» a cada una.**
-- **Ronda 64 — El módulo USB se instala solo.** No quiere copiar archivos a mano ni elegir entradas en Hekate: **arranca directo en CFW**. No copió `Prisma-USB-ronda-63.zip`,
-  así que sigue con el módulo `prisma2` y no ve USB 3.0, formatear ni «Disco USB» en la Galería (se esconden sin decir por qué: mostrar el motivo).
-  Idea: el update trae el módulo, Prisma arma `package3-prueba` con el `package3` de su consola y lo comprueba, reinicia **una vez** en esa entrada sin pasar por el menú de Hekate
-  (por confirmar: Prisma ya reinicia a Hekate; falta indicarle la entrada), y si HOME arranca bien pregunta «¿Dejarlo permanente?», con respaldo. Si falla, apagar y encender vuelve a lo de antes.
-  Nunca reemplazar el `package3` normal sin esa prueba. Juntarla con «Un solo reinicio al actualizar».
+**Lista del dueño del 2026-12-16 (noche). Rondas propuestas; va antes que lo demás. Falta su «sí» a la 66 y la 67.**
+- **Ronda 64 — hecha** (build 99; «sí» a los 6 puntos el 2026-12-17). **Nada de esto está probado en su consola.** El módulo USB se instala solo y las actualizaciones usan un solo reinicio.
+  1. **Módulo** (`CardsUsbModule.cpp`, todo en el menú): los archivos van en `romfs/usbmodule` (`ams_mitm` de `prisma3` y el Loader). Con el `package3` de la consola arma `package3-prueba`
+     (`switchu/package3.hpp`) y solo acepta el SHA-256 `653042588f…b771`, idéntico al de `Prisma-USB-ronda-63.zip`. Bases que acepta: Xenosphere 1.12.2, `prisma1` y `prisma2`. Cualquier otra, firmware fuera de 21–22 o emuMMC: dice el motivo y no toca nada.
+  2. **Prueba:** respaldo en `atmosphere/package3-respaldo` (leído de vuelta), entradas en `bootloader/ini/zz-prisma.ini` y un reinicio directo a «PRISMA PRUEBA». Su consola es Mariko: se usa la
+     «razón de reinicio» del reloj (`hekate_rtc_reason.hpp`), que Hekate borra al leerla. `hekate_entries.hpp` cuenta el número de la entrada como Hekate 6.5.6 (la suya); `zz-` va al final para no mover las demás (hay una de Android).
+  3. **Dejarlo:** si HOME abre con el módulo nuevo, pregunta. Solo entonces cambia `atmosphere/package3` (y `mesosphere.bin` si existe). La entrada «PRISMA ANTERIOR (RESPALDO)» se queda en Hekate.
+  4. Estado en `config/OmniLaunch/usb_module/state.txt`; en el log del menú, líneas `[usbmod]` y `[hekate] rtc reboot reason set entry=N`. Se ofrece solo una vez; después, Ajustes › Consola › Módulo USB.
+  5. USB 3.0, formatear y el disco en «Enviar a» ya no se esconden con el módulo viejo: dicen que falta el nuevo.
+  6. **Un solo reinicio al actualizar** (`placeUpdateDaemon`): justo antes de reiniciar, el menú pone el daemon nuevo con el mismo diario de respaldo. Si no puede, son dos, como antes. **Pasar a la build 99 todavía usa dos**; se nota desde la siguiente. Log: `[sysupd] daemon in place: one restart`.
+  - Pruebas en la PC: `tools/usbmodule/test.sh` (armado) y `tools/usbmodule/steps.sh` (todos los pasos en una SD simulada, con su `hekate_ipl.ini`). Para un módulo nuevo: cambiar los `.kip`, `kWanted`, `kBases` y `kVersion`.
+  - El respaldo de su configuración de arranque está en su PC: `Desktop/Respaldo-SD-Switch/2026-12-16_funciona` (entrada normal `CFW (SYSMMC)`, `autoboot=1`).
 - **Ronda 65 — hecha** (build 98; «sí a todo», y sí a instalar directo al almacenamiento externo). **Nada de esto está probado en su consola.**
   1. Menú + del cartucho: «Instalar», y dentro micro SD, memoria y, si hay uno conectado, **almacenamiento externo**. Siempre salen todos; el elegido en Ajustes va primero.
      Directo del cartucho al disco: petición `7` (`copyToUsb(id, true)` y `playCardFromDrive` en `cart_install.cpp`). Es lo mismo que «Mover», con el cartucho como tercer origen (`Storages::kCard`),
@@ -148,8 +155,8 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
   5. El «paquete» era la marca del módulo, dibujada dentro del ícono. `plainUsbIcons` (daemon) la apaga una sola vez en `usbloadernx/config.ini` (`badge = 0`) y vuelve a leer los íconos con el disco puesto.
      Los ya limpios están en `cart_install/usb_plain_icons.txt`; Prisma pone su marca USB en esos. Para repetirlo: borrar `cart_install/usb_mark_off`.
   6. Íconos de DS: la caja mide 512×462 y se recortaba a un cuadrado. Regla para todas las pestañas (`fitAlmostSquare`): una imagen casi cuadrada (hasta 1.2 a 1) se ve entera; las más anchas o altas se recortan como antes.
-  7. **RetroArch «Failed to load content»: sin resolver.** El dueño dejó en blanco con qué consola y qué juego sale. Desde esta build RetroArch guarda su registro en
-     `config/OmniLaunch/retroarch/` (`retroarch.log`, uno por arranque) y `config/OmniLaunch/loader.log` dice qué se le pidió. Pedirle los dos justo después del error, antes de abrir otro juego.
+  7. **RetroArch «Failed to load content»: solo pasa con Nintendo DS. En pausa** (2026-12-17: él cree que es el emulador y pidió olvidarlo por ahora). Prisma manda la ruta igual que en las otras consolas;
+     se usa `desmume` y, si no está, `melonds`; ninguno exige BIOS en su código actual. Si lo retoma: pedirle `config/OmniLaunch/retroarch/retroarch.log` y `loader.log` justo después del error, y si sus juegos son `.nds`, `.zip` o `.7z`.
   8. Sonidos propios: `Prisma HOME/Sonidos/Cartuchos/juego-entra.wav` y `juego-sale.wav`, en memoria al arrancar (`playCartSound`). Sin ellos, como antes.
   9. Al expulsar, la fila espera a que salga el último. Además, el juego de la derecha se dibujaba 52 px metido en el lugar del que salía (el tamaño extra de la tarjeta enfocada): corregido en `applyReflow`.
 - **Ronda 66 — Mandos con el estilo de Prisma** (buscar y emparejar, orden, batería), dejando la pantalla de Nintendo como respaldo. Hoy abrirla da un salto que se siente mal.
@@ -399,7 +406,6 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
 
 **Siguen pendientes de antes**
 - Revisar qué opciones de Ajustes todavía abren la configuración del sistema (se puede juntar con el plan de Ajustes).
-- **Un solo reinicio al actualizar** (hoy son dos). Planearlo y explicárselo antes.
 - **Documentos de la PC**: las rondas 40–49, cuando la PC esté prendida.
 - Ideas para después (no aprobadas): rehacer «¿Quién va a jugar?»; pantallas de error propias; applet de overlay (mantener HOME, volumen, batería baja). No recomendado: teclado ni emparejar controles. Spotify en pausa.
 
@@ -431,7 +437,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsInstall.cpp`: instalar cartuchos (diálogo y progreso).
 - `CardsReceive.cpp`: Recibir (LocalSend) y la luz del botón HOME.
 - `CardsShare.cpp`: Galería (álbumes, filtro por juego, borrar) y enviar capturas o canciones.
-- `CardsSystemUpdate.cpp`: actualizador.
+- `CardsSystemUpdate.cpp`: actualizador. `CardsUsbModule.cpp`: instalar el módulo USB.
 - `CardsArtSources.cpp`: de dónde sale el arte y cómo se guarda; `CardsArt.cpp`: cargarlo; `CardsLocalImages.cpp`: imágenes de la SD.
 - `CardsLibrary.cpp`: biblioteca (cascada al entrar).
 - `CardsHomeSettingsExtra.cpp`: sub-hojas de Ajustes (imagen de fondo, música de fondo, hora).

@@ -27,13 +27,13 @@ bool canRebootToPayload() {
            model == SetSysProductModel_Invalid;
 }
 
-} // namespace
-
-bool prepareMenuReboot(std::string& error) {
+// `entry`: 0 for Hekate's menu, or the number of an entry of bootloader/ini.
+bool prepare(int entry, std::string& error) {
     auto& i18n = nxui::I18n::instance();
     if (!canRebootToPayload()) {
-        const bool ok = switchu::hekate_rtc::requestMenuOnNextBoot();
-        DebugLog::log("[hekate] rtc reboot reason set ok=%d", ok ? 1 : 0);
+        const bool ok = switchu::hekate_rtc::requestOnNextBoot(
+            entry > 0 ? switchu::hekate_rtc::reasonForListEntry(entry) : switchu::hekate_rtc::kReasonMenu);
+        DebugLog::log("[hekate] rtc reboot reason set entry=%d ok=%d", entry, ok ? 1 : 0);
         if (!ok)
             error = i18n.tr("power.hekate_rtc_failed", "The console did not accept the request for Hekate's menu.");
         return ok;
@@ -72,7 +72,11 @@ bool prepareMenuReboot(std::string& error) {
     // payload leaves the area empty.
     if (!g_payload[0x94] && !g_payload[0x95] && !g_payload[0x96] && !g_payload[0x97]) {
         g_payload[0x94] = 0x01;
-        g_payload[0x95] = 0x00;
+        g_payload[0x95] = static_cast<u8>(entry); // autoboot
+        g_payload[0x96] = entry > 0 ? 1 : 0;      // autoboot_list: from bootloader/ini
+    } else if (entry > 0) {
+        error = i18n.tr("power.hekate_read_failed", "The Hekate payload could not be read.");
+        return false; // it would start something else
     }
     Handle port = 0;
     Result rc = svcConnectToNamedPort(&port, "bpc:ams");
@@ -94,7 +98,23 @@ bool prepareMenuReboot(std::string& error) {
     }
     return true;
 }
+
+} // namespace
+
+bool prepareMenuReboot(std::string& error) { return prepare(0, error); }
+
+bool prepareEntryReboot(int number, std::string& error) {
+    if (number < 1 || number > switchu::hekate_rtc::kMaxEntry) {
+        error = "entry";
+        return false;
+    }
+    return prepare(number, error);
+}
 #else
+bool prepareEntryReboot(int, std::string& error) {
+    error = "Not available in this build.";
+    return false;
+}
 bool prepareMenuReboot(std::string& error) {
     error = "Not available in this build.";
     return false;

@@ -1,6 +1,7 @@
 #pragma once
 // Adapted from HomeNX (GPL-3.0), projects/common/include/switchu/hekate_rtc.hpp.
 #include <switch.h>
+#include <switchu/hekate_rtc_reason.hpp>
 
 // Restarting into hekate's menu on the Switch models that can't reboot into a
 // payload (Mariko: Switch OLED, Lite and the patched model, booted by a
@@ -12,13 +13,12 @@
 // reason now; Horizon sets them again when it starts). Then restart as usual.
 namespace switchu::hekate_rtc {
 
-inline bool requestMenuOnNextBoot() {
+inline bool requestOnNextBoot(unsigned reason) {
     constexpr u8 kUpdate = 0x04;                           // UPDATE0
     constexpr u8 kRegsFromClock = 1u << 4, kClockFromRegs = 1u << 0;
     constexpr u8 kAlarm1 = 0x0E, kAlarm2 = 0x15;           // seconds .. date, 7 registers each
     constexpr u8 kWeekday = 3, kYear = 5;                  // within an alarm
     constexpr u8 kEnabled = 1u << 7, kMagic = 0x77;
-    constexpr u16 kReasonMenu = 2;
 
     if (R_FAILED(i2cInitialize())) return false;
     I2cSession rtc{};
@@ -38,7 +38,7 @@ inline bool requestMenuOnNextBoot() {
             u8 value = 0;
             ok = get(reg, value) && put(reg, value & ~kEnabled);
         }
-        ok = ok && put(kAlarm1 + kYear, kReasonMenu & 0x3F) && put(kAlarm2 + kYear, (kReasonMenu >> 6) & 0x3F)
+        ok = ok && put(kAlarm1 + kYear, reason & 0x3F) && put(kAlarm2 + kYear, (reason >> 6) & 0x3F)
             && put(kAlarm1 + kWeekday, kMagic) && put(kAlarm2 + kWeekday, kMagic) && put(kUpdate, kClockFromRegs);
         svcSleepThread(16'000'000ULL);
         i2csessionClose(&rtc);
@@ -46,5 +46,6 @@ inline bool requestMenuOnNextBoot() {
     i2cExit();
     return ok;
 }
+inline bool requestMenuOnNextBoot() { return requestOnNextBoot(kReasonMenu); }
 
 } // namespace switchu::hekate_rtc

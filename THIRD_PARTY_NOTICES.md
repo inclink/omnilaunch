@@ -127,6 +127,11 @@ OmniLaunch combines software licensed under GNU General Public License version 3
 - **Path:** `romfs/certs/`
 - **Notice:** Bundled root CA certificates (ISRG Root X1/X2, Google Trust Services GTS Root R1/R3/R4, GlobalSign Root R3, USERTrust RSA/ECC, Sectigo Public Server Authentication Root R46/E46, DigiCert Global Root G2) sourced from the Mozilla Root Certificate Program and HomeNX. Used only as a fallback for secure HTTPS communication when console system certificates fail.
 
+### USB Loader NX and Atmosphère modules
+- **Path:** `romfs/usbmodule/ams_mitm.kip`, `romfs/usbmodule/loader.kip`
+- **Sources:** USB Loader NX v1.4.0 (https://github.com/NedcloarBR/USB-Loader-NX), Atmosphère 1.12.2 (https://github.com/Atmosphere-NX/Atmosphere) and Xenosphere (https://github.com/aks796/xenosphere), with the patches and build workflows in branch `usbloader-xenosphere` of this repository (`tools/usbloader/`, `.github/workflows/usbloader-mitm.yml`, `.github/workflows/usbloader-loader.yml`).
+- **License:** GNU General Public License v2.0. Separate programs, only distributed together with OmniLaunch.
+
 ---
 
 ## 6. Media and Assets

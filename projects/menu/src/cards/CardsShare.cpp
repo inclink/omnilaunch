@@ -748,6 +748,8 @@ void CardsHomeActivity::pollShare() {
             showToast(m_sendPeer + " " + t.tr("cards.share_declined", "declined the files"));
         } else if (st == S::Busy) {
             showToast(m_sendPeer + " " + t.tr("cards.share_busy", "is busy with another transfer"));
+        } else if (st == S::Untrusted) {
+            showToast(m_sendPeer + " " + t.tr("cards.share_untrusted", "is not the device on the list. Nothing was sent"));
         } else if (st != S::Cancelled) {
             std::string why;
             {

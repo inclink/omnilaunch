@@ -129,6 +129,7 @@ private:
     int m_decision = 0; // 0 none, 1 accepted, -1 rejected
     std::string m_sessionId;
     std::vector<std::string> m_tokens; // parallel to m_status.files
+    std::uint32_t m_senderIp = 0;      // the device the owner accepted: only it uploads or cancels
     std::chrono::steady_clock::time_point m_lastIo{};
 };
 

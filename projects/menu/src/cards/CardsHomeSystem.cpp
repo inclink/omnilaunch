@@ -174,11 +174,13 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
         }
         if (padsOpen()) {
             closePads();
+            m_sheet.close(); // HOME goes home, also past the Settings behind
             m_waitRelease = true;
             break;
         }
         if (wifiOpen()) {
             closeWifi();
+            m_sheet.close();
             break;
         }
         if (m_quick && m_quick->isActive()) {

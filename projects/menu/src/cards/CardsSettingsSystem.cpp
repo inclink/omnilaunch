@@ -36,17 +36,11 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     CardsSheet::Section s{i18n.tr("cards.set_console", "Console"), {}, "power", nxui::Color(0.39f, 0.45f, 0.55f)};
     Row net;
     net.label = i18n.tr("cards.tile_internet", "Internet");
-    net.onA = [this]() {
-        m_sheet.close();
-        openWifi(true);
-    };
+    net.onA = [this]() { openWifi(true); }; // over Settings, which stays behind
     s.rows.push_back(std::move(net));
     Row pads;
     pads.label = i18n.tr("cards.tile_controllers", "Controllers");
-    pads.onA = [this]() {
-        m_sheet.close();
-        openPads(true);
-    };
+    pads.onA = [this]() { openPads(true); };
     s.rows.push_back(std::move(pads));
     Row padTest;
     padTest.label = i18n.tr("settings.controllers.test", "Test Input Devices");
@@ -387,7 +381,7 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
         return ssid.empty() ? nxui::I18n::instance().tr("cards.net_none", "None") : ssid;
     };
     network.detail = i18n.tr("cards.net_network_desc", "Find and choose a network");
-    network.onA = [this]() { m_sheet.close(); openWifi(true); };
+    network.onA = [this]() { openWifi(true); };
     s.rows.push_back(std::move(network));
     Row ipRow;
     ipRow.label = i18n.tr("cards.net_ip", "IP address");
@@ -437,12 +431,12 @@ void CardsHomeActivity::addBluetoothSettings(SettingsMap& all) {
     Row controllers;
     controllers.label = i18n.tr("cards.tile_controllers", "Controllers");
     controllers.detail = i18n.tr("cards.pads_desc", "Connection, order and battery");
-    controllers.onA = [this]() { m_sheet.close(); openPads(true); };
+    controllers.onA = [this]() { openPads(true); };
     s.rows.push_back(std::move(controllers));
 #ifdef SWITCHU_MENU
     Row grip;
     grip.label = i18n.tr("cards.bt_grip", "Change grip/order");
-    grip.onA = [this]() { m_sheet.close(); openPads(true, true); };
+    grip.onA = [this]() { openPads(true, true); };
     s.rows.push_back(std::move(grip));
     Row remap;
     remap.label = i18n.tr("cards.bt_remap", "Button mapping");

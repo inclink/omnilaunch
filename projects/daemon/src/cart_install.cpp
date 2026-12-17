@@ -82,6 +82,10 @@ std::atomic<bool> g_gameInFront{false};
 std::atomic<u64> g_openGame{0}; // in front or behind HOME
 // The console is about to turn off or restart (letGoForPower).
 std::atomic<bool> g_powerAsked{false}, g_powerReady{false};
+// What the worker is writing to the drive now (letGoForSleep): 0 nothing,
+// 1 a copy that can stop, 2 a format. g_sleepStop: the copy stopped for sleep.
+std::atomic<int> g_driveJob{0};
+std::atomic<bool> g_sleepStop{false};
 bool g_started = false;
 // What the copy is doing, for the menu: "-" installing, "tousb" or "check".
 const char* g_activity = nullptr;
@@ -101,6 +105,8 @@ void writeProgress(u64 id, s64 done, s64 total, int state, const char* reason) {
     mkdir(kDir, 0777);
     const std::string tmp = std::string(kProgress) + ".tmp";
     if (FILE* f = std::fopen(tmp.c_str(), "w")) {
+        if (state == Cancelled && g_sleepStop.load())
+            reason = "sleep"; // stopped by the console going to sleep, not by the owner
         std::fprintf(f, "%016llx %lld %lld %d %s %X\n", static_cast<unsigned long long>(id),
                      static_cast<long long>(done), static_cast<long long>(total), state,
                      reason && *reason ? reason : "-", state == Failed ? g_lastRc : 0);
@@ -2259,6 +2265,10 @@ void worker(void*) {
         std::fclose(f);
         std::remove(kRequest);
         std::remove(kCancel);
+        g_sleepStop.store(false);
+        // Only these write to the drive; the rest read it or the card.
+        g_driveJob.store(n >= 3 && (fromUsb == 5 || ((fromUsb == 2 || fromUsb == 7) && id != 0)) ? 1
+                         : fromUsb == 6 ? 2 : 0);
         if (n >= 3 && fromUsb == 4) {
             sayEject(ejectAll(g_usb));
             noteDrive(true);
@@ -2291,6 +2301,7 @@ void worker(void*) {
             else
                 install(id, static_cast<NcmStorageId>(storage));
         }
+        g_driveJob.store(0);
     }
 }
 
@@ -2323,6 +2334,27 @@ void letGoForPower() {
 }
 
 void powerCanceled() { g_powerAsked.store(false); }
+
+void letGoForSleep() {
+    const int job = g_driveJob.load();
+    if (job == 0)
+        return;
+    if (job == 1) {
+        g_sleepStop.store(true);
+        if (FILE* f = std::fopen(kCancel, "w")) // stops and cleans up, as Cancel does
+            std::fclose(f);
+    }
+    // 100 ms steps: a copy answers within one piece; a format runs to its end.
+    const int steps = job == 1 ? 120 : 600;
+    int i = 0;
+    while (i < steps && g_driveJob.load() != 0) {
+        svcSleepThread(100'000'000ULL);
+        ++i;
+    }
+    dlog("before sleep: %s %s after %d ms", job == 1 ? "copy" : "format",
+         g_driveJob.load() == 0 ? "ended" : "still running", i * 100);
+    fsdevCommitDevice("sdmc");
+}
 
 void setGameInFront(bool inFront, unsigned long long openGame) {
     g_gameInFront.store(inFront);

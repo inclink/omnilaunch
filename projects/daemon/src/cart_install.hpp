@@ -34,5 +34,9 @@ void setGameInFront(bool inFront, unsigned long long openGame);
 // worker quiet. Waits for it, 25 s at most. powerCanceled() if it stays on.
 void letGoForPower();
 void powerCanceled();
+// Right before sleep: the drive loses its power while the console sleeps. A
+// copy to it stops and cleans up (the menu says why: reason "sleep"); a format
+// is let finish. The drive stays mounted. Waits 12 s at most (a format, 60).
+void letGoForSleep();
 
 } // namespace switchu::daemon::cart_install

@@ -433,6 +433,9 @@ void CardsHomeActivity::pollCartInstall() {
                                                {{i18n.tr("button.ok", "OK"), []() {}, true}}, 0, {});
                             focusManager().setFocus(m_userSelect.get());
                         }
+                    } else if (state == 4 && r == "sleep") {
+                        // The console slept mid-copy: it stopped cleanly, nothing half written.
+                        showToast(i18n.tr("cards.usb_stopped_sleep", "Copy stopped when the console went to sleep"), "usb");
                     } else if (state == 4) {
                         showToast(files ? i18n.tr("cards.usb_files_cancelled", "Copy cancelled")
                                 : usbMove ? i18n.tr("cards.usb_move_cancelled", "Copy cancelled")

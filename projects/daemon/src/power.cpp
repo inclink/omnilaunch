@@ -181,6 +181,8 @@ void startSleepSequence(const char* source) {
         daemon::menu_la::isActive() ? 1 : 0);
     if (daemon::menu_la::isActive())
         pushNotification(smi::MenuMessage::SleepSequence);
+    // The drive loses its power asleep: nothing may be half written on it.
+    daemon::cart_install::letGoForSleep();
     // The in-game notifier holds sockets and may be writing a toast.
     daemon::notifier::stop("sleep");
     daemon::share::stop("sleep");

@@ -616,6 +616,12 @@ void Server::handleClient(int fd, std::uint32_t peerIp) {
     const bool v1 = path.rfind("/api/localsend/v1/", 0) == 0;
     const bool v2 = path.rfind("/api/localsend/v2/", 0) == 0;
     const std::string ep = (v1 || v2) ? path.substr(18) : std::string();
+    // v1 has no session for its uploads: it is only answered to be found.
+    if (v1 && ep != "info" && ep != "register") {
+        DebugLog::log("[localsend] v1 %s refused", ep.c_str());
+        respond(fd, 404);
+        return;
+    }
 
     if (ep == "info") {
         std::string info;
@@ -635,7 +641,7 @@ void Server::handleClient(int fd, std::uint32_t peerIp) {
     }
     if (ep == "cancel") {
         std::lock_guard<std::mutex> lk(m_mutex);
-        if (!m_sessionId.empty() && query["sessionId"] == m_sessionId &&
+        if (!m_sessionId.empty() && query["sessionId"] == m_sessionId && peerIp == m_senderIp &&
             m_status.phase == Status::Phase::Receiving) {
             for (auto& f : m_status.files)
                 if (!f.done) f.failed = true;
@@ -648,7 +654,7 @@ void Server::handleClient(int fd, std::uint32_t peerIp) {
         respond(fd, 200);
         return;
     }
-    if (ep == "prepare-upload" || ep == "send-request") {
+    if (ep == "prepare-upload") {
         nlohmann::json j;
         if (!readJson(j) || !j.is_object()) { respond(fd, 400); return; }
         std::vector<IncomingFile> files;
@@ -738,6 +744,7 @@ void Server::handleClient(int fd, std::uint32_t peerIp) {
             return;
         }
         m_sessionId = randomHex(24);
+        m_senderIp = peerIp; // the one the owner said yes to
         m_tokens.clear();
         std::set<std::string> taken;
         nlohmann::json out;
@@ -767,14 +774,16 @@ void Server::handleClient(int fd, std::uint32_t peerIp) {
         respond(fd, 200, body);
         return;
     }
-    if (ep == "upload" || ep == "send") {
+    if (ep == "upload") {
         std::string dest;
         std::size_t index = 0;
         {
             std::lock_guard<std::mutex> lk(m_mutex);
             const std::string fileId = query["fileId"];
             bool ok = m_status.phase == Status::Phase::Receiving && !m_sessionId.empty() &&
-                      (v1 || query["sessionId"] == m_sessionId);
+                      query["sessionId"] == m_sessionId && peerIp == m_senderIp;
+            if (!ok && m_status.phase == Status::Phase::Receiving)
+                DebugLog::log("[localsend] upload refused: %s", peerIp != m_senderIp ? "another device" : "session");
             if (ok) {
                 ok = false;
                 for (std::size_t i = 0; i < m_status.files.size(); ++i)

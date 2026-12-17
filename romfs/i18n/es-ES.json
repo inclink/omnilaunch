@@ -2625,7 +2625,9 @@
     "wifi_turn_on": "Activar Wi-Fi",
     "wifi_search": "Buscar de nuevo",
     "wifi_connecting": "Conectando...",
-    "wifi_failed": "No se pudo conectar"
+    "wifi_failed": "No se pudo conectar",
+    "usb_stopped_sleep": "La copia se detuvo al suspender la consola",
+    "share_untrusted": "no es el dispositivo de la lista. No se envió nada"
   },
   "news": {
     "empty_title": "Sin noticias",

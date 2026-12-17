@@ -2645,7 +2645,9 @@
     "wifi_turn_on": "Turn on Wi-Fi",
     "wifi_search": "Search again",
     "wifi_connecting": "Connecting...",
-    "wifi_failed": "Could not connect"
+    "wifi_failed": "Could not connect",
+    "usb_stopped_sleep": "Copy stopped when the console went to sleep",
+    "share_untrusted": "is not the device on the list. Nothing was sent"
   },
   "news": {
     "empty_title": "No news",

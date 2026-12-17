@@ -80,7 +80,10 @@ jobs:
       - name: Setup xmake
         uses: xmake-io/github-action-setup-xmake@v1
         with:
-          xmake-version: branch@dev
+          # Fixed (Ronda H): the dev branch changes under us between builds.
+          # This is the commit build 112 used (v3.1.3+HEAD.27c879e18). To move
+          # it, take the one a good build printed and change it here only.
+          xmake-version: sha@27c879e185e9f89db07d7b558be39116b15ae27e
           actions-cache-folder: .xmake-cache-W${{ steps.cache_key.outputs.key }}
 
       - name: Update xmake repository

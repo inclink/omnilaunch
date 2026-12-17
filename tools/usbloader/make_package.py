@@ -2,12 +2,12 @@
 """Puts together Atmosphère 1.12.2 with USB Loader NX and Xenosphere.
 
     make_package.py --ams ATMOSPHERE.zip --xeno XENOSPHERE.zip --uln USB-LOADER-NX.zip
-                    --loader loader-uln-xeno.kip --mitm ams_mitm-1.4.0-prisma1.kip --out FOLDER
+                    --loader loader-uln-xeno.kip --mitm ams_mitm-1.4.0-prisma2.kip --out FOLDER
 
 The base is the official package3. Only three of its parts change:
   mesosphere  Xenosphere's kernel from its zip, with one instruction changed (see POOL)
   ams_mitm    USB Loader NX's module, built by .github/workflows/usbloader-mitm.yml
-              with sm-sesion-propia.patch (the release hangs at boot on this console)
+              with sm-sesion-propia.patch and prisma-modulo.patch (the release hangs at boot on this console)
   Loader      built by .github/workflows/usbloader-loader.yml (both projects)
 stratosphere.romfs and every Hekate file stay as they are on the card.
 """

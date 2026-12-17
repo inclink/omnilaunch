@@ -519,6 +519,46 @@ void StopDiscovery() {
 
 bool IsDiscovering() { return g_discovering; }
 
+namespace {
+std::atomic_bool g_pairingWanted = false;
+std::atomic_bool g_pairingFailed = false;
+std::atomic_bool g_pairingCheck = false; // one check at a time in the queue
+}
+
+void StartGamepadPairing() {
+    g_pairingWanted = true;
+    g_pairingFailed = false;
+    RunAsync("gamepad pairing start", []() -> Result {
+        if (!g_pairingWanted)
+            return 0; // already left
+        const Result rc = btmsysStartGamepadPairing();
+        if (R_FAILED(rc))
+            g_pairingFailed = true;
+        return rc;
+    });
+}
+
+void StopGamepadPairing() {
+    if (!g_pairingWanted.exchange(false))
+        return;
+    RunAsync("gamepad pairing stop", []() { return btmsysCancelGamepadPairing(); });
+}
+
+void KeepGamepadPairing() {
+    if (!g_pairingWanted || g_pairingFailed || g_pairingCheck.exchange(true))
+        return;
+    RunAsync("gamepad pairing check", []() -> Result {
+        bool on = true;
+        Result rc = g_pairingWanted ? btmsysIsGamepadPairingStarted(&on) : 0;
+        if (R_SUCCEEDED(rc) && !on && g_pairingWanted)
+            rc = btmsysStartGamepadPairing();
+        g_pairingCheck = false;
+        return rc;
+    });
+}
+
+bool GamepadPairingFailed() { return g_pairingFailed.exchange(false); }
+
 #else
 
 void Initialize() {}
@@ -543,6 +583,10 @@ std::string DeviceName(const BtmAudioDevice&) { return {}; }
 void StartDiscovery() {}
 void StopDiscovery() {}
 bool IsDiscovering() { return false; }
+void StartGamepadPairing() {}
+void StopGamepadPairing() {}
+void KeepGamepadPairing() {}
+bool GamepadPairingFailed() { return false; }
 
 #endif
 

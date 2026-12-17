@@ -559,6 +559,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     drawPower(ren);
     drawCardOptions(ren);
     drawInstallDialog(ren);
+    drawPads(ren);
     m_sheet.render(ren, m_chrome);
     m_musicSheet.render(ren, m_chrome, m_core.audioServices());
     drawShare(ren);

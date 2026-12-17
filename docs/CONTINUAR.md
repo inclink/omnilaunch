@@ -130,10 +130,11 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 64 | ver `git log` («Ronda 64») | El módulo USB se instala y se prueba desde Prisma; un solo reinicio al actualizar (builds 100 y 101) |
 | 65 | ver `git log` («Ronda 65») | Cartucho directo al almacenamiento externo; logo suave; Álbum en Multimedia; solo la marca USB; íconos de DS completos; sonidos propios; registro de RetroArch (build 98) |
 | 66 | ver `git log` («Ronda 66») | Tarjeta traslúcida sin su cartucho y vuelta a su color al ponerlo; marca con el cartucho real; dibujo y logo de micro SD; una animación por camino al copiar (build 102) |
+| 67 | ver `git log` («Ronda 67») | Pantalla propia de Mandos: buscar, ordenar, batería, vibrar, juntar o separar Joy-Con y desconectar (build 103) |
 
 ## Pendientes (en orden)
 
-**Lista del dueño del 2026-12-16 (noche). Rondas propuestas; va antes que lo demás. Falta su «sí» a la 67 y la 68.**
+**Lista del dueño del 2026-12-16 (noche). Rondas propuestas; va antes que lo demás. Falta su «sí» a la 68.**
 - **Ronda 64 — hecha** (builds 100 y 101; «sí» a los 6 puntos el 2026-12-17). **Confirmado por el dueño el 2026-12-17: con la build 101 el módulo quedó permanente.** Falta que diga si la actualización usó un solo reinicio. El módulo USB se instala solo y las actualizaciones usan un solo reinicio.
   1. **Módulo** (`CardsUsbModule.cpp`, todo en el menú): los archivos van en `romfs/usbmodule` (`ams_mitm` de `prisma3` y el Loader). Con el `package3` de la consola arma `package3-prueba`
      (`switchu/package3.hpp`) y solo acepta el SHA-256 `653042588f…b771`, idéntico al de `Prisma-USB-ronda-63.zip`. Bases que acepta: Xenosphere 1.12.2, `prisma1` y `prisma2`. Cualquier otra, firmware fuera de 21–22 o emuMMC: dice el motivo y no toca nada.
@@ -174,7 +175,15 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
      La isla mide 104 en lugar de 60; si no hay lugar (las cuatro islas y muchas pestañas) se queda en 60, solo con el destino.
   5. **Origen y destino:** `m_cartInstall.from` / `to` (`CopyPlace`). El menú los guarda en `cart_install/route.txt` al pedir la copia y los lee si se abre a media copia (`restoreCopyRoute`); lo borra al terminar.
   - Cómo se revisó: el código real de los dibujos, compilado en la PC con un `Renderer` falso que escribe las figuras, y dibujado con cairo.
-- **Ronda 67 — Mandos con el estilo de Prisma** (buscar y emparejar, orden, batería), dejando la pantalla de Nintendo como respaldo. Hoy abrirla da un salto que se siente mal.
+- **Ronda 67 — hecha** (build 103; «sí» a los 5 puntos el 2026-12-17). **Nada de esto está probado en su consola.** Todo en el menú (`CardsPads.cpp`); el daemon no cambió.
+  1. **Pantalla** (`openPads`): desde el mosaico Mandos y Ajustes › Mandos y Bluetooth. Ocho lugares (J1–J8) y, aparte, los Joy-Con puestos en la consola, que no entran en el orden. «Change grip/order» abre esta misma, ya ordenando.
+     No cierra el juego suspendido, como sí pedía la de Nintendo. La batería son 4 barras: la consola solo da cinco niveles.
+  2. **Buscar:** `btmsysStartGamepadPairing` en el hilo de `BluetoothManager` (`StartGamepadPairing`, `KeepGamepadPairing` cada 4 s). Se detiene al llegar uno, al salir, con HOME, al bloquear o a los 60 s.
+  3. **Orden:** `hidSwapNpadAssignment`. «Ordenar de nuevo»: L + R (SL + SR en un solo Joy-Con), + para terminar antes.
+  4. **Opciones** (A sobre un mando): cambiar de lugar, vibrar, juntar o separar Joy-Con, desconectar.
+  5. **Respaldo:** «Pantalla de Nintendo» es el último botón (`openSystemTile(id, true)`). «Cambiar botones» abre la de Nintendo.
+  - **Por confirmar en su consola:** que el orden se conserve al abrir un juego; que buscar encuentre un mando nuevo; que juntar, separar y desconectar funcionen. En el log del menú, líneas `[pads]` y `[bt] gamepad pairing`.
+  - Revisado con el código real de la pantalla en la PC: una consola simulada (cambiar, ordenar, juntar, separar, buscar, desconectar, cerrar) y dibujado con cairo.
 - **Ronda 68 — Wi-Fi con el estilo de Prisma** (buscar redes, contraseña, conectar), con el mismo respaldo.
 
 
@@ -450,6 +459,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsMusicSheet.cpp`: reproductor estilo iPad.
 - `CardsMiniPlayer.cpp`: mini reproductor (L+R) y `drawMusicScreen`.
 - `CardsInstall.cpp`: instalar cartuchos (diálogo y progreso).
+- `CardsPads.cpp`: Mandos (buscar, orden, batería y opciones de cada uno).
 - `CardsReceive.cpp`: Recibir (LocalSend) y la luz del botón HOME.
 - `CardsShare.cpp`: Galería (álbumes, filtro por juego, borrar) y enviar capturas o canciones.
 - `CardsSystemUpdate.cpp`: actualizador. `CardsUsbModule.cpp`: instalar el módulo USB.

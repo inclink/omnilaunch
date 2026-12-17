@@ -45,7 +45,7 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     pads.label = i18n.tr("cards.tile_controllers", "Controllers");
     pads.onA = [this]() {
         m_sheet.close();
-        openSystemTile(pages::systemId(pages::SystemTile::Controllers));
+        openPads(true);
     };
     s.rows.push_back(std::move(pads));
     Row padTest;
@@ -436,12 +436,13 @@ void CardsHomeActivity::addBluetoothSettings(SettingsMap& all) {
     s.rows.push_back(std::move(r));
     Row controllers;
     controllers.label = i18n.tr("cards.tile_controllers", "Controllers");
-    controllers.onA = [this]() { m_sheet.close(); openSystemTile(pages::systemId(pages::SystemTile::Controllers)); };
+    controllers.detail = i18n.tr("cards.pads_desc", "Find new ones, change the order, see their battery");
+    controllers.onA = [this]() { m_sheet.close(); openPads(true); };
     s.rows.push_back(std::move(controllers));
 #ifdef SWITCHU_MENU
     Row grip;
     grip.label = i18n.tr("cards.bt_grip", "Change grip/order");
-    grip.onA = [this]() { m_sheet.close(); m_core.launcher().launchControllerPairing(); };
+    grip.onA = [this]() { m_sheet.close(); openPads(true, true); };
     s.rows.push_back(std::move(grip));
     Row remap;
     remap.label = i18n.tr("cards.bt_remap", "Button mapping");

@@ -496,7 +496,24 @@ private:
     void drawPageDots(nxui::Renderer& ren, const nxui::Rect& panel);
     void drawPanelButton(nxui::Renderer& ren, float cy);
     void drawMoveHint(nxui::Renderer& ren);
-    void openSystemTile(std::uint64_t id);
+    /// `console`: the console's own screen, where Prisma has one too (Controllers).
+    void openSystemTile(std::uint64_t id, bool console = false);
+    // Controllers (CardsPads.cpp): who plays as whom, finding new ones, order.
+    struct Pads;
+    std::shared_ptr<Pads> m_pads;
+    bool padsOpen() const;
+    void openPads(bool fromSettings, bool reorder = false);
+    void closePads(bool back = false); ///< back: to Settings, if it came from there
+    void updatePads(float dt);
+    void handlePadsInput(nxui::Input& in);
+    void drawPads(nxui::Renderer& ren);
+    void startPadSearch();
+    void stopPadSearch();
+    void openPadMenu(int slot);
+    void runPadMenu(int item);
+    void runPadButton(int button);
+    void swapPads(int a, int b);
+    void finishPadOrder();
     void startMove();
     void finishMove(bool keep);
     void handleMoveInput();

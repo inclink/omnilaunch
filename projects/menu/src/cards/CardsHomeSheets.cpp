@@ -38,7 +38,7 @@ bool CardsHomeActivity::overlayActive(bool ignoreFetch) const {
            (m_profiles && m_profiles->isActive()) ||
            (m_quick && m_quick->isActive()) || (m_deleteProgress && m_deleteProgress->isActive()) ||
            (!ignoreFetch && m_fetchProgress && m_fetchProgress->isActive()) ||
-           (m_picker && m_picker->isActive()) || (m_padTest && m_padTest->isActive()) || m_installDlgOpen;
+           (m_picker && m_picker->isActive()) || (m_padTest && m_padTest->isActive()) || m_installDlgOpen || padsOpen();
 }
 
 namespace {
@@ -207,7 +207,7 @@ void CardsHomeActivity::openNewsSheet() {
     m_newsSheet.open(m_core, m_chrome, m_time);
 }
 
-void CardsHomeActivity::openSystemTile(std::uint64_t id) {
+void CardsHomeActivity::openSystemTile(std::uint64_t id, bool console) {
     using T = pages::SystemTile;
     const T tile = pages::systemTileOf(id);
     if (tile == T::News) {
@@ -221,6 +221,7 @@ void CardsHomeActivity::openSystemTile(std::uint64_t id) {
     if (tile == T::Updates) { openHomebrewUpdates(); return; }
     if (tile == T::QuickSettings) { openQuickSettings(); return; }
     if (tile == T::Receive) { toggleReceive(); return; } // OmniLaunch-Mod: no screen, just on / off
+    if (tile == T::Controllers && !console) { openPads(false); return; }
     if (tile == T::LiveTv) { openLiveTv(); return; }
     if (tile == T::Users) {
         openUsersSheet();

@@ -172,6 +172,11 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             m_overlayLatch = true;
             break;
         }
+        if (padsOpen()) {
+            closePads();
+            m_waitRelease = true;
+            break;
+        }
         if (m_quick && m_quick->isActive()) {
             closeQuickSettings();
             m_overlayLatch = true;

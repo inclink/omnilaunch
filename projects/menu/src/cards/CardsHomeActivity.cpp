@@ -259,6 +259,7 @@ bool CardsHomeActivity::onCreate() {
             m_picker->hide();
         if (m_padTest && m_padTest->isActive())
             m_padTest->hide();
+        closePads();
         if (m_moving)
             finishMove(false);
         m_closeConfirmQueued = false;
@@ -569,6 +570,8 @@ void CardsHomeActivity::onDestroy() {
     m_quick.reset();
     m_text.reset();
     m_padTest.reset();
+    closePads();
+    m_pads.reset();
     m_profiles.reset();
     // Frontend-owned GPU resources (audit §6.1 rule 3).
     m_chrome.release();
@@ -1086,6 +1089,7 @@ void CardsHomeActivity::onUpdate(float dt) {
         m_picker->update(dt);
     if (m_padTest)
         m_padTest->update(dt);
+    updatePads(dt);
     pumpWallpaper();
     pumpBluetoothAudioSheet();
     switchu::menu::frame_probe::mark("cards-overlays");
@@ -1236,6 +1240,8 @@ void CardsHomeActivity::onUpdate(float dt) {
             handlePowerInput(app().input());
         } else if (m_dotsOpen) {
             handleDotsInput(app().input());
+        } else if (padsOpen()) {
+            handlePadsInput(app().input());
         } else if (m_installDlgOpen) {
             handleInstallDialogInput(app().input());
         } else if (m_cardOptOpen) {

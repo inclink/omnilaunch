@@ -32,6 +32,14 @@ void StartDiscovery();
 void StopDiscovery();
 bool IsDiscovering();
 
+/// Looking for new controllers (the sync button). btm calls can block, so it
+/// runs on the worker; `Failed` is read once per start.
+void StartGamepadPairing();
+void StopGamepadPairing();
+/// Starts it again if the console ended it by itself while still wanted.
+void KeepGamepadPairing();
+bool GamepadPairingFailed();
+
 inline bool AddressesEqual(const BtdrvAddress& a, const BtdrvAddress& b) {
     return memcmp(&a, &b, sizeof(BtdrvAddress)) == 0;
 }

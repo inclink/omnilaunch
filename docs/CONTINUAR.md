@@ -127,6 +127,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 61 | ver `git log` («Mover juegos de la consola al disco USB») | Mover juegos al disco USB, expulsarlo, e ícono sin la marca USB (build 95; falta instalar el módulo nuevo) |
 | 62 | ver `git log` («entran y salen juntos») | Cascada suave de los juegos USB; módulo USB permanente (build 96) |
 | 63 | ver `git log` («Ronda USB») | Copia al disco más rápida y con MB/s, formatear el disco, carpetas `Prisma HOME` en el disco, capturas y videos al disco, USB 3.0 opcional (build 97; necesita el módulo `prisma3`) |
+| 65 | ver `git log` («Ronda 65») | Cartucho directo al almacenamiento externo; logo suave; Álbum en Multimedia; solo la marca USB; íconos de DS completos; sonidos propios; registro de RetroArch (build 98) |
 
 ## Pendientes (en orden)
 
@@ -136,21 +137,21 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
   Idea: el update trae el módulo, Prisma arma `package3-prueba` con el `package3` de su consola y lo comprueba, reinicia **una vez** en esa entrada sin pasar por el menú de Hekate
   (por confirmar: Prisma ya reinicia a Hekate; falta indicarle la entrada), y si HOME arranca bien pregunta «¿Dejarlo permanente?», con respaldo. Si falla, apagar y encender vuelve a lo de antes.
   Nunca reemplazar el `package3` normal sin esa prueba. Juntarla con «Un solo reinicio al actualizar».
-- **Ronda 65 — Arreglos que notó:**
-  1. Menú + del cartucho: que diga solo «Instalar», y dentro los almacenamientos disponibles (hoy «Instalar en la consola» y salen micro SD y memoria). Preguntarle si también directo al externo.
-  2. Llamar «almacenamiento externo» al disco USB en todos los textos.
-  3. Nombre del juego en imagen (logo): al pasar de un juego a otro sale un momento el texto y luego la imagen. Que el logo entre y salga suave, como el texto, sin mostrar el texto si hay logo.
-  4. Mover Álbum de Sistema a Multimedia.
-  5. Juegos USB: se ve la marca USB y además «como un paquete». Dejar solo la marca USB (revisar si lo otro es la marca del módulo dentro del ícono, `badge`).
-  6. Íconos de DS con zoom: que se vean exactos, con la misma regla que las demás pestañas (menú + y arte iguales en todas).
-  7. RetroArch abre con «Failed to load content». Preguntarle con qué consola y qué juego, y leer el registro.
-  8. Sonidos propios: son **dos**, `juego-entra.wav` y `juego-sale.wav`, los mismos para cartucho y para juegos USB (revisados el 2026-12-16: 44,100 Hz, 16 bits, 0.1 s, volumen parejo).
-     Están en su PC, en `OmniLaunch-Mod\sonidos`. Irán en su micro SD, en una subcarpeta de `Prisma HOME/Sonidos` (el primer archivo suelto de ahí es el sonido de notificación). Cargarlos en memoria al arrancar.
-     Con varios juegos USB, una sola vez por grupo. Hoy los juegos USB usan `Sfx::ModalShow` al llegar. No subirlos al repositorio: no se sabe de quién son (regla 1).
-     **Decidido: se queda con los suyos** (2026-12-16). Los pone él en `sdmc:/Prisma HOME/Sonidos/Cartuchos/` con esos nombres; Prisma debe leerlos de ahí y, si no están, seguir como hoy.
-     No usar los de `tools/make_cart_sounds.py` (tres propuestas que no eligió).
-  9. Al expulsar el USB, el juego de la derecha (que no es USB) empieza a meterse en el lugar del que se está yendo antes de que salga. Causa probable, en `trackUsbGames` (`CardsUsbGames.cpp`):
-     `m_reflowAt = at - kLeaveStep + kLeaveTime * 0.7f` cierra la fila cuando el último va al 70 % de su salida. Esperar a que termine de salir.
+- **Ronda 65 — hecha** (build 98; «sí a todo», y sí a instalar directo al almacenamiento externo). **Nada de esto está probado en su consola.**
+  1. Menú + del cartucho: «Instalar», y dentro micro SD, memoria y, si hay uno conectado, **almacenamiento externo**. Siempre salen todos; el elegido en Ajustes va primero.
+     Directo del cartucho al disco: petición `7` (`copyToUsb(id, true)` y `playCardFromDrive` en `cart_install.cpp`). Es lo mismo que «Mover», con el cartucho como tercer origen (`Storages::kCard`),
+     su encabezado corregido (`readPiece`) y sus tickets. Se comprueba entero antes de cambiar el registro. Pide `prod.keys` y el módulo `prisma2` o más nuevo. Si el juego ya está en la consola, al final pregunta si lo borra de ahí.
+     - **Ojo:** un juego que el módulo ya conoce **no abre desde su cartucho** si el disco no está. Si la copia falla o se cancela, `forgetServed` hace que lo olvide; también al instalar un cartucho en la consola.
+  2. «Almacenamiento externo» en todos los textos.
+  3. Logo del juego: mientras carga no sale el texto; entra y sale suave (`CardsHomePanel.cpp`, `m_logoId`).
+  4. Álbum está en Multimedia (si esa pestaña está oculta, se queda en Sistema).
+  5. El «paquete» era la marca del módulo, dibujada dentro del ícono. `plainUsbIcons` (daemon) la apaga una sola vez en `usbloadernx/config.ini` (`badge = 0`) y vuelve a leer los íconos con el disco puesto.
+     Los ya limpios están en `cart_install/usb_plain_icons.txt`; Prisma pone su marca USB en esos. Para repetirlo: borrar `cart_install/usb_mark_off`.
+  6. Íconos de DS: la caja mide 512×462 y se recortaba a un cuadrado. Regla para todas las pestañas (`fitAlmostSquare`): una imagen casi cuadrada (hasta 1.2 a 1) se ve entera; las más anchas o altas se recortan como antes.
+  7. **RetroArch «Failed to load content»: sin resolver.** El dueño dejó en blanco con qué consola y qué juego sale. Desde esta build RetroArch guarda su registro en
+     `config/OmniLaunch/retroarch/` (`retroarch.log`, uno por arranque) y `config/OmniLaunch/loader.log` dice qué se le pidió. Pedirle los dos justo después del error, antes de abrir otro juego.
+  8. Sonidos propios: `Prisma HOME/Sonidos/Cartuchos/juego-entra.wav` y `juego-sale.wav`, en memoria al arrancar (`playCartSound`). Sin ellos, como antes.
+  9. Al expulsar, la fila espera a que salga el último. Además, el juego de la derecha se dibujaba 52 px metido en el lugar del que salía (el tamaño extra de la tarjeta enfocada): corregido en `applyReflow`.
 - **Ronda 66 — Mandos con el estilo de Prisma** (buscar y emparejar, orden, batería), dejando la pantalla de Nintendo como respaldo. Hoy abrirla da un salto que se siente mal.
 - **Ronda 67 — Wi-Fi con el estilo de Prisma** (buscar redes, contraseña, conectar), con el mismo respaldo.
 
@@ -299,7 +300,7 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
     - **Ronda USB 63 — hecha** (aprobada: «sí a todo»; build 97 y módulo `v1.4.0-prisma3`, `PrismaVersion` 2). **Nada de esto está probado en consola.**
       1. **Velocidad:** el módulo escribe los archivos de una sola pieza directo al disco, en comandos de 256 KB (antes, por *cluster*); en el daemon, `DriveWriter` lee de la consola
          y escribe en el disco a la vez. Los MB/s salen junto al porcentaje y quedan en `cart_install/log.txt` (líneas `speed:`, con consola y disco por separado): **pedírselas antes de tocar más**.
-         USB 3.0: Ajustes › Consola, apagado de fábrica y con aviso. Cambia solo `[usb] usb30_force_enabled` en `atmosphere/config/system_settings.ini` (`core/SystemSettingsIni.hpp`);
+         USB 3.0: Ajustes › Consola, apagado de fábrica y con aviso. Cambia solo `[usb] usb30_force_enabled` en `atmosphere/config/system_settings.ini` (`switchu/system_settings_ini.hpp`);
          el original queda en `system_settings.ini.prisma-respaldo`.
       2. **Formatear** (`HandleFormat` en el módulo, `askFormatUsb` en el menú): solo con FAT32 o un disco que no se lee. Dos confirmaciones; el módulo revisa tamaño y serie, y se niega con un juego
          del disco abierto. Deja exFAT (clusters de 128 KB desde 32 GB) con nombre `PRISMA`. Un disco que no se lee avisa solo, una vez.

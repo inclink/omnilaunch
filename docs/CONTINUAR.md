@@ -144,8 +144,11 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
   5. Juegos USB: se ve la marca USB y además «como un paquete». Dejar solo la marca USB (revisar si lo otro es la marca del módulo dentro del ícono, `badge`).
   6. Íconos de DS con zoom: que se vean exactos, con la misma regla que las demás pestañas (menú + y arte iguales en todas).
   7. RetroArch abre con «Failed to load content». Preguntarle con qué consola y qué juego, y leer el registro.
-  8. Sonidos propios (él los tiene, en `.wav`, muy cortos): entrada y salida de cartuchos, y entrada y salida de los juegos USB. Cuatro archivos que él pone en su micro SD
-     (carpeta `Sonidos`, en una subcarpeta: el primer archivo suelto de ahí es el sonido de notificación). Cargarlos en memoria al arrancar. No subirlos al repositorio si son de Sony o de otros (regla 1).
+  8. Sonidos propios: son **dos**, `juego-entra.wav` y `juego-sale.wav`, los mismos para cartucho y para juegos USB (revisados el 2026-12-16: 44,100 Hz, 16 bits, 0.1 s, volumen parejo).
+     Están en su PC, en `OmniLaunch-Mod\sonidos`. Irán en su micro SD, en una subcarpeta de `Prisma HOME/Sonidos` (el primer archivo suelto de ahí es el sonido de notificación). Cargarlos en memoria al arrancar.
+     Con varios juegos USB, una sola vez por grupo. Hoy los juegos USB usan `Sfx::ModalShow` al llegar. No subirlos al repositorio: no se sabe de quién son (regla 1).
+  9. Al expulsar el USB, el juego de la derecha (que no es USB) empieza a meterse en el lugar del que se está yendo antes de que salga. Causa probable, en `trackUsbGames` (`CardsUsbGames.cpp`):
+     `m_reflowAt = at - kLeaveStep + kLeaveTime * 0.7f` cierra la fila cuando el último va al 70 % de su salida. Esperar a que termine de salir.
 - **Ronda 66 — Mandos con el estilo de Prisma** (buscar y emparejar, orden, batería), dejando la pantalla de Nintendo como respaldo. Hoy abrirla da un salto que se siente mal.
 - **Ronda 67 — Wi-Fi con el estilo de Prisma** (buscar redes, contraseña, conectar), con el mismo respaldo.
 

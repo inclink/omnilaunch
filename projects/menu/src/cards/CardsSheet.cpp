@@ -31,6 +31,7 @@ constexpr float kValueIconW = 32.f; // Row::valueIcon and its gap
 // line makes that row this much taller, up to kMaxDetailLines lines.
 constexpr float kDetailLineH = 21.f;
 constexpr int kMaxDetailLines = 3;
+constexpr float kHeaderH = 48.f; // a group title (Row::header) and the gap above it
 constexpr float kRepeatDelay = 0.35f;
 constexpr float kRepeatRate = 0.075f;
 } // namespace
@@ -44,6 +45,8 @@ int CardsSheet::visibleRows() const {
 }
 
 float CardsSheet::rowHeight(int i) const {
+    if (isHeader(i))
+        return kHeaderH;
     const int lines = i >= 0 && i < static_cast<int>(m_detailLines.size())
         ? std::clamp(m_detailLines[static_cast<std::size_t>(i)], 1, kMaxDetailLines) : 1;
     return kRowH + kDetailLineH * static_cast<float>(lines - 1);
@@ -63,7 +66,10 @@ int CardsSheet::lastVisibleFrom(int first) const {
         if (used > area && i > first)
             break;
     }
-    return std::min(i, n);
+    i = std::min(i, n);
+    if (i - 1 > first && isHeader(i - 1)) // a group title alone at the bottom waits for its rows
+        --i;
+    return i;
 }
 
 void CardsSheet::open(std::string title, std::vector<Section> sections, int section, int row) {
@@ -116,22 +122,54 @@ void CardsSheet::changeRow(const Row& row, int dir) {
     }
 }
 
+bool CardsSheet::isHeader(int i) const {
+    if (m_sections.empty())
+        return false;
+    const auto& rows = m_sections[static_cast<std::size_t>(std::clamp(m_section, 0, static_cast<int>(m_sections.size()) - 1))].rows;
+    return i >= 0 && i < static_cast<int>(rows.size()) && rows[static_cast<std::size_t>(i)].header;
+}
+
+// The nearest row one can stand on from `i`, looking `dir` first (group
+// titles are skipped); `i` itself when there is none.
+int CardsSheet::standable(int i, int dir) const {
+    const int n = static_cast<int>(m_sections[static_cast<std::size_t>(m_section)].rows.size());
+    for (int j = i; j >= 0 && j < n; j += dir)
+        if (!isHeader(j))
+            return j;
+    for (int j = i; j >= 0 && j < n; j -= dir)
+        if (!isHeader(j))
+            return j;
+    return i;
+}
+
 void CardsSheet::clampFocus() {
     m_section = std::clamp(m_section, 0, static_cast<int>(m_sections.size()) - 1);
     const int n = static_cast<int>(m_sections[static_cast<std::size_t>(m_section)].rows.size());
-    m_row = n > 0 ? std::clamp(m_row, 0, n - 1) : 0;
+    m_row = n > 0 ? standable(std::clamp(m_row, 0, n - 1), 1) : 0;
     if (m_row < m_scroll)
         m_scroll = m_row;
     m_scroll = std::max(0, m_scroll);
     while (m_scroll < m_row && m_row >= lastVisibleFrom(m_scroll))
         ++m_scroll;
+    // The group title right above the focus stays in sight.
+    if (m_scroll == m_row && isHeader(m_row - 1))
+        --m_scroll;
 }
 
 void CardsSheet::moveRow(int dir) {
     const int n = static_cast<int>(m_sections[static_cast<std::size_t>(m_section)].rows.size());
     if (n == 0)
         return;
-    const int next = std::clamp(m_row + dir, 0, n - 1);
+    int next = std::clamp(m_row + dir, 0, n - 1);
+    while (isHeader(next) && next + dir >= 0 && next + dir < n)
+        next += dir;
+    if (isHeader(next)) { // only titles past this row: show them, stay put
+        next = m_row;
+        if (dir < 0 && m_scroll > 0) {
+            m_scroll = 0;
+            clampFocus();
+        }
+    }
     if (next != m_row) {
         m_row = next;
         clampFocus();
@@ -338,6 +376,7 @@ bool CardsSheet::handleTouch(nxui::Input& in) {
             m_scroll = first;
             if (m_row < m_scroll) m_row = m_scroll;
             if (m_row >= lastVisibleFrom(m_scroll)) m_row = std::max(m_scroll, lastVisibleFrom(m_scroll) - 1);
+            if (isHeader(m_row)) m_row = standable(m_row, m_row + 1 < lastVisibleFrom(m_scroll) ? 1 : -1);
         }
         return true;
     }
@@ -532,7 +571,9 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
         const float secW = kSideW;
         const float secX = p.x + kSideX;
         const float secY = p.y + kSideTop;
-        const float secH = std::min(52.f, (p.height - kSideTop - 40.f) / static_cast<float>(m_sections.size()));
+        // Every section fits down to the bottom edge (the hints sit on the right):
+        // with 13 or 14 the last one used to fall off the screen.
+        const float secH = std::min(52.f, (p.height - kSideTop - 16.f) / static_cast<float>(m_sections.size()) - 4.f);
         const nxui::Color soft{0.86f, 0.88f, 0.92f, 0.82f * a};
 
         for (std::size_t s = 0; s < m_sections.size(); ++s) {
@@ -584,14 +625,35 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
             m_detailLines.resize(rows.size(), 1);
             const int last = lastVisibleFrom(m_scroll);
             // The inset card wraps the rows shown (it used to fill the screen).
-            float used = 0.f;
-            for (int i = m_scroll; i < last; ++i) used += rowHeight(i);
-            const nxui::Rect card{contentR.x, contentR.y, contentR.width,
-                                  std::min(contentR.height, used + 16.f)};
-            ren.drawRoundedRect(card, {1.f, 1.f, 1.f, 0.06f * a}, 18.f);
+            // One card per group (Ronda 72): the rows between two group
+            // titles share it; a title sits on the bare background above.
+            {
+                float y = contentR.y + 10.f, from = -1.f;
+                for (int i = m_scroll; i <= last; ++i) {
+                    const bool title = i < last && isHeader(i);
+                    if ((i == last || title) && from >= 0.f) {
+                        ren.drawRoundedRect({contentR.x, from - 10.f, contentR.width,
+                                             std::min(contentR.bottom() - from + 10.f, y - from + 16.f)},
+                                            {1.f, 1.f, 1.f, 0.06f * a}, 18.f);
+                        from = -1.f;
+                    }
+                    if (i == last)
+                        break;
+                    if (!title && from < 0.f)
+                        from = y;
+                    y += rowHeight(i);
+                }
+            }
             float ry = contentR.y + 10.f;
             for (int i = m_scroll; i < last; ++i) {
                 const auto& row = rows[static_cast<std::size_t>(i)];
+                if (row.header) {
+                    m_detailLines[static_cast<std::size_t>(i)] = 1;
+                    chrome.textMarquee(ren, sf, row.label, contentR.x + 20.f, ry + 28.f,
+                                       contentR.width - 40.f, dim.withAlpha(0.7f * a));
+                    ry += rowHeight(i);
+                    continue;
+                }
                 std::string value = (row.value && !row.toggle) ? row.value() : std::string();
                 if (row.onChange && !value.empty() && !row.slider)
                     value = "\u2039  " + value + "  \u203A";
@@ -621,7 +683,7 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                 } else if (focus) {
                     ren.drawRoundedRect(r, {1.f, 1.f, 1.f, 0.13f * a}, 12.f);
                     ren.drawRoundedRectOutline(r, CardsChrome::accent(0.75f * a), 12.f, 1.5f);
-                } else if (i + 1 < last && !(m_focusInContent && i + 1 == m_row)) {
+                } else if (i + 1 < last && !isHeader(i + 1) && !(m_focusInContent && i + 1 == m_row)) {
                     // Hairline under the row, from the text in (as on a phone).
                     ren.drawRect({r.x + 20.f, ry + rowHeight(i) - 2.5f, r.width - 20.f, 1.f},
                                  {1.f, 1.f, 1.f, 0.08f * a});

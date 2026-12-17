@@ -429,7 +429,7 @@ void CardsHomeActivity::addBluetoothSettings(SettingsMap& all) {
     };
     s.rows.push_back(std::move(r));
     Row controllers;
-    controllers.label = i18n.tr("cards.tile_controllers", "Controllers");
+    controllers.label = i18n.tr("cards.bt_pads", "Connected controllers");
     controllers.detail = i18n.tr("cards.pads_desc", "Connection, order and battery");
     controllers.onA = [this]() { openPads(true); };
     s.rows.push_back(std::move(controllers));
@@ -459,7 +459,7 @@ void CardsHomeActivity::addUpdatesSettings(SettingsMap& all) {
     {
         // Prisma HOME itself (OmniLaunch-Mod): check, download, restart.
         Row sys;
-        sys.label = "Prisma HOME";
+        sys.label = i18n.tr("cards.sysupd_check", "Check for updates");
         sys.value = [this]() { return sysUpdateStatusText(); }; // live: checking, 45 %, ...
         {
             const int b = localBuild();

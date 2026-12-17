@@ -1,0 +1,77 @@
+// The real CardsSheet.cpp on the PC (Ronda 72): sections with group titles.
+// Up / Down never stand on a title, a title stays in sight above the first
+// row of its group, and pictures of each step are written.
+//   bash tools/settings_test/test.sh [folder]
+#include "cards/CardsSheet.hpp"
+#include "sheetfake.hpp"
+#include <cassert>
+
+static cairo_t* scratch() { static cairo_t* c = cairo_create(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 8, 8)); return c; }
+static void font(cairo_t* c, float s) { cairo_select_font_face(c, "Rounded Mplus 1c", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD); cairo_set_font_size(c, s); }
+nxui::Vec2 nxui::Font::measure(const std::string& s) { font(scratch(), size); cairo_text_extents_t e; cairo_text_extents(scratch(), s.c_str(), &e); return {static_cast<float>(e.x_advance), size * 1.2f}; }
+void cards::CardsChrome::textMid(nxui::Renderer& r, nxui::Font& f, const std::string& s, float x, float y, const nxui::Color& k) { font(r.c, f.size); r.ink(k); cairo_move_to(r.c, x, y + f.size * 0.36f); cairo_show_text(r.c, s.c_str()); cairo_new_path(r.c); }
+std::vector<std::string> cards::CardsChrome::wrap(nxui::Font& f, const std::string& s, float w, int) { std::vector<std::string> o{""}; std::string word; for (char ch : s + " ") { if (ch != ' ') { word += ch; continue; } const std::string t = o.back().empty() ? word : o.back() + " " + word; if (f.measure(t).x > w) o.push_back(word); else o.back() = t; word.clear(); } return o; }
+void cards::CardsChrome::icon(nxui::Renderer& r, const char* n, float cx, float cy, float s, const nxui::Color& k) {
+    cairo_surface_t* p = cairo_image_surface_create_from_png(("romfs/icons/cards/" + std::string(n) + ".png").c_str());
+    if (cairo_surface_status(p)) { std::printf("!! no icon %s\n", n); return; }
+    const int w = cairo_image_surface_get_width(p); cairo_save(r.c); const double z = s / w; cairo_translate(r.c, cx - s / 2, cy - s / 2); cairo_scale(r.c, z, z);
+    r.ink(k); cairo_mask_surface(r.c, p, 0, 0); cairo_restore(r.c); cairo_surface_destroy(p); }
+
+using cards::CardsSheet;
+static CardsSheet::Row title(const char* t) { CardsSheet::Row r; r.header = true; r.enabled = false; r.label = t; return r; }
+static CardsSheet::Row row(const char* t, int kind = 0) {
+    CardsSheet::Row r; r.label = t; static bool on = true; static float v = 0.6f;
+    if (kind == 1) r.toggle = [] { return on; };
+    if (kind == 2) { r.value = [] { return std::string("Barras"); }; r.onChange = [](int) {}; }
+    if (kind == 3) { r.slider = [] { return v; }; r.value = [] { return std::string("60%"); }; r.onChange = [](int) {}; }
+    if (kind == 4) r.onA = [] {};
+    if (kind == 5) r.detail = "Aparece tras 30 segundos sin actividad";
+    return r;
+}
+
+int main(int argc, char** argv) {
+    const std::string out = argc > 1 ? argv[1] : "/tmp/settings_test";
+    std::vector<CardsSheet::Section> secs;
+    const char* icons[] = {"home", "grid", "sun", "moon", "lock", "music", "speaker", "tag", "wifi", "pad", "gear", "arrows", "dots"};
+    const char* names[] = {"Inicio", "Biblioteca", "Apariencia", "Pantalla", "Pantalla de bloqueo", "Música", "Sonido y avisos", "Imágenes",
+                           "Internet", "Mandos y Bluetooth", "Sistema", "Actualizaciones", "Acerca de"};
+    for (int i = 0; i < 13; ++i) secs.push_back({names[i], {}, icons[i], {0.5f, 0.5f, 0.5f, 1}});
+    auto& m = secs[5].rows; // Music, as kLayout lays it out
+    m = {title("Reproducción"), row("Música de fondo", 4), row("Aleatorio", 1), row("Repetir canción", 1),
+         title("Visualizador"), row("Pantalla de música", 2), row("Ola de música", 1), row("Estilo de la ola", 2), row("Color de la ola", 2),
+         row("Opacidad de la ola", 3), row("Altura de la ola", 3), row("30 FPS en la pantalla de música", 1)};
+    m[5].detail = "Aparece tras 30 segundos sin actividad";
+    auto& a = secs[12].rows; a = {row("Prisma HOME"), row("Programas instalados")}; // no titles at all
+
+    CardsSheet sheet; cards::CardsChrome chrome; int shot = 0;
+    auto press = [&](nxui::Button b) { nxui::Input in; in.down = static_cast<int>(b); sheet.handleInput(in, 0.016f); nxui::Input none; sheet.handleInput(none, 0.016f); };
+    auto picture = [&](const char* what) {
+        cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1280, 720); nxui::Renderer r; r.c = cairo_create(s);
+        cairo_set_source_rgb(r.c, 0.1, 0.12, 0.2); cairo_paint(r.c);
+        for (int i = 0; i < 40; ++i) sheet.update(0.016f);
+        for (int i = 0; i < 14; ++i) sheet.render(r, chrome); // the section's ease-in runs per frame
+        char name[256]; std::snprintf(name, sizeof name, "%s/%02d-%s.png", out.c_str(), ++shot, what);
+        cairo_surface_write_to_png(s, name); cairo_destroy(r.c); cairo_surface_destroy(s);
+        std::printf("  %s: row %d\n", what, sheet.row()); };
+    auto& rows = [&]() -> std::vector<CardsSheet::Row>& { return m; }();
+    auto onTitle = [&] { return rows[static_cast<std::size_t>(sheet.row())].header; };
+
+    sheet.open("Ajustes", secs, 5, 0);
+    picture("musica-lista");
+    press(nxui::Button::A); // into the rows: the first title is skipped
+    assert(sheet.row() == 1 && !onTitle());
+    picture("musica-primera");
+    for (int i = 0; i < 3; ++i) press(nxui::Button::DDown);
+    assert(sheet.row() == 5); // past "VISUALIZADOR"
+    for (int i = 0; i < 10; ++i) { press(nxui::Button::DDown); assert(!onTitle()); }
+    assert(sheet.row() == 11);
+    picture("musica-ultima");
+    for (int i = 0; i < 12; ++i) { press(nxui::Button::DUp); assert(!onTitle()); }
+    assert(sheet.row() == 1);
+    picture("musica-arriba"); // the first title is in sight again
+    sheet.open("Ajustes", secs, 12, 0);
+    press(nxui::Button::A);
+    assert(sheet.row() == 0);
+    picture("acerca-sin-titulos");
+    std::printf("OK\n");
+}

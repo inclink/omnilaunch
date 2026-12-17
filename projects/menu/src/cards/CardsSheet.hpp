@@ -36,6 +36,9 @@ public:
         // finger (0..1) without saving; sliderDone saves once it lets go.
         std::function<void(float)> setSlider;
         std::function<void()> sliderDone;
+        // A group title (OmniLaunch-Mod, Ronda 72): only `label` is used. It is
+        // not a row one can stand on: focus, touch and Up / Down skip it.
+        bool header = false;
     };
     struct Section {
         std::string title;
@@ -79,6 +82,8 @@ private:
     float rowsAreaHeight() const;
     int lastVisibleFrom(int first) const; // one past the last row that fits
     void clampFocus();
+    bool isHeader(int i) const;          // a group title (Row::header)
+    int standable(int i, int dir) const; // nearest row that is not a title
     void moveRow(int dir);
 
     std::string m_title;

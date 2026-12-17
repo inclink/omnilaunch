@@ -1,0 +1,69 @@
+#pragma once
+// PC stand-ins for what CardsSheet.cpp uses (Ronda 72): a Renderer that
+// draws with cairo, the Spanish texts and a pad that presses one button.
+#include <cairo.h>
+#include <nxui/core/Types.hpp>
+#include <nlohmann/json.hpp>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace nxui {
+struct I18n {
+    nlohmann::json j = nlohmann::json::parse(std::ifstream("romfs/i18n/es-ES.json"));
+    static I18n& instance() { static I18n i; return i; }
+    std::string tr(std::string_view key, std::string_view fb = "") const {
+        const nlohmann::json* n = &j; std::string k(key);
+        for (std::size_t p = 0; p != std::string::npos;) { const auto d = k.find('.', p); const auto part = k.substr(p, d == std::string::npos ? d : d - p);
+            if (!n->is_object() || !n->contains(part)) { std::printf("!! missing text %s\n", k.c_str()); return std::string(fb); }
+            n = &(*n)[part]; p = d == std::string::npos ? d : d + 1; }
+        return n->get<std::string>();
+    }
+};
+struct Font { float size; Vec2 measure(const std::string& s); };
+struct Renderer {
+    cairo_t* c = nullptr;
+    void rr(const Rect& r, float rad) { rad = std::min({rad, r.width / 2, r.height / 2}); cairo_new_sub_path(c);
+        cairo_arc(c, r.right() - rad, r.y + rad, rad, -M_PI / 2, 0); cairo_arc(c, r.right() - rad, r.bottom() - rad, rad, 0, M_PI / 2);
+        cairo_arc(c, r.x + rad, r.bottom() - rad, rad, M_PI / 2, M_PI); cairo_arc(c, r.x + rad, r.y + rad, rad, M_PI, 1.5 * M_PI); cairo_close_path(c); }
+    void ink(const Color& k) { cairo_set_source_rgba(c, k.r, k.g, k.b, k.a); }
+    void drawRect(const Rect& r, const Color& k) { cairo_rectangle(c, r.x, r.y, r.width, r.height); ink(k); cairo_fill(c); }
+    void drawRoundedRect(const Rect& r, const Color& k, float rad) { rr(r, rad); ink(k); cairo_fill(c); }
+    void drawRoundedRectOutline(const Rect& r, const Color& k, float rad, float t = 1.f) { rr(r, rad); ink(k); cairo_set_line_width(c, t); cairo_stroke(c); }
+    void drawCircle(const Vec2& p, float rad, const Color& k, int = 32) { cairo_new_path(c); cairo_arc(c, p.x, p.y, rad, 0, 2 * M_PI); ink(k); cairo_fill(c); }
+    void drawTriangle(const Vec2& a, const Vec2& b, const Vec2& d, const Color& k) { cairo_move_to(c, a.x, a.y); cairo_line_to(c, b.x, b.y); cairo_line_to(c, d.x, d.y); cairo_close_path(c); ink(k); cairo_fill(c); }
+};
+enum class Button { A, B, X, Y, L, R, ZL, ZR, DLeft, DRight, DUp, DDown, LStickL, LStickR, LStickU, LStickD };
+struct Input {
+    int down = -1; // one button pressed this frame (and held)
+    bool isDown(Button b) const { return down == static_cast<int>(b); }
+    bool isStep(Button b) const { return isDown(b); }
+    bool isHeld(Button b) const { return isDown(b); }
+    bool isTouching() const { return false; } bool touchDown() const { return false; } bool touchUp() const { return false; }
+    float touchX() const { return 0; } float touchY() const { return 0; }
+};
+}
+namespace ui::glyph { struct ActionHint { std::string b, t; }; inline std::string button(nxui::Button) { return {}; } inline std::string dpad() { return {}; }
+inline void drawHintBar(nxui::Renderer&, nxui::Font&, nxui::Font&, const std::vector<ActionHint>&, float, float, float) {} }
+
+namespace cards {
+struct CardsChrome {
+    static inline const nxui::Color kWhite{1, 1, 1, 1};
+    static inline const nxui::Color kGreen{0.3f, 0.85f, 0.4f, 1};
+    nxui::Font t{30}, l{22}, s{18}, i{20};
+    nxui::Font& titleFont() { return t; } nxui::Font& labelFont() { return l; } nxui::Font& smallFont() { return s; } nxui::Font& iconFont() { return i; }
+    static nxui::Color accent(float a = 1) { return {0.35f, 0.62f, 1, a}; }
+    static int currentGlass() { return 1; }
+    static nxui::Color glassTint(float a) { return {0, 0, 0, a}; }
+    void textMid(nxui::Renderer&, nxui::Font&, const std::string&, float, float, const nxui::Color&);
+    void textMarquee(nxui::Renderer& r, nxui::Font& f, const std::string& s2, float x, float y, float w, const nxui::Color& c) {
+        if (f.measure(s2).x > w) std::printf("!! too long (scrolls): %s\n", s2.c_str()); textMid(r, f, s2, x, y, c); }
+    std::vector<std::string> wrap(nxui::Font& f, const std::string&, float, int);
+    void icon(nxui::Renderer&, const char*, float, float, float, const nxui::Color&);
+};
+}

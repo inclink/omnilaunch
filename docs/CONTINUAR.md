@@ -133,7 +133,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 66 | ver `git log` («Ronda 66») | Tarjeta traslúcida sin su cartucho y vuelta a su color al ponerlo; marca con el cartucho real; dibujo y logo de micro SD; una animación por camino al copiar (build 102) |
 | 67 | ver `git log` («Ronda 67») | Pantalla propia de Mandos: buscar, ordenar, batería, vibrar, juntar o separar Joy-Con y desconectar (build 103) |
 | 68 | ver `git log` («Ronda 68») | Mandos, parte 2: solo los conectados y sin huecos, vibración, luces al buscar, dibujos con su color; actualizador más estricto (build 106; la 104 no compiló y la 105 se canceló) |
-| 69 | ver `git log` («Ronda 69») | Búsqueda de mandos con dibujos grandes; textos cortos, estilo consola, en todo el menú; avisos de Mandos que se quitan solos; mantener arriba o abajo avanza en todas las ventanas |
+| 69 | ver `git log` («Ronda 69») | Búsqueda de mandos con dibujos grandes; textos cortos, estilo consola, en todo el menú; avisos de Mandos que se quitan solos; mantener arriba o abajo avanza en todas las ventanas (build 107) |
 
 ## Pendientes (en orden)
 
@@ -203,7 +203,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
      la tabla de modelos, en `mc_mitm/source/controllers/*.hpp` de github.com/ndeadly/MissionControl. Es un módulo de arranque (`010000000000bd00`); la 0.15.2 agregó el firmware 22.5.0. Antes de instalarlo: su «sí», medir memoria y respaldo completo.
   7. **Añadido de la Ronda H** (pidió adelantar más puntos): el actualizador exige el archivo `OmniLaunch.zip` y su SHA-256 (`digest`); sin eso no instala. Números dañados en `pageMoves`: se ignoran. README con los enlaces del fork.
   - **Prueba en la PC:** `bash tools/pads_test/test.sh <carpeta>`: la pantalla real con una consola simulada; revisa orden, huecos, vibración y búsqueda, y deja imágenes de cada paso.
-- **Ronda 69 — hecha** (lo pidió directo el 2026-12-17, tras probar la 68: el módulo de Mandos va bien, vibra, se conecta y le gusta la búsqueda). **Nada de esto está probado en su consola.** Todo en el menú; el daemon no cambió.
+- **Ronda 69 — hecha** (build 107; lo pidió directo el 2026-12-17, tras probar la 68: el módulo de Mandos va bien, vibra, se conecta y le gusta la búsqueda). **Nada de esto está probado en su consola.** Todo en el menú; el daemon no cambió.
   1. **Buscar mandos** (`drawPairing`): sin círculos; el Mando Pro y los Joy-Con se turnan, grandes, con los dibujos de la 68. También «No hay mandos conectados» usa el dibujo nuevo.
   2. **Regla de textos (para todo lo nuevo):** como los diría una consola. Una frase corta, sin explicar cómo funciona por dentro ni tranquilizar. Se conservan siempre los avisos de riesgo (no desconectar, se borra todo, no apagar).
      Se reescribieron unos 240 de `cards.*` en español e inglés (y el texto de respaldo del código); varios seguían en inglés en `es-ES.json`.

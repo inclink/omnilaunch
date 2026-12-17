@@ -130,6 +130,24 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 
 ## Pendientes (en orden)
 
+**Lista del dueño del 2026-12-16 (noche). Rondas propuestas; va antes que lo demás. Falta su «sí» a cada una.**
+- **Ronda 64 — El módulo USB se instala solo.** No quiere copiar archivos a mano ni elegir entradas en Hekate: **arranca directo en CFW**. No copió `Prisma-USB-ronda-63.zip`,
+  así que sigue con el módulo `prisma2` y no ve USB 3.0, formatear ni «Disco USB» en la Galería (se esconden sin decir por qué: mostrar el motivo).
+  Idea: el update trae el módulo, Prisma arma `package3-prueba` con el `package3` de su consola y lo comprueba, reinicia **una vez** en esa entrada sin pasar por el menú de Hekate
+  (por confirmar: Prisma ya reinicia a Hekate; falta indicarle la entrada), y si HOME arranca bien pregunta «¿Dejarlo permanente?», con respaldo. Si falla, apagar y encender vuelve a lo de antes.
+  Nunca reemplazar el `package3` normal sin esa prueba. Juntarla con «Un solo reinicio al actualizar».
+- **Ronda 65 — Arreglos que notó:**
+  1. Menú + del cartucho: que diga solo «Instalar», y dentro los almacenamientos disponibles (hoy «Instalar en la consola» y salen micro SD y memoria). Preguntarle si también directo al externo.
+  2. Llamar «almacenamiento externo» al disco USB en todos los textos.
+  3. Nombre del juego en imagen (logo): al pasar de un juego a otro sale un momento el texto y luego la imagen. Que el logo entre y salga suave, como el texto, sin mostrar el texto si hay logo.
+  4. Mover Álbum de Sistema a Multimedia.
+  5. Juegos USB: se ve la marca USB y además «como un paquete». Dejar solo la marca USB (revisar si lo otro es la marca del módulo dentro del ícono, `badge`).
+  6. Íconos de DS con zoom: que se vean exactos, con la misma regla que las demás pestañas (menú + y arte iguales en todas).
+  7. RetroArch abre con «Failed to load content». Preguntarle con qué consola y qué juego, y leer el registro.
+- **Ronda 66 — Mandos con el estilo de Prisma** (buscar y emparejar, orden, batería), dejando la pantalla de Nintendo como respaldo. Hoy abrirla da un salto que se siente mal.
+- **Ronda 67 — Wi-Fi con el estilo de Prisma** (buscar redes, contraseña, conectar), con el mismo respaldo.
+
+
 Plan armado el 2026-12-15 con la lista de mejoras del dueño. Cada ronda va en un chat nuevo (regla 7).
 Al empezar una ronda: explicar en corto qué se va a cambiar y esperar su «sí» en bloque (regla 2).
 El orden evita tocar dos veces el mismo código: primero lo que otras rondas usan.

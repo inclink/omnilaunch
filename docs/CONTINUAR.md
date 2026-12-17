@@ -133,7 +133,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 ## Pendientes (en orden)
 
 **Lista del dueño del 2026-12-16 (noche). Rondas propuestas; va antes que lo demás. Falta su «sí» a la 66 y la 67.**
-- **Ronda 64 — hecha** (builds 100 y 101; «sí» a los 6 puntos el 2026-12-17). **La prueba arrancó bien en su consola; falta confirmar «Dejarlo» y el reinicio único.** El módulo USB se instala solo y las actualizaciones usan un solo reinicio.
+- **Ronda 64 — hecha** (builds 100 y 101; «sí» a los 6 puntos el 2026-12-17). **Confirmado por el dueño el 2026-12-17: con la build 101 el módulo quedó permanente.** Falta que diga si la actualización usó un solo reinicio. El módulo USB se instala solo y las actualizaciones usan un solo reinicio.
   1. **Módulo** (`CardsUsbModule.cpp`, todo en el menú): los archivos van en `romfs/usbmodule` (`ams_mitm` de `prisma3` y el Loader). Con el `package3` de la consola arma `package3-prueba`
      (`switchu/package3.hpp`) y solo acepta el SHA-256 `653042588f…b771`, idéntico al de `Prisma-USB-ronda-63.zip`. Bases que acepta: Xenosphere 1.12.2, `prisma1` y `prisma2`. Cualquier otra, firmware fuera de 21–22 o emuMMC: dice el motivo y no toca nada.
   2. **Prueba:** respaldo en `atmosphere/package3-respaldo` (leído de vuelta), entradas en `bootloader/ini/zz-prisma.ini` y un reinicio directo a «PRISMA PRUEBA». Su consola es Mariko: se usa la

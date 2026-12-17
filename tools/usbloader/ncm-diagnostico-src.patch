@@ -1,5 +1,5 @@
 diff --git a/src/ams_mitm/usbl/ncm/usbl_ncm_mitm_service.cpp b/src/ams_mitm/usbl/ncm/usbl_ncm_mitm_service.cpp
-index 7a6c7f2..4eecca4 100644
+index 7a6c7f2..fce08b1 100644
 --- a/src/ams_mitm/usbl/ncm/usbl_ncm_mitm_service.cpp
 +++ b/src/ams_mitm/usbl/ncm/usbl_ncm_mitm_service.cpp
 @@ -18,12 +18,68 @@
@@ -102,15 +102,12 @@ index 7a6c7f2..4eecca4 100644
          return g_enabled && client_info.program_id != ncm::AtmosphereProgramId::Mitm;
      }
  
-@@ -193,12 +254,26 @@ namespace ams::mitm::usbl {
+@@ -193,12 +254,23 @@ namespace ams::mitm::usbl {
          if (enabled && R_FAILED(g_declare_result)) {
              Log("ncm mitm: not declared early (ns may reach ncm first): 2%03d-%04d", g_declare_result.GetModule(), g_declare_result.GetDescription());
          }
 -        R_ABORT_UNLESS((g_server_manager.RegisterMitmServer<NcmMitmService>(0, NcmServiceName)));
-+        bool has_service = false, has_mitm = false;
-+        const Result service_result = sm::HasService(std::addressof(has_service), NcmServiceName);
-+        const Result mitm_result = sm::mitm::HasMitm(std::addressof(has_mitm), NcmServiceName);
-+        Log("ncm mitm: about to install; ncm there %d (%d), already intercepted %d (%d)", has_service, R_SUCCEEDED(service_result), has_mitm, R_SUCCEEDED(mitm_result));
++        Log("ncm mitm: about to install");
 +        sf::hipc::g_mitm_install_trace = OnMitmInstallStep;
 +        R_ABORT_UNLESS(os::CreateThread(std::addressof(g_watch_thread), WatchThreadFunction, nullptr, g_watch_stack, sizeof(g_watch_stack), AMS_GET_SYSTEM_THREAD_PRIORITY(mitm_usbl, IpcServer)));
 +        os::StartThread(std::addressof(g_watch_thread));

@@ -26,3 +26,72 @@ index a67ae48..a774edf 100644
  
          R_SUCCEED();
      }
+diff --git a/libraries/libstratosphere/source/sm/sm_ams.os.horizon.c b/libraries/libstratosphere/source/sm/sm_ams.os.horizon.c
+index b106504..695524b 100644
+--- a/libraries/libstratosphere/source/sm/sm_ams.os.horizon.c
++++ b/libraries/libstratosphere/source/sm/sm_ams.os.horizon.c
+@@ -106,16 +106,16 @@ Result smAtmosphereMitmInstall(TipcService *fwd_srv, Handle *handle_out, Handle
+     return rc;
+ }
+ 
+-Result smAtmosphereMitmUninstall(SmServiceName name) {
+-    return _smAtmosphereCmdInServiceNameNoOut(name, smGetServiceSessionTipc(), 65001);
++Result smAtmosphereMitmUninstall(TipcService *srv, SmServiceName name) {
++    return _smAtmosphereCmdInServiceNameNoOut(name, srv, 65001);
+ }
+ 
+ Result smAtmosphereMitmDeclareFuture(SmServiceName name) {
+     return _smAtmosphereCmdInServiceNameNoOut(name, smGetServiceSessionTipc(), 65006);
+ }
+ 
+-Result smAtmosphereMitmClearFuture(SmServiceName name) {
+-    return _smAtmosphereCmdInServiceNameNoOut(name, smGetServiceSessionTipc(), 65007);
++Result smAtmosphereMitmClearFuture(TipcService *srv, SmServiceName name) {
++    return _smAtmosphereCmdInServiceNameNoOut(name, srv, 65007);
+ }
+ 
+ Result smAtmosphereMitmAcknowledgeSession(Service *srv_out, void *_out, SmServiceName name) {
+diff --git a/libraries/libstratosphere/source/sm/sm_ams.os.horizon.h b/libraries/libstratosphere/source/sm/sm_ams.os.horizon.h
+index 778b07a..ad83b92 100644
+--- a/libraries/libstratosphere/source/sm/sm_ams.os.horizon.h
++++ b/libraries/libstratosphere/source/sm/sm_ams.os.horizon.h
+@@ -27,9 +27,9 @@ Result smAtmosphereOpenSession(TipcService *out);
+ void smAtmosphereCloseSession(TipcService *srv);
+ 
+ Result smAtmosphereMitmInstall(TipcService *fwd_srv, Handle *handle_out, Handle *query_out, SmServiceName name);
+-Result smAtmosphereMitmUninstall(SmServiceName name);
++Result smAtmosphereMitmUninstall(TipcService *srv, SmServiceName name);
+ Result smAtmosphereMitmDeclareFuture(SmServiceName name);
+-Result smAtmosphereMitmClearFuture(SmServiceName name);
++Result smAtmosphereMitmClearFuture(TipcService *srv, SmServiceName name);
+ Result smAtmosphereMitmAcknowledgeSession(Service *srv_out, void *info_out, SmServiceName name);
+ 
+ #ifdef __cplusplus
+diff --git a/libraries/libstratosphere/source/sm/sm_mitm_api.cpp b/libraries/libstratosphere/source/sm/sm_mitm_api.cpp
+index 7efd46e..194f160 100644
+--- a/libraries/libstratosphere/source/sm/sm_mitm_api.cpp
++++ b/libraries/libstratosphere/source/sm/sm_mitm_api.cpp
+@@ -28,7 +28,9 @@ namespace ams::sm::mitm {
+     }
+ 
+     Result UninstallMitm(ServiceName name) {
+-        R_RETURN(smAtmosphereMitmUninstall(impl::ConvertName(name)));
++        R_RETURN(impl::DoWithPerThreadSession([&](TipcService *srv) {
++            R_RETURN(smAtmosphereMitmUninstall(srv, impl::ConvertName(name)));
++        }));
+     }
+ 
+     Result DeclareFutureMitm(ServiceName name) {
+@@ -36,7 +38,11 @@ namespace ams::sm::mitm {
+     }
+ 
+     Result ClearFutureMitm(ServiceName name) {
+-        R_RETURN(smAtmosphereMitmClearFuture(impl::ConvertName(name)));
++        /* Not over the process-wide session: another thread may be parked on it waiting for a service that only starts
++         * once this declaration is gone (ams.mitm's sysupdater waits for nim, nim for boot2, and boot2 for ncm). */
++        R_RETURN(impl::DoWithPerThreadSession([&](TipcService *srv) {
++            R_RETURN(smAtmosphereMitmClearFuture(srv, impl::ConvertName(name)));
++        }));
+     }
+ 
+     Result AcknowledgeSession(Service *out_service, MitmProcessInfo *out_info, ServiceName name) {

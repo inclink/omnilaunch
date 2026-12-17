@@ -40,7 +40,7 @@ jobs:
           get https://github.com/switchbrew/libnx "$LIBNX_COMMIT" /libnx
           git -C /work apply --verbose "$PWD/repo/tools/usbloader/ncm-diagnostico-src.patch"
           git -C /work/atmosphere apply --verbose "$PWD/repo/tools/usbloader/ncm-diagnostico-atmosphere.patch"
-          printf '#pragma once\nnamespace usbl {\n    constexpr char Version[] = "v1.4.0-diagnostico";\n}\n' > /work/common/include/usbl/version.hpp
+          printf '#pragma once\nnamespace usbl {\n    constexpr char Version[] = "v1.4.0-prisma1";\n}\n' > /work/common/include/usbl/version.hpp
           make -s -C /libnx/nx -j"$(nproc)" && make -s -C /libnx/nx install
       - name: Build
         shell: bash
@@ -57,9 +57,9 @@ jobs:
           set -euo pipefail
           url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY"
           git clone -q --depth 1 -b usbloader-build "$url" /save
-          cp /work/atmosphere/stratosphere/ams_mitm/out/nintendo_nx_arm64_armv8a/release/ams_mitm.kip /save/ams_mitm-diagnostico.kip
+          cp /work/atmosphere/stratosphere/ams_mitm/out/nintendo_nx_arm64_armv8a/release/ams_mitm.kip /save/ams_mitm-arreglo1.kip
           cd /save
-          echo "ams_mitm-diagnostico.kip: commit $GITHUB_SHA, run $GITHUB_RUN_ID, usbloader-mitm.yml" >> BUILD.txt
+          echo "ams_mitm-arreglo1.kip: commit $GITHUB_SHA, run $GITHUB_RUN_ID, usbloader-mitm.yml" >> BUILD.txt
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com
-          git add . && git commit -q -m "ams_mitm de diagnostico (GPLv2), run $GITHUB_RUN_ID" && git push -q origin usbloader-build
+          git add . && git commit -q -m "ams_mitm con el arreglo del arranque (GPLv2), run $GITHUB_RUN_ID" && git push -q origin usbloader-build

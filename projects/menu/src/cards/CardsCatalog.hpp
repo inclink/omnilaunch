@@ -120,6 +120,13 @@ public:
     CardEntry& at(int i) { return m_entries[static_cast<std::size_t>(i)]; }
     const CardEntry& at(int i) const { return m_entries[static_cast<std::size_t>(i)]; }
     int indexOf(std::uint64_t titleId) const;
+    /// The icon of a card that just left the page, while it is still kept
+    /// (CardsUsbGames draws it going out); null once it is gone.
+    const nxui::Texture* parkedIcon(std::uint64_t titleId) const {
+        for (const auto& e : m_parked)
+            if (e.app.titleId == titleId) return e.icon.get();
+        return nullptr;
+    }
     void updateViewFlags(std::uint64_t titleId, std::uint32_t flags);
 
     /// Queues icon decodes on the pool for cards in [first, last] and uploads

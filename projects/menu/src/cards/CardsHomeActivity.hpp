@@ -679,6 +679,25 @@ private:
     std::map<std::uint64_t, float> m_reflowOff; // index offset at the start
     std::vector<std::uint64_t> m_reflowNew;
     float m_reflowAt = -10.f;
+    float m_reflowShift = 0.f;          // how far the row itself jumped with the change, in cards
+    std::uint64_t m_reflowGrow = 0;     // a card that takes the focus with the change: it grows into it
+    // Games on a USB drive (CardsUsbGames.cpp): they drop in from the top like
+    // cartridges when the drive goes in, one after another, and leave the same
+    // way when it comes out.
+    void trackUsbGames(bool firstLoad, const std::vector<std::uint64_t>& rowBefore, float scrollBefore);
+    void startUsbArrival();
+    bool usbCardRect(std::uint64_t id, nxui::Rect& r) const; // false = not in yet
+    void drawUsbLeaving(nxui::Renderer& ren);
+    struct UsbDrop { std::uint64_t id; float at; };
+    struct UsbGhost { std::uint64_t id; nxui::Rect rect; float at; };
+    std::vector<std::uint64_t> m_titlesSeen;  // every title at the last look
+    std::vector<std::uint64_t> m_usbGames;    // the ones on a drive
+    std::vector<std::uint64_t> m_usbWaiting;  // arrived, not shown yet
+    std::vector<UsbDrop> m_usbDrop;           // falling into place
+    std::vector<UsbGhost> m_usbGhosts;        // on their way out
+    std::vector<std::uint64_t> m_usbRowBefore; // the row as it was on screen when they arrived
+    float m_usbScrollBefore = 0.f, m_usbRowAt = -1.f;
+    float m_usbLandsAt = -1.f;                // when the last one lands (the sound)
     bool m_returnFileCleared = false; // return_view.txt is removed once this menu has really run
     // B in a sheet or picker opened from the + menu comes back to the + menu
     // (OmniLaunch-Mod), on the option it was opened from.

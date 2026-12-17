@@ -807,6 +807,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     const std::uint64_t previousId =
         (m_selected >= 0 && m_selected < m_catalog.count()) ? m_catalog.at(m_selected).app.titleId : 0;
     const std::vector<std::uint64_t> idsBeforePoll = m_catalog.pageIds();
+    const float scrollBeforePoll = m_scroll;
     if (!m_moving && !m_sheet.isOpen() && !m_musicSheet.isOpen() && !m_newsSheet.isOpen() && !overlayActive() &&
         m_catalog.poll(m_core.catalog(), m_core.config())) {
         // Keep the card in focus; on first load, prefer the suspended title,
@@ -910,6 +911,7 @@ void CardsHomeActivity::onUpdate(float dt) {
         trackGameCards(!m_gameCardsSeen);
         if (previousId != 0)
             beginReflow(idsBeforePoll); // the list changed under the owner: glide
+        trackUsbGames(!m_gameCardsSeen, idsBeforePoll, scrollBeforePoll);
         m_gameCardsSeen = true;
         maybeShowTutorial();
     }
@@ -1058,6 +1060,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     updateLock(dt);
     pollUsbPrompt();
     focusInsertedGameCard();
+    startUsbArrival();
     m_rumble.update(m_time);
     CardsChrome::setChargeColorChoice(m_core.config().batteryChargeColor);
     battery_icon::g_showNumber = m_core.config().batteryNumber;
@@ -2048,6 +2051,8 @@ void CardsHomeActivity::beginReflow(const std::vector<std::uint64_t>& before) {
         return;
     m_reflowOff.clear();
     m_reflowNew.clear();
+    m_reflowShift = 0.f;
+    m_reflowGrow = 0;
     for (std::size_t i = 0; i < after.size(); ++i) {
         const auto it = std::find(before.begin(), before.end(), after[i]);
         if (it == before.end())

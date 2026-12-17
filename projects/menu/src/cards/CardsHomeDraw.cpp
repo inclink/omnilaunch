@@ -173,7 +173,7 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
                          {0.f, 0.f, 0.f, 1.f});
         ren.drawRoundedRect({x + 2.5f * k, y + bh * 0.42f, bw - 5.f * k, bh * 0.40f}, {0.f, 0.f, 0.f, 0.55f}, 1.5f * k);
     }
-    if (entry.app.isUsbGame() && !entry.app.isGameCard()) {
+    if (entry.app.isUsbGame() && !entry.app.usbIconMarked && !entry.app.isGameCard()) {
         // On the external drive (Nexus USB): its mark at the lower right.
         const float k = std::clamp(card.width / 150.f, 0.6f, 1.25f);
         const nxui::Vec2 c{card.right() - 17.f * k, card.bottom() - 17.f * k};
@@ -425,14 +425,34 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     // spot; a new one rises and grows in.
     const float reflowT = std::clamp((m_time - m_reflowAt) / 0.42f, 0.f, 1.f);
     const float reflowK = 1.f - nxui::Easing::outCubic(reflowT);
-    auto applyReflow = [&](int i, nxui::Rect& r) {
-        if (reflowK <= 0.f || i < 0 || i >= m_catalog.count())
-            return;
+    // Waiting for the games that leave (USB drive out) before it closes up.
+    const bool reflowHeld = m_time < m_reflowAt;
+    auto applyReflow = [&](int i, nxui::Rect& r) { // false = not drawn yet
+        if (i < 0 || i >= m_catalog.count())
+            return true;
         const std::uint64_t id = m_catalog.at(i).app.titleId;
+        if (!m_usbWaiting.empty() || !m_usbDrop.empty()) {
+            const bool usbCard = std::find(m_usbWaiting.begin(), m_usbWaiting.end(), id) != m_usbWaiting.end() ||
+                                 std::any_of(m_usbDrop.begin(), m_usbDrop.end(),
+                                             [id](const UsbDrop& d) { return d.id == id; });
+            if (usbCard)
+                return usbCardRect(id, r); // it drops in: no glide of its own
+        }
+        if (reflowK <= 0.f)
+            return true;
+        const bool isNew = std::find(m_reflowNew.begin(), m_reflowNew.end(), id) != m_reflowNew.end();
+        if (isNew && reflowHeld)
+            return false;
+        if (!isNew)
+            r.x += m_reflowShift * layout::kCardPitch * reflowK;
+        if (id == m_reflowGrow) {
+            const float side = r.width - (layout::kTileB - layout::kTileS) * reflowK;
+            r.width = r.height = std::max(layout::kTileS, side);
+        }
         auto it = m_reflowOff.find(id);
         if (it != m_reflowOff.end())
             r.x += it->second * layout::kCardPitch * reflowK;
-        if (std::find(m_reflowNew.begin(), m_reflowNew.end(), id) != m_reflowNew.end()) {
+        if (isNew) {
             const float s = 1.f - 0.25f * reflowK;
             const float cx = r.x + r.width * 0.5f, cy = r.y + r.height * 0.5f;
             r.width *= s;
@@ -440,6 +460,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
             r.x = cx - r.width * 0.5f;
             r.y = cy - r.height * 0.5f + 40.f * reflowK;
         }
+        return true;
     };
     // Neighbours first, focused card last so its outline sits on top.
     const bool zoomLeaving = m_leaving && m_core.config().cardsLaunchStyle == 1;
@@ -465,7 +486,8 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
         float chosen = 0.f;
         if (layout::cardRect(i, m_scroll, r, chosen)) {
             r.x += pageSlide(i);
-            applyReflow(i, r);
+            if (!applyReflow(i, r))
+                continue;
             // Neighbours trail the focused card a little.
             r.y += unlockRise * (1.f + 0.12f * std::min(4.f, std::abs(static_cast<float>(i - m_selected))));
             if (!libraryReturnRect(i, r))
@@ -481,11 +503,11 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
             float chosen = 0.f;
             if (layout::cardRect(m_selected, m_scroll, r, chosen)) {
                 r.x += slide;
-                applyReflow(m_selected, r);
+                const bool here = applyReflow(m_selected, r);
                 r.y += unlockRise;
                 if (m_moving)
                     r.y += 10.f; // the carried card drops below the row (C-IN-5)
-                if (libraryReturnRect(m_selected, r))
+                if (here && libraryReturnRect(m_selected, r))
                     drawCard(ren, m_selected, r, chosen);
                 if (m_moving)
                     ren.drawRoundedRectOutline({r.x - 6.f, r.y - 6.f, r.width + 12.f, r.height + 12.f},
@@ -493,6 +515,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
             }
         }
     }
+    drawUsbLeaving(ren);
     if (!m_libraryOpen) {
         if (!m_moving)
             drawHintChips(ren, pageLabel);

@@ -262,8 +262,9 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
         `drive.txt` le dice al menú si hay disco; sin el módulo nuevo, las opciones no aparecen.
       - Probado en la PC: la escritura, sobre imágenes exFAT y FAT32 (disco lleno, fragmentado, cancelar, error de escritura, nombre repetido), con `fsck` limpio en exFAT.
       - **Instalarlo:** `swap_module.py` cambia solo el `ams_mitm` de un `package3` anterior y lo deja en una entrada aparte de Hekate, «PRISMA USB NUEVO (PRUEBA)» (`package3-prueba`).
-        Compilado y guardado en `usbloader-build` (`ams_mitm-1.4.0-prisma2.kip`, SHA-256 `1dd7cbef…44fc`). **Falta armar el paquete:** la PC del dueño no estaba conectada y
-        hace falta su `Prisma-USB-version-fija.zip` (pedírselo, o leerlo de su PC), porque este entorno no puede bajar los ZIP de los otros proyectos.
+        Compilado y guardado en `usbloader-build` (`ams_mitm-1.4.0-prisma2.kip`, SHA-256 `1dd7cbef…44fc`). **Entregado el 2026-12-16, sin respuesta todavía:**
+        `Prisma-USB-mover-y-expulsar.zip` (`package3-prueba`, SHA-256 `75f4438d…b3ce8`, y `bootloader/ini/prisma-nuevo.ini`; no reemplaza nada). Armado con el `package3` de Xenosphere de su respaldo
+        «Copias del 16 12 de las horas 2 48» (`--from` ese, más `--loader loader-uln-xeno.kip`); el kernel salió idéntico al de la versión fija (`322588d4…4c80`). Necesita la build 95.
         Si arranca y todo va bien, pasarlo a `atmosphere/package3`. Al reiniciar desde Prisma se vuelve a la entrada normal, con el módulo anterior.
     - Para probar arranques, siempre con una entrada aparte de Hekate (`make_tests.py`), sin tocar `package3`.
     - Al dueño darle **un solo paso a la vez**: dos pruebas juntas lo confundieron.

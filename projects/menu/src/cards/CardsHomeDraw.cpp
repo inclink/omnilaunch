@@ -174,7 +174,7 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
         ren.drawRoundedRect({x + 2.5f * k, y + bh * 0.42f, bw - 5.f * k, bh * 0.40f}, {0.f, 0.f, 0.f, 0.55f}, 1.5f * k);
     }
     if (entry.app.isUsbGame() && !entry.app.usbIconMarked && !entry.app.isGameCard()) {
-        // On the external drive (Nexus USB): its mark at the lower right.
+        // On the external drive: its mark at the lower right.
         const float k = std::clamp(card.width / 150.f, 0.6f, 1.25f);
         const nxui::Vec2 c{card.right() - 17.f * k, card.bottom() - 17.f * k};
         ren.drawCircle(c, 15.f * k, {0.f, 0.f, 0.f, 0.55f}, 28);
@@ -443,15 +443,19 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
         const bool isNew = std::find(m_reflowNew.begin(), m_reflowNew.end(), id) != m_reflowNew.end();
         if (isNew && reflowHeld)
             return false;
-        if (!isNew)
-            r.x += m_reflowShift * layout::kCardPitch * reflowK;
         if (id == m_reflowGrow) {
             const float side = r.width - (layout::kTileB - layout::kTileS) * reflowK;
             r.width = r.height = std::max(layout::kTileS, side);
         }
-        auto it = m_reflowOff.find(id);
-        if (it != m_reflowOff.end())
-            r.x += it->second * layout::kCardPitch * reflowK;
+        if (!isNew) {
+            // Exactly where it was: also the room the bigger focused tile
+            // takes from the ones after it.
+            const auto it = m_reflowOff.find(id);
+            const float moved = m_reflowShift + (it != m_reflowOff.end() ? it->second : 0.f);
+            const float rel = static_cast<float>(i) - m_scroll;
+            r.x += (moved * layout::kCardPitch + (layout::kTileB - layout::kTileS) *
+                    (std::clamp(rel + moved, 0.f, 1.f) - std::clamp(rel, 0.f, 1.f))) * reflowK;
+        }
         if (isNew) {
             const float s = 1.f - 0.25f * reflowK;
             const float cx = r.x + r.width * 0.5f, cy = r.y + r.height * 0.5f;

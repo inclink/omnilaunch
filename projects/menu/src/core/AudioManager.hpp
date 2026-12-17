@@ -74,6 +74,10 @@ public:
     /// Plays it from the start. False when there is none or it cannot play.
     bool playNotice(float volume);
     void fadeOutNotice(int ms);
+    /// The owner's sounds for a game going in and out, decoded at start like
+    /// the notice one. play is false when there is none.
+    void loadCart(bool in, const std::string& path);
+    bool playCart(bool in);
 
     void setShuffle(bool shuffle);
     bool isShuffle() const;
@@ -169,6 +173,7 @@ private:
     float m_duck = 1.f;
     std::mutex m_noticeMutex;
     Mix_Chunk* m_notice = nullptr;
+    Mix_Chunk* m_cart[2] = {}; // out, in; under m_noticeMutex too
     std::atomic<bool> m_playing{false};
     std::atomic<bool> m_paused{false};
     std::atomic<bool> m_trackFinished{false};

@@ -310,21 +310,49 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
     const nxui::Color dim{0.84f, 0.86f, 0.92f, d};
 
     // Logo (SteamGridDB) bottom-aligned in its box, or the title in large type.
-    const bool showLogo = m_core.config().cards.titlePics;
+    // A game with a logo never shows its title first: the place stays empty
+    // the moment it takes to load, and the logo comes in as the text does. The
+    // one before fades out meanwhile.
+    const auto& prefs = m_core.config().cards;
     const float boxBottom = layout::kLogoTop + layout::kLogoMaxH;
-    if (const auto* logo = showLogo ? m_art.logo(id) : nullptr) {
+    auto drawLogo = [&](const nxui::Texture* logo, float slide, float alpha) {
         const float scale = std::min(layout::kLogoMaxW / static_cast<float>(logo->width()),
                                      layout::kLogoMaxH / static_cast<float>(logo->height()));
         const float w = logo->width() * scale, h = logo->height() * scale;
-        ren.drawTexture(logo, {x0 + dx, boxBottom - h, w, h}, white);
+        ren.drawTexture(logo, {x0 + slide, boxBottom - h, w, h}, CardsChrome::kWhite.withAlpha(alpha));
+    };
+    if (m_logoId != id) {
+        m_logoPrevId = m_logoId;
+        m_logoPrevA = m_logoA;
+        m_logoLeftAt = m_time;
+        m_logoId = id;
+        m_logoA = 0.f;
+        m_titleWaitedAt = -10.f;
+    }
+    if (const float a = m_logoPrevA * (1.f - (m_time - m_logoLeftAt) / 0.18f); a > 0.f && prefs.titlePics)
+        if (const auto* logo = m_art.logo(m_logoPrevId))
+            drawLogo(logo, 0.f, a);
+    const bool hasLogo = prefs.titlePics && !m_art.logoMissing(id) &&
+                         std::find(prefs.logoTitles.begin(), prefs.logoTitles.end(), id) != prefs.logoTitles.end();
+    const auto* logo = prefs.titlePics ? m_art.logo(id) : nullptr;
+    if (logo) {
+        const float since = m_time - std::max(m_detailChangedAt, m_art.logoShownAt(id));
+        m_logoA = std::clamp(since / 0.25f, 0.f, 1.f);
+        drawLogo(logo, 18.f * (1.f - m_logoA), m_logoA);
+    } else if (hasLogo && m_time - m_detailChangedAt < 2.f) {
+        m_titleWaitedAt = m_time;
     } else {
+        // Its logo could not be read after all: the title fades in then.
+        const float t = std::min(d, std::clamp((m_time - m_titleWaitedAt) / 0.25f, 0.f, 1.f));
+        const nxui::Color ink = CardsChrome::kWhite.withAlpha(t);
+        const float slide = 18.f * (1.f - t);
         constexpr float kBig = 1.45f;
         auto& tf = m_chrome.titleFont();
         const auto lines = m_chrome.wrap(tf, entry.app.title, layout::kLogoMaxW / kBig, 2);
         const float lineH = tf.measure("Ag").y * kBig;
         float y = boxBottom - lineH * static_cast<float>(lines.size());
         for (const auto& ln : lines) {
-            ren.drawText(ln, {x0 + dx, y}, &tf, white, kBig);
+            ren.drawText(ln, {x0 + slide, y}, &tf, ink, kBig);
             y += lineH;
         }
     }

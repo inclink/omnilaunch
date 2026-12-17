@@ -105,6 +105,7 @@ bool fetchDaemonCatalog(std::vector<PendingApp>& out, bool prefetchIcons) {
 
     const auto usbTitles = switchu::nexus_usb::loadUsbTitleIds();
     const auto loaderTitles = switchu::usb_loader::loadTitleIds();
+    const auto plainIcons = switchu::usb_loader::loadPlainIcons();
 
     char tidBuf[17];
     out.clear();
@@ -119,8 +120,9 @@ bool fetchDaemonCatalog(std::vector<PendingApp>& out, bool prefetchIcons) {
         a.title   = std::move(ent.name);
         a.titleId = ent.titleId;
         a.viewFlags = ent.viewFlags;
-        a.usbIconMarked = loaderTitles.count(ent.titleId) != 0;
-        a.isUsb   = a.usbIconMarked || switchu::nexus_usb::isUsbTitle(ent.titleId, usbTitles);
+        a.usbLoader = loaderTitles.count(ent.titleId) != 0;
+        a.usbIconMarked = a.usbLoader && !plainIcons.count(ent.titleId);
+        a.isUsb   = a.usbLoader || switchu::nexus_usb::isUsbTitle(ent.titleId, usbTitles);
         a.startupUserKnown = ent.startupUserKnown;
         a.startupUserAccount = ent.startupUserKnown ? ent.startupUserAccount : 1;
         a.startupUserAccountOption = ent.startupUserKnown ? ent.startupUserAccountOption : 0;
@@ -203,6 +205,7 @@ void registerEntries(std::vector<PendingApp>& apps,
         entry.startupUserAccount = p.startupUserAccount;
         entry.startupUserAccountOption = p.startupUserAccountOption;
         entry.isUsb = p.isUsb;
+        entry.usbLoader = p.usbLoader;
         entry.usbIconMarked = p.usbIconMarked;
         entry.kind = p.kind;
         entry.folderId = p.folderId;
@@ -288,6 +291,7 @@ void AppListLoader::fetchApps(std::vector<PendingApp>& output, bool prefetchIcon
 
     const auto usbTitles = switchu::nexus_usb::loadUsbTitleIds();
     const auto loaderTitles = switchu::usb_loader::loadTitleIds();
+    const auto plainIcons = switchu::usb_loader::loadPlainIcons();
 
     output.reserve(records.size());
 
@@ -296,8 +300,9 @@ void AppListLoader::fetchApps(std::vector<PendingApp>& output, bool prefetchIcon
         std::snprintf(tidBuf, sizeof(tidBuf), "%016lX", (unsigned long)tid);
 
         uint32_t vf = views[i].flags;
-        const bool usbIconMarked = loaderTitles.count(tid) != 0;
-        const bool isUsb = usbIconMarked || switchu::nexus_usb::isUsbTitle(tid, usbTitles);
+        const bool usbLoader = loaderTitles.count(tid) != 0;
+        const bool usbIconMarked = usbLoader && !plainIcons.count(tid);
+        const bool isUsb = usbLoader || switchu::nexus_usb::isUsbTitle(tid, usbTitles);
 
         switchu::control_cache::Meta meta{};
         if (switchu::control_cache::readMeta(tid, meta)) {
@@ -316,6 +321,7 @@ void AppListLoader::fetchApps(std::vector<PendingApp>& output, bool prefetchIcon
             a.titleId = tid;
             a.viewFlags = vf;
             a.isUsb = isUsb;
+            a.usbLoader = usbLoader;
             a.usbIconMarked = usbIconMarked;
             a.startupUserKnown = true;
             a.startupUserAccount = meta.startup_user_account;
@@ -334,6 +340,7 @@ void AppListLoader::fetchApps(std::vector<PendingApp>& output, bool prefetchIcon
         a.titleId = tid;
         a.viewFlags = vf;
         a.isUsb = isUsb;
+        a.usbLoader = usbLoader;
         a.usbIconMarked = usbIconMarked;
         a.startupUserKnown = false;
         a.startupUserAccount = 1;

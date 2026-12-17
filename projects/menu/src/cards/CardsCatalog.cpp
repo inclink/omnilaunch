@@ -372,7 +372,6 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
     if (page == pg::Prefs::kNintendo) {
         struct Tile { pg::SystemTile id; const char* key; const char* fallback; const char* icon; };
         static const Tile kTiles[] = {
-            {pg::SystemTile::Album, "cards.tile_album", "Album", "album.png"},
             {pg::SystemTile::Controllers, "cards.tile_controllers", "Controllers", "controller.png"},
             {pg::SystemTile::MiiEditor, "cards.tile_mii", "Mii Maker", "mii_editor.png"},
             {pg::SystemTile::Internet, "cards.tile_internet", "Internet", "network.png"},
@@ -380,6 +379,8 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             {pg::SystemTile::QuickSettings, "cards.tile_quick", "Quick settings", "toggle.png"},
             {pg::SystemTile::Receive, "cards.tile_receive", "Receive files", "cards/download.png"},
         };
+        if (config.cards.pageHidden(pg::Prefs::kMedia)) // its own tab is not shown
+            tileCard(pg::SystemTile::Album, i18n.tr("cards.tile_album", "Album"), "album.png");
         for (const auto& t : kTiles)
             tileCard(t.id, i18n.tr(t.key, t.fallback), t.icon);
     } else if (page == pg::Prefs::kPsVita) {
@@ -424,7 +425,9 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
     } else {
         const bool media = page == pg::Prefs::kMedia;
         if (media) {
-            // Local music player and Live TV (opens an IPTV player homebrew).
+            // Captures and videos, the local music player and Live TV (opens an
+            // IPTV player homebrew).
+            tileCard(pg::SystemTile::Album, i18n.tr("cards.tile_album", "Album"), "album.png");
             tileCard(pg::SystemTile::Music, i18n.tr("cards.menu_music", "Music"), "music_player.png");
             tileCard(pg::SystemTile::LiveTv, i18n.tr("cards.tile_tv", "Live TV"), "tv.png");
         }
@@ -759,6 +762,52 @@ void CardsCatalog::dropIcon(std::uint64_t titleId) {
     }
 }
 
+namespace {
+// A picture that is almost square (a Nintendo DS box) is shown whole, not cut
+// at the sides: what is left of the tile takes the picture's own colours, soft
+// and a little darker. The same for every tab.
+void fitAlmostSquare(nxui::DecodedImage& img) {
+    constexpr int kGrid = 6;
+    const int w = img.width, h = img.height, side = std::max(w, h);
+    float grid[kGrid][kGrid][3] = {};
+    int count[kGrid][kGrid] = {};
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const std::uint8_t* p = &img.rgba[(static_cast<std::size_t>(y) * w + x) * 4];
+            const int gy = y * kGrid / h, gx = x * kGrid / w;
+            for (int c = 0; c < 3; ++c) grid[gy][gx][c] += p[c];
+            ++count[gy][gx];
+        }
+    for (int y = 0; y < kGrid; ++y)
+        for (int x = 0; x < kGrid; ++x)
+            for (int c = 0; c < 3; ++c) grid[y][x][c] *= 0.75f / static_cast<float>(std::max(1, count[y][x]));
+    std::vector<std::uint8_t> sq(static_cast<std::size_t>(side) * side * 4);
+    const int ox = (side - w) / 2, oy = (side - h) / 2;
+    for (int y = 0; y < side; ++y)
+        for (int x = 0; x < side; ++x) {
+            std::uint8_t* to = &sq[(static_cast<std::size_t>(y) * side + x) * 4];
+            to[3] = 255;
+            const bool inside = x >= ox && x < ox + w && y >= oy && y < oy + h;
+            const std::uint8_t* p = inside ? &img.rgba[(static_cast<std::size_t>(y - oy) * w + x - ox) * 4] : nullptr;
+            if (p && p[3] == 255) {
+                std::memcpy(to, p, 3);
+                continue;
+            }
+            const float fx = std::clamp((x + 0.5f) * kGrid / side - 0.5f, 0.f, kGrid - 1.f);
+            const float fy = std::clamp((y + 0.5f) * kGrid / side - 0.5f, 0.f, kGrid - 1.f);
+            const int x0 = std::min(static_cast<int>(fx), kGrid - 2), y0 = std::min(static_cast<int>(fy), kGrid - 2);
+            const float tx = fx - x0, ty = fy - y0, a = p ? p[3] / 255.f : 0.f;
+            for (int c = 0; c < 3; ++c) {
+                const float soft = (grid[y0][x0][c] * (1.f - tx) + grid[y0][x0 + 1][c] * tx) * (1.f - ty) +
+                                   (grid[y0 + 1][x0][c] * (1.f - tx) + grid[y0 + 1][x0 + 1][c] * tx) * ty;
+                to[c] = static_cast<std::uint8_t>(soft * (1.f - a) + (p ? p[c] * a : 0.f));
+            }
+        }
+    img.rgba = std::move(sq);
+    img.width = img.height = side;
+}
+} // namespace
+
 void CardsCatalog::decodeCardIcon(IconStreamer::DecodedIcon& out, std::uint64_t titleId, const std::string& file,
                                   const std::string& hbPath) {
     // The card's own icon, whatever its tab: from the SD card, chosen on the
@@ -775,7 +824,10 @@ void CardsCatalog::decodeCardIcon(IconStreamer::DecodedIcon& out, std::uint64_t 
     if (!iconFile.empty()) {
         // Nintendo page tile: a 256 px PNG from the assets.
         nxui::DecodedImage img = nxui::Texture::decodeFile(iconFile, 256);
-        if (img.valid() && img.width != img.height && img.width > 0 && img.height > 0) {
+        if (img.valid() && img.width > 0 && img.height > 0 && img.width != img.height &&
+            std::max(img.width, img.height) * 5 <= std::min(img.width, img.height) * 6) {
+            fitAlmostSquare(img);
+        } else if (img.valid() && img.width != img.height && img.width > 0 && img.height > 0) {
             // Cards are square (OmniLaunch-Mod): a cover or picture of another
             // shape is cropped to its middle square (from the top for a tall box).
             const int side = std::min(img.width, img.height);

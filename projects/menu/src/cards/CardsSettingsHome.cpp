@@ -202,13 +202,13 @@ void CardsHomeActivity::addHomeSettings(SettingsMap& all) {
     s.rows.push_back(std::move(hbClose));
     Row cartTarget;
     cartTarget.label = i18n.tr("cards.set_install_target", "Install game cards on");
-    cartTarget.detail = i18n.tr("cards.set_install_target_desc", "With one chosen, + > Install on the console does not ask");
+    cartTarget.detail = i18n.tr("cards.set_install_target_desc", "The place that comes first in + > Install");
     cartTarget.value = [this]() {
         auto& t = nxui::I18n::instance();
         const int v = m_core.config().cartInstallTarget;
         return v == 5 ? t.tr("cards.install_sd", "micro SD card")
              : v == 4 ? t.tr("cards.install_nand", "System memory")
-                      : t.tr("cards.install_ask", "Ask every time");
+                      : t.tr("cards.install_ask", "No preference");
     };
     cartTarget.onChange = [this](int d) {
         static const int kSteps[] = {0, 5, 4};

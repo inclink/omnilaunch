@@ -65,6 +65,18 @@ public:
     u32 version() const { return m_open ? m_version : 0; }
     bool takesFiles() const { return version() >= 2; }
 
+    /// Whether the module draws its mark inside the icons, and reading its
+    /// config.ini again after changing it there. Its own order for changing it
+    /// takes the games off HOME until its Manager closes: not used.
+    Result iconMark(bool& on) {
+        struct { u8 enabled, isDefault, reserved[6]; } value{};
+        const u8 key = 2;
+        const Result rc = serviceDispatchInOut(&m_srv, 10, key, value);
+        on = value.enabled != 0;
+        return rc;
+    }
+    Result reloadConfig() { return serviceDispatch(&m_srv, 9); }
+
     s32 listDrives(Drive* out, s32 max) {
         s32 count = 0;
         const Result rc = serviceDispatchOut(&m_srv, 12, count,

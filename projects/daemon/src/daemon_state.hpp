@@ -149,7 +149,8 @@ bool sendViewFlagsUpdates();
 Result startControlCacheWorker();
 void stopControlCacheWorker();
 // Name and icon of a title read again from its content, now (any thread).
-void refreshControlData(uint64_t titleId);
+// False when it could not be read; `keepOld`: what was kept of it then stays.
+bool refreshControlData(uint64_t titleId, bool keepOld = false);
 
 // menu_messages.cpp
 smi::SystemStatus buildSystemStatus(

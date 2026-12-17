@@ -6,7 +6,7 @@
 #include "cards/CardsHomeShared.hpp"
 #include "cards/CardsLayout.hpp"
 #include "core/DebugLog.hpp"
-#include "core/SystemSettingsIni.hpp"
+#include <switchu/system_settings_ini.hpp>
 #include "home/HomeCore.hpp"
 #include "widgets/OverlayDialog.hpp"
 #include <nxui/core/I18n.hpp>
@@ -98,7 +98,7 @@ void CardsHomeActivity::trackUsbGames(bool firstLoad, const std::vector<std::uin
         }
         if (any) {
             // The others keep their places until these are out, then close up.
-            m_reflowAt = at - kLeaveStep + kLeaveTime * 0.7f;
+            m_reflowAt = at - kLeaveStep + kLeaveTime;
             m_usbBusyUntil = m_reflowAt + 0.5f;
             m_reflowShift = m_scroll - scrollBefore;
             const std::uint64_t now = m_selected >= 0 && m_selected < m_catalog.count()
@@ -109,6 +109,10 @@ void CardsHomeActivity::trackUsbGames(bool firstLoad, const std::vector<std::uin
                 m_reflowGrow = now;
         }
         DebugLog::log("[usb] %d game(s) left with the drive", static_cast<int>(left.size()));
+    }
+    if (!left.empty() && m_time - m_usbLeftSoundAt > 3.f && !m_lock.isLocked() && !m_launching && !m_leaving) {
+        m_usbLeftSoundAt = m_time;
+        playCartSound(false);
     }
 
     if (arrived.empty())
@@ -160,7 +164,7 @@ void CardsHomeActivity::startUsbArrival() {
         m_usbLandsAt = -1.f;
         m_usbDrop.clear();
         if (!m_lock.isLocked() && !m_launching && !m_leaving)
-            m_audio.playSfx(Sfx::ModalShow);
+            playCartSound(true);
     }
     if (m_usbWaiting.empty() || m_lock.isLocked() || m_launching || m_leaving || m_catalog.loading())
         return;
@@ -206,7 +210,7 @@ void CardsHomeActivity::startUsbArrival() {
     m_detailChangedAt = m_time;
     m_scroll = static_cast<float>(first);
     if (!m_core.config().cards.motion) {
-        m_audio.playSfx(Sfx::ModalShow);
+        playCartSound(true);
         return;
     }
     m_reflowOff.clear();
@@ -318,7 +322,7 @@ void CardsHomeActivity::askMoveToUsb(std::uint64_t titleId, const std::string& t
     options.push_back({i18n.tr("cards.usb_move_go", "Copy"), [this, titleId, title]() {
         requestDaemonCopy(titleId, title, 0, 2);
     }, true});
-    m_userSelect->show(i18n.tr("cards.usb_move_opt", "Move to the USB drive"),
+    m_userSelect->show(i18n.tr("cards.usb_move_opt", "Move to the external storage"),
                        title + "\n\n" +
                            i18n.tr("cards.usb_move_body", "It is copied and checked in the background. Do not unplug the drive. "
                                                           "When it ends you choose whether to delete it from the console.") +
@@ -344,7 +348,7 @@ void CardsHomeActivity::askRemoveFromConsole(std::uint64_t titleId, const std::s
 #endif
         requestDaemonCopy(titleId, title, 0, 3);
     }, true});
-    m_userSelect->show(i18n.tr("cards.usb_on_drive", "It is on the USB drive"),
+    m_userSelect->show(i18n.tr("cards.usb_on_drive", "It is on the external storage"),
                        title + "\n\n" +
                            i18n.tr("cards.usb_on_drive_body", "The copy was checked and is complete. Delete it from the console to free its space? "
                                                               "Your saved games stay."),
@@ -368,7 +372,7 @@ void CardsHomeActivity::ejectUsb() {
     std::fclose(f);
     m_ejectAskedAt = m_ejectPolledAt = m_time;
     m_audio.playSfx(Sfx::ConfirmPositive);
-    showToast(i18n.tr("cards.usb_ejecting", "Ejecting the USB drive..."), "usb");
+    showToast(i18n.tr("cards.usb_ejecting", "Ejecting the external storage..."), "usb");
 }
 
 void CardsHomeActivity::pollEjectUsb() {
@@ -388,11 +392,11 @@ void CardsHomeActivity::pollEjectUsb() {
     auto& i18n = nxui::I18n::instance();
     DebugLog::log("[usb] eject: %s", said[0] ? said : "no answer");
     if (!std::strcmp(said, "ok"))
-        showToast(i18n.tr("cards.usb_ejected", "You can unplug the USB drive now"), "usb");
+        showToast(i18n.tr("cards.usb_ejected", "You can unplug the external storage now"), "usb");
     else if (!std::strcmp(said, "busy"))
         showToast(i18n.tr("cards.usb_eject_busy", "Close the game that is open from the drive first"), "usb");
     else if (!std::strcmp(said, "none"))
-        showToast(i18n.tr("cards.usb_not_there", "The USB drive is not connected."), "usb");
+        showToast(i18n.tr("cards.usb_not_there", "The external storage is not connected."), "usb");
     else
         showToast(i18n.tr("cards.usb_eject_failed", "The drive could not be ejected. Turn the console off before unplugging it"), "usb");
 }
@@ -427,14 +431,14 @@ void CardsHomeActivity::copyShotsToUsb() {
         return;
     if (bytes > m_shareUsb.free) {
         std::remove(kFilesFile);
-        showToast(i18n.tr("cards.usb_no_space", "There is not enough free space on the USB drive."), "usb");
+        showToast(i18n.tr("cards.usb_no_space", "There is not enough free space on the external storage."), "usb");
         return;
     }
     std::remove(kFilesDoneFile);
     requestDaemonCopy(kUsbFilesId, std::to_string(count) + " " + (count == 1 ? i18n.tr("cards.receive_file", "file")
                                                                               : i18n.tr("cards.receive_files", "files")), 0, 5);
     if (m_cartInstall.pending)
-        showToast(i18n.tr("cards.usb_files_started", "Copying to the USB drive..."), "usb");
+        showToast(i18n.tr("cards.usb_files_started", "Copying to the external storage..."), "usb");
     if (m_shareOnly < 0)
         m_shareSel.assign(m_shots.size(), 0);
     m_shareOnly = -1;
@@ -474,7 +478,7 @@ void CardsHomeActivity::askRemoveFiles() {
         m_galleryDeleteConfirm = true;
         startGalleryDelete();
     }, true});
-    m_userSelect->show(i18n.tr("cards.usb_files_on_drive", "They are on the USB drive"),
+    m_userSelect->show(i18n.tr("cards.usb_files_on_drive", "They are on the external storage"),
                        count + "\n\n" +
                            i18n.tr("cards.usb_files_on_drive_body",
                                    "They were checked one by one and are in the drive's Prisma HOME folder (Capturas and Videos). "
@@ -504,14 +508,14 @@ void CardsHomeActivity::askFormatUsb() {
     }
     const UsbDrive drive = usbDrive();
     if (!drive.needsFormat || !m_userSelect) {
-        showToast(i18n.tr("cards.usb_not_there", "The USB drive is not connected."), "usb");
+        showToast(i18n.tr("cards.usb_not_there", "The external storage is not connected."), "usb");
         return;
     }
     m_audio.playSfx(Sfx::ModalShow);
     std::vector<OverlayDialog::ButtonDef> options;
     options.push_back({i18n.tr("button.cancel", "Cancel"), []() {}, true});
     options.push_back({i18n.tr("cards.usb_format_next", "Continue"), [this, drive]() { confirmFormatUsb(drive); }, true});
-    m_userSelect->show(i18n.tr("cards.usb_format", "Format the USB drive"),
+    m_userSelect->show(i18n.tr("cards.usb_format", "Format the external storage"),
                        driveLabel(drive.formatName, drive.formatSize) + "\n\n" +
                            (drive.unreadable
                                 ? i18n.tr("cards.usb_format_unreadable", "The console cannot read this drive: it may be in NTFS or another format, and still have files a computer can read.")
@@ -545,7 +549,7 @@ void CardsHomeActivity::confirmFormatUsb(const UsbDrive& drive) {
         std::fclose(f);
         DebugLog::log("[usb] format asked: '%s' %llu bytes", drive.formatName.c_str(), drive.formatSize);
         m_formatAskedAt = m_formatPolledAt = m_time;
-        showToast(t.tr("cards.usb_formatting", "Formatting the USB drive. Do not unplug it..."), "usb");
+        showToast(t.tr("cards.usb_formatting", "Formatting the external storage. Do not unplug it..."), "usb");
     }, true});
     m_audio.playSfx(Sfx::ModalShow);
     m_userSelect->show(i18n.tr("cards.usb_format_sure", "Delete everything on the drive?"),
@@ -574,7 +578,7 @@ void CardsHomeActivity::pollFormatUsb() {
     DebugLog::log("[usb] format: %s rc=0x%X", said[0] ? said : "no answer", rc);
     if (!std::strcmp(said, "ok")) {
         m_audio.playSfx(Sfx::ConfirmPositive);
-        showToast(i18n.tr("cards.usb_formatted", "The USB drive is ready, in exFAT"), "usb");
+        showToast(i18n.tr("cards.usb_formatted", "The external storage is ready, in exFAT"), "usb");
     } else if (!std::strcmp(said, "busy")) {
         showToast(i18n.tr("cards.usb_eject_busy", "Close the game that is open from the drive first"), "usb");
     } else if (!std::strcmp(said, "none")) {
@@ -603,7 +607,7 @@ void CardsHomeActivity::watchUsbDrive() {
             m_usbNoticed = false;
         } else if (!m_usbNoticed && m_formatAskedAt < 0.f) {
             m_usbNoticed = true;
-            showToast(nxui::I18n::instance().tr("cards.usb_unreadable", "The USB drive cannot be read. You can format it in Settings, Console"), "usb");
+            showToast(nxui::I18n::instance().tr("cards.usb_unreadable", "The external storage cannot be read. You can format it in Settings, Console"), "usb");
         }
         return;
     }

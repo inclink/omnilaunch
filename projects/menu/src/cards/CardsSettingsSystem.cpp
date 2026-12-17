@@ -124,7 +124,7 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     const UsbDrive drive = usbDrive();
     if (drive.count > 0) {
         Row eject;
-        eject.label = i18n.tr("cards.usb_eject", "Eject the USB drive");
+        eject.label = i18n.tr("cards.usb_eject", "Eject the external storage");
         eject.detail = i18n.tr("cards.usb_eject_desc", "Before unplugging it");
         char free[48];
         std::snprintf(free, sizeof(free), "%.1f GB ", static_cast<double>(drive.free) / (1024.0 * 1024.0 * 1024.0));
@@ -137,7 +137,7 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     }
     if (drive.needsFormat) {
         Row format;
-        format.label = i18n.tr("cards.usb_format", "Format the USB drive");
+        format.label = i18n.tr("cards.usb_format", "Format the external storage");
         format.detail = drive.unreadable ? i18n.tr("cards.usb_format_desc_unreadable", "The console cannot read it. Deletes everything on it")
                                          : i18n.tr("cards.usb_format_desc_fat32", "It is in FAT32. Deletes everything on it");
         format.value = [name = drive.formatName]() { return name; };

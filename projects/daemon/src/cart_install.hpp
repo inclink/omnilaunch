@@ -9,7 +9,8 @@
 //                 2 copy it to the USB drive, 3 take it off the console (the
 //                 drive has it), 4 eject the drives (id 0), 5 copy the files
 //                 of files.txt to it, 6 format it ("<capacity hex> <drive> 6
-//                 <serial hex>", as drive.txt gave them)
+//                 <serial hex>", as drive.txt gave them), 7 from the game
+//                 card straight to the USB drive
 //   drive.txt     the USB drive, for the menu (see noteDrive)
 //   files_done.txt the files of files.txt that the drive now has
 //   format.txt    how the formatting went: ok, busy, none, failed

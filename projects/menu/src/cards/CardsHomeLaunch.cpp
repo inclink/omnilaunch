@@ -81,7 +81,7 @@ void CardsHomeActivity::noticeUsbDrive() {
     }
     DebugLog::log("[usb] title %016llX came straight back (failed=%d)",
                   static_cast<unsigned long long>(m_returnOrigin.focusId), failed ? 1 : 0);
-    showToast(nxui::I18n::instance().tr("cards.usb_not_opened", "The game did not open. Check that the USB drive is connected"),
+    showToast(nxui::I18n::instance().tr("cards.usb_not_opened", "The game did not open. Check that the external storage is connected"),
               "usb");
 #endif
 }
@@ -220,8 +220,14 @@ void CardsHomeActivity::launchRom(const CardEntry& card) {
         return;
     // RetroArch saves the game when HOME closes it, and loads it back the next
     // time (the loader appends this to its settings). OmniLaunch-Mod.
+    // It also writes what it does to a file, one per start (retroarch.log in
+    // that folder): "Failed to load content" says nothing about why.
+    std::error_code logEc;
+    std::filesystem::create_directories("sdmc:/config/OmniLaunch/retroarch", logEc);
     if (FILE* f = std::fopen("sdmc:/config/OmniLaunch/retroarch_resume.cfg", "w")) {
-        std::fputs("savestate_auto_save = \"true\"\nsavestate_auto_load = \"true\"\n", f);
+        std::fputs("savestate_auto_save = \"true\"\nsavestate_auto_load = \"true\"\n"
+                   "log_verbosity = \"true\"\nlog_to_file = \"true\"\nlog_to_file_timestamp = \"false\"\n"
+                   "log_dir = \"/config/OmniLaunch/retroarch\"\nfrontend_log_level = \"1\"\nlibretro_log_level = \"1\"\n", f);
         std::fclose(f);
     }
     m_leaveRomPath = card.romPath;

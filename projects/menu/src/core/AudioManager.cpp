@@ -122,6 +122,10 @@ void AudioManager::shutdown() {
         std::lock_guard<std::mutex> lk(m_noticeMutex);
         if (m_notice) Mix_FreeChunk(m_notice);
         m_notice = nullptr;
+        for (auto& chunk : m_cart) {
+            if (chunk) Mix_FreeChunk(chunk);
+            chunk = nullptr;
+        }
     }
     Mix_CloseAudio();
     m_initialized = false;
@@ -777,7 +781,8 @@ namespace {
 constexpr int kNoticeChannel = 0;
 }
 
-void AudioManager::loadNotice(const std::string& path) {
+namespace {
+Mix_Chunk* decodeOwnSound(const std::string& path) {
     Mix_Chunk* chunk = nullptr;
     if (!path.empty()) {
         // The whole sound is decoded in memory: a song put there by mistake
@@ -786,10 +791,32 @@ void AudioManager::loadNotice(const std::string& path) {
         const auto size = std::filesystem::file_size(path, ec);
         const bool wav = path.size() > 4 && (path[path.size() - 3] == 'w' || path[path.size() - 3] == 'W');
         if (ec || size > (wav ? 8u : 1u) * 1024u * 1024u)
-            DebugLog::log("[audio] notice sound too big or unreadable: %s", path.c_str());
+            DebugLog::log("[audio] sound too big or unreadable: %s", path.c_str());
         else if (!(chunk = Mix_LoadWAV(path.c_str())))
-            DebugLog::log("[audio] notice sound not loaded: %s (%s)", path.c_str(), Mix_GetError());
+            DebugLog::log("[audio] sound not loaded: %s (%s)", path.c_str(), Mix_GetError());
     }
+    return chunk;
+}
+} // namespace
+
+void AudioManager::loadCart(bool in, const std::string& path) {
+    Mix_Chunk* chunk = decodeOwnSound(path);
+    std::lock_guard<std::mutex> lk(m_noticeMutex);
+    if (m_cart[in])
+        Mix_FreeChunk(m_cart[in]);
+    m_cart[in] = chunk;
+}
+
+bool AudioManager::playCart(bool in) {
+    std::lock_guard<std::mutex> lk(m_noticeMutex);
+    if (!m_cart[in])
+        return false;
+    Mix_VolumeChunk(m_cart[in], (int)(std::clamp(m_sfxVolume, 0.f, 1.f) * MIX_MAX_VOLUME));
+    return Mix_PlayChannel(-1, m_cart[in], 0) >= 0;
+}
+
+void AudioManager::loadNotice(const std::string& path) {
+    Mix_Chunk* chunk = decodeOwnSound(path);
     std::lock_guard<std::mutex> lk(m_noticeMutex);
     if (m_notice)
         Mix_FreeChunk(m_notice); // stops it first when it is sounding

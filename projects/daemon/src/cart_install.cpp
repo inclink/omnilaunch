@@ -3,6 +3,7 @@
 #include "usb_module.hpp"
 
 #include <switchu/file_log.hpp>
+#include <switchu/system_settings_ini.hpp>
 #include <switchu/usb_loader.hpp>
 #include <switch.h>
 
@@ -32,6 +33,9 @@ constexpr const char* kFormat = "sdmc:/config/OmniLaunch/cart_install/format.txt
 constexpr const char* kFiles = "sdmc:/config/OmniLaunch/cart_install/files.txt";
 constexpr const char* kFilesDone = "sdmc:/config/OmniLaunch/cart_install/files_done.txt";
 constexpr const char* kIconsFixed = "sdmc:/config/OmniLaunch/cart_install/usb_icons_fixed";
+// "The module's mark was turned off once", and the module's settings.
+constexpr const char* kMarkOff = "sdmc:/config/OmniLaunch/cart_install/usb_mark_off";
+constexpr const char* kLoaderConfig = "sdmc:/usbloadernx/config.ini";
 constexpr const char* kProgress = "sdmc:/config/OmniLaunch/cart_install/progress.txt";
 
 // The daemon has little memory of its own: the copy uses the biggest buffer
@@ -216,6 +220,28 @@ int gameCardHeader(u8* data, bool patch) {
         std::memcpy(data, hdr, sizeof(hdr));
     }
     return 1;
+}
+
+// The module answers for every content it has once served, also with its drive
+// away, and for a game it knows it never lets the game card's own copy open.
+// Deleting one that is only on the drive makes it forget it; a content with a
+// file of its own is not one of those.
+void forgetServed(u64 appId, const std::vector<NcmContentId>& ids) {
+    const auto served = usb_loader::loadContentsOf(appId);
+    if (served.empty())
+        return;
+    NcmContentStorage sd{};
+    if (R_FAILED(ncmOpenContentStorage(&sd, NcmStorageId_SdCard)))
+        return;
+    int forgotten = 0;
+    for (const auto& id : ids) {
+        usb_loader::ContentId key;
+        std::memcpy(key.data(), id.c, key.size());
+        if (served.count(key) && R_SUCCEEDED(ncmContentStorageDelete(&sd, &id)))
+            ++forgotten;
+    }
+    ncmContentStorageClose(&sd);
+    dlog("the module forgot %d contents of %016llX", forgotten, static_cast<unsigned long long>(appId));
 }
 
 struct Job {
@@ -581,6 +607,14 @@ void install(u64 appId, NcmStorageId storage) {
             }
         }
         writeProgress(appId, 0, total, Copying, nullptr);
+        {
+            // Also on a drive: its contents would pass for already installed.
+            std::vector<NcmContentId> ids;
+            for (const auto& job : jobs)
+                for (const auto& info : job.contents)
+                    ids.push_back(info.content_id);
+            forgetServed(appId, ids);
+        }
 
         // Copy every content, then record the game as installed.
         u64 lastWrite = 0;
@@ -1030,31 +1064,61 @@ struct Installed {
 };
 
 struct Storages {
-    NcmContentMetaDatabase db[2]{};
-    NcmContentStorage cs[2]{};
-    bool dbOk[2] = {}, csOk[2] = {};
-    static constexpr NcmStorageId kIds[2] = {NcmStorageId_SdCard, NcmStorageId_BuiltInUser};
+    static constexpr int kCard = 2; // only opened when a game card is copied
+    NcmContentMetaDatabase db[3]{};
+    NcmContentStorage cs[3]{};
+    bool dbOk[3] = {}, csOk[3] = {};
+    static constexpr NcmStorageId kIds[3] = {NcmStorageId_SdCard, NcmStorageId_BuiltInUser, NcmStorageId_GameCard};
 
-    bool open() {
-        for (int i = 0; i < 2; ++i) {
+    bool open(bool withCard) {
+        for (int i = 0; i < (withCard ? 3 : 2); ++i) {
             dbOk[i] = R_SUCCEEDED(ncmOpenContentMetaDatabase(&db[i], kIds[i]));
             csOk[i] = R_SUCCEEDED(ncmOpenContentStorage(&cs[i], kIds[i]));
         }
-        return (dbOk[0] && csOk[0]) || (dbOk[1] && csOk[1]);
+        return withCard || (dbOk[0] && csOk[0]) || (dbOk[1] && csOk[1]);
     }
+    bool hasCard() const { return dbOk[kCard] && csOk[kCard]; }
     ~Storages() {
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 3; ++i) {
             if (csOk[i]) ncmContentStorageClose(&cs[i]);
             if (dbOk[i]) ncmContentMetaDatabaseClose(&db[i]);
         }
     }
-    static int index(NcmStorageId id) { return id == NcmStorageId_SdCard ? 0 : 1; }
+    static int index(NcmStorageId id) {
+        return id == NcmStorageId_SdCard ? 0 : id == NcmStorageId_GameCard ? kCard : 1;
+    }
 };
 
-// Everything the console itself has of a game, 0 ok, else the reason.
+// Part of a content, as it goes to the drive: one of a game card with its
+// header changed to "download" (see gameCardHeader).
+Result readPiece(Storages& st, const Piece& p, s64 off, u8* buf, std::size_t n) {
+    const int i = Storages::index(p.storage);
+    Result r = ncmContentStorageReadContentIdFile(&st.cs[i], buf, n, &p.info.content_id, off);
+    if (i != Storages::kCard)
+        return r;
+    // After the console sleeps the card comes back with a new handle: opened
+    // again, for up to half a minute, as copyContent does.
+    for (int retry = 0; R_FAILED(r) && retry < 30 && !exists(kCancel); ++retry) {
+        if (retry == 0)
+            dlog("read rc=0x%X at %lld: waiting for the game card", r, static_cast<long long>(off));
+        svcSleepThread(1'000'000'000ULL);
+        if (st.csOk[i])
+            ncmContentStorageClose(&st.cs[i]);
+        const Result opened = ncmOpenContentStorage(&st.cs[i], NcmStorageId_GameCard);
+        st.csOk[i] = R_SUCCEEDED(opened);
+        if (st.csOk[i])
+            r = ncmContentStorageReadContentIdFile(&st.cs[i], buf, n, &p.info.content_id, off);
+    }
+    if (R_SUCCEEDED(r) && off == 0 && n >= 0xC00)
+        gameCardHeader(buf, true);
+    return r;
+}
+
+// Everything the console itself has of a game (and then the game card, when
+// it is open), 0 ok, else the reason.
 const char* listInstalled(Storages& st, u64 appId, std::vector<Installed>& out) {
     const auto served = usb_loader::loadContentsOf(appId);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 3; ++i) {
         if (!st.dbOk[i] || !st.csOk[i])
             continue;
         std::vector<NcmContentMetaKey> keys(256);
@@ -1083,7 +1147,7 @@ const char* listInstalled(Storages& st, u64 appId, std::vector<Installed>& out) 
                         continue;
                     usb_loader::ContentId id;
                     std::memcpy(id.data(), infos[c].content_id.c, id.size());
-                    onDrive = onDrive || served.count(id) != 0;
+                    onDrive = onDrive || (i != Storages::kCard && served.count(id) != 0);
                     Piece piece{infos[c], Storages::kIds[i]};
                     bool has = false;
                     Result r = ncmContentStorageHas(&st.cs[i], &has, &infos[c].content_id);
@@ -1382,10 +1446,9 @@ const char* writeNsp(Storages& st, std::vector<Piece>& pieces, s32 drive, DriveW
             u8* buf = out.next();
             const std::size_t n = static_cast<std::size_t>(std::min<s64>(static_cast<s64>(g_chunk), p.size - off));
             const u64 start = nowNs();
-            if (Result r = ncmContentStorageReadContentIdFile(&st.cs[Storages::index(p.storage)], buf, n, &p.info.content_id, off);
-                R_FAILED(r)) {
+            if (Result r = readPiece(st, p, off, buf, n); R_FAILED(r)) {
                 g_lastRc = r;
-                return "read";
+                return exists(kCancel) ? "cancel" : p.storage == NcmStorageId_GameCard ? "card" : "read";
             }
             sha256ContextUpdate(&sha, buf, n);
             reading += nowNs() - start;
@@ -1429,7 +1492,7 @@ const char* verifyDrive(Storages& st, const std::vector<Piece>& pieces, bool wri
             const std::size_t n = static_cast<std::size_t>(std::min<s64>(static_cast<s64>(g_chunk), p.size - off));
             const Result r = fromDrive
                 ? g_usb.read(p.info.content_id, off, buf, n)
-                : ncmContentStorageReadContentIdFile(&st.cs[Storages::index(p.storage)], buf, n, &p.info.content_id, off);
+                : readPiece(st, p, off, buf, n);
             if (R_FAILED(r)) {
                 g_lastRc = r;
                 dlog("check: read rc=0x%X at %lld (%s)", r, static_cast<long long>(off), fromDrive ? "drive" : "console");
@@ -1476,7 +1539,7 @@ const usb_module::Drive* roomiest(const usb_module::Drive* drives, s32 count) {
 // Opens what both steps need and runs one of them, always leaving the module
 // and ncm as they should be. The reason it failed, or null.
 template <class Step>
-void withDrive(u64 appId, const char* what, Step step) {
+void withDrive(u64 appId, const char* what, bool withCard, Step step) {
     dlog("start %016llX %s", static_cast<unsigned long long>(appId), what);
     g_lastRc = 0;
     Pace pace{appId};
@@ -1493,8 +1556,12 @@ void withDrive(u64 appId, const char* what, Step step) {
             std::vector<Installed> installed;
             if (!g_usb.open())
                 reason = "nomodule";
-            else if (!st.open())
+            else if (!st.open(withCard))
                 reason = "storage";
+            else if (withCard && !st.hasCard())
+                reason = "card";
+            else if (withCard && !loadHeaderKey())
+                reason = "keys";
             else
                 reason = listInstalled(st, appId, installed);
             if (!reason)
@@ -1513,9 +1580,40 @@ void withDrive(u64 appId, const char* what, Step step) {
     writeProgress(appId, pace.done, pace.total, cancelled ? Cancelled : reason ? Failed : Done, reason ? reason : good);
 }
 
-void copyToUsb(u64 appId) {
-    g_activity = "tousb";
-    withDrive(appId, "to the USB drive", [&](Storages& st, std::vector<Installed>& installed, Pace& pace, bool& checking,
+// The game of the card is on the drive, checked: its tickets go to the console
+// and its record stops pointing at the card, so it opens without it.
+const char* playCardFromDrive(u64 appId, bool written, bool& checking, const char*& good) {
+    dlog("tickets imported: %d", importCardTickets()); // before the module looks for them
+    Service am{};
+    if (Result r = nsGetApplicationManagerInterface(&am); R_FAILED(r)) {
+        g_lastRc = r;
+        return "ns";
+    }
+    std::vector<ContentStorageRecord> old, now;
+    // One that was already on the drive has its record: left as it is.
+    const bool replace = written && R_SUCCEEDED(listRecordContentMeta(&am, appId, old));
+    if (replace)
+        dlog("delete record rc=0x%X (had %zu)", deleteRecord(&am, appId), old.size());
+    checking = false;
+    g_usb.finishCheck(appId, true); // the module puts it on HOME, from the drive
+    const Result r = listRecordContentMeta(&am, appId, now);
+    const bool ready = R_SUCCEEDED(r) && !now.empty();
+    dlog("now played from the drive: rc=0x%X, %zu records", r, now.size());
+    if (!ready && replace && !old.empty())
+        dlog("the card's record back: rc=0x%X", pushRecord(&am, appId, old));
+    serviceClose(&am);
+    if (ready)
+        core::refreshControlData(appId);
+    good = ready ? "installed" : "replug";
+    return nullptr;
+}
+
+// From the console or, `fromCard`, straight from the game card: the same file
+// on the drive, checked the same way. What the console already has of that
+// game (a newer update, DLC) goes along.
+void copyToUsb(u64 appId, bool fromCard) {
+    g_activity = fromCard ? "cardusb" : "tousb";
+    withDrive(appId, fromCard ? "from the game card to the USB drive" : "to the USB drive", fromCard, [&](Storages& st, std::vector<Installed>& installed, Pace& pace, bool& checking,
                                              bool& readAgain, const char*& good) -> const char* {
         auto pieces = piecesToCopy(installed);
         if (pieces.size() > 250)
@@ -1556,14 +1654,30 @@ void copyToUsb(u64 appId) {
             }
         }
         if (!reason) {
-            g_activity = "check";
+            g_activity = fromCard ? "cardcheck" : "check";
             const u64 started = nowNs();
             reason = verifyDrive(st, pieces, written, out.any(), pace);
             dlog("speed: %.1f MB/s reading it back", megabytesPerSecond(bytes, nowNs() - started));
         }
+        // With the game on the console too, that copy is the one played: the
+        // owner is asked about it, as after any other copy.
+        const bool onConsole = std::any_of(installed.begin(), installed.end(), [appId](const Installed& i) {
+            return i.key.type == NcmContentMetaType_Application && i.key.id == appId && i.storage != NcmStorageId_GameCard;
+        });
+        if (!reason && fromCard && !onConsole) {
+            waitWhileGameInFront(appId, pace.done, pace.total);
+            reason = exists(kCancel) ? "cancel" : g_openGame.load() == appId ? "open" : nullptr;
+            if (!reason && !(reason = playCardFromDrive(appId, written, checking, good)))
+                return nullptr;
+        }
         // A copy of ours that is not right, or not wanted any more.
         if (reason && written && R_SUCCEEDED(g_usb.discard()))
             readAgain = true;
+        if (reason && written && fromCard && !onConsole) {
+            checking = false;
+            g_usb.finishCheck(appId, true);
+            forgetServed(appId, ids); // or the card itself would not open any more
+        }
         good = "ondrive";
         return reason;
     });
@@ -1572,7 +1686,7 @@ void copyToUsb(u64 appId) {
 // The owner said yes: the console's copy goes and the drive's one is played.
 void removeFromConsole(u64 appId) {
     g_activity = "moving";
-    withDrive(appId, "off the console", [&](Storages& st, std::vector<Installed>& installed, Pace&, bool& checking, bool&,
+    withDrive(appId, "off the console", false, [&](Storages& st, std::vector<Installed>& installed, Pace&, bool& checking, bool&,
                                             const char*& good) -> const char* {
         waitWhileGameInFront(appId, 0, 0);
         if (g_openGame.load() == appId)
@@ -1998,6 +2112,90 @@ void fixOldUsbIcons() {
         std::fclose(f);
 }
 
+// The module draws its own mark inside the icon of each game it serves: the
+// USB symbol and, next to it, a box or a card. Prisma has its own mark for the
+// tile, so the module's is turned off (once: the owner can turn it on again in
+// its Manager) and the icons that were kept with it are read again, each when
+// its drive is in. kPlainIcons tells the menu which ones are done.
+void plainUsbIcons() {
+    static int s_moduleMark = -1; // not asked yet
+    static u64 s_next = 0, s_readyAt = 0;
+    static std::set<u64> s_tried; // with this drive
+    const u64 now = armTicksToNs(armGetSystemTick()) / 1000000ULL;
+    if (now < s_next)
+        return;
+    s_next = now + 3000;
+    if (!g_usb.open())
+        return;
+    if (s_moduleMark < 0) {
+        bool on = false;
+        if (R_FAILED(g_usb.iconMark(on)))
+            return;
+        if (on && !exists(kMarkOff)) {
+            std::string text;
+            if (FILE* f = std::fopen(kLoaderConfig, "rb")) {
+                char part[512];
+                for (std::size_t n; (n = std::fread(part, 1, sizeof(part), f)) > 0 && text.size() < 8192;)
+                    text.append(part, n);
+                std::fclose(f);
+            }
+            if (text.empty() || text.size() >= 8192)
+                return;
+            const std::string changed = atmosphere_ini::withValue(text, "usbloadernx", "badge", "0");
+            const std::string fresh = std::string(kLoaderConfig) + ".nuevo", before = std::string(kLoaderConfig) + ".anterior";
+            FILE* f = std::fopen(fresh.c_str(), "wb");
+            bool ok = f && std::fwrite(changed.data(), 1, changed.size(), f) == changed.size();
+            if (f)
+                ok = std::fclose(f) == 0 && ok;
+            if (ok) {
+                std::remove(before.c_str());
+                ok = std::rename(kLoaderConfig, before.c_str()) == 0;
+                if (ok && std::rename(fresh.c_str(), kLoaderConfig) != 0) {
+                    std::rename(before.c_str(), kLoaderConfig);
+                    ok = false;
+                }
+            }
+            if (ok) {
+                std::remove(before.c_str());
+                g_usb.reloadConfig();
+                ok = R_SUCCEEDED(g_usb.iconMark(on)) && !on;
+            }
+            dlog("the module's mark on the icons: %s", ok ? "off" : "could not be turned off");
+            if (!ok)
+                on = true;
+            if (FILE* done = std::fopen(kMarkOff, "w"))
+                std::fclose(done);
+        }
+        s_moduleMark = on ? 1 : 0;
+        if (on)
+            std::remove(usb_loader::kPlainIconsPath);
+    }
+    if (s_moduleMark != 0)
+        return;
+    usb_module::Drive drives[4] = {};
+    const s32 count = g_usb.listDrives(drives, 4);
+    if (!std::any_of(drives, drives + count, [](const usb_module::Drive& d) { return d.state == 2; })) {
+        s_tried.clear();
+        s_readyAt = 0;
+        return;
+    }
+    if (s_readyAt == 0)
+        s_readyAt = now;
+    if (now < s_readyAt + 8000)
+        return; // its games are coming into HOME
+    const auto plain = usb_loader::loadPlainIcons();
+    for (u64 id : usb_loader::loadTitleIds()) {
+        if (plain.count(id) || g_gameInFront.load() || exists(kRequest) || !s_tried.insert(id).second)
+            continue;
+        if (!core::refreshControlData(id, true))
+            continue; // of another drive: when that one is in
+        if (FILE* f = std::fopen(usb_loader::kPlainIconsPath, "a")) {
+            std::fprintf(f, "%016llX\n", static_cast<unsigned long long>(id));
+            std::fclose(f);
+        }
+    }
+}
+
 void worker(void*) {
     // A copy cut off by a restart is not running any more.
     if (FILE* f = std::fopen(kProgress, "r")) {
@@ -2019,6 +2217,7 @@ void worker(void*) {
             if (iconsIn > 0 && --iconsIn == 0)
                 fixOldUsbIcons();
             noteDrive(false);
+            plainUsbIcons();
         }
         FILE* f = std::fopen(kRequest, "r");
         if (!f)
@@ -2041,9 +2240,9 @@ void worker(void*) {
             if (n >= 4 && id != 0)
                 formatDrive(id, storage, serial);
             noteDrive(true);
-        } else if (n >= 3 && id != 0 && (fromUsb == 2 || fromUsb == 3)) {
-            if (fromUsb == 2)
-                copyToUsb(id);
+        } else if (n >= 3 && id != 0 && (fromUsb == 2 || fromUsb == 3 || fromUsb == 7)) {
+            if (fromUsb != 3)
+                copyToUsb(id, fromUsb == 7);
             else
                 removeFromConsole(id);
             noteDrive(true);

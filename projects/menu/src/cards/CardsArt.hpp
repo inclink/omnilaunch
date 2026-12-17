@@ -52,6 +52,9 @@ public:
 
     void setConfig(const AppConfig* config) { m_config = config; }
     const nxui::Texture* logo(std::uint64_t titleId) const;
+    /// When the logo arrived, and whether it is known that there is none.
+    float logoShownAt(std::uint64_t titleId) const;
+    bool logoMissing(std::uint64_t titleId) const;
     /// Teardown: cancels and waits for every decode, then drops all textures.
     void releaseAll();
     /// Live refresh (art downloaded, art settings changed): drops all textures

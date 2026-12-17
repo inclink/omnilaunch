@@ -51,7 +51,8 @@ struct AppEntry {
     std::string widgetAssetRef;
     bool isFavorite = false;
     bool isUsb = false;
-    bool usbIconMarked = false; // its icon already carries a USB mark (USB Loader NX)
+    bool usbLoader = false;     // played from the drive by USB Loader NX
+    bool usbIconMarked = false; // and its icon carries that module's own mark
 
     bool isApplication() const { return kind == GridEntryKind::Application; }
     bool isFolder() const { return kind == GridEntryKind::Folder; }

@@ -322,19 +322,34 @@ void CardsArt::pump(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::ThreadPool&
         if (!m_config || !has(m_config->cards.iconTitles, id))
             request(pool, id, 0);
     if (focused != 0 && requestFocused) {
-        if (!m_config || !has(m_config->cards.plainBackgroundTitles, focused))
-            request(pool, focused, 1);
+        // The logo first: it is small, and its place stays empty until it comes.
         if (m_config && m_config->cards.titlePics && has(m_config->cards.logoTitles, focused))
             request(pool, focused, 2);
+        if (!m_config || !has(m_config->cards.plainBackgroundTitles, focused))
+            request(pool, focused, 1);
     }
+    // The one before stays for its way out.
+    if (const auto it = m_logos.find(focused); it != m_logos.end())
+        it->second.usedAt = now;
     for (auto it = m_logos.begin(); it != m_logos.end();)
-        if (it->first != focused && !it->second.requested) it = m_logos.erase(it);
+        if (it->first != focused && !it->second.requested && (!it->second.tex || now - it->second.usedAt > 0.5f))
+            it = m_logos.erase(it);
         else ++it;
 }
 
 const nxui::Texture* CardsArt::logo(std::uint64_t titleId) const {
     const auto it = m_logos.find(titleId);
     return it == m_logos.end() ? nullptr : it->second.tex.get();
+}
+
+float CardsArt::logoShownAt(std::uint64_t titleId) const {
+    const auto it = m_logos.find(titleId);
+    return it == m_logos.end() ? 0.f : it->second.shownAt;
+}
+
+bool CardsArt::logoMissing(std::uint64_t titleId) const {
+    const auto it = m_logos.find(titleId);
+    return it != m_logos.end() && it->second.missing;
 }
 
 void CardsArt::releaseAll() {

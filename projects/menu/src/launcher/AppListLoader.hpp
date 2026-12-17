@@ -20,7 +20,8 @@ struct PendingApp {
     uint64_t            titleId = 0;
     uint32_t            viewFlags = 0;
     bool                isUsb = false;
-    bool                usbIconMarked = false; // USB Loader NX draws its mark on the icon
+    bool                usbLoader = false;     // played from the drive by USB Loader NX
+    bool                usbIconMarked = false; // that module's mark is in the icon
     bool                userRequired = true;
     bool                startupUserKnown = true;
     uint8_t             startupUserAccount = 1;

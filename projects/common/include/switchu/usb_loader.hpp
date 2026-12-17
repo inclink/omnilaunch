@@ -73,4 +73,17 @@ inline std::unordered_set<std::uint64_t> loadTitleIds(const std::filesystem::pat
     return file.is_open() ? parseKnownContents(file) : std::unordered_set<std::uint64_t>{};
 }
 
+/// Written by the daemon: the titles whose kept icon is the game's own, without
+/// the mark the module draws in it. Prisma puts its mark on those.
+inline constexpr const char* kPlainIconsPath = "sdmc:/config/OmniLaunch/cart_install/usb_plain_icons.txt";
+
+inline std::unordered_set<std::uint64_t> loadPlainIcons(const std::filesystem::path& path = kPlainIconsPath) {
+    std::unordered_set<std::uint64_t> titles;
+    std::ifstream file(path);
+    std::uint64_t id = 0;
+    while (file >> std::hex >> id)
+        titles.insert(id);
+    return titles;
+}
+
 } // namespace switchu::usb_loader

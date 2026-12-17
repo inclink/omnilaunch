@@ -181,7 +181,10 @@ private:
         float pendingSince = 0.f;
         float polledAt = -1.f;
         std::string title;
-        std::string doing;      // "tousb", "check" or "moving"; else installing
+        // "tousb", "check" or "moving"; "cardusb" and "cardcheck" from the game
+        // card to a drive; empty installing on the console.
+        std::string doing;
+        bool fromCard() const { return doing.empty() || doing.compare(0, 4, "card") == 0; }
         float speed = 0.f;      // MB/s, 0 not known yet
         long long speedFrom = 0;
         float speedAt = -1.f;
@@ -219,6 +222,7 @@ private:
     void askUsb3();
     void askMoveToUsb(std::uint64_t titleId, const std::string& title);
     void askRemoveFromConsole(std::uint64_t titleId, const std::string& title);
+    static constexpr int kInstallOnDrive = 100; // a place to install: not an ncm storage
     void requestDaemonCopy(std::uint64_t titleId, const std::string& title, int storage, int what);
     void ejectUsb();
     void pollEjectUsb();
@@ -441,6 +445,7 @@ private:
     float m_noticeDuckUntil = -10.f; // the music stays low until then
     bool m_noticeSounding = false;
     void playNoticeSound(float until);
+    void playCartSound(bool in); // a game card or the games of a drive, in or out
     void updateNoticeSound(float dt);
     float m_miniTouchedAt = 0.f; // the mini player closes after a while untouched
     void drawToast(nxui::Renderer& ren);
@@ -642,6 +647,11 @@ private:
     std::string m_toast;
     float m_toastUntil = 0.f;
     float m_detailChangedAt = 0.f;
+    // The logo under the row: the one shown, and the one on its way out.
+    std::uint64_t m_logoId = 0, m_logoPrevId = 0;
+    float m_logoA = 0.f, m_logoPrevA = 0.f;
+    float m_logoLeftAt = -10.f;
+    float m_titleWaitedAt = -10.f; // last time the title kept out of its logo's way
     std::shared_ptr<OverlayDialog> m_userSelect;
     // SteamGridDB key sent from a phone (QR pairing), shown in m_userSelect.
     steamgriddb::KeyPairing m_sgdbPairing;
@@ -744,6 +754,8 @@ private:
     float m_usbHoldUntil = -1.f;              // waiting for the icons of the ones about to fall
     float m_usbBusyUntil = -1.f;              // no reload of the list while they move
     float m_usbLandsAt = -1.f;                // when the last one lands (the sound)
+    float m_usbLeftSoundAt = -10.f;           // one sound for all that leave together
+    float m_cartInstalledAt = -100.f;         // a copy from the card just ended: not "taken out"
     bool m_returnFileCleared = false; // return_view.txt is removed once this menu has really run
     // B in a sheet or picker opened from the + menu comes back to the + menu
     // (OmniLaunch-Mod), on the option it was opened from.

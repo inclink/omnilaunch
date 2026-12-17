@@ -1277,7 +1277,7 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
                               ? t.tr("cards.gallery_empty_filter", "No items in this filter")
                         : n == 0 ? t.tr("cards.share_empty", "No captures in the Album yet")
                         : m_cartInstall.id == kUsbFilesId && cartInstallActive()
-                              ? t.tr("cards.usb_files_header", "USB drive") + ": " + installStatusText()
+                              ? t.tr("cards.usb_files_header", "External storage") + ": " + installStatusText()
                         : sel > 0 ? std::to_string(sel) + " " + t.tr("cards.share_chosen", "chosen")
                         : m_shareMusicMode
                             ? t.tr("cards.music_share_many_hint", "A: mark · X: send · B: back")
@@ -1539,7 +1539,7 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
                     std::snprintf(room, sizeof(room), "%.1f GB ", static_cast<double>(m_shareUsb.free) / (1024.0 * 1024.0 * 1024.0));
                     m_chrome.icon(ren, "usb", r.x + 34.f, r.y + 32.f, 26.f, white);
                     m_chrome.textMarquee(ren, lf, copying ? t.tr("cards.usb_move_cancel", "Stop the copy")
-                                                          : t.tr("cards.usb_files_to", "USB drive"),
+                                                          : t.tr("cards.usb_files_to", "External storage"),
                                          r.x + 66.f, r.y + 24.f, r.width - 90.f, white);
                     m_chrome.textMarquee(ren, sf, copying ? installStatusText() : room + t.tr("cards.install_free", "free"),
                                          r.x + 66.f, r.y + 46.f, r.width - 90.f, dim);

@@ -69,7 +69,7 @@ void prepareFolders() {
         if (fs::is_directory(m.from, ec) && !ec)
             moveInto(m.from, m.to, r);
     }
-    for (const char* dir : {kMusic, kMenuMusic, kSounds, kImages, kDownloads}) {
+    for (const char* dir : {kMusic, kMenuMusic, kSounds, kCartSounds, kImages, kDownloads}) {
         ec.clear();
         fs::create_directories(dir, ec);
         if (ec)

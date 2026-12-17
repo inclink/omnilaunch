@@ -131,8 +131,15 @@ void HomeAudio::startClassic(nxui::ThreadPool& pool, const AppConfig& config,
         audio.initialize();
         availablePresets = scanAvailablePresets();
         loadSoundPreset(resolveSoundPresetId(config.soundPreset, themes), config, themes);
-        if (!config.safeMode())
+        if (!config.safeMode()) {
             loadNoticeFile(prisma::noticeSound());
+            for (const bool in : {false, true}) {
+                const std::string path = std::string(prisma::kCartSounds) + (in ? "/juego-entra.wav" : "/juego-sale.wav");
+                std::error_code ec;
+                if (std::filesystem::is_regular_file(path, ec))
+                    audio.loadCart(in, path);
+            }
+        }
     });
 }
 

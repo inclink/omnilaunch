@@ -166,13 +166,13 @@ void CardsHomeActivity::openCardOptions(bool full) {
 #ifdef SWITCHU_MENU
     // Game card: install it on the console (OmniLaunch-Mod), or stop that.
     // From a USB drive (USB Loader NX) the same, from the drive.
-    const bool fromUsb = card.app.usbIconMarked && !card.app.isGameCard();
+    const bool fromUsb = card.app.usbLoader && !card.app.isGameCard();
     const UsbDrive drive = usbDrive();
     const bool toUsb = drive.count > 0 && !suspended && !fromUsb && !card.app.isUsbGame() && !card.app.isGameCard() &&
                        !card.isHomebrew && !card.isRom && !card.needsDownload && (titleId >> 56) == 0x01;
     const bool copying = cartInstallActive() && m_cartInstall.id == titleId;
     if (toUsb && !copying) {
-        add(i18n.tr("cards.usb_move_opt", "Move to the USB drive"), "usb", [this, titleId, title = card.app.title]() {
+        add(i18n.tr("cards.usb_move_opt", "Move to the external storage"), "usb", [this, titleId, title = card.app.title]() {
             m_cardOptReturn.valid = false;
             closeCardOptions();
             askMoveToUsb(titleId, title);
@@ -180,7 +180,7 @@ void CardsHomeActivity::openCardOptions(bool full) {
         m_cardOptItems.back().essential = true;
     }
     if (fromUsb && !suspended && drive.count > 0) {
-        add(i18n.tr("cards.usb_eject", "Eject the USB drive"), "usb", [this]() {
+        add(i18n.tr("cards.usb_eject", "Eject the external storage"), "usb", [this]() {
             m_cardOptReturn.valid = false;
             closeCardOptions();
             ejectUsb();
@@ -189,14 +189,14 @@ void CardsHomeActivity::openCardOptions(bool full) {
     }
     if ((card.app.isGameCardInserted() || (fromUsb && !suspended) || (copying && m_cartInstall.doing != "moving")) && !card.isRom) {
         if (copying) {
-            add(m_cartInstall.doing.empty() ? i18n.tr("cards.install_cancel", "Stop installing")
+            add(m_cartInstall.fromCard() ? i18n.tr("cards.install_cancel", "Stop installing")
                                             : i18n.tr("cards.usb_move_cancel", "Stop the copy"), "power", [this]() {
                 closeCardOptions();
                 cancelCartInstall();
             }, true);
         } else {
             add(fromUsb ? i18n.tr("cards.usb_copy_opt", "Copy to the console")
-                        : i18n.tr("cards.install_opt", "Install on the console"), "download", [this, titleId, fromUsb]() {
+                        : i18n.tr("cards.install_opt", "Install"), "download", [this, titleId, fromUsb]() {
                 m_cardOptReturn.valid = false;
                 closeCardOptions();
                 const int at = m_catalog.indexOf(titleId);
@@ -671,7 +671,7 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
             if (m_cardOptIndex >= 0 && m_cardOptIndex < m_catalog.count())
                 fact(i18n.tr("cards.info_kind", "Kind"),
                      m_catalog.at(m_cardOptIndex).app.isGameCard() ? i18n.tr("cards.info_cart", "Game card")
-                     : m_catalog.at(m_cardOptIndex).app.isUsbGame() ? i18n.tr("cards.info_usb", "USB drive")
+                     : m_catalog.at(m_cardOptIndex).app.isUsbGame() ? i18n.tr("cards.info_usb", "External storage")
                                                                    : i18n.tr("cards.info_installed", "Installed"));
         }
     }

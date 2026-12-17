@@ -10,6 +10,9 @@ inline constexpr const char* kRoot = "sdmc:/Prisma HOME";
 inline constexpr const char* kMusic = "sdmc:/Prisma HOME/Musica";             // the player's songs
 inline constexpr const char* kMenuMusic = "sdmc:/Prisma HOME/Musica de fondo"; // the menu's own music
 inline constexpr const char* kSounds = "sdmc:/Prisma HOME/Sonidos";           // the notice sound
+// The owner's sounds for a game card, or the games of a drive, going in and
+// out: juego-entra.wav and juego-sale.wav.
+inline constexpr const char* kCartSounds = "sdmc:/Prisma HOME/Sonidos/Cartuchos";
 inline constexpr const char* kImages = "sdmc:/Prisma HOME/Imagenes";
 inline constexpr const char* kDownloads = "sdmc:/Prisma HOME/Descargas";
 

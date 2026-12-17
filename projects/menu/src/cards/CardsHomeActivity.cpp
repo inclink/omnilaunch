@@ -2043,7 +2043,7 @@ void CardsHomeActivity::focusInsertedGameCard() {
         return;
     m_selected = index;
     m_detailChangedAt = m_time;
-    m_audio.playSfx(Sfx::ModalShow);
+    playCartSound(true);
     DebugLog::log("[cards] game card inserted: %016llX", static_cast<unsigned long long>(id));
 }
 
@@ -2086,6 +2086,16 @@ void CardsHomeActivity::trackGameCards(bool firstLoad) {
                 config.noteOpened(id, config.nextLastOpenedAt());
                 bumped = true;
             }
+    // Taken out: one sound, also for a card with several games. Not when the
+    // copy of that card just ended, which changes its record.
+    const bool out = !firstLoad && std::any_of(m_insertedCards.begin(), m_insertedCards.end(), [&now](std::uint64_t id) {
+        return std::find(now.begin(), now.end(), id) == now.end();
+    });
+    if (out && !cartInstallActive() && m_time - m_cartInstalledAt > 15.f && m_time - m_usbLeftSoundAt > 3.f &&
+        !m_lock.isLocked() && !m_launching && !m_leaving) {
+        m_usbLeftSoundAt = m_time;
+        playCartSound(false);
+    }
     // Any game card with no pictures yet (put in now, or while the menu was
     // closed): fetched quietly, a small bar under its card shows it.
     for (auto id : now)

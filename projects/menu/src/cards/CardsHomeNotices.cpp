@@ -50,6 +50,13 @@ void CardsHomeActivity::playNoticeSound(float until) {
     m_noticeDuckUntil = std::max(m_noticeDuckUntil, until);
 }
 
+// The owner's two sounds (Prisma HOME/Sonidos/Cartuchos). Without them, as
+// before: the usual one going in, none going out.
+void CardsHomeActivity::playCartSound(bool in) {
+    if (!m_audio.playCart(in) && in)
+        m_audio.playSfx(Sfx::ModalShow);
+}
+
 void CardsHomeActivity::updateNoticeSound(float dt) {
     const bool under = m_time < m_noticeDuckUntil;
     if (!under && m_noticeSounding) {

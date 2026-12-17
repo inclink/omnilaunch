@@ -1,6 +1,7 @@
 // The list of installed games: records, views, the file the menu reads, and
 // the worker that caches names and icons.
 #include "daemon_state.hpp"
+#include <switchu/usb_loader.hpp>
 
 namespace switchu::daemon::core {
 
@@ -182,6 +183,30 @@ static bool writeAppCatalogFile() {
     return true;
 }
 
+bool usbTitlesMoving(int& missing) {
+    missing = 0;
+    const auto usb = switchu::usb_loader::loadTitleIds();
+    std::vector<switchu::ns::ExtApplicationRecord> records;
+    if (usb.empty() || !listApplicationRecords(records, "usb"))
+        return false;
+    const s32 known = std::min(g_lastRecordCount, kMaxTrackedApplicationRecords);
+    bool moving = false;
+    std::vector<uint64_t> unnamed;
+    for (const auto& r : records) {
+        if (!usb.count(r.id) || std::find(g_lastRecordTids, g_lastRecordTids + known, r.id) != g_lastRecordTids + known)
+            continue;
+        moving = true;
+        if (!switchu::control_cache::hasMeta(r.id))
+            unnamed.push_back(r.id);
+    }
+    for (s32 i = 0; i < known && !moving; ++i)
+        moving = usb.count(g_lastRecordTids[i]) &&
+                 std::none_of(records.begin(), records.end(), [&](const auto& r) { return r.id == g_lastRecordTids[i]; });
+    missing = static_cast<int>(unnamed.size());
+    enqueueControlCacheTitles(unnamed);
+    return moving;
+}
+
 bool rebuildAppCatalog(const char* reason, bool* outChanged) {
     std::vector<switchu::ns::ExtApplicationRecord> records;
     if (!listApplicationRecords(records, "catalog"))
@@ -204,6 +229,9 @@ bool rebuildAppCatalog(const char* reason, bool* outChanged) {
     // list to compare against, and treating every title as new there would
     // re-download every icon on every boot.
     if (g_catalogBaselineTaken) {
+        // The games of a USB drive come and go with it and are always the
+        // same ones: theirs stays, so they come back with their icons.
+        const auto usb = switchu::usb_loader::loadTitleIds();
         auto wasPresent = [&](uint64_t tid) {
             for (s32 i = 0; i < g_lastRecordCount && i < kMaxTrackedApplicationRecords; ++i)
                 if (g_lastRecordTids[i] == tid) return true;
@@ -216,14 +244,14 @@ bool rebuildAppCatalog(const char* reason, bool* outChanged) {
         };
         for (s32 i = 0; i < count; ++i) {
             const uint64_t tid = records[i].id;
-            if (tid != 0 && !wasPresent(tid)) {
+            if (tid != 0 && !wasPresent(tid) && !usb.count(tid)) {
                 switchu::control_cache::forget(tid);
                 switchu::FileLog::log("[control-cache] forgot 0x%016lX (new record)", tid);
             }
         }
         for (s32 i = 0; i < g_lastRecordCount && i < kMaxTrackedApplicationRecords; ++i) {
             const uint64_t tid = g_lastRecordTids[i];
-            if (tid != 0 && !isPresent(tid)) {
+            if (tid != 0 && !isPresent(tid) && !usb.count(tid)) {
                 switchu::control_cache::forget(tid);
                 switchu::FileLog::log("[control-cache] forgot 0x%016lX (record gone)", tid);
             }

@@ -323,6 +323,42 @@ static void routeFinishedApplication(const char* source) {
     }
 }
 
+// A USB drive's games come and go one record at a time, each when it is ready.
+// The list waits until the last one is in (with its name and icon), so HOME
+// gets them all at once and can move them together.
+static std::atomic<uint64_t> g_recordEventMs{0};
+
+static bool usbGamesSettling() {
+    static constexpr uint64_t kQuietMs = 900, kRecheckMs = 250, kMostMs = 8000;
+    static uint64_t s_since = 0, s_seen = 0, s_checked = 0;
+    static bool s_usb = false;
+    static int s_missing = 0;
+    if (!g_appCatalogRefreshPending.load()) {
+        s_since = 0;
+        return false;
+    }
+    const uint64_t now = armTicksToNs(armGetSystemTick()) / 1'000'000ULL;
+    const uint64_t event = g_recordEventMs.load();
+    if (s_since == 0) {
+        s_since = now;
+        s_seen = 0;
+        s_usb = false;
+    }
+    const bool quiet = now >= event + kQuietMs;
+    if (event != s_seen || (s_usb && quiet && s_missing > 0 && now >= s_checked + kRecheckMs)) {
+        s_seen = event;
+        s_checked = now;
+        s_usb = usbTitlesMoving(s_missing) || s_usb;
+    }
+    if (s_usb && now < s_since + kMostMs && (!quiet || s_missing > 0))
+        return true;
+    if (s_usb)
+        switchu::FileLog::log("[usb] games settled after %lu ms, %d without a name",
+                              static_cast<unsigned long>(now - s_since), s_missing);
+    s_since = 0;
+    return false;
+}
+
 static void mainLoop() {
     handleGeneralChannel();
     handleAppletMessages();
@@ -350,7 +386,10 @@ static void mainLoop() {
         }
     }
 
-    if (g_appCatalogRefreshPending.load() && !shouldDeferViewPolling() &&
+    if (!shouldDeferViewPolling() && g_appCatalogRefreshDelay <= 0 && usbGamesSettling()) {
+        // The poll below would tell the menu about part of them.
+        g_eventPollCountdown = kViewPollIntervalTicks;
+    } else if (g_appCatalogRefreshPending.load() && !shouldDeferViewPolling() &&
         g_appCatalogRefreshDelay > 0) {
         --g_appCatalogRefreshDelay;
     } else if (g_appCatalogRefreshPending.load() && !shouldDeferViewPolling()) {
@@ -573,6 +612,7 @@ static void eventManagerThreadFunc(void* arg) {
             eventClear(&recordEvent);
             switchu::FileLog::log("[event] ApplicationRecordUpdateSystemEvent fired");
 
+            g_recordEventMs.store(armTicksToNs(armGetSystemTick()) / 1'000'000ULL);
             g_appCatalogRefreshPending.store(true);
             g_eventRefreshPending.store(true);
             ueventSignal(&g_mainWakeEvent);

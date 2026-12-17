@@ -931,7 +931,7 @@ void CardsHomeActivity::onUpdate(float dt) {
         m_selected = std::clamp(index, 0, std::max(0, m_catalog.count() - 1));
         m_scroll = static_cast<float>(m_selected);
     }
-    if (m_refreshQueued && !m_moving && !m_sheet.isOpen() && !m_musicSheet.isOpen() && !m_newsSheet.isOpen() &&
+    if (m_refreshQueued && m_time >= m_usbBusyUntil && !m_moving && !m_sheet.isOpen() && !m_musicSheet.isOpen() && !m_newsSheet.isOpen() &&
         --m_refreshDelayFrames <= 0 && !m_catalog.loading()) {
         m_refreshQueued = false;
         refreshCatalogue();

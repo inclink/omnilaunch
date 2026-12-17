@@ -140,6 +140,9 @@ bool listApplicationRecords(std::vector<switchu::ns::ExtApplicationRecord>& reco
 bool queryApplicationViews(const std::vector<switchu::ns::ExtApplicationRecord>& records,
                            std::vector<switchu::ns::ExtApplicationView>& views,
                            const char* tag);
+// The games of a USB drive that came or went since the last rebuild; the names
+// and icons still missing are asked for. `missing`: how many of those there are.
+bool usbTitlesMoving(int& missing);
 bool rebuildAppCatalog(const char* reason, bool* outChanged = nullptr);
 void cancelViewPolling(const char* reason);
 bool sendViewFlagsUpdates();

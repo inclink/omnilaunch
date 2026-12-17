@@ -712,6 +712,8 @@ private:
     std::vector<UsbGhost> m_usbGhosts;        // on their way out
     std::vector<std::uint64_t> m_usbRowBefore; // the row as it was on screen when they arrived
     float m_usbScrollBefore = 0.f, m_usbRowAt = -1.f;
+    float m_usbHoldUntil = -1.f;              // waiting for the icons of the ones about to fall
+    float m_usbBusyUntil = -1.f;              // no reload of the list while they move
     float m_usbLandsAt = -1.f;                // when the last one lands (the sound)
     bool m_returnFileCleared = false; // return_view.txt is removed once this menu has really run
     // B in a sheet or picker opened from the + menu comes back to the + menu

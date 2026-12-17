@@ -2,7 +2,7 @@
 """Puts a new ams_mitm in a package3 made before by make_package.py, as a
 separate Hekate entry: the package3 the console starts with is not touched.
 
-    swap_module.py --from PREVIOUS.zip (or its atmosphere/package3) --mitm ams_mitm-1.4.0-prisma2.kip --out FOLDER
+    swap_module.py --from PREVIOUS.zip (or its atmosphere/package3) --mitm ams_mitm-1.4.0-prisma3.kip --out FOLDER
 """
 import argparse
 import hashlib

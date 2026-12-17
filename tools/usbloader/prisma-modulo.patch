@@ -1,8 +1,8 @@
 diff --git a/common/include/usbl/protocol.hpp b/common/include/usbl/protocol.hpp
-index 6511db0..fe58461 100644
+index 6511db054..021b9628e 100644
 --- a/common/include/usbl/protocol.hpp
 +++ b/common/include/usbl/protocol.hpp
-@@ -64,6 +64,17 @@ namespace usbl::protocol {
+@@ -64,6 +64,26 @@ namespace usbl::protocol {
          /* 1.4: which pictures of a game are in usbloadernx/arts/ on its drive (a mask of 1 << ArtKind), and one of them. */
          GetGameArtKinds      = 24,
          GetGameArt           = 25,
@@ -17,21 +17,41 @@ index 6511db0..fe58461 100644
 +        CheckDriveContents   = 107,
 +        ReadDriveContent     = 108,
 +        FinishCheck          = 109,
++        /* PrismaVersion 2: formatting a drive, and files other than games, all inside its "Prisma HOME" folder. Their
++         * data goes through WriteGameFile; CancelGameFile and DiscardGameFile are for both. */
++        FormatDrive          = 110,
++        BeginPrismaFile      = 111,
++        FinishPrismaFile     = 112,
++        OpenPrismaFile       = 113,
++        ReadPrismaFile       = 114,
++        ClosePrismaFile      = 115,
++        MakePrismaFolder     = 116,
      };
  
      enum VersionFlag : std::uint32_t {
-@@ -236,6 +247,28 @@ namespace usbl::protocol {
+@@ -236,6 +256,39 @@ namespace usbl::protocol {
      };
      static_assert(sizeof(SetGameHiddenInput) == 0x10);
  
-+    constexpr std::uint32_t PrismaVersion = 1;
++    constexpr std::uint32_t PrismaVersion = 2;
 +
 +    struct GameFileInput {
 +        std::int64_t size;
 +        std::int32_t drive;
-+        std::uint32_t reserved;
++        /* The file's date, as FAT keeps it; 0 for none (always 0 before PrismaVersion 2). */
++        std::uint32_t fat_time;
 +    };
 +    static_assert(sizeof(GameFileInput) == 0x10);
++
++    /* The capacity and serial are the ones ListDrives gave: a drive that does not match them is not touched. */
++    struct FormatDriveInput {
++        std::uint64_t capacity;
++        std::int32_t drive;
++        std::uint32_t volume_serial;
++        std::uint32_t fat_time;
++        std::uint32_t reserved;
++    };
++    static_assert(sizeof(FormatDriveInput) == 0x18);
 +
 +    struct DriveContentInput {
 +        std::uint8_t content_id[0x10];
@@ -50,7 +70,7 @@ index 6511db0..fe58461 100644
          PathTooLong      = 0,
          FolderTooDeep    = 1,
 diff --git a/src/ams_mitm/usbl/content/usbl_content_index.cpp b/src/ams_mitm/usbl/content/usbl_content_index.cpp
-index 684e71d..2ce9b08 100644
+index 684e71dd1..2ce9b08a8 100644
 --- a/src/ams_mitm/usbl/content/usbl_content_index.cpp
 +++ b/src/ams_mitm/usbl/content/usbl_content_index.cpp
 @@ -332,6 +332,11 @@ namespace ams::mitm::usbl {
@@ -66,7 +86,7 @@ index 684e71d..2ce9b08 100644
          std::scoped_lock lk(GetVolumeLock());
  
 diff --git a/src/ams_mitm/usbl/content/usbl_content_index.hpp b/src/ams_mitm/usbl/content/usbl_content_index.hpp
-index dec5eaa..1b182a7 100644
+index dec5eaad0..1b182a778 100644
 --- a/src/ams_mitm/usbl/content/usbl_content_index.hpp
 +++ b/src/ams_mitm/usbl/content/usbl_content_index.hpp
 @@ -61,6 +61,9 @@ namespace ams::mitm::usbl {
@@ -80,7 +100,7 @@ index dec5eaa..1b182a7 100644
      void ClearContentIndex(s32 drive);
      /* XCI and NSP files share this container table; container_index refers to either. path includes the volume prefix. */
 diff --git a/src/ams_mitm/usbl/content/usbl_registration.cpp b/src/ams_mitm/usbl/content/usbl_registration.cpp
-index 10a41ed..78c044f 100644
+index 10a41ed70..78c044f47 100644
 --- a/src/ams_mitm/usbl/content/usbl_registration.cpp
 +++ b/src/ams_mitm/usbl/content/usbl_registration.cpp
 @@ -1143,6 +1143,29 @@ namespace ams::mitm::usbl::content {
@@ -114,7 +134,7 @@ index 10a41ed..78c044f 100644
          AMS_ASSERT(!GetVolumeLock().IsLockedByCurrentThread());
          std::scoped_lock lk(g_registration_lock);
 diff --git a/src/ams_mitm/usbl/content/usbl_registration.hpp b/src/ams_mitm/usbl/content/usbl_registration.hpp
-index 7c7a3ba..f23ea45 100644
+index 7c7a3ba74..f23ea4533 100644
 --- a/src/ams_mitm/usbl/content/usbl_registration.hpp
 +++ b/src/ams_mitm/usbl/content/usbl_registration.hpp
 @@ -24,6 +24,11 @@ namespace ams::mitm::usbl::content {
@@ -130,7 +150,7 @@ index 7c7a3ba..f23ea45 100644
       * from the index and the known contents, so it is neither registered nor served. Must be called without the volume lock. */
      void ExcludeInstalledApplications();
 diff --git a/src/ams_mitm/usbl/fatfs/ffconf.h b/src/ams_mitm/usbl/fatfs/ffconf.h
-index 456cf5e..58dd8b4 100644
+index 456cf5e5f..381c9d575 100644
 --- a/src/ams_mitm/usbl/fatfs/ffconf.h
 +++ b/src/ams_mitm/usbl/fatfs/ffconf.h
 @@ -8,7 +8,7 @@
@@ -142,6 +162,15 @@ index 456cf5e..58dd8b4 100644
  /* This option switches read-only configuration. (0:Read/Write or 1:Read-only)
  /  Read-only configuration removes writing API functions, f_write(), f_sync(),
  /  f_unlink(), f_mkdir(), f_chmod(), f_rename(), f_truncate(), f_getfree()
+@@ -30,7 +30,7 @@
+ /  f_findnext(). (0:Disable, 1:Enable 2:Enable with matching altname[] too) */
+ 
+ 
+-#define FF_USE_MKFS		0
++#define FF_USE_MKFS		1
+ /* This option switches f_mkfs(). (0:Disable or 1:Enable) */
+ 
+ 
 @@ -38,7 +38,7 @@
  /* This option switches fast seek feature. (0:Disable or 1:Enable) */
  
@@ -151,12 +180,21 @@ index 456cf5e..58dd8b4 100644
  /* This option switches f_expand(). (0:Disable or 1:Enable) */
  
  
+@@ -249,7 +249,7 @@
+ /  Note that enabling exFAT discards ANSI C (C89) compatibility. */
+ 
+ 
+-#define FF_FS_NORTC		1
++#define FF_FS_NORTC		0
+ #define FF_NORTC_MON	1
+ #define FF_NORTC_MDAY	1
+ #define FF_NORTC_YEAR	2025
 diff --git a/src/ams_mitm/usbl/storage/usbl_game_writer.cpp b/src/ams_mitm/usbl/storage/usbl_game_writer.cpp
 new file mode 100644
-index 0000000..84b12d7
+index 000000000..efe17d9e7
 --- /dev/null
 +++ b/src/ams_mitm/usbl/storage/usbl_game_writer.cpp
-@@ -0,0 +1,202 @@
+@@ -0,0 +1,364 @@
 +/*
 + * Copyright (c) 2026 NedcloarBR
 + *
@@ -193,6 +231,11 @@ index 0000000..84b12d7
 +        constinit u32 g_generation = 0;
 +        constinit s64 g_size = 0;
 +        constinit s64 g_written = 0;
++        /* In "Prisma HOME", not a game. */
++        constinit bool g_is_prisma = false;
++        /* The file is in one piece from this sector on: it is written straight to the drive, in commands as large as it
++         * takes, and not a cluster at a time. 0 when it cannot be. */
++        constinit u64 g_first_sector = 0;
 +        /* Complete and closed, without its name yet. */
 +        constinit bool g_closed = false;
 +
@@ -200,21 +243,52 @@ index 0000000..84b12d7
 +        constinit s32 g_finished_drive = -1;
 +        constinit u32 g_finished_generation = 0;
 +
++        std::unique_ptr<UsbFileStorage> g_read_file;
++
 +        bool IsSameMount(s32 drive, u32 generation) {
 +            return 0 <= drive && drive < MaxDrives && IsVolumeMounted(drive) && GetVolumeGeneration(drive) == generation;
 +        }
 +
-+        void FormatTemporaryPath(char *dst, size_t dst_size, s32 drive) {
-+            util::SNPrintf(dst, dst_size, "%d:/usbloadernx/games/prisma-copia.part", drive);
++        void FormatTemporaryPath(char *dst, size_t dst_size, s32 drive, bool is_prisma) {
++            util::SNPrintf(dst, dst_size, is_prisma ? "%d:/Prisma HOME/prisma-copia.part" : "%d:/usbloadernx/games/prisma-copia.part", drive);
 +        }
 +
-+        Result MakeGamesFolder(s32 drive) {
-+            for (const char *folder : { "/usbloadernx", "/usbloadernx/games" }) {
-+                char path[0x20];
-+                util::SNPrintf(path, sizeof(path), "%d:%s", drive, folder);
-+                if (const FRESULT res = f_mkdir(path); res != FR_OK && res != FR_EXIST) {
-+                    Log("write: cannot create %s: %d", path, static_cast<int>(res));
-+                    R_THROW(usbl::ResultFatFsError());
++        Result MakeFolder(const char *path) {
++            if (const FRESULT res = f_mkdir(path); res != FR_OK && res != FR_EXIST) {
++                Log("write: cannot create %s: %d", path, static_cast<int>(res));
++                R_THROW(usbl::ResultFatFsError());
++            }
++            R_SUCCEED();
++        }
++
++        Result MakePrismaRoot(s32 drive) {
++            char path[0x20];
++            util::SNPrintf(path, sizeof(path), "%d:/Prisma HOME", drive);
++            R_RETURN(MakeFolder(path));
++        }
++
++        /* The whole path of "Capturas/x.jpg", which never leaves "Prisma HOME". */
++        Result FormatPrismaPath(char *dst, size_t dst_size, s32 drive, const char *name, size_t name_length) {
++            R_UNLESS(0 < name_length && name_length <= MaxNameLength, usbl::ResultOutOfRange());
++            R_UNLESS(name[0] != '/' && name[name_length - 1] != '/', usbl::ResultOutOfRange());
++            for (size_t i = 0; i < name_length; ++i) {
++                const char c = name[i];
++                R_UNLESS(c != '\\' && c != ':' && static_cast<u8>(c) >= 0x20, usbl::ResultOutOfRange());
++                R_UNLESS(i + 1 >= name_length || !((c == '.' || c == '/') && name[i + 1] == c), usbl::ResultOutOfRange());
++            }
++            util::SNPrintf(dst, dst_size, "%d:/Prisma HOME/%.*s", drive, static_cast<int>(name_length), name);
++            R_SUCCEED();
++        }
++
++        /* Every folder above the last name of a path made by the function above. */
++        Result MakeParentFolders(s32 drive, const char *path) {
++            R_TRY(MakePrismaRoot(drive));
++            constexpr size_t RootLength = sizeof("0:/Prisma HOME/") - 1;
++            for (size_t i = RootLength; path[i] != '\x00'; ++i) {
++                if (path[i] == '/') {
++                    char folder[MaxNameLength + 0x20];
++                    util::SNPrintf(folder, sizeof(folder), "%.*s", static_cast<int>(i), path);
++                    R_TRY(MakeFolder(folder));
 +                }
 +            }
 +            R_SUCCEED();
@@ -224,7 +298,7 @@ index 0000000..84b12d7
 +        void Abandon() {
 +            if (IsSameMount(g_drive, g_generation)) {
 +                char path[0x40];
-+                FormatTemporaryPath(path, sizeof(path), g_drive);
++                FormatTemporaryPath(path, sizeof(path), g_drive, g_is_prisma);
 +                if (!g_closed) {
 +                    f_close(std::addressof(g_file));
 +                }
@@ -234,6 +308,19 @@ index 0000000..84b12d7
 +            g_drive = -1;
 +        }
 +
++        Result Begin(s32 drive, s64 size, u32 fat_time, bool is_prisma);
++        Result Finish(const char *path);
++
++    }
++
++    Result MakeGamesFolder(s32 drive) {
++        AMS_ASSERT(GetVolumeLock().IsLockedByCurrentThread());
++        for (const char *folder : { "/usbloadernx", "/usbloadernx/games" }) {
++            char path[0x20];
++            util::SNPrintf(path, sizeof(path), "%d:%s", drive, folder);
++            R_TRY(MakeFolder(path));
++        }
++        R_SUCCEED();
 +    }
 +
 +    bool IsWritingGameFile(s32 drive) {
@@ -241,7 +328,17 @@ index 0000000..84b12d7
 +        return g_drive == drive && IsSameMount(g_drive, g_generation);
 +    }
 +
-+    Result BeginGameFile(s32 drive, s64 size) {
++    Result BeginGameFile(s32 drive, s64 size, u32 fat_time) {
++        R_RETURN(Begin(drive, size, fat_time, false));
++    }
++
++    Result BeginPrismaFile(s32 drive, s64 size, u32 fat_time) {
++        R_RETURN(Begin(drive, size, fat_time, true));
++    }
++
++    namespace {
++
++    Result Begin(s32 drive, s64 size, u32 fat_time, bool is_prisma) {
 +        std::scoped_lock lk(GetVolumeLock());
 +        R_UNLESS(size > 0, usbl::ResultOutOfRange());
 +        R_UNLESS(0 <= drive && drive < MaxDrives && IsVolumeMounted(drive), usbl::ResultDriveNotConnected());
@@ -249,9 +346,10 @@ index 0000000..84b12d7
 +            Abandon();
 +        }
 +        g_finished_drive = -1;
++        SetFatTime(fat_time);
 +
 +        char path[0x40];
-+        FormatTemporaryPath(path, sizeof(path), drive);
++        FormatTemporaryPath(path, sizeof(path), drive, is_prisma);
 +        /* One left by a copy that was cut off. */
 +        f_unlink(path);
 +        ForgetLinkMaps(drive);
@@ -266,7 +364,7 @@ index 0000000..84b12d7
 +        const s64 free_space = static_cast<s64>(free_clusters) * fs->csize * fs->ssize;
 +        R_UNLESS(free_space >= size + static_cast<s64>(16_MB), usbl::ResultNotEnoughSpace());
 +
-+        R_TRY(MakeGamesFolder(drive));
++        R_TRY(is_prisma ? MakePrismaRoot(drive) : MakeGamesFolder(drive));
 +        if (const FRESULT res = f_open(std::addressof(g_file), path, FA_CREATE_ALWAYS | FA_WRITE); res != FR_OK) {
 +            Log("write: cannot create %s: %d", path, static_cast<int>(res));
 +            R_THROW(usbl::ResultFatFsError());
@@ -276,6 +374,8 @@ index 0000000..84b12d7
 +        g_size       = size;
 +        g_written    = 0;
 +        g_closed     = false;
++        g_is_prisma  = is_prisma;
++        g_first_sector = 0;
 +
 +        /* With no free piece that large the file grows as it is written, in several. */
 +        const FRESULT res = f_expand(std::addressof(g_file), static_cast<FSIZE_t>(size), 1);
@@ -284,8 +384,20 @@ index 0000000..84b12d7
 +            Abandon();
 +            R_THROW(usbl::ResultFatFsError());
 +        }
-+        Log("write: %" PRId64 " MB to drive %d, %s", size / static_cast<s64>(1_MB), drive, res == FR_OK ? "in one piece" : "in several pieces");
++        if (res == FR_OK) {
++            g_first_sector = fs->database + static_cast<u64>(fs->csize) * (g_file.obj.sclust - 2);
++            /* Its space is on record before its data: unplugged half way, the next copy deletes it whole. */
++            if (size >= static_cast<s64>(1_MB) && f_sync(std::addressof(g_file)) != FR_OK) {
++                Abandon();
++                R_THROW(usbl::ResultFatFsError());
++            }
++        }
++        if (!is_prisma) {
++            Log("write: %" PRId64 " MB to drive %d, %s", size / static_cast<s64>(1_MB), drive, res == FR_OK ? "in one piece" : "in several pieces");
++        }
 +        R_SUCCEED();
++    }
++
 +    }
 +
 +    Result WriteGameFile(s64 offset, const void *src, size_t size) {
@@ -293,6 +405,30 @@ index 0000000..84b12d7
 +        R_UNLESS(g_drive >= 0 && !g_closed, usbl::ResultNotWriting());
 +        R_UNLESS(IsSameMount(g_drive, g_generation), usbl::ResultDriveDetached());
 +        R_UNLESS(offset == g_written && static_cast<s64>(size) <= g_size - g_written, usbl::ResultOutOfRange());
++
++        if (g_first_sector != 0) {
++            const u32 sector_size = g_file.obj.fs->ssize;
++            /* The end of the last sector belongs to no file. */
++            const size_t tail = size % sector_size;
++            if (offset % sector_size == 0 && (tail == 0 || offset + static_cast<s64>(size) == g_size)) {
++                const u64 sector = g_first_sector + static_cast<u64>(offset) / sector_size;
++                const size_t whole = size - tail;
++                if (whole > 0) {
++                    R_TRY(WriteDiskSectors(g_drive, src, sector, static_cast<u32>(whole / sector_size)));
++                }
++                if (tail > 0) {
++                    alignas(0x40) static u8 last[FF_MAX_SS];
++                    std::memset(last, 0, sizeof(last));
++                    std::memcpy(last, static_cast<const u8 *>(src) + whole, tail);
++                    R_TRY(WriteDiskSectors(g_drive, last, sector + whole / sector_size, 1));
++                }
++                g_written += size;
++                R_SUCCEED();
++            }
++            /* Pieces of a sector from here on: FatFs puts them together. */
++            g_first_sector = 0;
++            R_TRY(ConvertFatFsResult(f_lseek(std::addressof(g_file), static_cast<FSIZE_t>(offset))));
++        }
 +
 +        UINT written = 0;
 +        const FRESULT res = f_write(std::addressof(g_file), src, static_cast<UINT>(size), std::addressof(written));
@@ -306,17 +442,37 @@ index 0000000..84b12d7
 +
 +    Result FinishGameFile(const char *name, size_t name_length) {
 +        std::scoped_lock lk(GetVolumeLock());
-+        R_UNLESS(g_drive >= 0, usbl::ResultNotWriting());
-+        R_UNLESS(IsSameMount(g_drive, g_generation), usbl::ResultDriveDetached());
-+        R_UNLESS(g_written == g_size && (g_closed || static_cast<s64>(f_size(std::addressof(g_file))) == g_size), usbl::ResultShortTransfer());
++        R_UNLESS(g_drive >= 0 && !g_is_prisma, usbl::ResultNotWriting());
 +        /* A name, never a path to somewhere else on the drive. */
 +        R_UNLESS(0 < name_length && name_length <= MaxNameLength, usbl::ResultOutOfRange());
 +        R_UNLESS(std::none_of(name, name + name_length, [](char c) { return c == '/' || c == '\\' || c == ':' || static_cast<u8>(c) < 0x20; }), usbl::ResultOutOfRange());
 +
++        char path[sizeof(g_finished_path)];
++        util::SNPrintf(path, sizeof(path), "%d:/usbloadernx/games/%.*s", g_drive, static_cast<int>(name_length), name);
++        R_RETURN(Finish(path));
++    }
++
++    Result FinishPrismaFile(const char *name, size_t name_length) {
++        std::scoped_lock lk(GetVolumeLock());
++        R_UNLESS(g_drive >= 0 && g_is_prisma, usbl::ResultNotWriting());
++        R_UNLESS(IsSameMount(g_drive, g_generation), usbl::ResultDriveDetached());
++
++        char path[sizeof(g_finished_path)];
++        R_TRY(FormatPrismaPath(path, sizeof(path), g_drive, name, name_length));
++        R_TRY(MakeParentFolders(g_drive, path));
++        R_RETURN(Finish(path));
++    }
++
++    namespace {
++
++    Result Finish(const char *path) {
++        R_UNLESS(IsSameMount(g_drive, g_generation), usbl::ResultDriveDetached());
++        R_UNLESS(g_written == g_size && (g_closed || static_cast<s64>(f_size(std::addressof(g_file))) == g_size), usbl::ResultShortTransfer());
++
 +        const s32 drive = g_drive;
 +        char temporary[0x40];
-+        FormatTemporaryPath(temporary, sizeof(temporary), drive);
-+        util::SNPrintf(g_finished_path, sizeof(g_finished_path), "%d:/usbloadernx/games/%.*s", drive, static_cast<int>(name_length), name);
++        FormatTemporaryPath(temporary, sizeof(temporary), drive, g_is_prisma);
++        util::Strlcpy(g_finished_path, path, sizeof(g_finished_path));
 +
 +        if (!g_closed) {
 +            if (const FRESULT res = f_close(std::addressof(g_file)); res != FR_OK) {
@@ -339,6 +495,8 @@ index 0000000..84b12d7
 +        R_SUCCEED();
 +    }
 +
++    }
++
 +    void CancelGameFile() {
 +        std::scoped_lock lk(GetVolumeLock());
 +        if (g_drive >= 0) {
@@ -351,6 +509,7 @@ index 0000000..84b12d7
 +        std::scoped_lock lk(GetVolumeLock());
 +        R_UNLESS(g_finished_drive >= 0, usbl::ResultNotWriting());
 +        R_UNLESS(IsSameMount(g_finished_drive, g_finished_generation), usbl::ResultDriveDetached());
++        g_read_file.reset();
 +        const s32 drive = std::exchange(g_finished_drive, -1);
 +        Log("write: %s deleted", g_finished_path);
 +        const FRESULT res = f_unlink(g_finished_path);
@@ -358,13 +517,54 @@ index 0000000..84b12d7
 +        R_RETURN(ConvertFatFsResult(res));
 +    }
 +
++    Result OpenPrismaFile(s64 *out_size, s32 drive, const char *name, size_t name_length) {
++        std::scoped_lock lk(GetVolumeLock());
++        g_read_file.reset();
++        R_UNLESS(0 <= drive && drive < MaxDrives && IsVolumeMounted(drive), usbl::ResultDriveNotConnected());
++
++        char path[MaxNameLength + 0x20];
++        R_TRY(FormatPrismaPath(path, sizeof(path), drive, name, name_length));
++        FILINFO info;
++        const FRESULT res = f_stat(path, std::addressof(info));
++        R_UNLESS(res != FR_NO_FILE && res != FR_NO_PATH, usbl::ResultContentNotFound());
++        R_TRY(ConvertFatFsResult(res));
++        R_UNLESS((info.fattrib & AM_DIR) == 0, usbl::ResultFileExists());
++
++        std::unique_ptr<UsbFileStorage> file(new (std::nothrow) UsbFileStorage());
++        R_UNLESS(file != nullptr, usbl::ResultIndexFull());
++        R_TRY(file->Initialize(drive, path, 0, static_cast<s64>(info.fsize)));
++        g_read_file = std::move(file);
++        *out_size = static_cast<s64>(info.fsize);
++        R_SUCCEED();
++    }
++
++    Result ReadPrismaFile(s64 offset, void *dst, size_t size) {
++        std::scoped_lock lk(GetVolumeLock());
++        R_UNLESS(g_read_file != nullptr, usbl::ResultContentNotFound());
++        R_RETURN(g_read_file->Read(offset, dst, size));
++    }
++
++    void ClosePrismaFile() {
++        std::scoped_lock lk(GetVolumeLock());
++        g_read_file.reset();
++    }
++
++    Result MakePrismaFolder(s32 drive, const char *name, size_t name_length) {
++        std::scoped_lock lk(GetVolumeLock());
++        R_UNLESS(0 <= drive && drive < MaxDrives && IsVolumeMounted(drive), usbl::ResultDriveNotConnected());
++        char path[MaxNameLength + 0x20];
++        R_TRY(FormatPrismaPath(path, sizeof(path), drive, name, name_length));
++        R_TRY(MakeParentFolders(drive, path));
++        R_RETURN(MakeFolder(path));
++    }
++
 +}
 diff --git a/src/ams_mitm/usbl/storage/usbl_game_writer.hpp b/src/ams_mitm/usbl/storage/usbl_game_writer.hpp
 new file mode 100644
-index 0000000..96fc893
+index 000000000..10dc7e92d
 --- /dev/null
 +++ b/src/ams_mitm/usbl/storage/usbl_game_writer.hpp
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,49 @@
 +/*
 + * Copyright (c) 2026 NedcloarBR
 + *
@@ -389,7 +589,7 @@ index 0000000..96fc893
 +     * temporary name, which the indexing skips, until all of it is written. One at a time. */
 +
 +    /* Takes the whole space first, in one piece when there is one that large. */
-+    Result BeginGameFile(s32 drive, s64 size);
++    Result BeginGameFile(s32 drive, s64 size, u32 fat_time);
 +    /* In order, from the start. */
 +    Result WriteGameFile(s64 offset, const void *src, size_t size);
 +    /* Gives it its name (a file name, not a path); it never replaces another file. */
@@ -400,9 +600,22 @@ index 0000000..96fc893
 +    Result DiscardGameFile();
 +    bool IsWritingGameFile(s32 drive);
 +
++    /* Captures and the like, in the drive's "Prisma HOME" and nowhere else. Names are paths inside it
++     * ("Capturas/x.jpg"); their folders are made as needed. Written with the functions above, one file at a time. */
++    Result BeginPrismaFile(s32 drive, s64 size, u32 fat_time);
++    Result FinishPrismaFile(const char *name, size_t name_length);
++    /* One open at a time, to read back what was written. ContentNotFound when it is not there. */
++    Result OpenPrismaFile(s64 *out_size, s32 drive, const char *name, size_t name_length);
++    Result ReadPrismaFile(s64 offset, void *dst, size_t size);
++    void ClosePrismaFile();
++    Result MakePrismaFolder(s32 drive, const char *name, size_t name_length);
++
++    /* usbloadernx/games. Under the volume lock. */
++    Result MakeGamesFolder(s32 drive);
++
 +}
 diff --git a/src/ams_mitm/usbl/storage/usbl_usb_file_storage.cpp b/src/ams_mitm/usbl/storage/usbl_usb_file_storage.cpp
-index bcd650c..73d6b33 100644
+index bcd650c80..73d6b33b1 100644
 --- a/src/ams_mitm/usbl/storage/usbl_usb_file_storage.cpp
 +++ b/src/ams_mitm/usbl/storage/usbl_usb_file_storage.cpp
 @@ -160,6 +160,15 @@ namespace ams::mitm::usbl {
@@ -422,7 +635,7 @@ index bcd650c..73d6b33 100644
          AMS_ASSERT(GetVolumeLock().IsLockedByCurrentThread());
  
 diff --git a/src/ams_mitm/usbl/storage/usbl_usb_file_storage.hpp b/src/ams_mitm/usbl/storage/usbl_usb_file_storage.hpp
-index 1d99062..7f34e69 100644
+index 1d9906208..7f34e69f8 100644
 --- a/src/ams_mitm/usbl/storage/usbl_usb_file_storage.hpp
 +++ b/src/ams_mitm/usbl/storage/usbl_usb_file_storage.hpp
 @@ -22,6 +22,9 @@ extern "C" {
@@ -436,7 +649,7 @@ index 1d99062..7f34e69 100644
      class UsbFileStorage : public ams::fs::IStorage, public ams::fs::impl::Newable {
          NON_COPYABLE(UsbFileStorage);
 diff --git a/src/ams_mitm/usbl/usb/usb_host.cpp b/src/ams_mitm/usbl/usb/usb_host.cpp
-index fc2127b..94b0ead 100644
+index fc2127b7a..94b0eadec 100644
 --- a/src/ams_mitm/usbl/usb/usb_host.cpp
 +++ b/src/ams_mitm/usbl/usb/usb_host.cpp
 @@ -42,6 +42,7 @@ namespace ams::mitm::usbl::usb {
@@ -472,7 +685,7 @@ index fc2127b..94b0ead 100644
          s32 signaled_index;
          R_DISCARD(::waitObjects(std::addressof(signaled_index), waiters, util::size(waiters), static_cast<u64>(std::max<s64>(timeout.GetNanoSeconds(), 0))));
 diff --git a/src/ams_mitm/usbl/usb/usb_host.hpp b/src/ams_mitm/usbl/usb/usb_host.hpp
-index 64d50bf..d9d6dbb 100644
+index 64d50bf3c..d9d6dbbcf 100644
 --- a/src/ams_mitm/usbl/usb/usb_host.hpp
 +++ b/src/ams_mitm/usbl/usb/usb_host.hpp
 @@ -30,5 +30,7 @@ namespace ams::mitm::usbl::usb {
@@ -484,7 +697,7 @@ index 64d50bf..d9d6dbb 100644
  
  }
 diff --git a/src/ams_mitm/usbl/usb/usb_mass_storage_device.cpp b/src/ams_mitm/usbl/usb/usb_mass_storage_device.cpp
-index d893b9a..3198638 100644
+index d893b9a5c..31986384f 100644
 --- a/src/ams_mitm/usbl/usb/usb_mass_storage_device.cpp
 +++ b/src/ams_mitm/usbl/usb/usb_mass_storage_device.cpp
 @@ -56,6 +56,9 @@ namespace ams::mitm::usbl::usb {
@@ -557,7 +770,7 @@ index d893b9a..3198638 100644
                  continue;
              }
 diff --git a/src/ams_mitm/usbl/usb/usb_mass_storage_device.hpp b/src/ams_mitm/usbl/usb/usb_mass_storage_device.hpp
-index 8fc8eb3..545f687 100644
+index 8fc8eb3e4..545f6879d 100644
 --- a/src/ams_mitm/usbl/usb/usb_mass_storage_device.hpp
 +++ b/src/ams_mitm/usbl/usb/usb_mass_storage_device.hpp
 @@ -72,11 +72,17 @@ namespace ams::mitm::usbl::usb {
@@ -579,7 +792,7 @@ index 8fc8eb3..545f687 100644
              Result WaitUntilReady();
              Result ReadCapacity();
 diff --git a/src/ams_mitm/usbl/usbl_content_api.cpp b/src/ams_mitm/usbl/usbl_content_api.cpp
-index 9a89524..0ea6bcb 100644
+index 9a8952487..0ea6bcb74 100644
 --- a/src/ams_mitm/usbl/usbl_content_api.cpp
 +++ b/src/ams_mitm/usbl/usbl_content_api.cpp
 @@ -113,6 +113,72 @@ namespace ams::mitm::usbl {
@@ -656,7 +869,7 @@ index 9a89524..0ea6bcb 100644
          KnownContent known;
          if (!FindKnownProgramContent(std::addressof(known), program_id, static_cast<u8>(content_type), GetServedLayer(program_id))) {
 diff --git a/src/ams_mitm/usbl/usbl_content_api.hpp b/src/ams_mitm/usbl/usbl_content_api.hpp
-index 02314d0..0056c9d 100644
+index 02314d09d..0056c9d9b 100644
 --- a/src/ams_mitm/usbl/usbl_content_api.hpp
 +++ b/src/ams_mitm/usbl/usbl_content_api.hpp
 @@ -43,6 +43,11 @@ namespace ams::mitm::usbl {
@@ -672,10 +885,52 @@ index 02314d0..0056c9d 100644
      /* The update's content when one is served, the base game's otherwise. */
      Result OpenServedProgramContentStorage(std::shared_ptr<ams::fs::IStorage> *out, ncm::ProgramId program_id, fssystem::NcaHeader::ContentType content_type);
 diff --git a/src/ams_mitm/usbl/usbl_disk_io.cpp b/src/ams_mitm/usbl/usbl_disk_io.cpp
-index 4484e3d..751aeab 100644
+index 4484e3dd7..05da4cd71 100644
 --- a/src/ams_mitm/usbl/usbl_disk_io.cpp
 +++ b/src/ams_mitm/usbl/usbl_disk_io.cpp
-@@ -76,6 +76,13 @@ extern "C" {
+@@ -29,6 +29,10 @@ namespace ams::mitm::usbl {
+ 
+         constinit usb::MassStorageDevice *g_devices[MaxDrives] = {};
+ 
++        /* 2025-01-01: the module has no clock of its own. */
++        constexpr u32 DefaultFatTime = (2025u - 1980u) << 25 | 1u << 21 | 1u << 16;
++        constinit u32 g_fat_time = DefaultFatTime;
++
+     }
+ 
+     void BindDiskDevice(s32 drive, usb::MassStorageDevice *device) {
+@@ -55,12 +59,30 @@ namespace ams::mitm::usbl {
+         R_SUCCEED();
+     }
+ 
++    Result WriteDiskSectors(s32 drive, const void *src, u64 sector, u32 count) {
++        auto *device = 0 <= drive && drive < MaxDrives ? g_devices[drive] : nullptr;
++        R_UNLESS(device != nullptr, usbl::ResultDriveDetached());
++        R_RETURN(device->Write(src, sector, count));
++    }
++
++    void SetFatTime(u32 fat_time) {
++        g_fat_time = fat_time != 0 ? fat_time : DefaultFatTime;
++    }
++
++    u32 GetFatTime() {
++        return g_fat_time;
++    }
++
+ }
+ 
+ using ams::mitm::usbl::GetDiskDevice;
+ 
+ extern "C" {
+ 
++    DWORD get_fattime(void) {
++        return ams::mitm::usbl::GetFatTime();
++    }
++
+     DSTATUS disk_status(BYTE pdrv) {
+         return GetDiskDevice(pdrv) != nullptr ? 0 : STA_NOINIT;
+     }
+@@ -76,6 +98,13 @@ extern "C" {
          return R_SUCCEEDED(ams::mitm::usbl::ReadDiskSectors(pdrv, buff, sector, count)) ? RES_OK : RES_ERROR;
      }
  
@@ -689,7 +944,7 @@ index 4484e3d..751aeab 100644
      DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buff) {
          if (disk_status(pdrv) != 0) {
              return RES_NOTRDY;
-@@ -83,7 +90,7 @@ extern "C" {
+@@ -83,7 +112,7 @@ extern "C" {
  
          switch (cmd) {
              case CTRL_SYNC:
@@ -698,8 +953,22 @@ index 4484e3d..751aeab 100644
              case GET_SECTOR_COUNT:
                  *static_cast<LBA_t *>(buff) = GetDiskDevice(pdrv)->GetBlockCount();
                  return RES_OK;
+diff --git a/src/ams_mitm/usbl/usbl_disk_io.hpp b/src/ams_mitm/usbl/usbl_disk_io.hpp
+index 313609461..05be862d4 100644
+--- a/src/ams_mitm/usbl/usbl_disk_io.hpp
++++ b/src/ams_mitm/usbl/usbl_disk_io.hpp
+@@ -27,5 +27,9 @@ namespace ams::mitm::usbl {
+ 
+     /* Sectors straight from a drive's device, as FatFs's disk_read does (counted in the read statistics). */
+     Result ReadDiskSectors(s32 drive, void *dst, u64 sector, u32 count);
++    Result WriteDiskSectors(s32 drive, const void *src, u64 sector, u32 count);
++
++    /* The date FatFs gives to what is written from now on, as FAT keeps it; 0 for the default one. Under the volume lock. */
++    void SetFatTime(u32 fat_time);
+ 
+ }
 diff --git a/src/ams_mitm/usbl/usbl_results.hpp b/src/ams_mitm/usbl/usbl_results.hpp
-index 55d6256..cfaa381 100644
+index 55d6256c6..cfaa381b0 100644
 --- a/src/ams_mitm/usbl/usbl_results.hpp
 +++ b/src/ams_mitm/usbl/usbl_results.hpp
 @@ -43,5 +43,11 @@ namespace ams::mitm::usbl {
@@ -715,7 +984,7 @@ index 55d6256..cfaa381 100644
  
  }
 diff --git a/src/ams_mitm/usbl/usbl_service.cpp b/src/ams_mitm/usbl/usbl_service.cpp
-index b0f386f..eb6904b 100644
+index b0f386f5b..17b681928 100644
 --- a/src/ams_mitm/usbl/usbl_service.cpp
 +++ b/src/ams_mitm/usbl/usbl_service.cpp
 @@ -22,6 +22,7 @@
@@ -726,7 +995,7 @@ index b0f386f..eb6904b 100644
  #include "usbl_content_api.hpp"
  #include "i18n/usbl_i18n.hpp"
  #include "usbl_results.hpp"
-@@ -156,6 +157,56 @@ namespace ams::mitm::usbl {
+@@ -156,6 +157,90 @@ namespace ams::mitm::usbl {
      }
  
  
@@ -740,7 +1009,7 @@ index b0f386f..eb6904b 100644
 +    }
 +
 +    Result Service::BeginGameFile(const ::usbl::protocol::GameFileInput &input) {
-+        R_RETURN(usbl::BeginGameFile(input.drive, input.size));
++        R_RETURN(usbl::BeginGameFile(input.drive, input.size, input.fat_time));
 +    }
 +
 +    Result Service::WriteGameFile(const sf::InBuffer &buffer, s64 offset) {
@@ -780,14 +1049,48 @@ index b0f386f..eb6904b 100644
 +        R_RETURN(usbl::FinishCheck({ input.application_id }, input.read_again != 0));
 +    }
 +
++    Result Service::FormatDrive(const ::usbl::protocol::FormatDriveInput &input) {
++        ForgetCheckedContents();
++        ClosePrismaFile();
++        R_RETURN(usbl::FormatDrive(input.drive, input.capacity, input.volume_serial, input.fat_time));
++    }
++
++    Result Service::BeginPrismaFile(const ::usbl::protocol::GameFileInput &input) {
++        R_RETURN(usbl::BeginPrismaFile(input.drive, input.size, input.fat_time));
++    }
++
++    Result Service::FinishPrismaFile(const sf::InBuffer &name) {
++        R_RETURN(usbl::FinishPrismaFile(reinterpret_cast<const char *>(name.GetPointer()), name.GetSize()));
++    }
++
++    Result Service::OpenPrismaFile(sf::Out<s64> out_size, const sf::InBuffer &name, s32 drive) {
++        s64 size = 0;
++        R_TRY(usbl::OpenPrismaFile(std::addressof(size), drive, reinterpret_cast<const char *>(name.GetPointer()), name.GetSize()));
++        out_size.SetValue(size);
++        R_SUCCEED();
++    }
++
++    Result Service::ReadPrismaFile(const sf::OutBuffer &out, s64 offset) {
++        R_RETURN(usbl::ReadPrismaFile(offset, out.GetPointer(), out.GetSize()));
++    }
++
++    Result Service::ClosePrismaFile() {
++        usbl::ClosePrismaFile();
++        R_SUCCEED();
++    }
++
++    Result Service::MakePrismaFolder(const sf::InBuffer &name, s32 drive) {
++        R_RETURN(usbl::MakePrismaFolder(drive, reinterpret_cast<const char *>(name.GetPointer()), name.GetSize()));
++    }
++
      Result Service::GetVersion(sf::Out<::usbl::protocol::VersionInfo> out) {
          ::usbl::protocol::VersionInfo info = { .major = ::usbl::protocol::VersionMajor, .minor = ::usbl::protocol::VersionMinor, .flags = 0, .module_version = {} };
          if (IsConfigFromNewerVersion()) {
 diff --git a/src/ams_mitm/usbl/usbl_service.hpp b/src/ams_mitm/usbl/usbl_service.hpp
-index e141bc7..4641072 100644
+index e141bc758..509e30069 100644
 --- a/src/ams_mitm/usbl/usbl_service.hpp
 +++ b/src/ams_mitm/usbl/usbl_service.hpp
-@@ -40,7 +40,17 @@
+@@ -40,7 +40,24 @@
      AMS_SF_METHOD_INFO(C, H, 22, Result, SetLanguage,            (const ::usbl::protocol::SetLanguageInput &input),                                                         (input))             \
      AMS_SF_METHOD_INFO(C, H, 23, Result, ListLeftOutFiles,       (sf::Out<s32> out_count, const sf::OutArray<::usbl::protocol::LeftOutFile> &out),                          (out_count, out))  \
      AMS_SF_METHOD_INFO(C, H, 24, Result, GetGameArtKinds,        (sf::Out<u8> out, ncm::ApplicationId application_id),                                                      (out, application_id)) \
@@ -802,11 +1105,18 @@ index e141bc7..4641072 100644
 +    AMS_SF_METHOD_INFO(C, H, 106, Result, DiscardGameFile,       (),                                                                                                        ())               \
 +    AMS_SF_METHOD_INFO(C, H, 107, Result, CheckDriveContents,    (sf::Out<s32> out_drive, const sf::InBuffer &content_ids),                                                 (out_drive, content_ids)) \
 +    AMS_SF_METHOD_INFO(C, H, 108, Result, ReadDriveContent,      (const sf::OutBuffer &out, const ::usbl::protocol::DriveContentInput &input),                               (out, input))     \
-+    AMS_SF_METHOD_INFO(C, H, 109, Result, FinishCheck,           (const ::usbl::protocol::FinishCheckInput &input),                                                         (input))
++    AMS_SF_METHOD_INFO(C, H, 109, Result, FinishCheck,           (const ::usbl::protocol::FinishCheckInput &input),                                                         (input)) \
++    AMS_SF_METHOD_INFO(C, H, 110, Result, FormatDrive, (const ::usbl::protocol::FormatDriveInput &input), (input)) \
++    AMS_SF_METHOD_INFO(C, H, 111, Result, BeginPrismaFile, (const ::usbl::protocol::GameFileInput &input), (input)) \
++    AMS_SF_METHOD_INFO(C, H, 112, Result, FinishPrismaFile, (const sf::InBuffer &name), (name)) \
++    AMS_SF_METHOD_INFO(C, H, 113, Result, OpenPrismaFile, (sf::Out<s64> out_size, const sf::InBuffer &name, s32 drive), (out_size, name, drive)) \
++    AMS_SF_METHOD_INFO(C, H, 114, Result, ReadPrismaFile, (const sf::OutBuffer &out, s64 offset), (out, offset)) \
++    AMS_SF_METHOD_INFO(C, H, 115, Result, ClosePrismaFile, (), ()) \
++    AMS_SF_METHOD_INFO(C, H, 116, Result, MakePrismaFolder, (const sf::InBuffer &name, s32 drive), (name, drive))
  
  AMS_SF_DEFINE_INTERFACE(ams::mitm::usbl::impl, IService, AMS_USBL_I_SERVICE_INTERFACE_INFO, 0x00000000)
  
-@@ -72,6 +82,17 @@ namespace ams::mitm::usbl {
+@@ -72,6 +89,24 @@ namespace ams::mitm::usbl {
              /* 1.4: the art the Desktop Manager put on the game's drive. */
              Result GetGameArtKinds(sf::Out<u8> out, ncm::ApplicationId application_id);
              Result GetGameArt(sf::Out<u32> out_size, const sf::OutBuffer &out, const ::usbl::protocol::GameArtInput &input);
@@ -821,11 +1131,18 @@ index e141bc7..4641072 100644
 +            Result CheckDriveContents(sf::Out<s32> out_drive, const sf::InBuffer &content_ids);
 +            Result ReadDriveContent(const sf::OutBuffer &out, const ::usbl::protocol::DriveContentInput &input);
 +            Result FinishCheck(const ::usbl::protocol::FinishCheckInput &input);
++            Result FormatDrive(const ::usbl::protocol::FormatDriveInput &input);
++            Result BeginPrismaFile(const ::usbl::protocol::GameFileInput &input);
++            Result FinishPrismaFile(const sf::InBuffer &name);
++            Result OpenPrismaFile(sf::Out<s64> out_size, const sf::InBuffer &name, s32 drive);
++            Result ReadPrismaFile(const sf::OutBuffer &out, s64 offset);
++            Result ClosePrismaFile();
++            Result MakePrismaFolder(const sf::InBuffer &name, s32 drive);
      };
      static_assert(impl::IsIService<Service>);
  
 diff --git a/src/ams_mitm/usbl/usbl_usb_volume_manager.cpp b/src/ams_mitm/usbl/usbl_usb_volume_manager.cpp
-index 2d2505c..717e8e1 100644
+index 2d2505c2a..9137d3a54 100644
 --- a/src/ams_mitm/usbl/usbl_usb_volume_manager.cpp
 +++ b/src/ams_mitm/usbl/usbl_usb_volume_manager.cpp
 @@ -18,12 +18,14 @@
@@ -933,12 +1250,13 @@ index 2d2505c..717e8e1 100644
                      continue;
                  }
  
-@@ -619,6 +683,122 @@ namespace ams::mitm::usbl {
+@@ -619,6 +683,243 @@ namespace ams::mitm::usbl {
              }
          }
  
 +        enum class RequestType {
 +            Eject,
++            Format,
 +            CheckContents,
 +            FinishCheck,
 +        };
@@ -950,6 +1268,9 @@ index 2d2505c..717e8e1 100644
 +            s32 count;
 +            ncm::ApplicationId application_id;
 +            bool read_again;
++            u64 capacity;
++            u32 volume_serial;
++            u32 fat_time;
 +            Result result;
 +        };
 +
@@ -970,7 +1291,8 @@ index 2d2505c..717e8e1 100644
 +            R_RETURN(request->result);
 +        }
 +
-+        Result HandleEject(s32 drive) {
++        /* Neither being written to nor played from. */
++        Result CheckDriveIsFree(s32 drive) {
 +            R_UNLESS(0 <= drive && drive < MaxDrives && g_slots[drive].active, usbl::ResultDriveNotConnected());
 +            R_UNLESS(!IsWritingGameFile(drive), usbl::ResultDriveInUse());
 +
@@ -982,9 +1304,122 @@ index 2d2505c..717e8e1 100644
 +                }
 +            }
 +
++            R_SUCCEED();
++        }
++
++        Result HandleEject(s32 drive) {
++            R_TRY(CheckDriveIsFree(drive));
++
 +            Log("drive %d: ejected", drive);
 +            DetachDrive(drive, true);
 +            R_SUCCEED();
++        }
++
++        Result MakeExFatVolume(s32 drive, u32 fat_time) {
++            /* A larger buffer is fewer commands: the allocation table of a 2 TB drive is 64 MB of zeroes. */
++            size_t work_size = 256_KB;
++            std::unique_ptr<u8[]> work;
++            while (work == nullptr) {
++                work.reset(new (std::nothrow) u8[work_size]);
++                if (work == nullptr) {
++                    R_UNLESS(work_size > 16_KB, usbl::ResultIndexFull());
++                    work_size /= 2;
++                }
++            }
++
++            std::scoped_lock lk(GetVolumeLock());
++            char volume[VolumePathLength];
++            FormatVolumePath(volume, sizeof(volume), drive);
++
++            SetFatTime(fat_time);
++            BindDiskDevice(drive, std::addressof(g_slots[drive].device));
++            ON_SCOPE_EXIT { UnbindDiskDevice(drive); };
++            /* The clusters start at 1 MB boundaries, as flash memory likes; their size is FatFs's: 128 KB from 32 GB on. */
++            const MKFS_PARM options = { .fmt = FM_EXFAT, .n_fat = 1, .align = static_cast<UINT>(1_MB / g_slots[drive].device.GetBlockSize()), .n_root = 0, .au_size = 0 };
++            if (const FRESULT res = f_mkfs(volume, std::addressof(options), work.get(), static_cast<UINT>(work_size)); res != FR_OK) {
++                Log("drive %d: format failed: %d", drive, static_cast<int>(res));
++                R_THROW(usbl::ResultFatFsError());
++            }
++            R_SUCCEED();
++        }
++
++        Result HandleFormat(const Request &request) {
++            const s32 drive = request.drive;
++            R_TRY(CheckDriveIsFree(drive));
++
++            DriveSlot &slot = g_slots[drive];
++            {
++                std::scoped_lock lk(g_status_lock);
++                R_UNLESS(slot.status.capacity == request.capacity && slot.status.volume_serial == request.volume_serial, usbl::ResultDriveNotConnected());
++                slot.status.state = DriveState::Reading;
++            }
++            Log("drive %d: formatting, %" PRIu64 " MB", drive, request.capacity / 1_MB);
++
++            ncm::ProgramId applications[MaxApplicationsPerDrive];
++            s32 application_count = 0;
++            {
++                std::scoped_lock lk(GetVolumeLock());
++                application_count = GetIndexedApplications(applications, MaxApplicationsPerDrive, drive);
++            }
++            if (slot.mounted) {
++                Unmount(drive);
++                slot.mounted = false;
++            }
++            ForgetLeftOut(drive);
++            content::ForgetSolidGames(drive);
++
++            Result result;
++            {
++                perf::ScopedStep step("formatted", drive);
++                result = MakeExFatVolume(drive, request.fat_time);
++            }
++
++            {
++                std::scoped_lock lk(g_status_lock);
++                slot.status.is_exfat        = false;
++                slot.status.volume_serial   = 0;
++                slot.status.partition_style = 0;
++                slot.status.free_space      = 0;
++                slot.status.capacity        = slot.device.GetBlockCount() * slot.device.GetBlockSize();
++            }
++            /* Also after a failure: what the drive has now, if anything. */
++            GameFileCount game_files = {};
++            DriveState state = MountAndIndex(drive, std::addressof(game_files));
++            slot.mounted = state != DriveState::Unreadable;
++            if (R_SUCCEEDED(result) && !slot.mounted) {
++                result = usbl::ResultFatFsError();
++            }
++            if (R_SUCCEEDED(result)) {
++                std::scoped_lock lk(GetVolumeLock());
++                char label[0x10];
++                util::SNPrintf(label, sizeof(label), "%d:PRISMA", drive);
++                if (const FRESULT res = f_setlabel(label); res != FR_OK) {
++                    Log("drive %d: not named: %d", drive, static_cast<int>(res));
++                }
++                result = MakeGamesFolder(drive);
++                if (R_SUCCEEDED(result)) {
++                    state = DriveState::Ready;
++                }
++            }
++            {
++                std::scoped_lock lk(g_status_lock);
++                slot.status.state        = state;
++                slot.status.game_count   = game_files.games;
++                slot.status.update_count = game_files.updates;
++                slot.status.add_on_count = game_files.add_ons;
++            }
++
++            /* Its games are gone from HOME; with a drive that kept them, they come back as when it is plugged in. */
++            content::HideUnpluggedApplications(applications, application_count);
++            if (game_files.games > 0) {
++                content::ExcludeInstalledApplications();
++                RememberIndexedContents();
++                content::RegisterIndexedApplicationsIfEnabled();
++            }
++            if (slot.mounted) {
++                CountFreeSpace(drive);
++            }
++            R_RETURN(result);
 +        }
 +
 +        void ReadGamesAgain() {
@@ -1029,6 +1464,9 @@ index 2d2505c..717e8e1 100644
 +                case RequestType::Eject:
 +                    request->result = HandleEject(request->drive);
 +                    break;
++                case RequestType::Format:
++                    request->result = HandleFormat(*request);
++                    break;
 +                case RequestType::CheckContents:
 +                    ReadGamesAgain();
 +                    request->drive = FindDriveWithContents(request->content_ids, request->count);
@@ -1056,7 +1494,7 @@ index 2d2505c..717e8e1 100644
          void UsbVolumeThreadFunction(void *) {
              if (const Result result = usb::Initialize(); R_FAILED(result)) {
                  Log("usb initialization failed: 2%03d-%04d", result.GetModule(), result.GetDescription());
-@@ -638,9 +818,12 @@ namespace ams::mitm::usbl {
+@@ -638,9 +939,12 @@ namespace ams::mitm::usbl {
                  content::ExcludeInstalledApplications();
              }
  
@@ -1069,7 +1507,7 @@ index 2d2505c..717e8e1 100644
                  ForgetDrivesThatStayedAway();
  
                  if (boot_hide_pending && os::GetSystemTick() >= boot_hide_tick) {
-@@ -654,7 +837,7 @@ namespace ams::mitm::usbl {
+@@ -654,7 +958,7 @@ namespace ams::mitm::usbl {
  
                  if (boot_hide_pending) {
                      usb::WaitForEvent((boot_hide_tick - os::GetSystemTick()).ToTimeSpan());
@@ -1078,7 +1516,7 @@ index 2d2505c..717e8e1 100644
                      /* Nothing may happen on the bus when a drive stays away: look again shortly. */
                      usb::WaitForEvent(TimeSpan::FromSeconds(2));
                  } else {
-@@ -666,11 +849,29 @@ namespace ams::mitm::usbl {
+@@ -666,11 +970,34 @@ namespace ams::mitm::usbl {
      }
  
      void StartUsbVolumeManager() {
@@ -1090,6 +1528,11 @@ index 2d2505c..717e8e1 100644
  
 +    Result EjectDrive(s32 drive) {
 +        Request request = { .type = RequestType::Eject, .drive = drive };
++        R_RETURN(SendRequest(std::addressof(request)));
++    }
++
++    Result FormatDrive(s32 drive, u64 capacity, u32 volume_serial, u32 fat_time) {
++        Request request = { .type = RequestType::Format, .drive = drive, .capacity = capacity, .volume_serial = volume_serial, .fat_time = fat_time };
 +        R_RETURN(SendRequest(std::addressof(request)));
 +    }
 +
@@ -1109,10 +1552,10 @@ index 2d2505c..717e8e1 100644
          std::scoped_lock lk(g_status_lock);
  
 diff --git a/src/ams_mitm/usbl/usbl_usb_volume_manager.hpp b/src/ams_mitm/usbl/usbl_usb_volume_manager.hpp
-index e5bcbc7..73382a1 100644
+index e5bcbc77c..775107cd2 100644
 --- a/src/ams_mitm/usbl/usbl_usb_volume_manager.hpp
 +++ b/src/ams_mitm/usbl/usbl_usb_volume_manager.hpp
-@@ -35,6 +35,18 @@ namespace ams::mitm::usbl {
+@@ -35,6 +35,21 @@ namespace ams::mitm::usbl {
      /* A game on a drive that is also installed (SD card or console): listed with the files left out, once. */
      void NoteInstalledCopy(s32 drive, const char *path, ::usbl::protocol::LeftOutReason reason);
  
@@ -1121,6 +1564,9 @@ index e5bcbc7..73382a1 100644
 +    /* Takes the drive's games off HOME, writes what is pending, stops it and lets go of it. It is not mounted again
 +     * until it is unplugged. DriveInUse with one of its games open, or a game being written to it. */
 +    Result EjectDrive(s32 drive);
++    /* Erases the whole drive and leaves one empty exFAT volume, with its games folder. Only the drive whose status says
++     * that capacity and serial; never one a game is being played from. */
++    Result FormatDrive(s32 drive, u64 capacity, u32 volume_serial, u32 fat_time);
 +    /* Reads the games folders again, the games installed on the console too, and tells which drive has every one of
 +     * these contents (-1: none). They can be read with ReadDriveContent until FinishCheck. */
 +    Result CheckDriveContents(s32 *out_drive, const ncm::ContentId *content_ids, s32 count);

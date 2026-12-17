@@ -1,7 +1,7 @@
 name: USB Loader NX con el arreglo del arranque (ams_mitm)
 
 # Builds USB Loader NX v1.4.0's ams_mitm with tools/usbloader/sm-sesion-propia.patch
-# and prisma-modulo.patch (writing games to the drive, and ejecting it)
+# and prisma-modulo.patch (writing to the drive, formatting and ejecting it)
 # and saves it in the usbloader-build branch. No release is made.
 on:
   push:
@@ -41,7 +41,7 @@ jobs:
           get https://github.com/switchbrew/libnx "$LIBNX_COMMIT" /libnx
           git -C /work/atmosphere apply --verbose "$PWD/repo/tools/usbloader/sm-sesion-propia.patch"
           git -C /work apply --verbose "$PWD/repo/tools/usbloader/prisma-modulo.patch"
-          printf '#pragma once\nnamespace usbl {\n    constexpr char Version[] = "v1.4.0-prisma2";\n}\n' > /work/common/include/usbl/version.hpp
+          printf '#pragma once\nnamespace usbl {\n    constexpr char Version[] = "v1.4.0-prisma3";\n}\n' > /work/common/include/usbl/version.hpp
           make -s -C /libnx/nx -j"$(nproc)" && make -s -C /libnx/nx install
       - name: Build
         shell: bash
@@ -58,9 +58,9 @@ jobs:
           set -euo pipefail
           url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY"
           git clone -q --depth 1 -b usbloader-build "$url" /save
-          cp /work/atmosphere/stratosphere/ams_mitm/out/nintendo_nx_arm64_armv8a/release/ams_mitm.kip /save/ams_mitm-1.4.0-prisma2.kip
+          cp /work/atmosphere/stratosphere/ams_mitm/out/nintendo_nx_arm64_armv8a/release/ams_mitm.kip /save/ams_mitm-1.4.0-prisma3.kip
           cd /save
-          echo "ams_mitm-1.4.0-prisma2.kip: commit $GITHUB_SHA, run $GITHUB_RUN_ID, usbloader-mitm.yml" >> BUILD.txt
+          echo "ams_mitm-1.4.0-prisma3.kip: commit $GITHUB_SHA, run $GITHUB_RUN_ID, usbloader-mitm.yml" >> BUILD.txt
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com
           git add . && git commit -q -m "ams_mitm con el arreglo del arranque (GPLv2), run $GITHUB_RUN_ID" && git push -q origin usbloader-build

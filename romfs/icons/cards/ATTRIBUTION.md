@@ -4,3 +4,5 @@ Adapted unchanged from HomeNX (ad3333m/homenx, fork of PoloNX/SwitchU, GPL-3.0) 
 
 
 grid.png: drawn for OmniLaunch-Mod (Prisma HOME), GPL-3.0.
+
+microsd.png, microsd_logo.png: pictures given by the owner of OmniLaunch-Mod, recoloured and reduced. The microSD logo is a trademark of SD-3C LLC; it only names the card.

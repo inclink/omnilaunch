@@ -1,6 +1,7 @@
 #!/bin/bash
 # Runs the real steps of CardsUsbModule.cpp on a folder that stands for the SD
-# card: try, keep, put back after a power cut.
+# card: try, keep, put back after a power cut, with package3 locked as
+# Atmosphère does.
 #   steps.sh HEKATE_IPL.ini BASE.package3...
 set -e
 cd "$(dirname "$0")/../.."
@@ -10,7 +11,7 @@ python3 - "$out" <<'P'
 import re, sys
 s = open('projects/menu/src/cards/CardsUsbModule.cpp').read()
 part = s[s.index('namespace {\nnamespace fs'):s.index('struct CardsHomeActivity::UsbModule')]
-open(sys.argv[1] + '/steps.inc', 'w').write(part.replace('sdmc:/', 'sd/'))
+open(sys.argv[1] + '/steps.inc', 'w').write(part.replace('sdmc:/', 'sd/').replace('std::remove(', 'test_remove(').replace('std::rename(', 'test_rename('))
 P
 cat > "$out/main.cpp" <<'C'
 #include <switchu/hekate_entries.hpp>
@@ -37,6 +38,9 @@ static void sha256ContextGetHash(Sha256Context* c, void* o) { SHA256_Final((unsi
 static void sha256CalculateHash(void* o, const void* d, size_t n) { SHA256((const unsigned char*)d, n, (unsigned char*)o); }
 namespace switchu { static bool commitSdCard(const char*) { return true; } }
 struct DebugLog { template <class... T> static void log(const char* f, T... a) { std::printf(f, a...); std::puts(""); } };
+static std::string g_locked; // a file somebody keeps open
+static int test_remove(const char* p) { return g_locked == p ? -1 : std::remove(p); }
+static int test_rename(const char* a, const char* b) { return g_locked == a || g_locked == b ? -1 : std::rename(a, b); }
 #include "steps.inc"
 int main(int, char** argv) {
     const std::string base = hashOfFile(kPackage);
@@ -49,14 +53,22 @@ int main(int, char** argv) {
     assert(e.empty() && entry == std::atoi(argv[1]));
     assert(hashOfFile(kPackage) == base && hashOfFile(kBackup) == base && hashOfFile(kTrial) == kWanted && readStage() == Stage::Trial);
     assert(prepareTrial(entry).empty()); // twice
+    std::string ipl0, ipl1; assert(readFile(kIpl, ipl0));
+    const std::string meso = hashOfFile("sd/atmosphere/mesosphere.bin"), kept = "sd/" + keptPath();
+    g_locked = kPackage; // as on the console: nobody writes, renames or deletes it
     fs::copy_file(kTrial, "sd/t"); { std::fstream f(kTrial, std::ios::in | std::ios::out | std::ios::binary); f.seekp(5000000); f.put(1); }
-    assert(keepModule() == "read" && hashOfFile(kPackage) == base); // damaged since: refused
+    assert(keepModule() == "read" && readFile(kIpl, ipl1) && ipl1 == ipl0 && !isKept()); // damaged since: refused
     fs::remove(kTrial); fs::rename("sd/t", kTrial);
-    assert(keepModule().empty() && hashOfFile(kPackage) == kWanted && hashOfFile(kBackup) == base && !fs::exists(kAside));
-    assert(hashOfFile(kKernel) == "322588d44f69cb8eca27927ec06fb70a3f8d7b88620cca25ddc7a835208e4c80");
-    assert(keepModule().empty() && readStage() == Stage::Passed);
-    fs::remove(kPackage); healPackage(); assert(hashOfFile(kPackage) == base);
-    fs::resize_file(kPackage, 100); assert(prepareTrial(entry) == "base");
+    g_locked = kIpl; assert(keepModule() == "write" && readFile(kIpl, ipl1) && ipl1 == ipl0 && !isKept()); g_locked = kPackage;
+    { std::string e2 = keepModule(); std::printf("keep: '%s'\n", e2.c_str()); assert(e2.empty()); }
+    assert(isKept() && hashOfFile(kPackage) == base && hashOfFile(kBackup) == base && hashOfFile(kept) == kWanted);
+    assert(hashOfFile("sd/atmosphere/mesosphere.bin") == meso && readStage() == Stage::Passed && whyNot(base).empty());
+    assert(readFile(kIpl, ipl1) && ipl1.size() == ipl0.size() + keptPath().size() - 19);
+    { std::string undo = ipl1; undo.replace(undo.find(keptPath()), keptPath().size(), "atmosphere/package3"); assert(undo == ipl0); }
+    assert(keepModule().empty());
+    fs::remove(kIpl); healIpl(); assert(readFile(kIpl, ipl1) && ipl1 == ipl0 && !isKept());
+    assert(keepModule().empty() && isKept());
+    std::ofstream(kPackage, std::ios::binary) << "x"; assert(prepareTrial(entry) == "base");
     for (auto& x : fs::recursive_directory_iterator("sd")) assert(x.path().extension() != ".nuevo");
     std::puts("steps OK");
 }

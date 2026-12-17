@@ -1,15 +1,18 @@
 // OmniLaunch-Mod: the USB module (USB Loader NX with Prisma's orders) that comes
 // with each update, put in the console without copying anything by hand.
 //
-// It lives inside atmosphere/package3, so a bad one would stop the console from
-// starting. The order is what keeps that from happening:
+// It lives inside Atmosphère's package3, so a bad one would stop the console from
+// starting. atmosphere/package3 itself is never written: ams.mitm keeps it open
+// while the console is on, so that nobody changes it (amsmitm_initialization.cpp),
+// and it stays as the way back. The order:
 //   1. The console's own package3 is copied and the copy read back.
 //   2. The new one is built from it as package3-prueba. Only the exact bytes
 //      known beforehand (kWanted) are accepted.
 //   3. One restart into an entry of its own in Hekate. Turning the console off
 //      and on goes back to the usual start, whatever happened.
 //   4. HOME came up with the new module: the owner decides whether it stays, and
-//      only then does the usual package3 change.
+//      only then does Hekate's usual entry name a file of its own (kKept). One
+//      line of hekate_ipl.ini changes; the original is kept next to it.
 // The old one stays in Hekate as "PRISMA ANTERIOR (RESPALDO)".
 #include "cards/CardsHomeActivity.hpp"
 #include "core/DebugLog.hpp"
@@ -59,9 +62,11 @@ constexpr const char* kBases[] = {
 constexpr const char* kPackage = "sdmc:/atmosphere/package3";
 constexpr const char* kTrial = "sdmc:/atmosphere/package3-prueba";
 constexpr const char* kBackup = "sdmc:/atmosphere/package3-respaldo";
-constexpr const char* kAside = "sdmc:/atmosphere/package3.prisma-anterior"; // for an instant, while they swap
-constexpr const char* kKernel = "sdmc:/atmosphere/mesosphere.bin";
+// Named after what it is: one that the console starts with is never rewritten.
+constexpr const char* kKeptPrefix = "atmosphere/package3-prisma-";
+constexpr const char* kLeftover = "sdmc:/atmosphere/package3.prisma-nuevo"; // build 100, which could not finish
 constexpr const char* kIpl = "sdmc:/bootloader/hekate_ipl.ini";
+constexpr const char* kIplBackup = "sdmc:/bootloader/hekate_ipl.ini.prisma-respaldo";
 constexpr const char* kIniFolder = "sdmc:/bootloader/ini";
 // Last by name: the entries that were there keep their numbers.
 constexpr const char* kIniName = "zz-prisma.ini";
@@ -72,6 +77,8 @@ constexpr const char* kModuleConfig = "sdmc:/usbloadernx/config.ini";
 constexpr const char* kFolder = "sdmc:/config/OmniLaunch/usb_module";
 constexpr const char* kState = "sdmc:/config/OmniLaunch/usb_module/state.txt";
 constexpr const char* kDriveFile = "sdmc:/config/OmniLaunch/cart_install/drive.txt"; // the daemon writes it at every start
+
+std::string keptPath() { return kKeptPrefix + std::string(kWanted, 8); }
 
 enum class Stage { None, Offered, Trial, Passed, Failed };
 constexpr const char* kStageNames[] = {"none", "offered", "trial", "passed", "failed"};
@@ -205,7 +212,9 @@ std::string whyNot(const std::string& hash) {
         return "emummc";
 #endif
     std::string ipl;
-    if (!readFile(kIpl, ipl) || !switchu::hekate_entries::usesPackage3(ipl))
+    switchu::hekate_entries::Usual usual;
+    if (!readFile(kIpl, ipl) || !switchu::hekate_entries::usualEntry(ipl, usual) ||
+        (usual.path != "atmosphere/package3" && usual.path.rfind(kKeptPrefix, 0) != 0))
         return "hekate";
     std::error_code ec;
     if (!fs::exists(kLoader, ec) || !fs::exists(kMitm, ec))
@@ -213,17 +222,21 @@ std::string whyNot(const std::string& hash) {
     return "";
 }
 
-// A swap that a power cut left without a package3: the old one back.
-void healPackage() {
+// What the console starts with by itself is the new one.
+bool isKept() {
+    std::string ipl;
+    switchu::hekate_entries::Usual usual;
+    return readFile(kIpl, ipl) && switchu::hekate_entries::usualEntry(ipl, usual) && usual.path == keptPath() &&
+           hashOfFile("sdmc:/" + keptPath()) == kWanted;
+}
+
+// A power cut between the two steps of replacing hekate_ipl.ini: the original back.
+void healIpl() {
     std::error_code ec;
-    if (fs::exists(kPackage, ec) || ec) return;
-    for (const char* from : {kAside, kBackup}) {
-        Bytes b;
-        if (!readFile(from, b) || b.size() != switchu::package3::kSize) continue;
-        const bool ok = writeChecked(kPackage, b.data(), b.size());
-        DebugLog::log("[usbmod] package3 was missing, put back from %s: %d", from, ok ? 1 : 0);
-        if (ok) return;
-    }
+    if (fs::exists(kIpl, ec) || ec) return;
+    std::string ipl;
+    if (readFile(kIplBackup, ipl) && !ipl.empty())
+        DebugLog::log("[usbmod] hekate_ipl.ini was missing, put back: %d", writeChecked(kIpl, ipl) ? 1 : 0);
 }
 
 // Steps 1 to 3. "" when ready to restart into `entry`, or what failed.
@@ -261,48 +274,40 @@ std::string prepareTrial(int& entry) {
     return writeStage(Stage::Trial) ? "" : "write";
 }
 
-// Step 4. The old package3 keeps its copy; it is put back if anything fails.
+// Step 4: the tried package3 under its own name, and then the usual entry names
+// it. "" or what failed; until the last write nothing has changed.
 std::string keepModule() {
+    if (isKept()) return "";
+    std::remove(kLeftover);
     const std::string before = hashOfFile(kPackage);
-    if (before == kWanted) return "";
     if (const std::string why = whyNot(before); !why.empty()) return why;
-    Bytes data;
-    if (hashOfFile(kBackup) != before) {
-        if (!readFile(kPackage, data) || hashOf(data) != before || !writeChecked(kBackup, data.data(), data.size()))
-            return "backup";
+    if (hashOfFile(kBackup) != before) return "backup"; // made for the trial
+    const std::string kept = "sdmc:/" + keptPath();
+    if (hashOfFile(kept) != kWanted) {
+        Bytes data;
+        if (!readFile(kTrial, data) || hashOf(data) != kWanted) return "read";
+        if (!writeChecked(kept, data.data(), data.size()) || hashOfFile(kept) != kWanted) return "write";
     }
-    if (!readFile(kTrial, data) || hashOf(data) != kWanted) return "read";
-    const std::string fresh = std::string(kPackage) + ".prisma-nuevo";
-    if (!writeChecked(fresh, data.data(), data.size()) || hashOfFile(fresh) != kWanted) return "write";
-    std::remove(kAside);
-    if (std::rename(kPackage, kAside) != 0) return "write";
-    if (std::rename(fresh.c_str(), kPackage) != 0 || !commit() || hashOfFile(kPackage) != kWanted) {
-        std::remove(kPackage);
-        const bool back = std::rename(kAside, kPackage) == 0;
-        commit();
-        DebugLog::log("[usbmod] swap failed, old package3 back=%d", back ? 1 : 0);
-        if (!back) healPackage();
+    std::string ipl;
+    switchu::hekate_entries::Usual usual;
+    if (!readFile(kIpl, ipl) || !switchu::hekate_entries::usualEntry(ipl, usual)) return "hekate";
+    std::string back;
+    if (usual.path == "atmosphere/package3" && // as it was before Prisma
+        (!writeChecked(kIplBackup, ipl) || !readFile(kIplBackup, back) || back != ipl))
+        return "backup";
+    std::string changed = ipl;
+    changed.replace(usual.at, usual.path.size(), keptPath());
+    switchu::hekate_entries::Usual now;
+    if (!switchu::hekate_entries::usualEntry(changed, now) || now.path != keptPath()) return "hekate";
+    if (!writeChecked(kIpl, changed) || !isKept()) {
+        const bool undone = writeChecked(kIpl, ipl);
+        DebugLog::log("[usbmod] hekate_ipl.ini could not be changed, as before=%d", undone ? 1 : 0);
+        healIpl();
         return "write";
-    }
-    std::remove(kAside);
-    // The same kernel on its own, where the card has it: Hekate does not read
-    // it, other ways of starting do.
-    std::error_code ec;
-    if (fs::exists(kKernel, ec)) {
-        std::vector<switchu::package3::detail::Part> parts;
-        switchu::package3::detail::parse(data, parts);
-        for (const auto& p : parts)
-            if (p.name == "mesosphere") {
-                Bytes old;
-                const bool same = readFile(kKernel, old) && old.size() == p.size &&
-                                  std::memcmp(old.data(), data.data() + p.off, p.size) == 0;
-                if (!same && !writeChecked(kKernel, data.data() + p.off, p.size))
-                    DebugLog::log("[usbmod] mesosphere.bin could not be written");
-            }
     }
     writeChecked(std::string(kIniFolder) + "/" + kIniName, kBackupEntry);
     writeStage(Stage::Passed);
-    return commit() ? "" : "write";
+    return "";
 }
 } // namespace
 
@@ -311,7 +316,7 @@ struct CardsHomeActivity::UsbModule {
     std::mutex mutex;
     // What the last look found.
     bool known = false;
-    bool installed = false;  // the usual package3 is the new one
+    bool installed = false;  // the console starts with it by itself
     std::string why;         // why it cannot be put in; "" when it can
     Stage stage = Stage::None;
     bool answered = false;   // the daemon said which module is running
@@ -344,10 +349,9 @@ void CardsHomeActivity::checkUsbModule() {
             std::string why = "base";
             Stage stage = Stage::None;
             try {
-                healPackage();
-                const std::string hash = hashOfFile(kPackage);
-                installed = hash == kWanted;
-                why = installed ? "" : whyNot(hash);
+                healIpl();
+                installed = isKept();
+                why = installed ? "" : whyNot(hashOfFile(kPackage));
                 stage = readStage();
                 std::error_code ec;
                 answered = fs::exists(kDriveFile, ec);
@@ -449,8 +453,9 @@ void CardsHomeActivity::askKeepUsbModule() {
     m_audio.playSfx(Sfx::ModalShow);
     m_userSelect->show(i18n.tr("cards.usbmod_keep_title", "Keep the new USB module?"),
                        i18n.tr("cards.usbmod_keep_body",
-                               "It started well. You can try your drive first and keep it later in Settings, Console, USB "
-                               "module. Without keeping it, the next restart goes back to the previous one."),
+                               "It started well on this console. You can try your drive first and keep it later in Settings, "
+                               "Console, USB module. Keeping it changes one line of hekate_ipl.ini, with a copy of the original; "
+                               "the previous module stays in Hekate."),
                        {{i18n.tr("cards.usbmod_not_yet", "Not yet"), []() {}, true},
                         {i18n.tr("cards.usbmod_keep", "Keep it"), [this]() { runUsbModule(true); }, true}},
                        0, {});
@@ -474,8 +479,8 @@ std::string CardsHomeActivity::usbModuleText() const {
         return m.running >= kVersion ? t.tr("cards.usbmod_ok", "Up to date") : t.tr("cards.usbmod_restart", "Restart to use it");
     if (!m.why.empty())
         return t.tr("cards.usbmod_no", "Not available: A to see why");
-    if (m.running >= kVersion)
-        return t.tr("cards.usbmod_trial", "On trial: A to keep it");
+    if (m.running >= kVersion || m.stage == Stage::Passed)
+        return t.tr("cards.usbmod_trial", "It worked: A to keep it");
     return t.tr("cards.usbmod_new", "New one: A to try it");
 }
 
@@ -488,7 +493,7 @@ void CardsHomeActivity::pollUsbModule() {
             // read again every time HOME opens, only from Settings.
             std::error_code ec;
             const Stage stage = readStage();
-            m_usbModSettled = stage != Stage::None && stage != Stage::Trial && fs::exists(kPackage, ec);
+            m_usbModSettled = stage != Stage::None && stage != Stage::Trial && fs::exists(kIpl, ec);
             if (!m_usbModSettled)
                 checkUsbModule();
         }
@@ -544,6 +549,7 @@ void CardsHomeActivity::pollUsbModule() {
         } else if (job == UsbModule::Job::Keep) {
             m_audio.playSfx(Sfx::ConfirmPositive);
             showToast(i18n.tr("cards.usbmod_kept", "Done: the USB module stays"), "usb");
+            checkUsbModule(); // what Settings says
         } else {
             std::string hekateError;
             if (hekate::prepareEntryReboot(entry, hekateError)) {
@@ -569,7 +575,8 @@ void CardsHomeActivity::pollUsbModule() {
                                           : i18n.tr("cards.usbmod_on_restart", "It is installed: restart the console to use it"), "usb");
         return;
     }
-    if (running >= kVersion && why.empty()) { // on trial, and here we are
+    // On trial, and here we are; or a trial that went well before this start.
+    if (why.empty() && (running >= kVersion || (stage == Stage::Passed && asked))) {
         if (stage != Stage::Passed) writeStage(Stage::Passed);
         if (asked || stage != Stage::Passed) askKeepUsbModule();
         return;

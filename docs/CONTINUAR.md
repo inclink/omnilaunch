@@ -127,18 +127,21 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 61 | ver `git log` («Mover juegos de la consola al disco USB») | Mover juegos al disco USB, expulsarlo, e ícono sin la marca USB (build 95; falta instalar el módulo nuevo) |
 | 62 | ver `git log` («entran y salen juntos») | Cascada suave de los juegos USB; módulo USB permanente (build 96) |
 | 63 | ver `git log` («Ronda USB») | Copia al disco más rápida y con MB/s, formatear el disco, carpetas `Prisma HOME` en el disco, capturas y videos al disco, USB 3.0 opcional (build 97; necesita el módulo `prisma3`) |
-| 64 | ver `git log` («Ronda 64») | El módulo USB se instala y se prueba desde Prisma; un solo reinicio al actualizar (build 100) |
+| 64 | ver `git log` («Ronda 64») | El módulo USB se instala y se prueba desde Prisma; un solo reinicio al actualizar (builds 100 y 101) |
 | 65 | ver `git log` («Ronda 65») | Cartucho directo al almacenamiento externo; logo suave; Álbum en Multimedia; solo la marca USB; íconos de DS completos; sonidos propios; registro de RetroArch (build 98) |
 
 ## Pendientes (en orden)
 
 **Lista del dueño del 2026-12-16 (noche). Rondas propuestas; va antes que lo demás. Falta su «sí» a la 66 y la 67.**
-- **Ronda 64 — hecha** (build 100, la 99 no compiló; «sí» a los 6 puntos el 2026-12-17). **Nada de esto está probado en su consola.** El módulo USB se instala solo y las actualizaciones usan un solo reinicio.
+- **Ronda 64 — hecha** (builds 100 y 101; «sí» a los 6 puntos el 2026-12-17). **La prueba arrancó bien en su consola; falta confirmar «Dejarlo» y el reinicio único.** El módulo USB se instala solo y las actualizaciones usan un solo reinicio.
   1. **Módulo** (`CardsUsbModule.cpp`, todo en el menú): los archivos van en `romfs/usbmodule` (`ams_mitm` de `prisma3` y el Loader). Con el `package3` de la consola arma `package3-prueba`
      (`switchu/package3.hpp`) y solo acepta el SHA-256 `653042588f…b771`, idéntico al de `Prisma-USB-ronda-63.zip`. Bases que acepta: Xenosphere 1.12.2, `prisma1` y `prisma2`. Cualquier otra, firmware fuera de 21–22 o emuMMC: dice el motivo y no toca nada.
   2. **Prueba:** respaldo en `atmosphere/package3-respaldo` (leído de vuelta), entradas en `bootloader/ini/zz-prisma.ini` y un reinicio directo a «PRISMA PRUEBA». Su consola es Mariko: se usa la
      «razón de reinicio» del reloj (`hekate_rtc_reason.hpp`), que Hekate borra al leerla. `hekate_entries.hpp` cuenta el número de la entrada como Hekate 6.5.6 (la suya); `zz-` va al final para no mover las demás (hay una de Android).
-  3. **Dejarlo:** si HOME abre con el módulo nuevo, pregunta. Solo entonces cambia `atmosphere/package3` (y `mesosphere.bin` si existe). La entrada «PRISMA ANTERIOR (RESPALDO)» se queda en Hekate.
+  3. **Dejarlo** (corregido en la build 101): la 100 arrancó bien en la prueba en su consola (2026-12-17), pero «Dejarlo» falló con `(write)`. Causa: **`ams.mitm` mantiene abierto `atmosphere/package3` mientras la consola está
+     encendida** (`amsmitm_initialization.cpp`, a propósito): no se puede escribir, renombrar ni borrar desde Prisma. No forzarlo. Ahora el módulo queda en `atmosphere/package3-prisma-65304258` y cambia **una línea** de
+     `hekate_ipl.ini`: el `pkg3=` de la entrada con la que arranca sola (copia del original en `hekate_ipl.ini.prisma-respaldo`). `atmosphere/package3` nunca se toca. «PRISMA ANTERIOR (RESPALDO)» se queda en Hekate.
+     - **Ojo al actualizar Atmosphère:** la entrada normal ya no usa `atmosphere/package3`; antes hay que regresar esa línea, o arrancaría un `package3` viejo con un `stratosphere.romfs` nuevo.
   4. Estado en `config/OmniLaunch/usb_module/state.txt`; en el log del menú, líneas `[usbmod]` y `[hekate] rtc reboot reason set entry=N`. Se ofrece solo una vez; después, Ajustes › Consola › Módulo USB.
   5. USB 3.0, formatear y el disco en «Enviar a» ya no se esconden con el módulo viejo: dicen que falta el nuevo.
   6. **Un solo reinicio al actualizar** (`placeUpdateDaemon`): justo antes de reiniciar, el menú pone el daemon nuevo con el mismo diario de respaldo. Si no puede, son dos, como antes. **Pasar a la build 100 todavía usa dos**; se nota desde la siguiente. Log: `[sysupd] daemon in place: one restart`.

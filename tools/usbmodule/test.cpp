@@ -37,8 +37,16 @@ int main(int argc, char** argv) {
     CHECK(numberOf({{"zz-prisma.ini", mine}, {"Zeta.ini", "[a]\n{cap}\n#c\n[b]\n[config]\n"}, {"android.ini", "[L]"}}, "PRISMA PRUEBA") == 4);
     CHECK(numberOf({{"zz-prisma.ini", mine}, {"a.ini", mine}}, "PRISMA PRUEBA") == 0);
     CHECK(numberOf({{"a.ini", "[x]\n"}}, "PRISMA PRUEBA") == 0);
-    CHECK(hekate_entries::usesPackage3("[a]\r\npkg3=atmosphere/package3\r\n"));
-    CHECK(!hekate_entries::usesPackage3("[a]\r\npkg3=atmosphere/package3-prueba\r\n"));
+    hekate_entries::Usual u;
+    const std::string cfg = "[config]\r\nautoboot=1\r\nautoboot_list=0\r\n\r\n[CFW]\r\npkg3=atmosphere/package3\r\nx=1\r\n\r\n[STOCK]\r\npkg3=atmosphere/package3\r\nstock=1\r\n";
+    CHECK(hekate_entries::usualEntry(cfg, u) && u.path == "atmosphere/package3" && cfg.compare(u.at, 19, u.path) == 0 && u.at < cfg.find("[STOCK]"));
+    auto with = [&](std::string a, std::string b) { std::string c = cfg; c.replace(c.find(a), a.size(), b); return c; };
+    CHECK(!hekate_entries::usualEntry(with("autoboot=1", "autoboot=0"), u));
+    CHECK(!hekate_entries::usualEntry(with("autoboot=1", "autoboot=2"), u)); // stock
+    CHECK(!hekate_entries::usualEntry(with("autoboot=1", "autoboot=3"), u));
+    CHECK(!hekate_entries::usualEntry(with("autoboot_list=0", "autoboot_list=1"), u));
+    CHECK(!hekate_entries::usualEntry(with("pkg3=", "payload="), u));
+    CHECK(!hekate_entries::usualEntry(with("[config]", "[a]\r\n[config]"), u));
     // As Hekate takes it apart: reason:4, idx:4, list:1, from two 6-bit halves.
     for (int n = 1; n <= 15; ++n) {
         const unsigned r = hekate_rtc::reasonForListEntry(n), back = (r & 0x3F) | (((r >> 6) & 0x3F) << 6);

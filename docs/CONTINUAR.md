@@ -234,11 +234,15 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
       `sysupdater` (dentro de `ams.mitm`) pide `nim` y deja ocupada esa sesión; `nim` lo lanza `boot2`; `boot2` espera a `ncm`; y USB Loader NX libera `ncm` (`ClearFutureMitm`) por esa misma sesión.
       Es una carrera, por eso al autor puede funcionarle. Arreglo: `ClearFutureMitm` y `UninstallMitm` con sesión propia (`tools/usbloader/ncm-diagnostico-atmosphere.patch`).
       Afecta a cualquiera con la 1.4.0: si se confirma, ofrecer al dueño avisarle al autor (pedir permiso antes de publicar nada).
-    - **En uso para pruebas: `Prisma-USB-prueba-2.zip`.** Entrada aparte de Hekate, «PRISMA CON USB (PRUEBA)» (Launch › More Configs), con `atmosphere/package3-usb`.
-      **No toca `atmosphere/package3`**. Usar siempre esta forma para probar arranques. Se arma con `make_tests.py`; módulo `ams_mitm-arreglo1.kip` en `usbloader-build`.
-      Su registro: «step 5» a los 5.4 s, «ncm mitm ready», «service usbl registered» y «usb: host ready».
-    - **Falta:** (1) leer `[mem]` de una sesión con esta entrada (`system` de unos 238 MB; no llegó el registro del daemon); (2) probar el disco con un solo juego;
-      (3) si todo va bien, dejarlo fijo: módulo sin las líneas `watch`, respaldo y `package3` + `mesosphere.bin`; (4) ofrecer al dueño avisarle del fallo al autor.
+    - **Probado con su disco el 2026-12-16:** el juego aparece, abre y se cierra bien. `[mem]` con USB: `system` 230/238 MB (7–8 libres) y `applet` 494, justo lo calculado.
+      El juego se quedaba en el menú sin el disco: pidió que se oculte y que entren y salgan con animación.
+    - **Versión fija entregada, sin respuesta todavía: `Prisma-USB-version-fija.zip`.** Reemplaza `package3` y `mesosphere.bin`, sin las líneas `watch`; módulo `ams_mitm-1.4.0-prisma1.kip`
+      (`usbloader-build`), solo con `tools/usbloader/sm-sesion-propia.patch`. Trae `hide_when_removed = 1` y la entrada «PRISMA SIN USB (RESPALDO)» en Hekate. Se arma con `make_package.py`.
+    - **Animación (`CardsUsbGames.cpp`):** los juegos USB caen desde arriba en cascada, con un sonido al terminar, y al quitar el disco se van hacia arriba y la fila se cierra después.
+      Prisma reconoce los juegos por `usbloadernx/data/known_contents.bin` (`usb_loader.hpp`). Al llegar van al principio de la fila, como los cartuchos (hasta 8; el resto, en la biblioteca).
+      Si el disco se conecta con un juego abierto, al volver a HOME ya están ahí, sin animación. Sin probar en consola.
+    - **Falta:** confirmar la versión fija y la animación, y ofrecer al dueño avisarle del fallo de arranque al autor de USB Loader NX.
+    - Para probar arranques, siempre con una entrada aparte de Hekate (`make_tests.py`), sin tocar `package3`.
     - Al dueño darle **un solo paso a la vez**: dos pruebas juntas lo confundieron.
   - **Paquete de esa prueba:** `Prisma-USB-Loader-NX-Xenosphere.zip`; `package3` SHA-256 `ce78a785…49da`, `mesosphere.bin` `322588d4…4c80`.
     Trae `VOLVER ATRAS` con los dos archivos actuales (iguales a los del respaldo). Se rearma con `make_package.py`. Copiar por Hekate (USB Tools › SD Card), no por MTP.

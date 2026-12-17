@@ -124,6 +124,8 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 
 | 60 | ver `git log` («Ronda G, parte 2» y «Pestañas con muchos juegos») | Daemon ordenado por temas; las pestañas ya no cargan portadas que no se dibujan (build 88; la 87 se canceló) |
 
+| 61 | ver `git log` («Mover juegos de la consola al disco USB») | Mover juegos al disco USB, expulsarlo, e ícono sin la marca USB (build 95; falta instalar el módulo nuevo) |
+
 ## Pendientes (en orden)
 
 Plan armado el 2026-12-15 con la lista de mejoras del dueño. Cada ronda va en un chat nuevo (regla 7).
@@ -243,12 +245,26 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
       Si el disco se conecta con un juego abierto, al volver a HOME ya están ahí, sin animación. Sin probar en consola.
     - **Falta:** confirmar la versión fija y la animación, y ofrecer al dueño avisarle del fallo de arranque al autor de USB Loader NX.
     - **Pedido el 2026-12-16 (aprobado): mover juegos entre el disco y la consola en los dos sentidos, y expulsar el disco de forma segura.** Por partes:
-      1. **Disco → consola o micro SD (hecho, sin probar en consola):** menú + › «Copiar a la consola». `installFromUsb` en `cart_install.cpp` (petición con un tercer campo, `1`).
+      1. **Disco → consola o micro SD (hecho; el dueño lo probó bien el 2026-12-16, el juego copiado abre):** menú + › «Copiar a la consola». `installFromUsb` en `cart_install.cpp` (petición con un tercer campo, `1`).
          `ncm` dice que los juegos del disco ya están en la micro SD: lo que hay de verdad sale de `known_contents.bin`. Copia todo a *placeholders*, compara el SHA-256 con el nombre de cada contenido
          y solo al final entrega el juego: `ncmContentStorageDelete` hace que el módulo olvide el contenido (no borra nada del disco). La copia del disco se queda; el módulo la ignora después.
-      2. **Expulsar:** hoy el disco se abre en solo lectura, así que basta con cerrar el juego. Hará falta de verdad al escribir: orden nueva en el módulo (`usbl`), o sea otro `package3`.
-      3. **Consola → disco:** `FF_FS_READONLY 1` en `ffconf.h`; hay que dar escritura solo a `usbloadernx/games`, copiar con nombre temporal, comprobar y renombrar.
-         Reglas acordadas: probar en una memoria vacía, comprobar la copia antes de ofrecer borrar, nunca tocar partidas. Los juegos con ticket siguen ligados a su consola: no extraer tickets.
+         - Conservaba el ícono con la marca USB: el módulo la dibuja **dentro** del ícono, y quedaba en la caché de `ns` y en `control_cache`.
+           Arreglo: `core::refreshControlData` (daemon) lo vuelve a leer al terminar; los ya copiados se corrigen una vez al arrancar (`fixOldUsbIcons`, los saca del `log.txt`).
+      2. **Expulsar (hecho, sin probar en consola):** menú + de un juego del disco y Ajustes › Consola. Guarda lo pendiente, detiene el disco y lo suelta; no se vuelve a montar hasta
+         desconectarlo (si la consola duerme con él puesto, al despertar se monta otra vez). Se niega con un juego del disco abierto.
+      3. **Consola → disco (hecho, sin probar en consola):** menú + › «Mover al disco USB». `copyToUsb` / `removeFromConsole` en `cart_install.cpp` (tercer campo de la petición: `2` copiar,
+         `3` quitar de la consola, `4` expulsar).
+         - Un solo NSP por juego (con su actualización y DLC) en `usbloadernx/games`, con nombre temporal `prisma-copia.part` hasta terminar. Se lee todo de vuelta y se compara el SHA-256.
+         - Solo entonces se pregunta si se borra de la consola. Al decir que sí se revisa otra vez que el disco lo tenga. Si el disco ya lo tenía, no se copia: solo se comprueba.
+         - Los tickets no se copian: un juego con ticket queda jugable desde el disco **solo en esta consola**. FAT32 no acepta archivos de más de 4 GB.
+      - **Módulo:** `tools/usbloader/prisma-modulo.patch` (rama `usbloader-xenosphere`), versión `v1.4.0-prisma2`, órdenes 100–109 del servicio `usbl`. FatFs ahora con escritura.
+        El daemon habla con él en `usb_module.hpp`, que pregunta antes si el servicio existe (pedirlo sin que exista lo deja esperando para siempre).
+        `drive.txt` le dice al menú si hay disco; sin el módulo nuevo, las opciones no aparecen.
+      - Probado en la PC: la escritura, sobre imágenes exFAT y FAT32 (disco lleno, fragmentado, cancelar, error de escritura, nombre repetido), con `fsck` limpio en exFAT.
+      - **Instalarlo:** `swap_module.py` cambia solo el `ams_mitm` de un `package3` anterior y lo deja en una entrada aparte de Hekate, «PRISMA USB NUEVO (PRUEBA)» (`package3-prueba`).
+        Compilado y guardado en `usbloader-build` (`ams_mitm-1.4.0-prisma2.kip`, SHA-256 `1dd7cbef…44fc`). **Falta armar el paquete:** la PC del dueño no estaba conectada y
+        hace falta su `Prisma-USB-version-fija.zip` (pedírselo, o leerlo de su PC), porque este entorno no puede bajar los ZIP de los otros proyectos.
+        Si arranca y todo va bien, pasarlo a `atmosphere/package3`. Al reiniciar desde Prisma se vuelve a la entrada normal, con el módulo anterior.
     - Para probar arranques, siempre con una entrada aparte de Hekate (`make_tests.py`), sin tocar `package3`.
     - Al dueño darle **un solo paso a la vez**: dos pruebas juntas lo confundieron.
   - **Paquete de esa prueba:** `Prisma-USB-Loader-NX-Xenosphere.zip`; `package3` SHA-256 `ce78a785…49da`, `mesosphere.bin` `322588d4…4c80`.

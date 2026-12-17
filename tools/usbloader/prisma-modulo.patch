@@ -49,6 +49,36 @@ index 6511db0..fe58461 100644
      enum class LeftOutReason : std::uint8_t {
          PathTooLong      = 0,
          FolderTooDeep    = 1,
+diff --git a/src/ams_mitm/usbl/content/usbl_content_index.cpp b/src/ams_mitm/usbl/content/usbl_content_index.cpp
+index 684e71d..2ce9b08 100644
+--- a/src/ams_mitm/usbl/content/usbl_content_index.cpp
++++ b/src/ams_mitm/usbl/content/usbl_content_index.cpp
+@@ -332,6 +332,11 @@ namespace ams::mitm::usbl {
+         R_RETURN(OpenContentStorage(out, content, container_path));
+     }
+ 
++    Result OpenContentStorageAt(std::shared_ptr<fs::IStorage> *out, const IndexedContent &content, const char *container_path) {
++        std::scoped_lock lk(GetVolumeLock());
++        R_RETURN(OpenContentStorage(out, content, container_path));
++    }
++
+     Result OpenIndexedContentStorage(std::shared_ptr<fs::IStorage> *out, ncm::ContentId content_id) {
+         std::scoped_lock lk(GetVolumeLock());
+ 
+diff --git a/src/ams_mitm/usbl/content/usbl_content_index.hpp b/src/ams_mitm/usbl/content/usbl_content_index.hpp
+index dec5eaa..1b182a7 100644
+--- a/src/ams_mitm/usbl/content/usbl_content_index.hpp
++++ b/src/ams_mitm/usbl/content/usbl_content_index.hpp
+@@ -61,6 +61,9 @@ namespace ams::mitm::usbl {
+ 
+     /* Only NCAs that passed hash and signature validation are ever added. All functions below require the volume lock. */
+ 
++    /* The storage of a content found earlier, by the path of the file that holds it. */
++    Result OpenContentStorageAt(std::shared_ptr<ams::fs::IStorage> *out, const IndexedContent &content, const char *container_path);
++
+     /* Forgets every container and content of one drive; the other drives' entries stay. */
+     void ClearContentIndex(s32 drive);
+     /* XCI and NSP files share this container table; container_index refers to either. path includes the volume prefix. */
 diff --git a/src/ams_mitm/usbl/content/usbl_registration.cpp b/src/ams_mitm/usbl/content/usbl_registration.cpp
 index 10a41ed..78c044f 100644
 --- a/src/ams_mitm/usbl/content/usbl_registration.cpp
@@ -123,10 +153,10 @@ index 456cf5e..58dd8b4 100644
  
 diff --git a/src/ams_mitm/usbl/storage/usbl_game_writer.cpp b/src/ams_mitm/usbl/storage/usbl_game_writer.cpp
 new file mode 100644
-index 0000000..2e7fdc0
+index 0000000..84b12d7
 --- /dev/null
 +++ b/src/ams_mitm/usbl/storage/usbl_game_writer.cpp
-@@ -0,0 +1,196 @@
+@@ -0,0 +1,202 @@
 +/*
 + * Copyright (c) 2026 NedcloarBR
 + *
@@ -163,6 +193,8 @@ index 0000000..2e7fdc0
 +        constinit u32 g_generation = 0;
 +        constinit s64 g_size = 0;
 +        constinit s64 g_written = 0;
++        /* Complete and closed, without its name yet. */
++        constinit bool g_closed = false;
 +
 +        constinit char g_finished_path[MaxNameLength + 0x20] = {};
 +        constinit s32 g_finished_drive = -1;
@@ -193,7 +225,9 @@ index 0000000..2e7fdc0
 +            if (IsSameMount(g_drive, g_generation)) {
 +                char path[0x40];
 +                FormatTemporaryPath(path, sizeof(path), g_drive);
-+                f_close(std::addressof(g_file));
++                if (!g_closed) {
++                    f_close(std::addressof(g_file));
++                }
 +                f_unlink(path);
 +                ForgetLinkMaps(g_drive);
 +            }
@@ -241,6 +275,7 @@ index 0000000..2e7fdc0
 +        g_generation = GetVolumeGeneration(drive);
 +        g_size       = size;
 +        g_written    = 0;
++        g_closed     = false;
 +
 +        /* With no free piece that large the file grows as it is written, in several. */
 +        const FRESULT res = f_expand(std::addressof(g_file), static_cast<FSIZE_t>(size), 1);
@@ -255,7 +290,7 @@ index 0000000..2e7fdc0
 +
 +    Result WriteGameFile(s64 offset, const void *src, size_t size) {
 +        std::scoped_lock lk(GetVolumeLock());
-+        R_UNLESS(g_drive >= 0, usbl::ResultNotWriting());
++        R_UNLESS(g_drive >= 0 && !g_closed, usbl::ResultNotWriting());
 +        R_UNLESS(IsSameMount(g_drive, g_generation), usbl::ResultDriveDetached());
 +        R_UNLESS(offset == g_written && static_cast<s64>(size) <= g_size - g_written, usbl::ResultOutOfRange());
 +
@@ -273,7 +308,7 @@ index 0000000..2e7fdc0
 +        std::scoped_lock lk(GetVolumeLock());
 +        R_UNLESS(g_drive >= 0, usbl::ResultNotWriting());
 +        R_UNLESS(IsSameMount(g_drive, g_generation), usbl::ResultDriveDetached());
-+        R_UNLESS(g_written == g_size && static_cast<s64>(f_size(std::addressof(g_file))) == g_size, usbl::ResultShortTransfer());
++        R_UNLESS(g_written == g_size && (g_closed || static_cast<s64>(f_size(std::addressof(g_file))) == g_size), usbl::ResultShortTransfer());
 +        /* A name, never a path to somewhere else on the drive. */
 +        R_UNLESS(0 < name_length && name_length <= MaxNameLength, usbl::ResultOutOfRange());
 +        R_UNLESS(std::none_of(name, name + name_length, [](char c) { return c == '/' || c == '\\' || c == ':' || static_cast<u8>(c) < 0x20; }), usbl::ResultOutOfRange());
@@ -283,19 +318,20 @@ index 0000000..2e7fdc0
 +        FormatTemporaryPath(temporary, sizeof(temporary), drive);
 +        util::SNPrintf(g_finished_path, sizeof(g_finished_path), "%d:/usbloadernx/games/%.*s", drive, static_cast<int>(name_length), name);
 +
-+        if (const FRESULT res = f_close(std::addressof(g_file)); res != FR_OK) {
-+            Log("write: cannot close the file: %d", static_cast<int>(res));
-+            g_drive = -1;
-+            f_unlink(temporary);
-+            R_THROW(usbl::ResultFatFsError());
++        if (!g_closed) {
++            if (const FRESULT res = f_close(std::addressof(g_file)); res != FR_OK) {
++                Log("write: cannot close the file: %d", static_cast<int>(res));
++                R_THROW(usbl::ResultFatFsError());
++            }
++            g_closed = true;
 +        }
-+        g_drive = -1;
++        /* With the name taken it stays as it is: another name can be tried, or the file cancelled. */
 +        if (const FRESULT res = f_rename(temporary, g_finished_path); res != FR_OK) {
 +            Log("write: cannot name it %s: %d", g_finished_path, static_cast<int>(res));
-+            f_unlink(temporary);
 +            R_UNLESS(res != FR_EXIST, usbl::ResultFileExists());
 +            R_THROW(usbl::ResultFatFsError());
 +        }
++        g_drive = -1;
 +        ForgetLinkMaps(drive);
 +        g_finished_drive      = drive;
 +        g_finished_generation = GetVolumeGeneration(drive);
@@ -543,10 +579,10 @@ index 8fc8eb3..545f687 100644
              Result WaitUntilReady();
              Result ReadCapacity();
 diff --git a/src/ams_mitm/usbl/usbl_content_api.cpp b/src/ams_mitm/usbl/usbl_content_api.cpp
-index 9a89524..8399d7d 100644
+index 9a89524..0ea6bcb 100644
 --- a/src/ams_mitm/usbl/usbl_content_api.cpp
 +++ b/src/ams_mitm/usbl/usbl_content_api.cpp
-@@ -113,6 +113,29 @@ namespace ams::mitm::usbl {
+@@ -113,6 +113,72 @@ namespace ams::mitm::usbl {
          R_RETURN(result);
      }
  
@@ -556,37 +592,82 @@ index 9a89524..8399d7d 100644
 +        constinit ncm::ContentId g_check_content_id = {};
 +        std::shared_ptr<fs::IStorage> g_check_storage;
 +
++        struct CheckedContent {
++            IndexedContent content;
++            std::unique_ptr<char[]> path;
++        };
++        std::unique_ptr<CheckedContent[]> g_checked;
++        constinit s32 g_checked_count = 0;
++
++    }
++
++    bool KeepCheckedContents(s32 drive, const ncm::ContentId *content_ids, s32 count) {
++        std::scoped_lock lk(g_check_lock);
++        g_check_storage.reset();
++        g_checked_count = 0;
++        g_checked.reset(new (std::nothrow) CheckedContent[count]);
++        if (g_checked == nullptr) {
++            return false;
++        }
++
++        std::scoped_lock volume_lk(GetVolumeLock());
++        for (s32 i = 0; i < count; ++i) {
++            CheckedContent &checked = g_checked[i];
++            ContainerInfo container;
++            bool found = false;
++            for (s32 j = 0; j < GetIndexedContentCount() && !found; ++j) {
++                found = R_SUCCEEDED(GetIndexedContent(std::addressof(checked.content), j)) && checked.content.drive == drive && checked.content.content_id == content_ids[i];
++            }
++            if (!found || R_FAILED(GetContainerInfo(std::addressof(container), checked.content.container_index))) {
++                return false;
++            }
++            const size_t path_size = std::strlen(container.path) + 1;
++            checked.path.reset(new (std::nothrow) char[path_size]);
++            if (checked.path == nullptr) {
++                return false;
++            }
++            std::memcpy(checked.path.get(), container.path, path_size);
++            g_checked_count = i + 1;
++        }
++        return true;
 +    }
 +
 +    Result ReadDriveContent(ncm::ContentId content_id, s64 offset, void *dst, size_t size) {
 +        std::scoped_lock lk(g_check_lock);
 +        if (g_check_storage == nullptr || g_check_content_id != content_id) {
 +            g_check_storage.reset();
-+            R_TRY(OpenIndexedContentStorage(std::addressof(g_check_storage), content_id));
++            const CheckedContent *begin = g_checked.get(), *end = begin + g_checked_count;
++            const CheckedContent *checked = std::find_if(begin, end, [&](const CheckedContent &c) { return c.content.content_id == content_id; });
++            R_UNLESS(checked != end, usbl::ResultContentNotFound());
++            R_TRY(OpenContentStorageAt(std::addressof(g_check_storage), checked->content, checked->path.get()));
 +            g_check_content_id = content_id;
 +        }
 +        R_RETURN(g_check_storage->Read(offset, dst, size));
 +    }
 +
-+    void CloseDriveContent() {
++    void ForgetCheckedContents() {
 +        std::scoped_lock lk(g_check_lock);
 +        g_check_storage.reset();
++        g_checked.reset();
++        g_checked_count = 0;
 +    }
 +
      bool FindServedProgramContent(ServedContent *out, ncm::ProgramId program_id, fssystem::NcaHeader::ContentType content_type) {
          KnownContent known;
          if (!FindKnownProgramContent(std::addressof(known), program_id, static_cast<u8>(content_type), GetServedLayer(program_id))) {
 diff --git a/src/ams_mitm/usbl/usbl_content_api.hpp b/src/ams_mitm/usbl/usbl_content_api.hpp
-index 02314d0..6a1298b 100644
+index 02314d0..0056c9d 100644
 --- a/src/ams_mitm/usbl/usbl_content_api.hpp
 +++ b/src/ams_mitm/usbl/usbl_content_api.hpp
-@@ -43,6 +43,9 @@ namespace ams::mitm::usbl {
+@@ -43,6 +43,11 @@ namespace ams::mitm::usbl {
      Result OpenServedContentStorage(std::shared_ptr<ams::fs::IStorage> *out, ncm::ContentId content_id);
      /* Raw bytes of a served content, for ncm's ReadContentIdFile: ns verifies a whole NCA in 16 KB requests, so the last
       * content's file stays open between them (reopening it each time made it crawl). */
-+    /* Prisma: a content of a plugged-in drive, installed or not, between CheckDriveContents and FinishCheck. */
++    /* Prisma: where a drive has the contents being checked is kept apart from the index, which games installed on the
++     * console are not part of. False when the drive does not have them all (or there was no memory). */
++    bool KeepCheckedContents(s32 drive, const ncm::ContentId *content_ids, s32 count);
 +    Result ReadDriveContent(ncm::ContentId content_id, s64 offset, void *dst, size_t size);
-+    void CloseDriveContent();
++    void ForgetCheckedContents();
      Result ReadServedContent(ncm::ContentId content_id, s64 offset, void *dst, size_t size);
      /* The update's content when one is served, the base game's otherwise. */
      Result OpenServedProgramContentStorage(std::shared_ptr<ams::fs::IStorage> *out, ncm::ProgramId program_id, fssystem::NcaHeader::ContentType content_type);
@@ -634,7 +715,7 @@ index 55d6256..cfaa381 100644
  
  }
 diff --git a/src/ams_mitm/usbl/usbl_service.cpp b/src/ams_mitm/usbl/usbl_service.cpp
-index b0f386f..dd9fa49 100644
+index b0f386f..eb6904b 100644
 --- a/src/ams_mitm/usbl/usbl_service.cpp
 +++ b/src/ams_mitm/usbl/usbl_service.cpp
 @@ -22,6 +22,7 @@
@@ -645,7 +726,7 @@ index b0f386f..dd9fa49 100644
  #include "usbl_content_api.hpp"
  #include "i18n/usbl_i18n.hpp"
  #include "usbl_results.hpp"
-@@ -156,6 +157,57 @@ namespace ams::mitm::usbl {
+@@ -156,6 +157,56 @@ namespace ams::mitm::usbl {
      }
  
  
@@ -676,12 +757,11 @@ index b0f386f..dd9fa49 100644
 +    }
 +
 +    Result Service::DiscardGameFile() {
-+        CloseDriveContent();
++        ForgetCheckedContents();
 +        R_RETURN(usbl::DiscardGameFile());
 +    }
 +
 +    Result Service::CheckDriveContents(sf::Out<s32> out_drive, const sf::InBuffer &content_ids) {
-+        CloseDriveContent();
 +        s32 drive = -1;
 +        R_TRY(usbl::CheckDriveContents(std::addressof(drive), reinterpret_cast<const ncm::ContentId *>(content_ids.GetPointer()), static_cast<s32>(content_ids.GetSize() / sizeof(ncm::ContentId))));
 +        out_drive.SetValue(drive);
@@ -696,7 +776,7 @@ index b0f386f..dd9fa49 100644
 +    }
 +
 +    Result Service::FinishCheck(const ::usbl::protocol::FinishCheckInput &input) {
-+        CloseDriveContent();
++        ForgetCheckedContents();
 +        R_RETURN(usbl::FinishCheck({ input.application_id }, input.read_again != 0));
 +    }
 +
@@ -745,10 +825,10 @@ index e141bc7..4641072 100644
      static_assert(impl::IsIService<Service>);
  
 diff --git a/src/ams_mitm/usbl/usbl_usb_volume_manager.cpp b/src/ams_mitm/usbl/usbl_usb_volume_manager.cpp
-index 2d2505c..34eaff6 100644
+index 2d2505c..3fb6c31 100644
 --- a/src/ams_mitm/usbl/usbl_usb_volume_manager.cpp
 +++ b/src/ams_mitm/usbl/usbl_usb_volume_manager.cpp
-@@ -18,6 +18,7 @@
+@@ -18,12 +18,14 @@
  #include "usb/usb_host.hpp"
  #include "usb/usb_mass_storage_device.hpp"
  #include "storage/usbl_volume.hpp"
@@ -756,7 +836,14 @@ index 2d2505c..34eaff6 100644
  #include "content/usbl_content_index.hpp"
  #include "content/usbl_content_meta.hpp"
  #include "content/usbl_known_contents.hpp"
-@@ -549,9 +550,66 @@ namespace ams::mitm::usbl {
+ #include "content/usbl_registration.hpp"
+ #include "content/usbl_game_indexer.hpp"
+ #include "usbl_config.hpp"
++#include "usbl_content_api.hpp"
+ #include "usbl_disk_io.hpp"
+ #include "usbl_log.hpp"
+ #include "usbl_perf.hpp"
+@@ -549,9 +551,66 @@ namespace ams::mitm::usbl {
  
          constexpr TimeSpan BootDriveGracePeriod = TimeSpan::FromSeconds(15);
  
@@ -825,7 +912,7 @@ index 2d2505c..34eaff6 100644
  
              ncm::ProgramId applications[MaxApplicationsPerDrive];
              s32 application_count = 0;
-@@ -574,6 +632,11 @@ namespace ams::mitm::usbl {
+@@ -574,6 +633,11 @@ namespace ams::mitm::usbl {
  
              {
                  std::scoped_lock lk(GetVolumeLock());
@@ -837,7 +924,7 @@ index 2d2505c..34eaff6 100644
                  slot.device.Close();
                  slot.active    = false;
                  slot.mounted   = false;
-@@ -604,7 +667,7 @@ namespace ams::mitm::usbl {
+@@ -604,7 +668,7 @@ namespace ams::mitm::usbl {
  
              for (s32 i = 0; i < count; ++i) {
                  ::UsbHsInterface &intf = g_available_interfaces[i];
@@ -846,7 +933,7 @@ index 2d2505c..34eaff6 100644
                      continue;
                  }
  
-@@ -619,6 +682,131 @@ namespace ams::mitm::usbl {
+@@ -619,6 +683,122 @@ namespace ams::mitm::usbl {
              }
          }
  
@@ -921,26 +1008,14 @@ index 2d2505c..34eaff6 100644
 +        }
 +
 +        s32 FindDriveWithContents(const ncm::ContentId *content_ids, s32 count) {
-+            std::scoped_lock lk(GetVolumeLock());
-+            for (s32 drive = 0; drive < MaxDrives; ++drive) {
-+                if (!g_slots[drive].active || !g_slots[drive].mounted) {
-+                    continue;
-+                }
-+                s32 found = 0;
-+                for (s32 i = 0; i < count; ++i) {
-+                    for (s32 j = 0; j < GetIndexedContentCount(); ++j) {
-+                        IndexedContent content;
-+                        if (R_SUCCEEDED(GetIndexedContent(std::addressof(content), j)) && content.drive == drive && content.content_id == content_ids[i]) {
-+                            ++found;
-+                            break;
-+                        }
-+                    }
-+                }
-+                Log("check: drive %d has %d of %d contents", drive, found, count);
-+                if (count > 0 && found == count) {
++            for (s32 drive = 0; drive < MaxDrives && count > 0; ++drive) {
++                if (g_slots[drive].active && g_slots[drive].mounted && KeepCheckedContents(drive, content_ids, count)) {
++                    Log("check: drive %d has the %d contents", drive, count);
 +                    return drive;
 +                }
 +            }
++            ForgetCheckedContents();
++            Log("check: no drive has the %d contents", count);
 +            return -1;
 +        }
 +
@@ -957,6 +1032,9 @@ index 2d2505c..34eaff6 100644
 +                case RequestType::CheckContents:
 +                    ReadGamesAgain();
 +                    request->drive = FindDriveWithContents(request->content_ids, request->count);
++                    /* Back to what is played from the drives. */
++                    content::ExcludeInstalledApplications();
++                    RememberIndexedContents();
 +                    break;
 +                case RequestType::FinishCheck:
 +                    if (request->read_again) {
@@ -978,7 +1056,7 @@ index 2d2505c..34eaff6 100644
          void UsbVolumeThreadFunction(void *) {
              if (const Result result = usb::Initialize(); R_FAILED(result)) {
                  Log("usb initialization failed: 2%03d-%04d", result.GetModule(), result.GetDescription());
-@@ -638,9 +826,12 @@ namespace ams::mitm::usbl {
+@@ -638,9 +818,12 @@ namespace ams::mitm::usbl {
                  content::ExcludeInstalledApplications();
              }
  
@@ -991,7 +1069,7 @@ index 2d2505c..34eaff6 100644
                  ForgetDrivesThatStayedAway();
  
                  if (boot_hide_pending && os::GetSystemTick() >= boot_hide_tick) {
-@@ -654,7 +845,7 @@ namespace ams::mitm::usbl {
+@@ -654,7 +837,7 @@ namespace ams::mitm::usbl {
  
                  if (boot_hide_pending) {
                      usb::WaitForEvent((boot_hide_tick - os::GetSystemTick()).ToTimeSpan());
@@ -1000,7 +1078,7 @@ index 2d2505c..34eaff6 100644
                      /* Nothing may happen on the bus when a drive stays away: look again shortly. */
                      usb::WaitForEvent(TimeSpan::FromSeconds(2));
                  } else {
-@@ -666,11 +857,29 @@ namespace ams::mitm::usbl {
+@@ -666,11 +849,29 @@ namespace ams::mitm::usbl {
      }
  
      void StartUsbVolumeManager() {
@@ -1031,7 +1109,7 @@ index 2d2505c..34eaff6 100644
          std::scoped_lock lk(g_status_lock);
  
 diff --git a/src/ams_mitm/usbl/usbl_usb_volume_manager.hpp b/src/ams_mitm/usbl/usbl_usb_volume_manager.hpp
-index e5bcbc7..770f537 100644
+index e5bcbc7..73382a1 100644
 --- a/src/ams_mitm/usbl/usbl_usb_volume_manager.hpp
 +++ b/src/ams_mitm/usbl/usbl_usb_volume_manager.hpp
 @@ -35,6 +35,18 @@ namespace ams::mitm::usbl {
@@ -1044,10 +1122,10 @@ index e5bcbc7..770f537 100644
 +     * until it is unplugged. DriveInUse with one of its games open, or a game being written to it. */
 +    Result EjectDrive(s32 drive);
 +    /* Reads the games folders again, the games installed on the console too, and tells which drive has every one of
-+     * these contents (-1: none). Their games stay readable (ReadDriveContent) until FinishCheck. */
++     * these contents (-1: none). They can be read with ReadDriveContent until FinishCheck. */
 +    Result CheckDriveContents(s32 *out_drive, const ncm::ContentId *content_ids, s32 count);
-+    /* The installed games leave the index, and this game is registered if it is not one of them. `read_again`: a file
-+     * was deleted since the check. */
++    /* Registers this game if it is not installed on the console. `read_again`: a file was deleted from the drive, or the
++     * game from the console, since the check. */
 +    Result FinishCheck(ncm::ApplicationId application_id, bool read_again);
 +
      /* Capacity and free space measured at mount. Requires the volume lock. */

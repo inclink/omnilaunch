@@ -1,6 +1,6 @@
 #pragma once
 // OmniLaunch-Mod: a short "you have something" buzz on the controllers in
-// use (handheld Joy-Con, a pair of Joy-Con or a Pro Controller as player 1).
+// use (the Joy-Con on the console, or whatever player 1 holds).
 // A pattern is a few on/off steps played from update(); nothing blocks.
 
 #include <vector>
@@ -21,6 +21,7 @@ private:
     bool m_failed = false;
     struct Step { float at; float amp; };
     std::vector<Step> m_steps;
+    float m_level = 0.f;
 };
 
 } // namespace rumble

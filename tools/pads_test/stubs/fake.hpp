@@ -1,0 +1,85 @@
+#pragma once
+// PC stand-ins for what CardsPads.cpp uses: a console with fake controllers,
+// and a Renderer that draws with cairo.
+#include <switch.h>
+#include <cairo.h>
+#include <nxui/core/Types.hpp>
+#include <nlohmann/json.hpp>
+#include <atomic>
+#include <cstdio>
+#include <fstream>
+#include <functional>
+#include <future>
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace DebugLog { template <class... A> void log(const char* f, A... a) { std::printf("    "); std::printf(f, a...); std::printf("\n"); } }
+namespace nxui {
+struct I18n {
+    nlohmann::json j = nlohmann::json::parse(std::ifstream("romfs/i18n/es-ES.json"));
+    static I18n& instance() { static I18n i; return i; }
+    std::string tr(std::string_view key, std::string_view fb = "") const {
+        const nlohmann::json* n = &j; std::string k(key);
+        for (std::size_t p = 0; p != std::string::npos;) { const auto d = k.find('.', p); const auto part = k.substr(p, d == std::string::npos ? d : d - p);
+            if (!n->is_object() || !n->contains(part)) { std::printf("!! missing text %s\n", k.c_str()); return std::string(fb); }
+            n = &(*n)[part]; p = d == std::string::npos ? d : d + 1; }
+        return n->get<std::string>();
+    }
+};
+struct Font { float size; Vec2 measure(const std::string& s); };
+struct Renderer {
+    cairo_t* c = nullptr;
+    void rr(const Rect& r, float rad) { rad = std::min({rad, r.width / 2, r.height / 2}); cairo_new_sub_path(c);
+        cairo_arc(c, r.right() - rad, r.y + rad, rad, -M_PI / 2, 0); cairo_arc(c, r.right() - rad, r.bottom() - rad, rad, 0, M_PI / 2);
+        cairo_arc(c, r.x + rad, r.bottom() - rad, rad, M_PI / 2, M_PI); cairo_arc(c, r.x + rad, r.y + rad, rad, M_PI, 1.5 * M_PI); cairo_close_path(c); }
+    void ink(const Color& k) { cairo_set_source_rgba(c, k.r, k.g, k.b, k.a); }
+    void drawRoundedRect(const Rect& r, const Color& k, float rad) { rr(r, rad); ink(k); cairo_fill(c); }
+    void drawRoundedRectOutline(const Rect& r, const Color& k, float rad, float t = 1.f) { rr(r, rad); ink(k); cairo_set_line_width(c, t); cairo_stroke(c); }
+    void drawCircle(const Vec2& p, float rad, const Color& k, int = 32) { cairo_new_path(c); cairo_arc(c, p.x, p.y, rad, 0, 2 * M_PI); ink(k); cairo_fill(c); }
+};
+enum class Button : uint64_t { A = HidNpadButton_A, B = HidNpadButton_B, Plus = HidNpadButton_Plus, Minus = HidNpadButton_Minus,
+    DLeft = HidNpadButton_Left, DRight = HidNpadButton_Right, DUp = HidNpadButton_Up, DDown = HidNpadButton_Down,
+    LStickL = HidNpadButton_StickLLeft, LStickR = HidNpadButton_StickLRight, LStickU = HidNpadButton_StickLUp, LStickD = HidNpadButton_StickLDown };
+struct Input { uint64_t down = 0; bool up = false; float x = 0, y = 0;
+    bool isDown(Button b) const { return down & static_cast<uint64_t>(b); }
+    bool touchUp() const { return up; } float touchX() const { return x; } float touchY() const { return y; } };
+struct ThreadPool { bool acceptingTasks() const { return false; } std::future<void> submit(std::function<void()>) { return {}; } };
+}
+namespace ui::glyph { struct ActionHint { std::string b, t; }; inline std::string button(nxui::Button) { return {}; }
+inline void drawHintBar(nxui::Renderer&, nxui::Font&, nxui::Font&, const std::vector<ActionHint>&, float, float, float) {} }
+namespace home { inline bool anyInputHeld(nxui::Input&) { return false; } }
+namespace settings::system_prefs { inline float vibrationVolume() { return 1.f; } }
+namespace bluetooth { inline bool IsAvailable() { return true; } inline bool IsRadioEnabled() { return true; } inline void StartGamepadPairing() {}
+inline void StopGamepadPairing() {} inline void KeepGamepadPairing() {} inline bool GamepadPairingFailed() { return false; } }
+enum class Sfx { Navigate, Activate, ModalShow, ModalHide, ToggleOff, ConfirmPositive };
+
+namespace cards {
+struct CardsChrome {
+    static inline const nxui::Color kWhite{1, 1, 1, 1};
+    nxui::Font t{30}, l{22}, s{18};
+    nxui::Font& titleFont() { return t; } nxui::Font& labelFont() { return l; } nxui::Font& smallFont() { return s; }
+    static nxui::Color accent(float a = 1) { return {0.35f, 0.62f, 1, a}; } static nxui::Color chargeColor() { return {0.3f, 0.85f, 0.4f, 1}; }
+    void textMid(nxui::Renderer&, nxui::Font&, const std::string&, float, float, const nxui::Color&);
+    void textMarquee(nxui::Renderer& r, nxui::Font& f, const std::string& s2, float x, float y, float w, const nxui::Color& c) {
+        if (f.measure(s2).x > w) std::printf("!! too long (scrolls): %s\n", s2.c_str()); textMid(r, f, s2, x, y, c); }
+    std::string fit(nxui::Font& f, const std::string& s2, float w) { if (f.measure(s2).x > w) std::printf("!! cut: %s\n", s2.c_str()); return s2; }
+    std::vector<std::string> wrap(nxui::Font& f, const std::string&, float, int);
+    void iconWide(nxui::Renderer&, const char*, float, float, float, const nxui::Color&);
+    void icon(nxui::Renderer& r, const char* n, float x, float y, float s2, const nxui::Color& c) { iconWide(r, n, x, y, s2, c); }
+};
+struct CardsHomeActivity {
+    struct Pads; std::shared_ptr<Pads> m_pads;
+    float m_time = 0; bool m_waitRelease = false, m_popupBackdropValid = true;
+    struct { void playSfx(Sfx) {} } m_audio;
+    struct L { void launchControllerRemapping() { std::printf("    -> remapping\n"); } };
+    struct Core { nxui::ThreadPool p; L l; void startBluetooth() {} nxui::ThreadPool& threadPool() { return p; } L& launcher() { return l; } } m_core;
+    CardsChrome m_chrome; nxui::Font m_fontIcons{20};
+    void reopenSettings() {} void drawGlassCard(nxui::Renderer& r, const nxui::Rect& b, float rad, float a) { r.drawRoundedRect(b, {0.12f, 0.13f, 0.19f, 0.95f * a}, rad); }
+    bool padsOpen() const; void openPads(bool, bool = false); void closePads(bool = false); void updatePads(float); void handlePadsInput(nxui::Input&);
+    void drawPads(nxui::Renderer&); void startPadSearch(); void stopPadSearch(); void openPadMenu(int); void runPadMenu(int); void runPadButton(int);
+    bool swapPads(int, int); void compactPads(); void finishPadOrder();
+};
+}

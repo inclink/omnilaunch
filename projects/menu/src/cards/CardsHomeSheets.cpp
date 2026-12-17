@@ -207,7 +207,7 @@ void CardsHomeActivity::openNewsSheet() {
     m_newsSheet.open(m_core, m_chrome, m_time);
 }
 
-void CardsHomeActivity::openSystemTile(std::uint64_t id, bool console) {
+void CardsHomeActivity::openSystemTile(std::uint64_t id) {
     using T = pages::SystemTile;
     const T tile = pages::systemTileOf(id);
     if (tile == T::News) {
@@ -221,7 +221,7 @@ void CardsHomeActivity::openSystemTile(std::uint64_t id, bool console) {
     if (tile == T::Updates) { openHomebrewUpdates(); return; }
     if (tile == T::QuickSettings) { openQuickSettings(); return; }
     if (tile == T::Receive) { toggleReceive(); return; } // OmniLaunch-Mod: no screen, just on / off
-    if (tile == T::Controllers && !console) { openPads(false); return; }
+    if (tile == T::Controllers) { openPads(false); return; }
     if (tile == T::LiveTv) { openLiveTv(); return; }
     if (tile == T::Users) {
         openUsersSheet();

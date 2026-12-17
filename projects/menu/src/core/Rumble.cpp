@@ -9,10 +9,20 @@ namespace rumble {
 
 #ifdef __SWITCH__
 namespace {
-// Handheld (two handles), player 1 as a Joy-Con pair (two) or a Pro
-// Controller (one). Sending to a device that is not connected is harmless.
-HidVibrationDeviceHandle g_handles[5];
+// Everything that may be in someone's hands: the Joy-Con on the console, and
+// player 1 as a pair, a Pro Controller or a single Joy-Con. Sending to a
+// device that is not connected is harmless, and each one goes on its own: in
+// a single call, one that is refused would silence the rest.
+HidVibrationDeviceHandle g_handles[8];
 int g_count = 0;
+
+void add(int n, HidNpadIdType id, HidNpadStyleTag style) {
+    const Result rc = hidInitializeVibrationDevices(g_handles + g_count, n, id, style);
+    if (R_SUCCEEDED(rc))
+        g_count += n;
+    else
+        DebugLog::log("[rumble] id=%d style=0x%x rc=0x%x", static_cast<int>(id), static_cast<unsigned>(style), rc);
+}
 }
 #endif
 
@@ -23,11 +33,9 @@ Notifier::~Notifier() {
 
 void Notifier::send(float amp) {
 #ifdef __SWITCH__
-    HidVibrationValue v[5];
+    const HidVibrationValue v{amp, 160.f, amp * 0.8f, 320.f};
     for (int i = 0; i < g_count; ++i)
-        v[i] = {amp, 160.f, amp * 0.8f, 320.f};
-    if (g_count > 0)
-        hidSendVibrationValues(g_handles, v, g_count);
+        hidSendVibrationValue(g_handles[i], &v);
 #else
     (void)amp;
 #endif
@@ -39,12 +47,11 @@ void Notifier::notify(float now) {
     if (!m_ready) {
 #ifdef __SWITCH__
         g_count = 0;
-        if (R_SUCCEEDED(hidInitializeVibrationDevices(g_handles, 2, HidNpadIdType_Handheld, HidNpadStyleTag_NpadHandheld)))
-            g_count += 2;
-        if (R_SUCCEEDED(hidInitializeVibrationDevices(g_handles + g_count, 2, HidNpadIdType_No1, HidNpadStyleTag_NpadJoyDual)))
-            g_count += 2;
-        if (R_SUCCEEDED(hidInitializeVibrationDevices(g_handles + g_count, 1, HidNpadIdType_No1, HidNpadStyleTag_NpadFullKey)))
-            g_count += 1;
+        add(2, HidNpadIdType_Handheld, HidNpadStyleTag_NpadHandheld);
+        add(2, HidNpadIdType_No1, HidNpadStyleTag_NpadJoyDual);
+        add(2, HidNpadIdType_No1, HidNpadStyleTag_NpadFullKey);
+        add(1, HidNpadIdType_No1, HidNpadStyleTag_NpadJoyLeft);
+        add(1, HidNpadIdType_No1, HidNpadStyleTag_NpadJoyRight);
         if (g_count == 0) {
             m_failed = true;
             DebugLog::log("[rumble] no vibration devices");
@@ -54,15 +61,19 @@ void Notifier::notify(float now) {
         m_ready = true;
     }
     // Tap, pause, tap: short and soft.
-    m_steps = {{now, 0.45f}, {now + 0.07f, 0.f}, {now + 0.16f, 0.35f}, {now + 0.23f, 0.f}};
+    m_steps = {{now, 0.45f}, {now + 0.07f, 0.f}, {now + 0.16f, 0.35f}, {now + 0.23f, 0.f}, {now + 0.28f, 0.f}};
     update(now);
 }
 
 void Notifier::update(float now) {
+    if (m_steps.empty())
+        return;
     while (!m_steps.empty() && m_steps.front().at <= now) {
-        send(m_steps.front().amp);
+        m_level = m_steps.front().amp;
         m_steps.erase(m_steps.begin());
     }
+    // Again in every frame while it lasts: a controller may miss a single one.
+    send(m_level);
 }
 
 } // namespace rumble

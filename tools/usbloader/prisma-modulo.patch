@@ -191,7 +191,7 @@ index 456cf5e5f..381c9d575 100644
  #define FF_NORTC_YEAR	2025
 diff --git a/src/ams_mitm/usbl/storage/usbl_game_writer.cpp b/src/ams_mitm/usbl/storage/usbl_game_writer.cpp
 new file mode 100644
-index 000000000..efe17d9e7
+index 000000000..75ffb4488
 --- /dev/null
 +++ b/src/ams_mitm/usbl/storage/usbl_game_writer.cpp
 @@ -0,0 +1,364 @@
@@ -243,7 +243,7 @@ index 000000000..efe17d9e7
 +        constinit s32 g_finished_drive = -1;
 +        constinit u32 g_finished_generation = 0;
 +
-+        std::unique_ptr<UsbFileStorage> g_read_file;
++        std::shared_ptr<UsbFileStorage> g_read_file;
 +
 +        bool IsSameMount(s32 drive, u32 generation) {
 +            return 0 <= drive && drive < MaxDrives && IsVolumeMounted(drive) && GetVolumeGeneration(drive) == generation;
@@ -530,7 +530,7 @@ index 000000000..efe17d9e7
 +        R_TRY(ConvertFatFsResult(res));
 +        R_UNLESS((info.fattrib & AM_DIR) == 0, usbl::ResultFileExists());
 +
-+        std::unique_ptr<UsbFileStorage> file(new (std::nothrow) UsbFileStorage());
++        auto file = fs::AllocateShared<UsbFileStorage>();
 +        R_UNLESS(file != nullptr, usbl::ResultIndexFull());
 +        R_TRY(file->Initialize(drive, path, 0, static_cast<s64>(info.fsize)));
 +        g_read_file = std::move(file);

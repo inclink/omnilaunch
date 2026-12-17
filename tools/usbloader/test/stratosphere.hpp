@@ -52,6 +52,7 @@ struct IStorage {
     static Result CheckOffsetAndSize(s64, s64) { return {}; }
 };
 namespace impl { struct Newable {}; }
+template <class T> std::shared_ptr<T> AllocateShared() { return std::make_shared<T>(); }
 }
 }
 #define R_SUCCEEDED(r) ((r).v == 0)

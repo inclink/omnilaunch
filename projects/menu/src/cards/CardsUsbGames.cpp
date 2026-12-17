@@ -124,12 +124,12 @@ void CardsHomeActivity::startUsbArrival() {
         return;
     if (overlayActive() || m_sheet.isOpen() || m_musicSheet.isOpen() || m_newsSheet.isOpen() || m_moving)
         return;
+    const bool wasHere = m_page == AppConfig::CardsPrefs::kGames && !m_libraryOpen; // the row was on screen
     if (m_receiveOpen)
         closeReceive();
     if (m_libraryOpen)
         closeLibrary();
-    const bool wasHere = m_page == AppConfig::CardsPrefs::kGames;
-    if (!wasHere)
+    if (m_page != AppConfig::CardsPrefs::kGames)
         goToPage(AppConfig::CardsPrefs::kGames, -1);
     m_topZone = false;
     m_panelZone = false;
@@ -162,10 +162,11 @@ void CardsHomeActivity::startUsbArrival() {
         m_audio.playSfx(Sfx::ModalShow);
         return;
     }
+    m_reflowOff.clear();
+    m_reflowNew.clear();
+    m_reflowShift = 0.f;
+    m_reflowGrow = 0;
     if (wasHere) {
-        m_reflowOff.clear();
-        m_reflowNew.clear();
-        m_reflowGrow = 0;
         beginReflow(before);
         m_reflowAt = m_time;
         m_reflowShift = m_scroll - scrollBefore;

@@ -125,6 +125,7 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 | 60 | ver `git log` («Ronda G, parte 2» y «Pestañas con muchos juegos») | Daemon ordenado por temas; las pestañas ya no cargan portadas que no se dibujan (build 88; la 87 se canceló) |
 
 | 61 | ver `git log` («Mover juegos de la consola al disco USB») | Mover juegos al disco USB, expulsarlo, e ícono sin la marca USB (build 95; falta instalar el módulo nuevo) |
+| 62 | ver `git log` («entran y salen juntos») | Cascada suave de los juegos USB; módulo USB permanente (build 96) |
 
 ## Pendientes (en orden)
 
@@ -250,9 +251,9 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
          y solo al final entrega el juego: `ncmContentStorageDelete` hace que el módulo olvide el contenido (no borra nada del disco). La copia del disco se queda; el módulo la ignora después.
          - Conservaba el ícono con la marca USB: el módulo la dibuja **dentro** del ícono, y quedaba en la caché de `ns` y en `control_cache`.
            Arreglo: `core::refreshControlData` (daemon) lo vuelve a leer al terminar; los ya copiados se corrigen una vez al arrancar (`fixOldUsbIcons`, los saca del `log.txt`).
-      2. **Expulsar (hecho, sin probar en consola):** menú + de un juego del disco y Ajustes › Consola. Guarda lo pendiente, detiene el disco y lo suelta; no se vuelve a montar hasta
+      2. **Expulsar (hecho; el dueño lo probó bien el 2026-12-16):** menú + de un juego del disco y Ajustes › Consola. Guarda lo pendiente, detiene el disco y lo suelta; no se vuelve a montar hasta
          desconectarlo (si la consola duerme con él puesto, al despertar se monta otra vez). Se niega con un juego del disco abierto.
-      3. **Consola → disco (hecho, sin probar en consola):** menú + › «Mover al disco USB». `copyToUsb` / `removeFromConsole` en `cart_install.cpp` (tercer campo de la petición: `2` copiar,
+      3. **Consola → disco (hecho; probado el 2026-12-16 con 3 juegos, uno de 8 GB: los borró de la consola y los tres abren desde el disco):** menú + › «Mover al disco USB». `copyToUsb` / `removeFromConsole` en `cart_install.cpp` (tercer campo de la petición: `2` copiar,
          `3` quitar de la consola, `4` expulsar).
          - Un solo NSP por juego (con su actualización y DLC) en `usbloadernx/games`, con nombre temporal `prisma-copia.part` hasta terminar. Se lee todo de vuelta y se compara el SHA-256.
          - Solo entonces se pregunta si se borra de la consola. Al decir que sí se revisa otra vez que el disco lo tenga. Si el disco ya lo tenía, no se copia: solo se comprueba.
@@ -262,10 +263,21 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
         `drive.txt` le dice al menú si hay disco; sin el módulo nuevo, las opciones no aparecen.
       - Probado en la PC: la escritura, sobre imágenes exFAT y FAT32 (disco lleno, fragmentado, cancelar, error de escritura, nombre repetido), con `fsck` limpio en exFAT.
       - **Instalarlo:** `swap_module.py` cambia solo el `ams_mitm` de un `package3` anterior y lo deja en una entrada aparte de Hekate, «PRISMA USB NUEVO (PRUEBA)» (`package3-prueba`).
-        Compilado y guardado en `usbloader-build` (`ams_mitm-1.4.0-prisma2.kip`, SHA-256 `1dd7cbef…44fc`). **Entregado el 2026-12-16, sin respuesta todavía:**
+        Compilado y guardado en `usbloader-build` (`ams_mitm-1.4.0-prisma2.kip`, SHA-256 `1dd7cbef…44fc`). **Entregado y probado bien el 2026-12-16:**
         `Prisma-USB-mover-y-expulsar.zip` (`package3-prueba`, SHA-256 `75f4438d…b3ce8`, y `bootloader/ini/prisma-nuevo.ini`; no reemplaza nada). Armado con el `package3` de Xenosphere de su respaldo
         «Copias del 16 12 de las horas 2 48» (`--from` ese, más `--loader loader-uln-xeno.kip`); el kernel salió idéntico al de la versión fija (`322588d4…4c80`). Necesita la build 95.
-        Si arranca y todo va bien, pasarlo a `atmosphere/package3`. Al reiniciar desde Prisma se vuelve a la entrada normal, con el módulo anterior.
+        **Versión permanente entregada después, `Prisma-USB-definitivo.zip` (falta que confirme):** ese mismo `package3` en `atmosphere/package3`, con `mesosphere.bin`, `package3-sinusb` y la entrada de respaldo. Al reiniciar desde Prisma se vuelve a la entrada normal, con el módulo anterior.
+    - **Cascada arreglada (ronda 62, build 96; falta que la vea):** el módulo avisa de cada juego por separado y la lista se recargaba con cada aviso. `usbGamesSettling` (daemon, `main.cpp`)
+      espera 0.9 s sin avisos y a que todos tengan nombre e ícono (8 s como máximo). En el menú solo caen los que caben en pantalla, con su ícono listo (`m_usbHoldUntil`),
+      y no se recarga la lista mientras se mueven (`m_usbBusyUntil`). Los nombres e íconos de los juegos USB ya no se olvidan al quitar el disco.
+    - **Siguiente ronda USB — propuesta al dueño el 2026-12-16, falta su «sí» y qué partes:**
+      1. **Velocidad:** medir primero y mostrar los MB/s al copiar. USB 3 viene apagado por el sistema (`[usb] usb30_force_enabled` en `system_settings.ini`); encenderlo puede estorbar a los
+         controles y al Wi-Fi de 2.4 GHz: opción con aviso. La escritura va por *cluster* y sin leer y escribir a la vez: ahí hay margen.
+      2. **Formatear desde Prisma:** ofrecerlo con FAT32, NTFS o un disco que no se lee; nunca solo, con doble confirmación y el nombre y tamaño del disco. exFAT con *clusters* grandes
+         (`FF_USE_MKFS` de FatFs). Hoy el módulo rechaza los discos que no puede montar: hay que dejar que los ofrezca.
+      3. **Carpetas:** los juegos de Switch deben seguir en `usbloadernx/games` (el módulo los busca ahí, con hasta dos niveles de subcarpetas). Lo demás, en `Prisma HOME/` del disco
+         (`Capturas`, `Videos`, `Musica`, `ROMs/<sistema>`).
+      4. **Mover capturas y videos**, y después ROMs. Jugar ROMs desde el disco necesita `homebrew_access`: medir memoria antes.
     - Para probar arranques, siempre con una entrada aparte de Hekate (`make_tests.py`), sin tocar `package3`.
     - Al dueño darle **un solo paso a la vez**: dos pruebas juntas lo confundieron.
   - **Paquete de esa prueba:** `Prisma-USB-Loader-NX-Xenosphere.zip`; `package3` SHA-256 `ce78a785…49da`, `mesosphere.bin` `322588d4…4c80`.

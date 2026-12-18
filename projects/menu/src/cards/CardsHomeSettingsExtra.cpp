@@ -60,6 +60,7 @@ void CardsHomeActivity::openSettingsAt(int section, int row) {
     m_subSheetTitle.clear();
     m_btAudioSheet = false;
     m_sheet.open(nxui::I18n::instance().tr("sidebar.settings", "Settings"), settingsSections(), section, row);
+    m_sheet.setProfile(settingsProfile());
     m_sheet.onReorderSection([this](int d) { reorderSettingsSection(d); });
 }
 

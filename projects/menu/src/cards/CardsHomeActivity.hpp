@@ -598,6 +598,7 @@ private:
     void reopenSettings();
     // Settings rows shared with Classic Settings layout.
     void openSettingsAt(int section, int row);
+    CardsSheet::Profile settingsProfile(); // who and which console, above the sections (Ronda 73)
     void openSubSheet(std::string title, std::vector<CardsSheet::Section> sections);
     void openWallpaperSheet();
     void openMenuMusicSheet(); // the songs of the menu (Settings > Music)

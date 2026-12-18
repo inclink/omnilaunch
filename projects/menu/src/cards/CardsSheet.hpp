@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace nxui { class Input; class Renderer; class Font; }
+namespace nxui { class Input; class Renderer; class Font; class Texture; }
 
 namespace cards {
 
@@ -39,6 +39,19 @@ public:
         // A group title (OmniLaunch-Mod, Ronda 72): only `label` is used. It is
         // not a row one can stand on: focus, touch and Up / Down skip it.
         bool header = false;
+        // Ronda 73: A opens another screen (drawn with a "›" at the end).
+        bool opens = false;
+        // Set and false: the row waits on another setting (the wave rows
+        // while the wave is off). Drawn dim; A, Left / Right and touch do
+        // nothing. Read each frame, so it follows that setting at once.
+        std::function<bool()> active;
+    };
+    // Who and which console, above the sections of a two-column sheet
+    // (Ronda 73). Read when drawn; empty name: not drawn.
+    struct Profile {
+        std::string name;
+        std::string console;
+        std::function<const nxui::Texture*()> avatar;
     };
     struct Section {
         std::string title;
@@ -48,7 +61,9 @@ public:
     };
 
     /// Opens (or replaces) the sheet. `section`/`row` choose the start focus.
+    /// Opening with another title forgets the Profile; a refresh keeps it.
     void open(std::string title, std::vector<Section> sections, int section = 0, int row = 0);
+    void setProfile(Profile p) { m_profile = std::move(p); }
     void close();
     bool isOpen() const { return m_open; }
     /// True while the close animation plays (still drawn, takes no input).
@@ -85,6 +100,10 @@ private:
     bool isHeader(int i) const;          // a group title (Row::header)
     int standable(int i, int dir) const; // nearest row that is not a title
     void moveRow(int dir);
+    static bool usable(const Row& r) { return r.enabled && (!r.active || r.active()); }
+    // The button bar for what is in focus (Ronda 73).
+    void drawHints(nxui::Renderer& ren, CardsChrome& chrome, float right, float bottom, float a) const;
+    Profile m_profile;
 
     std::string m_title;
     std::vector<Section> m_sections;

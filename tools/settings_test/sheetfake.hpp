@@ -1,6 +1,7 @@
 #pragma once
 // PC stand-ins for what CardsSheet.cpp uses (Ronda 72): a Renderer that
 // draws with cairo, the Spanish texts and a pad that presses one button.
+// Ronda 73: a texture that never loads and the button bar written down.
 #include <cairo.h>
 #include <nxui/core/Types.hpp>
 #include <nlohmann/json.hpp>
@@ -26,6 +27,7 @@ struct I18n {
     }
 };
 struct Font { float size; Vec2 measure(const std::string& s); };
+struct Texture { bool valid() const { return false; } };
 struct Renderer {
     cairo_t* c = nullptr;
     void rr(const Rect& r, float rad) { rad = std::min({rad, r.width / 2, r.height / 2}); cairo_new_sub_path(c);
@@ -36,6 +38,7 @@ struct Renderer {
     void drawRoundedRect(const Rect& r, const Color& k, float rad) { rr(r, rad); ink(k); cairo_fill(c); }
     void drawRoundedRectOutline(const Rect& r, const Color& k, float rad, float t = 1.f) { rr(r, rad); ink(k); cairo_set_line_width(c, t); cairo_stroke(c); }
     void drawCircle(const Vec2& p, float rad, const Color& k, int = 32) { cairo_new_path(c); cairo_arc(c, p.x, p.y, rad, 0, 2 * M_PI); ink(k); cairo_fill(c); }
+    void drawTextureRounded(const Texture*, const Rect&, float, const Color&) {}
     void drawTriangle(const Vec2& a, const Vec2& b, const Vec2& d, const Color& k) { cairo_move_to(c, a.x, a.y); cairo_line_to(c, b.x, b.y); cairo_line_to(c, d.x, d.y); cairo_close_path(c); ink(k); cairo_fill(c); }
 };
 enum class Button { A, B, X, Y, L, R, ZL, ZR, DLeft, DRight, DUp, DDown, LStickL, LStickR, LStickU, LStickD };
@@ -48,8 +51,12 @@ struct Input {
     float touchX() const { return 0; } float touchY() const { return 0; }
 };
 }
-namespace ui::glyph { struct ActionHint { std::string b, t; }; inline std::string button(nxui::Button) { return {}; } inline std::string dpad() { return {}; }
-inline void drawHintBar(nxui::Renderer&, nxui::Font&, nxui::Font&, const std::vector<ActionHint>&, float, float, float) {} }
+namespace ui::glyph { struct ActionHint { std::string b, t; };
+inline std::string button(nxui::Button b) { static const char* n[] = {"A", "B", "X", "Y", "L", "R", "ZL", "ZR"}; return static_cast<int>(b) < 8 ? n[static_cast<int>(b)] : "?"; }
+inline std::string dpad() { return "+"; }
+inline std::string lastHints; // the last button bar, as "A Cambiar | L R Sección | B Atrás"
+inline void drawHintBar(nxui::Renderer&, nxui::Font&, nxui::Font&, const std::vector<ActionHint>& h, float, float, float) {
+    lastHints.clear(); for (const auto& x : h) lastHints += (lastHints.empty() ? "" : " | ") + x.b + " " + x.t; } }
 
 namespace cards {
 struct CardsChrome {

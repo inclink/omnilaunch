@@ -36,15 +36,18 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     CardsSheet::Section s{i18n.tr("cards.set_console", "Console"), {}, "power", nxui::Color(0.39f, 0.45f, 0.55f)};
     Row net;
     net.label = i18n.tr("cards.tile_internet", "Internet");
+    net.opens = true; // Ronda 73: drawn with ›
     net.onA = [this]() { openWifi(true); }; // over Settings, which stays behind
     s.rows.push_back(std::move(net));
     Row pads;
     pads.label = i18n.tr("cards.tile_controllers", "Controllers");
+    pads.opens = true; // Ronda 73: drawn with ›
     pads.onA = [this]() { openPads(true); };
     s.rows.push_back(std::move(pads));
     Row padTest;
     padTest.label = i18n.tr("settings.controllers.test", "Test Input Devices");
     padTest.detail = i18n.tr("settings.controllers.test_desc", "Test joysticks, buttons, and the touch screen.");
+    padTest.opens = true; // Ronda 73: drawn with ›
     padTest.onA = [this]() { openPadTest(); };
     s.rows.push_back(std::move(padTest));
 #ifdef SWITCHU_MENU
@@ -230,6 +233,7 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     dateTime.label = i18n.tr("settings.system.manual_time", "Set Date and Time");
     dateTime.detail = i18n.tr("settings.system.manual_time_desc",
                               "Available when Internet clock synchronization is disabled.");
+    dateTime.opens = true; // Ronda 73: drawn with ›
     dateTime.onA = [this]() { openDateTimeEditor(); };
     s.rows.push_back(std::move(dateTime));
     Row zone;
@@ -238,6 +242,7 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     zone.value = [zoneName]() {
         return zoneName;
     };
+    zone.opens = true; // Ronda 73: drawn with ›
     zone.onA = [this]() { openTimezonePicker(std::string()); };
     s.rows.push_back(std::move(zone));
     for (const bool docked : {false, true}) {
@@ -381,6 +386,7 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
         return ssid.empty() ? nxui::I18n::instance().tr("cards.net_none", "None") : ssid;
     };
     network.detail = i18n.tr("cards.net_network_desc", "Find and choose a network");
+    network.opens = true; // Ronda 73: drawn with ›
     network.onA = [this]() { openWifi(true); };
     s.rows.push_back(std::move(network));
     Row ipRow;
@@ -393,6 +399,7 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
 #endif
     Row r;
     r.label = i18n.tr("cards.internet_settings", "Open console network settings");
+    r.opens = true; // Ronda 73: drawn with ›
     r.onA = [this]() { m_sheet.close(); openSystemTile(pages::systemId(pages::SystemTile::Internet), true); };
     s.rows.push_back(std::move(r));
     Row check;
@@ -403,12 +410,14 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
     Row speed;
     speed.label = i18n.tr("cards.speed_test", "Connection test");
     speed.detail = i18n.tr("cards.speed_test_desc", "Ping, download and upload speed");
+    speed.opens = true; // Ronda 73: drawn with ›
     speed.onA = [this]() { openSpeedTest(); };
     s.rows.push_back(std::move(speed));
     Row other; // Ronda E
     other.label = i18n.tr("cards.other_title", "My other Switch");
     other.detail = i18n.tr("cards.other_desc", "Links your two consoles");
     other.value = [name = otherSwitchName()]() { return name; };
+    other.opens = true; // Ronda 73: drawn with ›
     other.onA = [this]() { openOtherSwitchSheet(); };
     s.rows.push_back(std::move(other));
     all["internet"] = std::move(s);
@@ -431,20 +440,24 @@ void CardsHomeActivity::addBluetoothSettings(SettingsMap& all) {
     Row controllers;
     controllers.label = i18n.tr("cards.bt_pads", "Connected controllers");
     controllers.detail = i18n.tr("cards.pads_desc", "Connection, order and battery");
+    controllers.opens = true; // Ronda 73: drawn with ›
     controllers.onA = [this]() { openPads(true); };
     s.rows.push_back(std::move(controllers));
 #ifdef SWITCHU_MENU
     Row grip;
     grip.label = i18n.tr("cards.bt_grip", "Change grip/order");
+    grip.opens = true; // Ronda 73: drawn with ›
     grip.onA = [this]() { openPads(true, true); };
     s.rows.push_back(std::move(grip));
     Row remap;
     remap.label = i18n.tr("cards.bt_remap", "Button mapping");
+    remap.opens = true; // Ronda 73: drawn with ›
     remap.onA = [this]() { m_sheet.close(); m_core.launcher().launchControllerRemapping(); };
     s.rows.push_back(std::move(remap));
     Row btAudio;
     btAudio.label = i18n.tr("cards.bt_audio", "Audio devices");
     btAudio.detail = i18n.tr("cards.bt_audio_desc", "Pair and connect Bluetooth headphones and speakers");
+    btAudio.opens = true; // Ronda 73: drawn with ›
     btAudio.onA = [this]() { openBluetoothAudioSheet(); };
     s.rows.push_back(std::move(btAudio));
 #endif
@@ -492,6 +505,7 @@ void CardsHomeActivity::addUpdatesSettings(SettingsMap& all) {
         return n > 0 ? std::to_string(n) : std::string();
     };
     hb.detail = i18n.tr("cards.hb_sources", "Homebrew App Store and GitHub releases");
+    hb.opens = true; // Ronda 73: drawn with ›
     hb.onA = [this]() { openHomebrewUpdates(); };
     s.rows.push_back(std::move(hb));
     all["updates"] = std::move(s);

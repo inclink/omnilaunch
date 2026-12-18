@@ -362,6 +362,46 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
     return out;
 }
 
+// Above the sections (Ronda 73): the user of the icon at the top of HOME
+// (the same pick as loadAvatar) and the console's name.
+CardsSheet::Profile CardsHomeActivity::settingsProfile() {
+    CardsSheet::Profile p;
+    p.avatar = [this]() -> const nxui::Texture* { return m_avatar.get(); };
+#ifdef SWITCHU_MENU
+    // No strnlen: the Switch build is strict C++ and does not have it.
+    auto fixed = [](const char* c, std::size_t n) {
+        std::size_t l = 0;
+        while (l < n && c[l]) ++l;
+        return std::string(c, l);
+    };
+    AccountUid uids[8]{};
+    s32 count = 0;
+    if (R_FAILED(accountListAllUsers(uids, 8, &count)))
+        count = 0;
+    const int pick = m_core.config().cards.topUser;
+    AccountUid uid{};
+    if (pick >= 0 && pick < count)
+        uid = uids[pick];
+    if (!accountUidIsValid(&uid) && (R_FAILED(accountGetLastOpenedUser(&uid)) || !accountUidIsValid(&uid)) && count > 0)
+        uid = uids[0];
+    AccountProfile prof{};
+    if (accountUidIsValid(&uid) && R_SUCCEEDED(accountGetProfile(&prof, uid))) {
+        AccountProfileBase base{};
+        if (R_SUCCEEDED(accountProfileGet(&prof, nullptr, &base)))
+            p.name = fixed(base.nickname, sizeof(base.nickname));
+        accountProfileClose(&prof);
+    }
+    SetSysDeviceNickName nick{};
+    if (R_SUCCEEDED(setsysGetDeviceNickname(&nick)))
+        p.console = fixed(nick.nickname, sizeof(nick.nickname));
+#endif
+    if (p.name.empty())
+        p.name = "Prisma HOME";
+    if (p.console.empty())
+        p.console = "Nintendo Switch";
+    return p;
+}
+
 void CardsHomeActivity::openSettingsSheet() {
     m_audio.playSfx(Sfx::ModalShow);
     openSettingsAt(0, 0);

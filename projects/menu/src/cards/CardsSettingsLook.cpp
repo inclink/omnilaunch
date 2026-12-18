@@ -114,6 +114,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
         return p.empty() ? nxui::I18n::instance().tr("cards.default_bg_blue", "Deep blue (drawn)")
                          : std::filesystem::path(p).filename().string();
     };
+    defBg.opens = true; // Ronda 73: drawn with ›
     defBg.onA = [this]() { openDefaultBgPicker(); };
     s.rows.push_back(std::move(defBg));
 
@@ -143,6 +144,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
         c.waveStyle = (c.waveStyle + d + 5) % 5;
         saveConfig("cards wave style");
     };
+    waveS.active = [this]() { return m_core.config().waveEnabled; }; // Ronda 73: dim while the wave is off
     s.rows.push_back(std::move(waveS));
 
     Row waveOp;
@@ -158,6 +160,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
         m_core.config().waveOpacity = std::clamp(static_cast<int>(std::lround(v * 100.f)), 5, 100);
     };
     waveOp.sliderDone = [this]() { saveConfig("cards wave opacity"); };
+    waveOp.active = [this]() { return m_core.config().waveEnabled; }; // Ronda 73: dim while the wave is off
     s.rows.push_back(std::move(waveOp));
 
     Row waveH;
@@ -173,6 +176,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
         m_core.config().waveHeight = 30 + static_cast<int>(std::lround(v * 190.f));
     };
     waveH.sliderDone = [this]() { saveConfig("cards wave height"); };
+    waveH.active = [this]() { return m_core.config().waveEnabled; }; // Ronda 73: dim while the wave is off
     s.rows.push_back(std::move(waveH));
 
     Row waveC;
@@ -189,6 +193,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
         c.waveColor = (c.waveColor + d + 6) % 6;
         saveConfig("cards wave colour");
     };
+    waveC.active = [this]() { return m_core.config().waveEnabled; }; // Ronda 73: dim while the wave is off
     s.rows.push_back(std::move(waveC));
 
     Row bgm;
@@ -238,6 +243,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
             return nxui::I18n::instance().tr("cards.wall_game_art", "Each game's art");
         return std::filesystem::path(c.wallpaper).filename().string();
     };
+    wallRow.opens = true; // Ronda 73: drawn with ›
     wallRow.onA = [this]() { openWallpaperSheet(); };
     s.rows.push_back(std::move(wallRow));
     Row shuffleWall; // HomeNX "Shuffle background"
@@ -430,6 +436,7 @@ void CardsHomeActivity::addSoundSettings(SettingsMap& all) {
              : v.size() == 1 ? std::filesystem::path(v.front()).stem().string()
                              : std::to_string(v.size()) + " " + t.tr("cards.menu_music_count", "songs");
     };
+    bgm.opens = true; // Ronda 73: drawn with ›
     bgm.onA = [this]() { openMenuMusicSheet(); };
     s.rows.push_back(std::move(bgm));
     all["sound"] = std::move(s);
@@ -442,6 +449,7 @@ void CardsHomeActivity::addImagesSettings(SettingsMap& all) {
     CardsSheet::Section s{i18n.tr("cards.art_choices", "Images"), {}, "tag", nxui::Color(0.13f, 0.77f, 0.37f)};
     Row r;
     r.label = i18n.tr("cards.art_selected", "Images for the selected card");
+    r.opens = true; // Ronda 73: drawn with ›
     r.onA = [this]() {
         if (m_selected >= 0 && m_selected < m_catalog.count() && !m_catalog.at(m_selected).system)
             openArtSheet(m_catalog.at(m_selected).app.titleId);

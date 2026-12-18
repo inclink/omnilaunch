@@ -1,13 +1,15 @@
 // The real CardsSheet.cpp on the PC (Ronda 72): sections with group titles.
 // Up / Down never stand on a title, a title stays in sight above the first
 // row of its group, and pictures of each step are written.
+// Ronda 73: who and which console above the sections, rows that open a
+// screen, the wave rows dim while the wave is off, and the button bar.
 //   bash tools/settings_test/test.sh [folder]
 #include "cards/CardsSheet.hpp"
 #include "sheetfake.hpp"
 #include <cassert>
 
 static cairo_t* scratch() { static cairo_t* c = cairo_create(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 8, 8)); return c; }
-static void font(cairo_t* c, float s) { cairo_select_font_face(c, "Rounded Mplus 1c", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD); cairo_set_font_size(c, s); }
+static void font(cairo_t* c, float s) { cairo_select_font_face(c, "DejaVu Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL) /* the menu font */; cairo_set_font_size(c, s); }
 nxui::Vec2 nxui::Font::measure(const std::string& s) { font(scratch(), size); cairo_text_extents_t e; cairo_text_extents(scratch(), s.c_str(), &e); return {static_cast<float>(e.x_advance), size * 1.2f}; }
 void cards::CardsChrome::textMid(nxui::Renderer& r, nxui::Font& f, const std::string& s, float x, float y, const nxui::Color& k) { font(r.c, f.size); r.ink(k); cairo_move_to(r.c, x, y + f.size * 0.36f); cairo_show_text(r.c, s.c_str()); cairo_new_path(r.c); }
 std::vector<std::string> cards::CardsChrome::wrap(nxui::Font& f, const std::string& s, float w, int) { std::vector<std::string> o{""}; std::string word; for (char ch : s + " ") { if (ch != ' ') { word += ch; continue; } const std::string t = o.back().empty() ? word : o.back() + " " + word; if (f.measure(t).x > w) o.push_back(word); else o.back() = t; word.clear(); } return o; }
@@ -41,7 +43,16 @@ int main(int argc, char** argv) {
          title("Visualizador"), row("Pantalla de música", 2), row("Ola de música", 1), row("Estilo de la ola", 2), row("Color de la ola", 2),
          row("Opacidad de la ola", 3), row("Altura de la ola", 3), row("30 FPS en la pantalla de música", 1)};
     m[5].detail = "Aparece tras 30 segundos sin actividad";
+    m[1].opens = true;
+    static bool wave = true; static int steps = 0;
+    m[6].toggle = [] { return wave; }; m[6].onChange = [](int) { wave = !wave; };
+    for (int k : {7, 8, 9, 10}) { m[k].active = [] { return wave; }; m[k].onChange = [](int) { ++steps; }; }
+    m[7].value = [] { return std::string("Barras"); };
     auto& a = secs[12].rows; a = {row("Prisma HOME"), row("Programas instalados")}; // no titles at all
+    a[0].value = [] { return std::string("b115"); }; a[0].enabled = false; // an info row
+    auto& net = secs[8].rows; net = {title("Conexión"), row("Red", 4), row("Dirección IP"), row("Revisar la conexión", 4)};
+    net[1].opens = true; net[1].value = [] { return std::string("Casa 5G"); };
+    net[2].value = [] { return std::string("192.168.1.40"); }; net[2].enabled = false;
 
     CardsSheet sheet; cards::CardsChrome chrome; int shot = 0;
     auto press = [&](nxui::Button b) { nxui::Input in; in.down = static_cast<int>(b); sheet.handleInput(in, 0.016f); nxui::Input none; sheet.handleInput(none, 0.016f); };
@@ -57,15 +68,34 @@ int main(int argc, char** argv) {
     auto onTitle = [&] { return rows[static_cast<std::size_t>(sheet.row())].header; };
 
     sheet.open("Ajustes", secs, 5, 0);
+    sheet.setProfile({"Martín", "Switch de Martín", {}});
     picture("musica-lista");
+    std::printf("  bar: %s\n", ui::glyph::lastHints.c_str());
+    assert(ui::glyph::lastHints == "A Abrir | L R Sección | B Atrás");
     press(nxui::Button::A); // into the rows: the first title is skipped
     assert(sheet.row() == 1 && !onTitle());
     picture("musica-primera");
+    assert(ui::glyph::lastHints == "A Abrir | L R Sección | B Atrás"); // opens a screen
     for (int i = 0; i < 3; ++i) press(nxui::Button::DDown);
     assert(sheet.row() == 5); // past "VISUALIZADOR"
     for (int i = 0; i < 10; ++i) { press(nxui::Button::DDown); assert(!onTitle()); }
     assert(sheet.row() == 11);
     picture("musica-ultima");
+    // The wave off: its rows dim and take no change; on again, they do.
+    for (int i = 0; i < 5; ++i) press(nxui::Button::DUp);
+    assert(sheet.row() == 6);
+    press(nxui::Button::A); assert(!wave);
+    press(nxui::Button::DDown); press(nxui::Button::DRight); press(nxui::Button::A);
+    assert(steps == 0 && sheet.row() == 7);
+    picture("ola-apagada");
+    std::printf("  bar: %s\n", ui::glyph::lastHints.c_str());
+    assert(ui::glyph::lastHints == "L R Sección | B Atrás");
+    press(nxui::Button::DUp); press(nxui::Button::A); assert(wave);
+    press(nxui::Button::DDown); press(nxui::Button::DRight); assert(steps == 1);
+    picture("ola-encendida");
+    std::printf("  bar: %s\n", ui::glyph::lastHints.c_str());
+    assert(ui::glyph::lastHints == "+ Cambiar | L R Sección | B Atrás");
+    for (int i = 0; i < 6; ++i) press(nxui::Button::DDown);
     for (int i = 0; i < 12; ++i) { press(nxui::Button::DUp); assert(!onTitle()); }
     assert(sheet.row() == 1);
     picture("musica-arriba"); // the first title is in sight again
@@ -73,5 +103,14 @@ int main(int argc, char** argv) {
     press(nxui::Button::A);
     assert(sheet.row() == 0);
     picture("acerca-sin-titulos");
+    std::printf("  bar: %s\n", ui::glyph::lastHints.c_str());
+    assert(ui::glyph::lastHints == "L R Sección | B Atrás"); // only shows something
+    sheet.open("Ajustes", secs, 8, 0);
+    press(nxui::Button::A);
+    picture("internet");
+    sheet.open("Imagen de fondo", {{"Imagen de fondo", {row("Elegir", 4)}, "", {1, 1, 1, 1}}});
+    picture("hoja-simple"); // another title: no profile, one column
+    std::printf("  bar: %s\n", ui::glyph::lastHints.c_str());
+    assert(ui::glyph::lastHints == "A Seleccionar | B Atrás");
     std::printf("OK\n");
 }

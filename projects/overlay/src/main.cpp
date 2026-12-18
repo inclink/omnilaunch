@@ -91,26 +91,36 @@ extern "C" void __libnx_initheap(void) {
 
 extern "C" void __appInit(void) {
     // Nothing here may abort: a missing service only takes away what uses it.
+    // The micro SD goes first so every step below is in the log (build 123
+    // left no log at all: it stopped somewhere before main).
     if (R_FAILED(smInitialize())) {
         for (;;)
             svcSleepThread(1'000'000'000LL);
     }
+    const Result fsRc = fsInitialize();
+    if (R_SUCCEEDED(fsRc) && R_SUCCEEDED(fsdevMountSdmc()))
+        openLog();
+    logf("[start] process up, heap %u KB, fs rc=0x%X", (unsigned)(g_heapSize / 1024), fsRc);
     if (R_SUCCEEDED(setsysInitialize())) {
         SetSysFirmwareVersion fw = {};
         if (R_SUCCEEDED(setsysGetFirmwareVersion(&fw)))
             hosversionSet(MAKEHOSVERSION(fw.major, fw.minor, fw.micro) | BIT(31));
         setsysExit();
     }
+    logf("[start] firmware %u.%u.%u", HOSVER_MAJOR(hosversionGet()), HOSVER_MINOR(hosversionGet()),
+         HOSVER_MICRO(hosversionGet()));
     // Without the applet service it can do nothing: main() says so in the
     // log and waits forever (stopping might bring the console down).
+    logf("[start] applet: asking");
     g_appletRc = appletInitialize();
+    logf("[start] applet rc=0x%X", g_appletRc);
     if (R_SUCCEEDED(g_appletRc))
         g_hidReady = R_SUCCEEDED(hidInitialize());
-    if (R_SUCCEEDED(fsInitialize()))
-        fsdevMountSdmc();
+    logf("[start] hid=%d", g_hidReady ? 1 : 0);
     g_setReady = R_SUCCEEDED(setInitialize());
     g_audctlReady = R_SUCCEEDED(audctlInitialize());
     g_gpioReady = R_SUCCEEDED(gpioInitialize());
+    logf("[start] set=%d audctl=%d gpio=%d", g_setReady ? 1 : 0, g_audctlReady ? 1 : 0, g_gpioReady ? 1 : 0);
 }
 
 extern "C" void __appExit(void) {
@@ -367,7 +377,7 @@ void handleTouch(bool on) {
 } // namespace
 
 int main(int, char**) {
-    openLog();
+    logf("[start] main");
     if (R_FAILED(g_appletRc)) {
         logf("[overlay] applet service failed rc=0x%X: doing nothing", g_appletRc);
         for (;;)

@@ -359,7 +359,36 @@ static bool usbGamesSettling() {
     return false;
 }
 
+// Ronda 81: is the overlay applet (010000000000100C) running? Build 123 drew
+// nothing and left no log, so the daemon looks at 10 s, 30 s and 2 min.
+static void checkOverlayProcess() {
+    static const u64 start = armGetSystemTick();
+    static int step = 0;
+    static const u64 at[3] = {10, 30, 120};
+    if (step >= 3)
+        return;
+    if (armTicksToNs(armGetSystemTick() - start) / 1'000'000'000ULL < at[step])
+        return;
+    ++step;
+    u64 pid = 0;
+    Result rc = pmdmntInitialize();
+    if (R_SUCCEEDED(rc)) {
+        rc = pmdmntGetProcessId(&pid, 0x010000000000100CULL);
+        pmdmntExit();
+    }
+    FsFileSystem* sd = fsdevGetDeviceFileSystem("sdmc");
+    bool placed = false;
+    if (sd) {
+        FsDirEntryType type;
+        placed = R_SUCCEEDED(fsFsGetEntryType(sd, "/atmosphere/contents/010000000000100C/exefs/main", &type));
+    }
+    switchu::FileLog::log("[overlay] %llu s: process %s (rc=0x%X pid=%llu), Prisma's files %s",
+                          (unsigned long long)at[step - 1], R_SUCCEEDED(rc) ? "running" : "NOT running", rc,
+                          (unsigned long long)pid, placed ? "in place" : "not in place");
+}
+
 static void mainLoop() {
+    checkOverlayProcess();
     handleGeneralChannel();
     handleAppletMessages();
     // The holder can start and send its first command in the same iteration.

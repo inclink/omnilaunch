@@ -1103,6 +1103,7 @@ void CardsHomeActivity::onUpdate(float dt) {
         m_padTest->update(dt);
     updatePads(dt);
     watchPadArrivals();
+    pumpOverlayAsk();
     updateWifi(dt);
     updateScreen(dt);
     pumpWallpaper();

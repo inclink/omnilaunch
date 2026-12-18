@@ -150,6 +150,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 79 | ver `git log` («Ronda 79») | Música, parte 2: botón Biblioteca abajo a la izquierda (pestañas solo arriba), corazón en el reproductor y en L+R, anterior en las dos barras, portadas suaves, sin conteos ni marca de música del menú, movimientos y táctil suaves (build 122) |
 | 80 | ver `git log` («Ronda 80») | **Overlay propio** (build 123) (`projects/overlay`, `010000000000100C`): barra de volumen y menú de apagado encima de los juegos; se activa en Ajustes › Sistema › Menús de Prisma (apagado de fábrica) |
 | 81 | ver `git log` («Ronda 81») | Overlay funcionando (builds 124–126); build 127: isla de volumen que ya no entra cortada; menú de apagado que sale de la isla; oscurecido más fuerte; menú de apagado del HOME más suave al entrar y salir |
+| 81 (parte 2) | ver `git log` («Ronda 81, parte 2») | Menú al mantener HOME encima de los juegos, saliendo de la isla: hora y fecha, batería, brillo, volumen, mandos y «Buscar» que abre Mandos de Prisma |
 
 ## Pendientes (en orden)
 
@@ -311,7 +312,17 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
       Tarjeta compacta de 480×262 colgada arriba (y=12), negro de isla que pasa a azul oscuro; tres fichas de 124 px; «¿Apagar?» dentro de la misma tarjeta. Oscurecido `kDim` = 0.68 (era 0.55). Con el menú abierto la isla de volumen no sale (está en su lugar).
     - **HOME** (`drawPower` en `CardsHomePower.cpp`): ya no usa `motion::step`; entra en ~0.32 s desde abajo, un poco más chica (0.95→1), con las fichas una tras otra; sale en ~0.23 s bajando y encogiéndose un poco. El oscurecido del HOME no cambió (`drawGlassCard`, lo usan otras ventanas).
     - Prueba en la PC: `bash tools/overlay_test/test.sh <carpeta>` (ahora con `grow0–4` y `shrink0–2`, y revisa que la capa quede limpia).
-    - **Siguiente (81 parte 2, lo del menú de mantener HOME):** overlay + brillo, volumen, batería y hora, mandos; luego modo avión, Wi-Fi, Rendimiento, «Ir a Ajustes de Prisma».
+    - **Ronda 81, parte 2 — hecha** (2026-12-18; el dueño: «el menú HOME no entra desde la isla dinámica, el de volumen entra y sale bien», es decir: no había menú y lo quiere saliendo de la isla). **Sin probar en su consola.**
+      - **Overlay** (`HomeMenu` en `ui.cpp`): mensaje 21 (mantener HOME) lo abre; otra vez 21, HOME corto, B, tocar fuera o 30 s sin tocar lo cierran. Misma línea de tiempo que el de apagado (píldora → ancho → alto → contenido; al cerrar, al revés). Tarjeta de 600 px colgada arriba; alto según los mandos.
+        Arriba hora (24 h o 12 h según `clockUse12Hour` de `config.json`) y fecha, batería dibujada (verde cargando, roja ≤15 %). Brillo (`lbl`, pasos de 10 %, mín. 5 %; A = automático, marca «AUTO»; se guarda con `lblSaveCurrentSetting` al cerrar) y volumen (`audctl`, el mismo destino que la isla). Mantener izquierda/derecha repite; el dedo arrastra la barra.
+        Mandos: J1–J8 y «En la consola» (misma lectura que `readLook` de Mandos, el par muestra la batería menor), con batería en % o «Con cable». **Buscar** escribe `config/OmniLaunch/overlay_ask.txt` (`pads <tick>`) y pide HOME (SAMS 2).
+      - **Menú** (`takeOverlayAsk`/`pumpOverlayAsk` en `CardsPads.cpp`): al llegar ese HOME (arriba de `HomeDismiss`) o al arrancar desde un juego, si el pedido tiene menos de 20 s abre Mandos buscando (`openPads(false, false, -1, true)`); bloqueado, lo descarta. El daemon no cambió.
+      - **Dibujo:** lo que no cabe en el lienzo se dibuja en tiras (`renderFrame`). Con el menú quieto (sin animación, sin botones ni cambios por 0.3 s) no se redibuja la capa.
+      - Servicios nuevos en el overlay: `lbl`, `psm`, `time` (log `[start] lbl= psm= time=`); log `[home] menu: …`, `[home] find controllers`; en el menú `[pads] overlay asked for 'pads'`.
+      - Prueba en la PC: `bash tools/overlay_test/test.sh <carpeta>` (ahora `home0–8`, `homeout0–1`: abrir, teclas, táctil, Buscar, sin mandos e inglés, cerrar limpio).
+      - **Por confirmar:** que el 21 llegue también con el HOME de Prisma al frente; que el brillo cambie en el momento; que «Buscar» abra Mandos buscando con un juego abierto.
+    - **Siguiente (Ronda 81, parte 3):** modo avión, Wi-Fi (red actual, «Cambiar» abre el Wi-Fi de Prisma), Rendimiento, «Ir a Ajustes de Prisma». Música, después.
+    - (Plan original de la 81 parte 2, ya cubierto arriba lo primero:) overlay + brillo, volumen, batería y hora, mandos; luego modo avión, Wi-Fi, Rendimiento, «Ir a Ajustes de Prisma».
   - **Lo que eligió para el menú** (repartido): **81** = overlay funcionando + brillo, volumen, batería y hora, mandos (J1–J8 con batería, «Buscar» abre Mandos de Prisma).
     **81 parte 2** = modo avión, Wi-Fi (red actual, «Cambiar» abre el Wi-Fi de Prisma), Rendimiento, «Ir a Ajustes de Prisma». Música, después. Quiere agregarle más cosas más adelante.
 - **Ronda 82 — avisos encima de los juegos:** batería baja, captura o video guardado, mandos, descargas. Llegan al overlay por `ovln` (sin libnx): investigarlo primero.

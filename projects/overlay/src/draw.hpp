@@ -57,6 +57,7 @@ public:
     explicit Canvas(int capacity);
     ~Canvas();
     bool valid() const { return !m_px.empty(); }
+    int capacity() const { return m_capacity; }
 
     // Starts a pass over `region` (screen pixels, whole numbers) filled with
     // `background` (the color already in the framebuffer there).

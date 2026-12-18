@@ -23,8 +23,10 @@
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
+#include <cmath>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #ifndef SWITCHU_VERSION
 #define SWITCHU_VERSION "unknown"
@@ -70,6 +72,7 @@ void openLog() {
 }
 
 bool g_setReady = false, g_audctlReady = false, g_gpioReady = false, g_hidReady = false;
+bool g_lblReady = false, g_psmReady = false, g_timeReady = false; // the menu of holding HOME
 Result g_appletRc = 0;
 
 } // namespace
@@ -129,11 +132,20 @@ extern "C" void __appInit(void) {
     g_audctlReady = R_SUCCEEDED(audctlInitialize());
     g_gpioReady = R_SUCCEEDED(gpioInitialize());
     logf("[start] set=%d audctl=%d gpio=%d", g_setReady ? 1 : 0, g_audctlReady ? 1 : 0, g_gpioReady ? 1 : 0);
+    // Ronda 81, parte 2: brightness, battery and the clock for the menu of
+    // holding HOME. Each one missing only hides its part.
+    g_lblReady = R_SUCCEEDED(lblInitialize());
+    g_psmReady = R_SUCCEEDED(psmInitialize());
+    g_timeReady = R_SUCCEEDED(timeInitialize());
+    logf("[start] lbl=%d psm=%d time=%d", g_lblReady ? 1 : 0, g_psmReady ? 1 : 0, g_timeReady ? 1 : 0);
 }
 
 extern "C" void __appExit(void) {
     if (g_log)
         std::fclose(g_log);
+    if (g_timeReady) timeExit();
+    if (g_psmReady) psmExit();
+    if (g_lblReady) lblExit();
     if (g_gpioReady) gpioExit();
     if (g_audctlReady) audctlExit();
     if (g_setReady) setExit();
@@ -169,6 +181,7 @@ void tellHome(u32 msg) {
 struct MenuLook {
     int accent = 1;
     bool spanish = true;
+    bool use12Hour = false;
 };
 
 std::string readSmall(const char* path) {
@@ -211,6 +224,7 @@ MenuLook readMenuLook() {
     const std::string accent = jsonValue(text, "accent");
     if (!accent.empty() && accent[0] >= '0' && accent[0] <= '6' && accent.size() == 1)
         look.accent = accent[0] - '0';
+    look.use12Hour = jsonValue(text, "clockUse12Hour") == "true";
     const std::string lang = jsonValue(text, "uiLanguageOverride");
     if (!lang.empty() && lang != "auto") {
         look.spanish = lang.rfind("es", 0) == 0;
@@ -329,6 +343,125 @@ struct VolumeWatch {
     }
 };
 
+// ── The menu of holding HOME (Ronda 81, parte 2) ──────────────────────────
+// The controllers as the menu's Mandos reads them (CardsPads.cpp, readLook):
+// J1 to J8, then the Joy-Con on the console.
+void readPads(std::vector<ovl::PadInfo>& out) {
+    out.clear();
+    if (!g_hidReady)
+        return;
+    for (int slot = 0; slot < 9; ++slot) {
+        const HidNpadIdType id = slot == 8 ? HidNpadIdType_Handheld : static_cast<HidNpadIdType>(HidNpadIdType_No1 + slot);
+        PadState pad;
+        padInitialize(&pad, id);
+        padUpdate(&pad);
+        const u32 style = padGetStyleSet(&pad);
+        const u32 attr = padGetAttributes(&pad);
+        if (style == 0 || (attr & HidNpadAttribute_IsConnected) == 0)
+            continue;
+        ovl::PadInfo p;
+        p.slot = slot;
+        HidPowerInfo pl = {}, pr = {};
+        if (style & (HidNpadStyleTag_NpadJoyDual | HidNpadStyleTag_NpadHandheld)) {
+            const bool l = (attr & HidNpadAttribute_IsLeftConnected) != 0;
+            const bool r = (attr & HidNpadAttribute_IsRightConnected) != 0;
+            p.kind = l && !r ? ovl::PadKind::Left : r && !l ? ovl::PadKind::Right : ovl::PadKind::Pair;
+            hidGetNpadPowerInfoSplit(id, &pl, &pr);
+            if (p.kind == ovl::PadKind::Right)
+                pl = pr;
+            else if (p.kind == ovl::PadKind::Pair) {
+                // A pair shows the lower of the two, as Mandos does.
+                if (pr.battery_level < pl.battery_level)
+                    pl.battery_level = pr.battery_level;
+                pl.is_charging = pl.is_charging || pr.is_charging;
+            }
+        } else {
+            const u32 device = hidGetNpadDeviceType(id);
+            if (style & HidNpadStyleTag_NpadJoyLeft) p.kind = ovl::PadKind::Left;
+            else if (style & HidNpadStyleTag_NpadJoyRight) p.kind = ovl::PadKind::Right;
+            else if (device & HidDeviceTypeBits_Lucia) p.kind = ovl::PadKind::Snes;
+            else if (device & HidDeviceTypeBits_Lagon) p.kind = ovl::PadKind::N64;
+            else if (device & HidDeviceTypeBits_Lager) p.kind = ovl::PadKind::Genesis;
+            else if (device & (HidDeviceTypeBits_LarkHvcLeft | HidDeviceTypeBits_LarkHvcRight |
+                               HidDeviceTypeBits_LarkNesLeft | HidDeviceTypeBits_LarkNesRight)) p.kind = ovl::PadKind::Nes;
+            else if (device & HidDeviceTypeBits_FullKey) p.kind = ovl::PadKind::Pro;
+            else p.kind = ovl::PadKind::Other;
+            hidGetNpadPowerInfoSingle(id, &pl);
+            p.wired = (attr & HidNpadAttribute_IsWired) != 0;
+        }
+        p.bars = std::min<int>(static_cast<int>(pl.battery_level), 4);
+        p.charging = pl.is_charging;
+        out.push_back(p);
+    }
+}
+
+void readHomeStatus(ovl::HomeStatus& st, const MenuLook& look) {
+    st.use12Hour = look.use12Hour;
+    st.timeKnown = false;
+    if (g_timeReady) {
+        u64 ts = 0;
+        TimeCalendarTime cal = {};
+        TimeCalendarAdditionalInfo info = {};
+        if (R_SUCCEEDED(timeGetCurrentTime(TimeType_Default, &ts)) &&
+            R_SUCCEEDED(timeToCalendarTimeWithMyRule(ts, &cal, &info))) {
+            st.hour = cal.hour;
+            st.minute = cal.minute;
+            st.day = cal.day;
+            st.month = std::clamp<int>(cal.month - 1, 0, 11);
+            st.weekday = std::clamp<int>(static_cast<int>(info.wday), 0, 6);
+            st.timeKnown = true;
+        }
+    }
+    st.battery = -1;
+    if (g_psmReady) {
+        u32 pct = 0;
+        if (R_SUCCEEDED(psmGetBatteryChargePercentage(&pct)))
+            st.battery = static_cast<int>(std::min<u32>(pct, 100));
+        PsmChargerType ct = PsmChargerType_Unconnected;
+        st.charging = R_SUCCEEDED(psmGetChargerType(&ct)) && ct != PsmChargerType_Unconnected;
+    }
+    st.brightnessKnown = false;
+    if (g_lblReady) {
+        float b = 0.5f;
+        bool autoOn = false;
+        if (R_SUCCEEDED(lblGetCurrentBrightnessSetting(&b))) {
+            st.brightness = std::clamp(b, 0.f, 1.f);
+            st.brightnessKnown = true;
+        }
+        if (R_SUCCEEDED(lblIsAutoBrightnessControlEnabled(&autoOn)))
+            st.autoBrightness = autoOn;
+    }
+    readPads(st.pads);
+}
+
+bool sameStatus(const ovl::HomeStatus& a, const ovl::HomeStatus& b) {
+    if (a.hour != b.hour || a.minute != b.minute || a.day != b.day || a.timeKnown != b.timeKnown ||
+        a.use12Hour != b.use12Hour || a.battery != b.battery || a.charging != b.charging ||
+        a.brightnessKnown != b.brightnessKnown || a.autoBrightness != b.autoBrightness ||
+        std::fabs(a.brightness - b.brightness) > 0.004f || a.volumeKnown != b.volumeKnown || a.volume != b.volume ||
+        a.volumeMax != b.volumeMax || a.pads.size() != b.pads.size())
+        return false;
+    for (std::size_t i = 0; i < a.pads.size(); ++i) {
+        const ovl::PadInfo &p = a.pads[i], &q = b.pads[i];
+        if (p.slot != q.slot || p.kind != q.kind || p.bars != q.bars || p.charging != q.charging || p.wired != q.wired)
+            return false;
+    }
+    return true;
+}
+
+// "Buscar": Prisma's Mandos, searching. The menu reads this when the HOME it
+// is asked for arrives (CardsHomeSystem.cpp, takeOverlayAsk), and only if it
+// is recent (the tick is the console's, the same in every process).
+void askMenuForPads() {
+    std::FILE* f = std::fopen("sdmc:/config/OmniLaunch/overlay_ask.txt", "w");
+    if (f) {
+        std::fprintf(f, "pads %llu\n", (unsigned long long)armGetSystemTick());
+        std::fclose(f);
+    }
+    logf("[home] find controllers: asked the menu (file %d)", f ? 1 : 0);
+    tellHome(2); // the HOME, as a short press
+}
+
 // ── The layer ──────────────────────────────────────────────────────────────
 struct Layer {
     ViDisplay display = {};
@@ -368,6 +501,9 @@ void loadAssets(ovl::Assets& as) {
     icon("moon", 26, as.moon);
     icon("restart", 26, as.restart);
     icon("power", 26, as.powerTile);
+    icon("sun", 30, as.sun);
+    icon("bolt", 20, as.bolt);
+    icon("pad", 24, as.pad);
     logf("[assets] font=%d icons=%d%d%d%d", font ? 1 : 0, as.speaker.valid() ? 1 : 0, as.moon.valid() ? 1 : 0,
          as.restart.valid() ? 1 : 0, as.power.valid() ? 1 : 0);
 }
@@ -447,8 +583,13 @@ int main(int, char**) {
     volume.start();
     ovl::VolumeIsland island;
     ovl::PowerMenu power;
-    bool watching = false;   // the overlay has the input (menu open)
-    float lastInputAt = 0.f; // the menu closes by itself if left alone
+    ovl::HomeMenu home;      // Ronda 81, parte 2: holding HOME
+    ovl::HomeStatus homeStatus;
+    float statusReadAt = -100.f;
+    float homeChangedAt = -100.f; // the menu of HOME is drawn again only after a change
+    bool brightnessMoved = false; // saved when the menu closes
+    bool watching = false;   // the overlay has the input (a menu open)
+    float lastInputAt = 0.f; // the menus close by themselves if left alone
     bool layerShown = false; // something is on the layer
     s32 lastTouches = 0;
     bool running = true;
@@ -458,6 +599,8 @@ int main(int, char**) {
     // the layer was idle, above all) does not eat the start of an animation:
     // the volume island came in cut inside games.
     float anim = seconds(), lastReal = anim;
+    // Holding a direction repeats it (the sliders of the HOME menu).
+    float repeatAt[4] = {0.f, 0.f, 0.f, 0.f};
 
     auto refreshLook = [&](float now) {
         if (now - lookReadAt < 5.f)
@@ -467,15 +610,7 @@ int main(int, char**) {
         assets.accent = kAccents[look.accent];
         assets.text = ovl::textsFor(look.spanish);
     };
-    auto openPower = [&](float now) {
-        if (!canDraw) {
-            logf("[power] menu asked, nothing can be drawn: sleeping instead");
-            tellHome(3);
-            return;
-        }
-        refreshLook(now);
-        island.hide(); // the menu comes out of the island's place
-        power.open(anim);
+    auto startWatching = [&](float now) {
         if (!watching) {
             logf("[input] watch rc=0x%X", appletBeginToWatchShortHomeButtonMessage());
             handleTouch(true);
@@ -484,6 +619,60 @@ int main(int, char**) {
             lastTouches = 1;
         }
         lastInputAt = now;
+    };
+    auto stopWatching = [&]() {
+        if (!watching)
+            return;
+        logf("[input] unwatch rc=0x%X", appletEndToWatchShortHomeButtonMessage());
+        handleTouch(false);
+        watching = false;
+    };
+    auto closeHome = [&]() {
+        if (!home.isOpen())
+            return;
+        home.close(anim);
+        if (brightnessMoved && g_lblReady) {
+            logf("[home] brightness saved rc=0x%X", lblSaveCurrentSetting());
+            brightnessMoved = false;
+        }
+    };
+    auto readStatus = [&](float now) {
+        readHomeStatus(homeStatus, look);
+        homeStatus.volumeKnown = volume.ready;
+        homeStatus.volume = volume.level;
+        homeStatus.volumeMax = volume.max;
+        statusReadAt = now;
+    };
+    auto openPower = [&](float now) {
+        if (!canDraw) {
+            logf("[power] menu asked, nothing can be drawn: sleeping instead");
+            tellHome(3);
+            return;
+        }
+        refreshLook(now);
+        closeHome();
+        island.hide(); // the menu comes out of the island's place
+        power.open(anim);
+        startWatching(now);
+    };
+    auto openHome = [&](float now) {
+        if (!canDraw) {
+            logf("[home] held: nothing can be drawn");
+            return;
+        }
+        if (power.isOpen())
+            return; // the power menu stays: it was asked first
+        refreshLook(now);
+        readStatus(now);
+        island.hide();
+        home.open(anim, homeStatus);
+        homeChangedAt = anim;
+        brightnessMoved = false;
+        logf("[home] menu: battery=%d brightness=%d auto=%d volume=%d pads=%d", homeStatus.battery,
+             homeStatus.brightnessKnown ? (int)std::lround(homeStatus.brightness * 100.f) : -1,
+             homeStatus.autoBrightness ? 1 : 0, homeStatus.volumeKnown ? homeStatus.volume : -1,
+             (int)homeStatus.pads.size());
+        startWatching(now);
     };
 
     while (running) {
@@ -498,16 +687,21 @@ int main(int, char**) {
             case 4: // ExitRequest
                 running = false;
                 break;
-            case 20: // HOME, short: only while the menu has the input
+            case 20: // HOME, short: only while a menu has the input
                 if (power.isOpen())
                     power.close(anim);
+                closeHome();
                 break;
-            case 21: // HOME, held: Prisma's own menu comes in the next round
-                logf("[home] held: no menu yet");
+            case 21: // HOME, held: Prisma's menu (again: it closes)
+                if (home.isOpen())
+                    closeHome();
+                else
+                    openHome(now);
                 break;
             case 22: // power, short: with a game in front it comes here
                 if (power.isOpen())
                     power.close(anim);
+                closeHome();
                 tellHome(3);
                 break;
             case 23: // power, held (the power menu)
@@ -520,6 +714,7 @@ int main(int, char**) {
             case 32:
                 if (power.isOpen())
                     power.close(anim);
+                closeHome();
                 tellHome(3);
                 break;
             default:
@@ -529,34 +724,70 @@ int main(int, char**) {
         if (!running)
             break;
 
-        // While the power menu shows, it is where the island would be.
-        if (volume.poll(now) && canDraw && !power.visible(anim))
+        // While a menu shows, it is where the island would be.
+        if (volume.poll(now) && canDraw && !power.visible(anim) && !home.visible(anim))
             island.changed(anim, volume.level, volume.max);
+
+        // The menu of HOME: what it shows, read again twice a second (the
+        // volume every frame: the buttons may move it while it is open).
+        if (home.isOpen()) {
+            ovl::HomeStatus st = homeStatus;
+            if (now - statusReadAt > 0.5f)
+                readStatus(now);
+            homeStatus.volumeKnown = volume.ready;
+            homeStatus.volume = volume.level;
+            if (!sameStatus(st, homeStatus)) {
+                home.update(homeStatus, anim);
+                homeChangedAt = anim;
+            }
+        }
 
         if (watching) {
             padUpdate(&pad);
             const u64 down = padGetButtonsDown(&pad);
+            const u64 held = padGetButtons(&pad);
             ovl::PadInput in;
-            in.left = down & (HidNpadButton_Left | HidNpadButton_StickLLeft);
-            in.right = down & (HidNpadButton_Right | HidNpadButton_StickLRight);
-            in.up = down & (HidNpadButton_Up | HidNpadButton_StickLUp);
-            in.down = down & (HidNpadButton_Down | HidNpadButton_StickLDown);
+            const u64 dirs[4] = {HidNpadButton_Left | HidNpadButton_StickLLeft, HidNpadButton_Right | HidNpadButton_StickLRight,
+                                 HidNpadButton_Up | HidNpadButton_StickLUp, HidNpadButton_Down | HidNpadButton_StickLDown};
+            bool fire[4] = {false, false, false, false};
+            for (int i = 0; i < 4; ++i) {
+                if (down & dirs[i]) {
+                    fire[i] = true;
+                    repeatAt[i] = now + 0.38f;
+                } else if ((held & dirs[i]) && now >= repeatAt[i]) {
+                    fire[i] = true;
+                    repeatAt[i] = now + 0.07f;
+                }
+            }
+            in.left = fire[0];
+            in.right = fire[1];
+            // The power menu moves one step per press, as before.
+            if (power.isOpen()) {
+                in.left = down & dirs[0];
+                in.right = down & dirs[1];
+            }
+            in.up = fire[2];
+            in.down = fire[3];
             in.a = down & HidNpadButton_A;
             in.b = down & HidNpadButton_B;
             HidTouchScreenState ts = {};
             if (hidGetTouchScreenStates(&ts, 1) > 0) {
-                if (ts.count > 0 && lastTouches == 0) {
-                    in.touchDown = true;
+                if (ts.count > 0) {
+                    in.touching = true;
                     in.tx = static_cast<float>(ts.touches[0].x);
                     in.ty = static_cast<float>(ts.touches[0].y);
+                    in.touchDown = lastTouches == 0;
                 }
                 lastTouches = ts.count;
             }
-            if (down || in.touchDown)
+            if (down || in.touching || in.left || in.right || in.up || in.down) {
                 lastInputAt = now;
+                homeChangedAt = anim;
+            }
             if (now - lastInputAt > 30.f) {
-                logf("[power] left alone: closed");
+                logf("[menus] left alone: closed");
                 power.close(anim);
+                closeHome();
             }
             switch (power.input(in, anim)) {
             case ovl::PowerAction::Sleep:
@@ -577,21 +808,59 @@ int main(int, char**) {
             case ovl::PowerAction::None:
                 break;
             }
-            // The input goes back to the game once the menu has closed.
-            if (!power.isOpen()) {
-                logf("[input] unwatch rc=0x%X", appletEndToWatchShortHomeButtonMessage());
-                handleTouch(false);
-                watching = false;
+            switch (home.input(in, anim)) {
+            case ovl::HomeAction::Brightness:
+                if (g_lblReady) {
+                    const Result rc = lblSetCurrentBrightnessSetting(home.brightness());
+                    if (R_FAILED(rc))
+                        logf("[home] brightness rc=0x%X", rc);
+                    brightnessMoved = true;
+                }
+                break;
+            case ovl::HomeAction::AutoBrightness:
+                if (g_lblReady) {
+                    const bool on = home.status().autoBrightness;
+                    const Result rc = on ? lblEnableAutoBrightnessControl() : lblDisableAutoBrightnessControl();
+                    logf("[home] automatic brightness %d rc=0x%X save=0x%X", on ? 1 : 0, rc, lblSaveCurrentSetting());
+                }
+                break;
+            case ovl::HomeAction::Volume:
+                if (volume.ready) {
+                    const Result rc = audctlSetTargetVolume(volume.target, home.volume());
+                    if (R_SUCCEEDED(rc))
+                        volume.level = home.volume(); // not a change to show
+                    else
+                        logf("[home] volume rc=0x%X", rc);
+                }
+                break;
+            case ovl::HomeAction::FindPads:
+                closeHome();
+                stopWatching(); // the HOME needs the buttons back first
+                askMenuForPads();
+                break;
+            case ovl::HomeAction::Close:
+                closeHome();
+                break;
+            case ovl::HomeAction::None:
+                break;
             }
+            // The input goes back to the game once the menus have closed.
+            if (!power.isOpen() && !home.isOpen())
+                stopWatching();
         }
 
-        const bool wantShown = canDraw && (island.visible(anim) || power.visible(anim));
-        if (wantShown || layerShown) {
+        const bool wantShown = canDraw && (island.visible(anim) || power.visible(anim) || home.visible(anim));
+        // The menu of HOME standing still, nothing else moving: the layer
+        // keeps the last picture (a whole frame costs a lot in software).
+        const bool still = home.isOpen() && !home.animating(anim) && !power.visible(anim) && !island.visible(anim) &&
+                           anim - homeChangedAt > 0.3f && layerShown;
+        if ((wantShown || layerShown) && !still) {
             u32 stride = 0;
             auto* px = static_cast<u16*>(framebufferBegin(&layer.fb, &stride));
             if (px) {
                 try {
-                    layerShown = ovl::renderFrame(px, static_cast<int>(stride / 2), *canvas, assets, island, power, anim, frame);
+                    layerShown = ovl::renderFrame(px, static_cast<int>(stride / 2), *canvas, assets, island, power, home,
+                                                  anim, frame);
                 } catch (...) {
                     // Out of memory while drawing (letters): clear and stop drawing.
                     std::memset(px, 0, static_cast<size_t>(stride) * 720);
@@ -604,8 +873,9 @@ int main(int, char**) {
             }
             // framebufferBegin waits for the screen: about 60 times a second.
         } else {
-            // Nothing on screen: wake for a message or to look at the volume
-            // (every 16 ms, a frame: at 50 ms the island started late).
+            // Nothing on screen (or nothing changed): wake for a message or to
+            // look at the volume (every 16 ms, a frame: at 50 ms the island
+            // started late).
             eventWait(appletGetMessageEvent(), 16'000'000ULL);
         }
     }

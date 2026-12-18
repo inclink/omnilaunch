@@ -521,6 +521,12 @@ private:
     /// menuFor: a slot whose options open at once (a controller chosen in
     /// Settings); search: start looking for new ones at once (Ronda 76).
     void openPads(bool fromSettings, bool reorder = false, int menuFor = -1, bool search = false);
+    // Ronda 81, parte 2: "Buscar" in the overlay's HOME menu leaves
+    // config/OmniLaunch/overlay_ask.txt and presses HOME for it.
+    bool takeOverlayAsk();
+    void pumpOverlayAsk();
+    bool m_overlayPadsPending = false;
+    bool m_overlayAskChecked = false; ///< looked once, right after starting
     /// The controllers connected now, for the rows of Settings › Controllers (Ronda 76).
     struct PadRow { int slot; std::string label, battery; };
     std::vector<PadRow> padRows();

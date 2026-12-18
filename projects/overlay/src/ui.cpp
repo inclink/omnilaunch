@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace ovl {
 
@@ -95,6 +96,30 @@ Texts textsFor(bool spanish) {
         t.cancel = "Cancelar";
         t.select = "Seleccionar";
         t.back = "Atrás";
+        t.brightness = "Brillo";
+        t.volume = "Volumen";
+        t.autoBrightness = "Automático";
+        t.pads = "Mandos";
+        t.find = "Buscar";
+        t.nobody = "No hay mandos conectados";
+        t.wired = "Con cable";
+        t.change = "Cambiar";
+        t.player = "J";
+        t.onConsole = "En la consola";
+        t.padPro = "Mando Pro";
+        t.padPair = "Joy-Con (par)";
+        t.padLeft = "Joy-Con (izquierdo)";
+        t.padRight = "Joy-Con (derecho)";
+        t.padNes = "Mando de NES";
+        t.padSnes = "Mando de SNES";
+        t.padN64 = "Mando de N64";
+        t.padGenesis = "Mando de Genesis";
+        t.padOther = "Mando";
+        const char* d[7] = {"domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"};
+        const char* m[12] = {"enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+                             "agosto", "septiembre", "octubre", "noviembre", "diciembre"};
+        for (int i = 0; i < 7; ++i) t.days[i] = d[i];
+        for (int i = 0; i < 12; ++i) t.months[i] = m[i];
     } else {
         t.powerTitle = "Turn off or restart";
         t.sleep = "Sleep";
@@ -107,6 +132,30 @@ Texts textsFor(bool spanish) {
         t.cancel = "Cancel";
         t.select = "Select";
         t.back = "Back";
+        t.brightness = "Brightness";
+        t.volume = "Volume";
+        t.autoBrightness = "Automatic";
+        t.pads = "Controllers";
+        t.find = "Find";
+        t.nobody = "No controllers connected";
+        t.wired = "Wired";
+        t.change = "Change";
+        t.player = "P";
+        t.onConsole = "On the console";
+        t.padPro = "Pro Controller";
+        t.padPair = "Joy-Con (pair)";
+        t.padLeft = "Joy-Con (left)";
+        t.padRight = "Joy-Con (right)";
+        t.padNes = "NES controller";
+        t.padSnes = "SNES controller";
+        t.padN64 = "N64 controller";
+        t.padGenesis = "Genesis controller";
+        t.padOther = "Controller";
+        const char* d[7] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+        const char* m[12] = {"January", "February", "March", "April", "May", "June", "July",
+                             "August", "September", "October", "November", "December"};
+        for (int i = 0; i < 7; ++i) t.days[i] = d[i];
+        for (int i = 0; i < 12; ++i) t.months[i] = m[i];
     }
     return t;
 }
@@ -397,10 +446,436 @@ PowerAction PowerMenu::input(const PadInput& in, float now) {
     return PowerAction::None;
 }
 
+// ── The menu of holding HOME (Ronda 81, parte 2) ──────────────────────────
+namespace {
+constexpr float kHomeW = 600.f, kHomeY = 12.f;
+constexpr float kHeadH = 92.f;                   // the time, the date and the battery
+constexpr float kRowY = 100.f, kRowH = 54.f, kRowGap = 8.f;
+constexpr float kPadsY = 2.f * (kRowH + kRowGap) + kRowY + 6.f; // the "Controllers" line
+constexpr float kChipsY = kPadsY + 52.f, kChipH = 42.f, kChipGap = 8.f;
+constexpr float kSlide = 0.16f;                  // the highlight moving between rows
+
+int chipRows(std::size_t pads) { return std::max<int>(1, static_cast<int>((pads + 1) / 2)); }
+
+std::string padName(const Texts& t, PadKind k) {
+    switch (k) {
+    case PadKind::Pro: return t.padPro;
+    case PadKind::Pair: return t.padPair;
+    case PadKind::Left: return t.padLeft;
+    case PadKind::Right: return t.padRight;
+    case PadKind::Nes: return t.padNes;
+    case PadKind::Snes: return t.padSnes;
+    case PadKind::N64: return t.padN64;
+    case PadKind::Genesis: return t.padGenesis;
+    default: return t.padOther;
+    }
+}
+
+std::string two(int v) {
+    char b[8];
+    std::snprintf(b, sizeof(b), "%02d", std::clamp(v, 0, 99));
+    return b;
+}
+
+// A battery drawn with shapes: outline, level and the little cap.
+void drawBattery(Canvas& c, float x, float cy, int percent, bool charging, float a) {
+    const float w = 34.f, h = 17.f;
+    const Rect body{x, cy - h * 0.5f, w, h};
+    c.strokeRoundRect(body, 5.f, 1.6f, kWhite.withAlpha(0.55f * a));
+    c.fillRoundRect({body.right() + 2.f, cy - 3.5f, 3.f, 7.f}, 1.5f, kWhite.withAlpha(0.55f * a));
+    const float frac = std::clamp(percent / 100.f, 0.f, 1.f);
+    const Color fill = charging ? Color{0.30f, 0.86f, 0.47f, a}
+                     : percent <= 15 ? Color{1.f, 0.38f, 0.38f, a} : kWhite.withAlpha(a);
+    if (frac > 0.f)
+        c.fillRoundRect({body.x + 3.f, body.y + 3.f, std::max(4.f, (w - 6.f) * frac), h - 6.f}, 2.5f, fill);
+}
+} // namespace
+
+float HomeMenu::progress(float now) const {
+    if (m_open)
+        return std::min(1.f, m_p0 + std::max(0.f, now - m_t0) / kGrow);
+    return std::max(0.f, m_p0 - std::max(0.f, now - m_t0) / kShrink);
+}
+
+void HomeMenu::open(float now, const HomeStatus& st) {
+    if (m_open)
+        return;
+    m_p0 = progress(now);
+    m_t0 = now;
+    m_open = true;
+    m_sel = m_selFrom = kBright;
+    m_selAt = -100.f;
+    m_dragging = -1;
+    m_st = st;
+    m_brightAt = m_volumeAt = -100.f;
+}
+
+void HomeMenu::close(float now) {
+    if (!m_open)
+        return;
+    m_p0 = progress(now);
+    m_t0 = now;
+    m_open = false;
+    m_dragging = -1;
+}
+
+bool HomeMenu::visible(float now) const { return m_open || progress(now) > 0.f; }
+
+float HomeMenu::dim(float now) const { return kDim * ease::outCubic(part(progress(now), 0.f, 0.6f)); }
+
+bool HomeMenu::animating(float now) const {
+    const float p = progress(now);
+    if (m_open ? p < 1.f : p > 0.f)
+        return true;
+    return now - m_selAt < kSlide + 0.05f || m_dragging >= 0;
+}
+
+void HomeMenu::update(const HomeStatus& st, float now) {
+    // What the owner moves keeps his value for a moment (the console may
+    // answer with the old one right after).
+    const float bright = m_st.brightness;
+    const int vol = m_st.volume;
+    const bool keepBright = m_dragging == kBright || now - m_brightAt < 1.f;
+    const bool keepVol = m_dragging == kVolume || now - m_volumeAt < 1.f;
+    m_st = st;
+    if (keepBright)
+        m_st.brightness = bright;
+    if (keepVol)
+        m_st.volume = vol;
+}
+
+float HomeMenu::cardH() const {
+    const int rows = chipRows(m_st.pads.size());
+    return kChipsY + static_cast<float>(rows) * (kChipH + kChipGap) - kChipGap + 22.f;
+}
+
+Rect HomeMenu::card() const { return {640.f - kHomeW * 0.5f, kHomeY, kHomeW, cardH()}; }
+
+Rect HomeMenu::row(int i) const {
+    return {640.f - kHomeW * 0.5f + 16.f, kHomeY + kRowY + static_cast<float>(i) * (kRowH + kRowGap), kHomeW - 32.f, kRowH};
+}
+
+Rect HomeMenu::bar(int i) const {
+    const Rect r = row(i);
+    return {r.x + 62.f, r.y + r.h * 0.5f - 4.f, r.w - 62.f - 84.f, 8.f};
+}
+
+Rect HomeMenu::findButton() const {
+    const float w = 132.f, h = 40.f;
+    return {640.f + kHomeW * 0.5f - 16.f - w, kHomeY + kPadsY + 2.f, w, h};
+}
+
+Rect HomeMenu::chip(int i) const {
+    const float w = (kHomeW - 32.f - kChipGap) * 0.5f;
+    const int col = i % 2, line = i / 2;
+    return {640.f - kHomeW * 0.5f + 16.f + static_cast<float>(col) * (w + kChipGap),
+            kHomeY + kChipsY + static_cast<float>(line) * (kChipH + kChipGap), w, kChipH};
+}
+
+HomeMenu::Shape HomeMenu::shape(float now) const {
+    const float p = progress(now);
+    const float drop = ease::outCubic(part(p, 0.f, 0.3f));
+    const float wide = ease::outBack(part(p, 0.1f, 0.45f));
+    const float tall = ease::outCubic(part(p, 0.32f, 0.48f));
+    Shape s;
+    const float w = lerp(kStartW, kHomeW, wide), h = lerp(kStartH, cardH(), tall);
+    s.box = {640.f - w * 0.5f, lerp(-h - 8.f, kHomeY, drop), w, h};
+    s.radius = std::min(h * 0.5f, 30.f);
+    s.grown = tall;
+    s.content = ease::outCubic(part(p, 0.68f, 0.32f));
+    return s;
+}
+
+std::vector<Region> HomeMenu::regions(float now) const {
+    std::vector<Region> out;
+    if (!visible(now))
+        return out;
+    const int w = static_cast<int>(kHomeW) + 100;
+    out.push_back({640 - w / 2, 0, w, static_cast<int>(kHomeY + cardH()) + 16});
+    if (shape(now).content > 0.f)
+        out.push_back({1240 - 480, 696 - 18, 492, 36});
+    return out;
+}
+
+void HomeMenu::draw(Canvas& c, const Assets& as, float now) const {
+    if (!visible(now))
+        return;
+    const Shape sh = shape(now);
+    if (sh.box.bottom() <= 0.f)
+        return;
+    const float g = sh.grown;
+    c.fillRoundRect({sh.box.x, sh.box.y + 6.f, sh.box.w, sh.box.h}, sh.radius, {0.f, 0.f, 0.f, 0.30f});
+    c.fillRoundRect(sh.box, sh.radius, {lerp(0.f, 0.06f, g), lerp(0.f, 0.07f, g), lerp(0.f, 0.10f, g), lerp(0.97f, 0.95f, g)});
+    if (g > 0.f) {
+        c.strokeRoundRect(sh.box, sh.radius, 1.5f, kWhite.withAlpha(0.14f * g));
+        c.gradientRect({sh.box.x + 2.f, sh.box.y + 2.f, sh.box.w - 4.f, std::min(80.f, sh.box.h - 4.f)},
+                       std::max(0.f, sh.radius - 2.f), kWhite.withAlpha(0.05f * g), kWhite.withAlpha(0.f));
+    }
+    const float a = sh.content;
+    if (a <= 0.f)
+        return;
+    const float slide = (1.f - a) * -8.f;
+    const Rect cd = card();
+    const Texts& t = as.text;
+
+    // The time, the date and the battery.
+    if (m_st.timeKnown) {
+        std::string time;
+        if (m_st.use12Hour) {
+            const int h = m_st.hour % 12 == 0 ? 12 : m_st.hour % 12;
+            time = std::to_string(h) + ":" + two(m_st.minute);
+        } else {
+            time = two(m_st.hour) + ":" + two(m_st.minute);
+        }
+        const float tx = cd.x + 28.f, ty = cd.y + 38.f + slide;
+        c.text(as.font, time, 34.f, tx, ty, kWhite.withAlpha(a));
+        if (m_st.use12Hour)
+            c.text(as.font, t.spanish ? (m_st.hour < 12 ? "a. m." : "p. m.") : (m_st.hour < 12 ? "AM" : "PM"), kSmall, tx + as.font.measure(time, 34.f) + 8.f, ty + 4.f,
+                   kWhite.withAlpha(0.7f * a));
+        const std::string& day = t.days[std::clamp(m_st.weekday, 0, 6)];
+        const std::string& month = t.months[std::clamp(m_st.month, 0, 11)];
+        std::string date = t.spanish ? day + ", " + std::to_string(m_st.day) + " de " + month
+                                     : day + ", " + month + " " + std::to_string(m_st.day);
+        c.text(as.font, fit(as.font, date, kSmall, 340.f), kSmall, tx, cd.y + 72.f + slide, Color{0.80f, 0.83f, 0.90f, 0.85f * a});
+    }
+    if (m_st.battery >= 0) {
+        const std::string pct = std::to_string(m_st.battery) + " %";
+        const float right = cd.right() - 28.f, cy = cd.y + 40.f + slide;
+        const float pw = as.font.measure(pct, kLabel);
+        c.text(as.font, pct, kLabel, std::round(right - pw), cy, kWhite.withAlpha(a));
+        float bx = right - pw - 12.f - 39.f;
+        drawBattery(c, bx, cy, m_st.battery, m_st.charging, a);
+        if (m_st.charging)
+            c.image(as.bolt, bx - 16.f, cy, 20.f, Color{0.30f, 0.86f, 0.47f, a});
+    }
+    c.fillRect({cd.x + 24.f, cd.y + kHeadH + slide, cd.w - 48.f, 1.f}, kWhite.withAlpha(0.10f * a));
+
+    // The highlight: slides from the row it was on.
+    auto focusRect = [&](int i) { return i == kFind ? findButton() : row(i); };
+    {
+        const float k = ease::outCubic((now - m_selAt) / kSlide);
+        const Rect f0 = focusRect(m_selFrom), f1 = focusRect(m_sel);
+        const Rect f{lerp(f0.x, f1.x, k), lerp(f0.y, f1.y, k) + slide, lerp(f0.w, f1.w, k), lerp(f0.h, f1.h, k)};
+        const float rad = std::min(f.h * 0.5f, 18.f);
+        c.fillRoundRect(f, rad, kWhite.withAlpha(0.10f * a));
+        c.strokeRoundRect({f.x - 2.f, f.y - 2.f, f.w + 4.f, f.h + 4.f}, rad + 2.f, 2.5f, as.accent.withAlpha(a));
+    }
+
+    // The two sliders.
+    for (int i = 0; i < 2; ++i) {
+        Rect r = row(i);
+        r.y += slide;
+        const bool known = i == kBright ? m_st.brightnessKnown : m_st.volumeKnown;
+        const float on = known ? 1.f : 0.4f;
+        const float cy = r.y + r.h * 0.5f;
+        const Image& icon = i == kBright ? as.sun : as.speaker;
+        const bool silent = i == kVolume && m_st.volume == 0;
+        c.image(icon, r.x + 32.f, cy, i == kBright ? 30.f : 24.f, kWhite.withAlpha(a * on * (silent ? 0.45f : 1.f)));
+        Rect b = bar(i);
+        b.y += slide;
+        const float frac = i == kBright ? std::clamp(m_st.brightness, 0.f, 1.f)
+                                        : std::clamp(static_cast<float>(m_st.volume) / std::max(1, m_st.volumeMax), 0.f, 1.f);
+        c.fillRoundRect(b, b.h * 0.5f, kWhite.withAlpha(0.20f * a * on));
+        if (frac > 0.f)
+            c.fillRoundRect({b.x, b.y, std::max(b.h, b.w * frac), b.h}, b.h * 0.5f, kWhite.withAlpha(a * on));
+        if (i == m_sel && known)
+            c.fillCircle(b.x + b.w * frac, cy, 10.f, kWhite.withAlpha(a));
+        std::string num = i == kBright ? std::to_string(static_cast<int>(std::lround(frac * 100.f))) + " %"
+                                       : std::to_string(m_st.volume);
+        if (!known)
+            num = "–";
+        textCentered(c, as.font, num, 20.f, r.right() - 42.f, cy, kWhite.withAlpha(a * on));
+        // Automatic brightness: a small mark under the number.
+        if (i == kBright && known && m_st.autoBrightness)
+            textCentered(c, as.font, "AUTO", 11.f, r.right() - 42.f, cy + 17.f, as.accent.withAlpha(a));
+    }
+
+    // The controllers.
+    {
+        const float cy = cd.y + kPadsY + 22.f + slide;
+        c.image(as.pad, cd.x + 48.f, cy, 24.f, kWhite.withAlpha(a));
+        c.text(as.font, t.pads, kLabel, cd.x + 74.f, cy, kWhite.withAlpha(a));
+        Rect fb = findButton();
+        fb.y += slide;
+        if (m_sel != kFind)
+            c.fillRoundRect(fb, fb.h * 0.5f, kWhite.withAlpha(0.08f * a));
+        textCentered(c, as.font, t.find, kSmall + 1.f, fb.x + fb.w * 0.5f, fb.y + fb.h * 0.5f, kWhite.withAlpha(a));
+        if (m_st.pads.empty()) {
+            Rect r = chip(0);
+            r.w = cd.w - 32.f;
+            r.y += slide;
+            c.fillRoundRect(r, 14.f, kWhite.withAlpha(0.05f * a));
+            textCentered(c, as.font, t.nobody, kSmall, r.x + r.w * 0.5f, r.y + r.h * 0.5f, Color{0.80f, 0.83f, 0.90f, 0.8f * a});
+        }
+        for (std::size_t i = 0; i < m_st.pads.size() && i < 10; ++i) {
+            const PadInfo& p = m_st.pads[i];
+            Rect r = chip(static_cast<int>(i));
+            r.y += slide;
+            c.fillRoundRect(r, 14.f, kWhite.withAlpha(0.06f * a));
+            const float mid = r.y + r.h * 0.5f;
+            // The right side: battery or "Wired".
+            std::string right;
+            if (p.wired && p.slot != 8)
+                right = t.wired;
+            else
+                right = std::to_string(std::clamp(p.bars, 0, 4) * 25) + " %";
+            const float rw = as.font.measure(right, kSmall - 1.f);
+            const float rx = r.right() - 14.f - rw;
+            c.text(as.font, right, kSmall - 1.f, std::round(rx), mid, Color{0.80f, 0.83f, 0.90f, 0.85f * a});
+            float leftEdge = rx;
+            if (p.charging) {
+                c.image(as.bolt, rx - 11.f, mid, 16.f, Color{0.30f, 0.86f, 0.47f, a});
+                leftEdge -= 20.f;
+            }
+            const std::string who = p.slot == 8 ? t.onConsole : t.player + std::to_string(p.slot + 1);
+            const float ww = as.font.measure(who, kSmall);
+            c.text(as.font, who, kSmall, r.x + 14.f, mid, as.accent.withAlpha(a));
+            const float nameX = r.x + 14.f + ww + 10.f;
+            // On the console they are always Joy-Con: the short name fits.
+            const std::string name = p.slot == 8 ? std::string("Joy-Con") : padName(t, p.kind);
+            c.text(as.font, fit(as.font, name, kSmall, std::max(20.f, leftEdge - 10.f - nameX)), kSmall, nameX, mid,
+                   kWhite.withAlpha(a));
+        }
+    }
+
+    // The hint bar: what the buttons do on this row.
+    {
+        std::vector<std::pair<std::string, const std::string*>> hints;
+        if (m_sel == kFind)
+            hints.push_back({"A", &t.find});
+        else {
+            if (m_sel == kBright && m_st.brightnessKnown)
+                hints.push_back({"A", &t.autoBrightness});
+            hints.push_back({"\u25C0\u25B6", &t.change});
+        }
+        hints.push_back({"B", &t.back});
+        float x = 1240.f;
+        const float y = 696.f;
+        for (int i = static_cast<int>(hints.size()) - 1; i >= 0; --i) {
+            const std::string& label = *hints[static_cast<std::size_t>(i)].second;
+            const std::string& key = hints[static_cast<std::size_t>(i)].first;
+            const float tw = as.font.measure(label, kSmall);
+            x -= tw;
+            c.text(as.font, label, kSmall, std::round(x), y, kWhite.withAlpha(0.85f * a));
+            if (key.size() == 1) {
+                x -= 10.f + 13.f;
+                c.fillCircle(x, y, 13.f, kWhite.withAlpha(0.92f * a));
+                textCentered(c, as.font, key, 15.f, x, y, Color{0.05f, 0.06f, 0.09f, a});
+                x -= 13.f + 26.f;
+            } else {
+                const float kw = as.font.measure(key, 14.f);
+                x -= 8.f + kw;
+                c.text(as.font, key, 14.f, std::round(x), y, kWhite.withAlpha(0.92f * a));
+                x -= 26.f;
+            }
+        }
+    }
+}
+
+void HomeMenu::setFromTouch(int i, float x) {
+    const Rect b = bar(i);
+    const float f = std::clamp((x - b.x) / b.w, 0.f, 1.f);
+    if (i == kBright) {
+        m_st.brightness = std::max(0.05f, f);
+    } else {
+        m_st.volume = static_cast<int>(std::lround(f * static_cast<float>(m_st.volumeMax)));
+    }
+}
+
+HomeAction HomeMenu::input(const PadInput& in, float now) {
+    if (!m_open || progress(now) < 0.85f)
+        return HomeAction::None;
+    auto inside = [&](const Rect& r) { return in.tx >= r.x && in.tx < r.right() && in.ty >= r.y && in.ty < r.bottom(); };
+    auto select = [&](int i) {
+        if (i == m_sel)
+            return;
+        m_selFrom = m_sel;
+        m_sel = i;
+        m_selAt = now;
+    };
+    // Touch: a slider follows the finger; Find; outside the card closes.
+    if (m_dragging >= 0) {
+        if (!in.touching) {
+            m_dragging = -1;
+            return HomeAction::None;
+        }
+        const float before = m_dragging == kBright ? m_st.brightness : static_cast<float>(m_st.volume);
+        setFromTouch(m_dragging, in.tx);
+        const float after = m_dragging == kBright ? m_st.brightness : static_cast<float>(m_st.volume);
+        if (after == before)
+            return HomeAction::None;
+        if (m_dragging == kBright) {
+            m_brightAt = now;
+            return HomeAction::Brightness;
+        }
+        m_volumeAt = now;
+        return HomeAction::Volume;
+    }
+    if (in.touchDown) {
+        for (int i = 0; i < 2; ++i) {
+            if (!inside(row(i)))
+                continue;
+            if (!(i == kBright ? m_st.brightnessKnown : m_st.volumeKnown))
+                return HomeAction::None;
+            select(i);
+            m_dragging = i;
+            setFromTouch(i, in.tx);
+            if (i == kBright) {
+                m_brightAt = now;
+                return HomeAction::Brightness;
+            }
+            m_volumeAt = now;
+            return HomeAction::Volume;
+        }
+        if (inside(findButton())) {
+            select(kFind);
+            return HomeAction::FindPads;
+        }
+        return inside(card()) ? HomeAction::None : HomeAction::Close;
+    }
+    if (in.up && m_sel > kBright) select(m_sel - 1);
+    if (in.down && m_sel < kFind) select(m_sel + 1);
+    if (in.b) return HomeAction::Close;
+    if (m_sel == kFind) {
+        if (in.a) return HomeAction::FindPads;
+        return HomeAction::None;
+    }
+    if (m_sel == kBright) {
+        if (!m_st.brightnessKnown)
+            return HomeAction::None;
+        if (in.a) {
+            m_st.autoBrightness = !m_st.autoBrightness;
+            m_brightAt = now;
+            return HomeAction::AutoBrightness;
+        }
+        const float step = 0.1f;
+        float v = m_st.brightness;
+        if (in.left) v = std::max(0.05f, std::round((v - step) * 10.f) / 10.f);
+        if (in.right) v = std::min(1.f, std::round((v + step) * 10.f) / 10.f);
+        if (v != m_st.brightness) {
+            m_st.brightness = std::max(0.05f, v);
+            m_brightAt = now;
+            return HomeAction::Brightness;
+        }
+        return HomeAction::None;
+    }
+    if (!m_st.volumeKnown)
+        return HomeAction::None;
+    int v = m_st.volume;
+    if (in.left) v = std::max(0, v - 1);
+    if (in.right) v = std::min(m_st.volumeMax, v + 1);
+    if (v != m_st.volume) {
+        m_st.volume = v;
+        m_volumeAt = now;
+        return HomeAction::Volume;
+    }
+    return HomeAction::None;
+}
+
 // ── A frame ────────────────────────────────────────────────────────────────
 bool renderFrame(std::uint16_t* fb, int stride, Canvas& canvas, const Assets& assets, const VolumeIsland& volume,
-                 const PowerMenu& power, float now, FrameState& state) {
-    const Color dim{0.f, 0.f, 0.f, power.dim(now)};
+                 const PowerMenu& power, const HomeMenu& home, float now, FrameState& state) {
+    const Color dim{0.f, 0.f, 0.f, std::max(power.dim(now), home.dim(now))};
     // The darkening changed: the whole picture again. Otherwise only where
     // something was drawn last frame (it may have moved or gone).
     if (std::fabs(dim.a - state.dim) > 0.001f) {
@@ -411,20 +886,29 @@ bool renderFrame(std::uint16_t* fb, int stride, Canvas& canvas, const Assets& as
             fill4444(fb, stride, 1280, 720, r.x, r.y, r.w, r.h, dim);
     }
     std::vector<Region> regions = power.regions(now);
+    for (const Region& r : home.regions(now))
+        regions.push_back(r);
     if (volume.visible(now))
         regions.push_back(volume.region());
     state.drawn = regions;
     if (regions.empty())
         return dim.a > 0.f;
     for (const Region& r : regions) {
-        // Each part is drawn whole and clipped to its own region.
+        // Each part is drawn whole and clipped to its own region; one bigger
+        // than the canvas (the menu of holding HOME) goes in strips.
         const int x = std::max(0, r.x), y = std::max(0, r.y);
         const int w = std::min(1280, r.x + r.w) - x, h = std::min(720, r.y + r.h) - y;
-        if (!canvas.begin(x, y, w, h, dim))
+        if (w <= 0 || h <= 0)
             continue;
-        power.draw(canvas, assets, now);
-        volume.draw(canvas, assets, now);
-        copyTo4444(canvas, fb, stride, 1280, 720);
+        const int strip = std::max(1, canvas.capacity() / w);
+        for (int sy = y; sy < y + h; sy += strip) {
+            if (!canvas.begin(x, sy, w, std::min(strip, y + h - sy), dim))
+                continue;
+            power.draw(canvas, assets, now);
+            home.draw(canvas, assets, now);
+            volume.draw(canvas, assets, now);
+            copyTo4444(canvas, fb, stride, 1280, 720);
+        }
     }
     return true;
 }

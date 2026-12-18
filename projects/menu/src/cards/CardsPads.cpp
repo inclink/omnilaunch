@@ -20,6 +20,8 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstring>
+#include <cstdio>
 #include <map>
 #include <switch.h>
 
@@ -622,6 +624,47 @@ void CardsHomeActivity::closePads(bool back) {
         if (p.back)
             reopenSettings();
     }
+}
+
+// Ronda 81, parte 2: the overlay's HOME menu asked for Mandos, searching.
+// Only a recent ask counts (the tick is the console's, the same in every
+// process): one left behind does not open Mandos on some later HOME.
+bool CardsHomeActivity::takeOverlayAsk() {
+    constexpr const char* kAsk = "sdmc:/config/OmniLaunch/overlay_ask.txt";
+    std::FILE* f = std::fopen(kAsk, "rb");
+    if (!f)
+        return false;
+    char what[16] = {};
+    unsigned long long tick = 0;
+    const int n = std::fscanf(f, "%15s %llu", what, &tick);
+    std::fclose(f);
+    std::remove(kAsk);
+    const u64 nowTick = armGetSystemTick();
+    const bool recent = n == 2 && tick <= nowTick && armTicksToNs(nowTick - tick) < 20'000'000'000ULL;
+    const bool pads = recent && std::strcmp(what, "pads") == 0;
+    DebugLog::log("[pads] overlay asked for '%s' (%s)", what, pads ? "opening" : "too old or unknown");
+    return pads;
+}
+
+void CardsHomeActivity::pumpOverlayAsk() {
+    if (!m_overlayAskChecked && m_time > 0.3f) {
+        m_overlayAskChecked = true; // started by that HOME, from a game
+        if (takeOverlayAsk())
+            m_overlayPadsPending = true;
+    }
+    if (!m_overlayPadsPending || m_leaving || m_launching)
+        return;
+    m_overlayPadsPending = false;
+    if (m_lock.isLocked()) {
+        DebugLog::log("[pads] overlay ask dropped: locked");
+        return;
+    }
+    if (padsOpen()) {
+        if (m_pads->mode == Pads::Mode::Browse)
+            startPadSearch();
+        return;
+    }
+    openPads(false, false, -1, true);
 }
 
 void CardsHomeActivity::startPadSearch() {

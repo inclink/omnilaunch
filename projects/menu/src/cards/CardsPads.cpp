@@ -508,6 +508,18 @@ void CardsHomeActivity::watchPadArrivals() {
         w.here[static_cast<std::size_t>(i)] = here;
     }
     w.ready = true;
+    // Ronda 76: Settings › Controllers lists them; one came or went, so the
+    // list is built again (the same row stays chosen).
+    unsigned signature = 0;
+    for (int i = 0; i < kSlots; ++i)
+        if (w.here[static_cast<std::size_t>(i)])
+            signature |= 1u << i;
+    if (signature != m_padSignature) {
+        m_padSignature = signature;
+        if (m_sheet.isOpen() && !m_sheet.isClosing() && m_subSheetTitle.empty() && !m_btAudioSheet && !padsOpen() &&
+            m_sheet.title() == nxui::I18n::instance().tr("sidebar.settings", "Settings"))
+            reopenSettings();
+    }
     if (arrived < 0 || padsOpen() || m_lock.isLocked() || m_leaving || m_launching)
         return;
     auto& t = nxui::I18n::instance();
@@ -517,7 +529,43 @@ void CardsHomeActivity::watchPadArrivals() {
               "pad");
 }
 
-void CardsHomeActivity::openPads(bool fromSettings, bool reorder) {
+// Ronda 76: the controllers as Settings lists them, J1 first and the
+// Joy-Con on the console last. Read now (cheap: no IPC beyond hid's own).
+std::vector<CardsHomeActivity::PadRow> CardsHomeActivity::padRows() {
+    std::vector<PadRow> out;
+    auto& t = nxui::I18n::instance();
+    auto level = [&t](int bars, bool power) {
+        static const char* kText[] = {"0 %", "25 %", "50 %", "75 %", "100 %"};
+        std::string v = kText[std::clamp(bars, 0, 4)];
+        if (power)
+            v += "  \u00B7  " + t.tr("cards.pads_charging", "Charging");
+        return v;
+    };
+    for (int i = 0; i < kPlaces; ++i) {
+        PadState pad;
+        padInitialize(&pad, idOf(i));
+        padUpdate(&pad);
+        const u32 style = padGetStyleSet(&pad);
+        const u32 attr = padGetAttributes(&pad);
+        if (style == 0 || (attr & HidNpadAttribute_IsConnected) == 0)
+            continue;
+        const PadLook look = readLook(idOf(i), style, attr);
+        PadRow r;
+        r.slot = i;
+        r.label = (i == kConsole ? t.tr("cards.pads_console", "On the console") : playerMark() + std::to_string(i + 1)) +
+                  "  " + padName(look.kind);
+        if (look.wired && i != kConsole)
+            r.battery = t.tr("cards.pads_cable", "Wired");
+        else if (look.kind == PadKind::Pair)
+            r.battery = level(std::min(look.bars, look.barsR), look.power || look.powerR);
+        else
+            r.battery = level(look.bars, look.power);
+        out.push_back(std::move(r));
+    }
+    return out;
+}
+
+void CardsHomeActivity::openPads(bool fromSettings, bool reorder, int menuFor, bool search) {
     if (padsOpen())
         return;
     m_pads = std::make_shared<Pads>();
@@ -525,12 +573,19 @@ void CardsHomeActivity::openPads(bool fromSettings, bool reorder) {
     for (int i = 0; i < kPlaces; ++i)
         padInitialize(&p.slots[static_cast<std::size_t>(i)].pad, idOf(i));
     p.read(m_time, true);
+    p.focus = p.hereAt(menuFor) ? menuFor : -1; // compacting may move it: it follows
     compactPads();
     p.open = true;
     p.back = fromSettings;
+    const int chosen = p.focus;
     p.focus = p.hereAt(0) ? 0 : p.hereAt(kConsole) ? kConsole : kPlaces; // nobody yet: straight on "Find"
     if (reorder && p.count() > 1)
         p.startOrder(m_time);
+    else if (chosen >= 0 && p.hereAt(chosen)) {
+        p.focus = chosen;
+        openPadMenu(chosen);
+    } else if (search)
+        startPadSearch();
     // Once per console, and only while this screen is open: leaving the menu
     // waits for what the workers are doing.
     static std::atomic<bool> listing{false};

@@ -172,7 +172,12 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
         {"display", "cards.set_display", "Screen", "moon", {
             {"cards.grp_tv", "TV", {
                 {"console", "settings.audio.tv_resolution", "TV Resolution"},
-                {"console", "settings.omnilaunch.docked_1080p", "1080p on the TV"}}},
+                {"console", "cards.tv_size", "Screen size"},
+                {"console", "settings.omnilaunch.docked_1080p", "1080p on the TV"},
+                {"console", "settings.audio.hdmi_rgb_range", "RGB range"},
+                {"console", "cards.tv_sound", "TV sound"},
+                {"console", "cards.tv_cec", "Match TV power state"},
+                {"console", "cards.tv_burn_in", "Screen burn-in reduction"}}},
             {"cards.grp_handheld", "Handheld mode", {
                 {"console", "cards.set_auto_brightness", "Automatic brightness"}}},
             {"cards.grp_battery", "Battery", {
@@ -221,26 +226,32 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
             {nullptr, "SteamGridDB", {
                 {"images", "cards.art_sgdb_key", "SteamGridDB API key"},
                 {"images", "settings.steamgriddb.language", "Search language"}}}}},
-        {"internet", "cards.tile_internet", "Internet", "wifi", {
-            {"cards.grp_connection", "Connection", {
-                {"internet", "cards.net_network", "Network"},
+        // Ronda 76: every connection in one place, each with its window.
+        {"connections", "cards.set_connections", "Connections", "wifi", {
+            {nullptr, "Wi-Fi", {
+                {"internet", nullptr, "Wi-Fi"},
                 {"internet", "cards.net_ip", "IP address"},
-                {"internet", "cards.internet_settings", "Open console network settings"}}},
-            {"cards.grp_diagnosis", "Diagnosis", {
                 {"internet", "cards.net_check", "Check connection"},
-                {"internet", "cards.speed_test", "Speed test"}}},
-            {"cards.grp_devices", "Devices", {
-                {"internet", "cards.other_title", "My other Switch"}}}}},
-        {"bluetooth", "cards.set_controllers_bt", "Controllers and Bluetooth", "pad", {
-            {"cards.tile_controllers", "Controllers", {
-                {"bluetooth", "cards.bt_pads", "Connected controllers"},
-                {"bluetooth", "cards.bt_grip", "Change grip/order"},
-                {"bluetooth", "cards.bt_remap", "Button mapping"},
-                {"console", "settings.controllers.test", "Test Input Devices"},
-                {"console", "settings.controllers.vibration", "Vibration"}}},
+                {"internet", "cards.speed_test", "Speed test"},
+                {"internet", "cards.internet_settings", "Open console network settings"}}},
             {nullptr, "Bluetooth", {
                 {"bluetooth", nullptr, "Bluetooth"},
-                {"bluetooth", "cards.bt_audio", "Audio devices"}}}}},
+                {"bluetooth", "cards.bt_audio", "Audio devices"}}},
+            {nullptr, "NFC", {
+                {"internet", "cards.nfc_row", "amiibo"}}},
+            {nullptr, "LocalSend", {
+                {"internet", nullptr, "LocalSend"}}},
+            {"cards.grp_devices", "Devices", {
+                {"internet", "cards.other_title", "My other Switch"}}}}},
+        // Ronda 76: the controllers themselves, then what can be done.
+        {"pads", "cards.tile_controllers", "Controllers", "pad", {
+            {"cards.grp_connected", "Connected", {{"padlist", "*", ""}}},
+            {"cards.grp_pad_options", "Options", {
+                {"pads", "cards.pads_search", "Find controllers"},
+                {"pads", "cards.pads_order", "Order controllers"},
+                {"pads", "cards.pads_remap", "Change button mapping"},
+                {"console", "settings.controllers.test", "Test Input Devices"},
+                {"console", "settings.controllers.vibration", "Vibration"}}}}},
         {"console", "cards.set_system", "System", "gear", {
             {"cards.grp_storage", "Storage", {
                 {"console", "cards.usb_storage", "External storage"},
@@ -271,7 +282,8 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
     // Where a row the table does not name goes: its section's new home.
     static const std::map<std::string, std::string> kHome = {
         {"tabs", "library"}, {"home", "home"}, {"look", "look"}, {"lock", "lock"}, {"sound", "sound"},
-        {"images", "images"}, {"internet", "internet"}, {"bluetooth", "bluetooth"}, {"console", "console"},
+        {"images", "images"}, {"internet", "connections"}, {"bluetooth", "connections"}, {"padlist", "pads"},
+        {"pads", "pads"}, {"console", "console"},
         {"updates", "updates"}, {"about", "about"}};
 
     // Shortcuts to Internet and Controllers in Console repeated whole sections.
@@ -349,8 +361,8 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
     addUpdatesSettings(all);
     arrangeSettings(all);
     // One fixed, tidy order (OmniLaunch-Mod), as a phone's settings.
-    static const char* kKeys[] = {"home", "library", "look", "display", "lock", "music", "sound", "images", "internet",
-                                  "bluetooth", "console", "updates", "about"};
+    static const char* kKeys[] = {"home", "library", "look", "display", "lock", "music", "sound", "images", "connections",
+                                  "pads", "console", "updates", "about"};
     auto& order = m_core.config().cards.settingsOrder;
     std::vector<std::string> fixed;
     for (const char* k : kKeys)

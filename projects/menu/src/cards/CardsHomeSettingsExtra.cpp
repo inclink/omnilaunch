@@ -23,6 +23,10 @@
 #include <filesystem>
 #include <switch.h>
 
+#include <mutex>
+#include <map>
+#include <atomic>
+#include <memory>
 namespace cards {
 
 namespace {
@@ -408,6 +412,44 @@ void CardsHomeActivity::openPadTest() {
 }
 
 // ── Time zone and date/time (Classic SystemTab) ─────────────────────────────
+namespace {
+// Ronda 76: each zone's difference from UTC, read once per run of the menu in
+// the background (one rule per zone; some hundreds). Until it is ready the
+// list shows only the names.
+struct ZoneOffsets {
+    std::mutex mutex;
+    std::map<std::string, int> seconds;
+    std::atomic<bool> started{false}, ready{false};
+};
+ZoneOffsets& zoneOffsets() {
+    static ZoneOffsets z;
+    return z;
+}
+} // namespace
+
+void CardsHomeActivity::readZoneOffsets() {
+    ZoneOffsets& z = zoneOffsets();
+    if (z.started.exchange(true) || !m_core.threadPool().acceptingTasks())
+        return;
+    try {
+        (void)m_core.threadPool().submit([]() {
+            std::map<std::string, int> got;
+            for (const auto& name : settings::system_prefs::timezoneNames()) {
+                int sec = 0;
+                if (settings::system_prefs::utcOffsetOf(name, sec))
+                    got[name] = sec;
+            }
+            ZoneOffsets& zz = zoneOffsets();
+            std::lock_guard<std::mutex> lock(zz.mutex);
+            zz.seconds = std::move(got);
+            zz.ready = true;
+            DebugLog::log("[cards] utc offsets of %zu zones", zz.seconds.size());
+        });
+    } catch (...) {
+        z.started = false;
+    }
+}
+
 void CardsHomeActivity::openTimezonePicker(const std::string& filter) {
     auto& tr = nxui::I18n::instance();
     std::vector<std::string> zones;
@@ -429,16 +471,39 @@ void CardsHomeActivity::openTimezonePicker(const std::string& filter) {
             selected = i;
             break;
         }
+    // Each with its difference from UTC: "(UTC−07:00) America/Mazatlan".
+    auto labels = std::make_shared<std::map<std::string, std::string>>(); // label -> zone
+    std::vector<std::string> shown = zones;
+    {
+        ZoneOffsets& z = zoneOffsets();
+        if (z.ready) {
+            std::lock_guard<std::mutex> lock(z.mutex);
+            for (auto& name : shown) {
+                const auto it = z.seconds.find(name);
+                if (it == z.seconds.end())
+                    continue;
+                std::string label = "(" + settings::system_prefs::utcOffsetText(it->second) + ")  " + name;
+                (*labels)[label] = name;
+                name = std::move(label);
+            }
+        } else {
+            readZoneOffsets();
+        }
+    }
     m_audio.playSfx(Sfx::ModalShow);
     m_userSelect->showTimezonePicker(
-        zones, selected,
-        [this](const std::string& zone) {
+        shown, selected,
+        [this, labels](const std::string& picked) {
+            const auto it = labels->find(picked);
+            const std::string zone = it != labels->end() ? it->second : picked;
             const Result rc = settings::system_prefs::setTimezone(zone);
             DebugLog::log("[cards] set timezone '%s' rc=0x%X", zone.c_str(), rc);
             auto& t = nxui::I18n::instance();
             showToast(R_SUCCEEDED(rc) ? t.tr("settings.system.timezone_saved", "Timezone updated.")
                                       : t.tr("settings.system.timezone_failed", "Could not change timezone."));
             m_statusTimer = 0.f;
+            if (R_SUCCEEDED(rc) && m_sheet.isOpen())
+                reopenSettings(); // its row says the new zone and difference
         },
         [this]() {
             auto& t = nxui::I18n::instance();

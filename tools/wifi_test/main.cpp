@@ -97,7 +97,7 @@ int main(int c, char** v) {
     h.closeWifi(); run(0.5f); CHECK(!h.m_wifi); h.openWifi(false); idle(300); press(B::DDown); press(B::DDown); press(B::A); idle(300); shot("6-old-password"); press(B::A); CHECK(h.m_text->active); type("mala-mala"); idle(300); CHECK(keyOf(*named("Abuela")) == "vieja-clave");
     press(B::A); type("nueva-clave"); idle(300); CHECK(keyOf(*named("Abuela")) == "nueva-clave" && eq(g_now, named("Abuela")->uuid)); CHECK(g_kept.size() == 3);
     std::printf("5. an open one that asks to sign in stays saved and offers Nintendo's screen\n");
-    g_air[3].refuse = 3400; h.closeWifi(); run(0.5f); h.openWifi(false); idle(300); for (int i = 0; i < 3; ++i) press(B::DDown); press(B::A); idle(300); shot("7-portal"); CHECK(named("Plaza Abierta")); press(B::A); CHECK(h.nintendo == 1 && !h.wifiOpen()); run(0.5f);
+    g_air[3].refuse = 3400; h.closeWifi(); run(0.5f); h.openWifi(false); idle(300); for (int i = 0; i < 3; ++i) press(B::DDown); press(B::A); idle(300); shot("7-portal"); CHECK(named("Plaza Abierta")); press(B::A); CHECK(h.nintendo == 0 && h.wifiOpen()); h.closeWifi(); run(0.5f);
     std::printf("6. cancelled and closed half way: nothing is left\n");
     removeProfile: { LOCK; std::erase_if(g_kept, [](auto& k) { return ssidOf(k) == "Vecino 5G" || ssidOf(k) == "Plaza Abierta"; }); g_now = named("Casa")->uuid; }
     h.openWifi(false); idle(300); press(B::DDown); press(B::DDown); press(B::A); type("otra-clave"); pass(10); press(B::B); idle(200); CHECK(names() == "Casa|Abuela|");
@@ -109,8 +109,8 @@ int main(int c, char** v) {
     for (const bool blind : {false, true}) { g_blind = blind; h.openWifi(false); idle(300); press(B::DDown); press(B::A); type("otra-clave"); idle(500); CHECK(named("Vecino 5G") && keyOf(*named("Vecino 5G")) == "otra-clave"); h.closeWifi(); run(0.5f); g_kept.pop_back(); g_now = named("Casa")->uuid; CHECK(names() == "Casa|"); }
     std::printf("9. not supported; held, it stops at the last one; a finger moves the list\n");
     h.openWifi(false); idle(300); nxui::Input hold; hold.held = true; hold.down = static_cast<uint64_t>(B::DDown); for (int i = 0; i < 30; ++i) h.handleWifiInput(hold); run(1.f); shot("9-end"); press(B::A); CHECK(g_top == tr("unsupported"));
-    press(B::DDown); press(B::DRight); shot("10-buttons"); finger(400, 450, 0); for (int y = 440; y > 100; y -= 20) finger(400, y, 1); finger(400, 100, 2); CHECK(!h.m_text->active); for (int y = 200; y < 700; y += 20) finger(400, y, y == 200 ? 0 : 1); finger(400, 700, 2); run(1.f); shot("11-dragged"); CHECK(h.wifiOpen());
-    finger(400, 160, 0); finger(400, 160, 2); run(0.1f); CHECK(g_top == tr("already"));
+    press(B::DUp); for (int i = 0; i < 30; ++i) press(B::DUp); shot("10-buttons"); press(B::Y); run(0.2f); finger(400, 450, 0); for (int y = 440; y > 100; y -= 20) finger(400, y, 1); finger(400, 100, 2); CHECK(!h.m_text->active); for (int y = 200; y < 700; y += 20) finger(400, y, y == 200 ? 0 : 1); finger(400, 700, 2); run(1.f); shot("11-dragged"); CHECK(h.wifiOpen());
+    finger(400, 200, 0); finger(400, 200, 2); run(0.1f); CHECK(g_top == tr("already"));
     h.closeWifi(true); run(0.5f); CHECK(!h.m_wifi);
     std::printf("10. off, and on again; nothing around; a failed search\n");
     g_radio = false; h.openWifi(true); idle(200); shot("12-off"); press(B::A); idle(500); CHECK(g_radio && g_top == tr("hint")); h.closeWifi(true); run(0.5f); CHECK(h.settings == 1);

@@ -31,6 +31,9 @@ void CardsHomeActivity::showToast(const std::string& text, const char* icon) {
     m_toastIcon = icon ? icon : "";
     m_toastUntil = m_time + std::clamp(1.8f + 0.03f * static_cast<float>(text.size()), 2.2f, 4.5f);
     playNoticeSound(m_toastUntil);
+    // Ronda 76: every island also taps the controllers (Ajustes › Vibrar con avisos).
+    if (m_core.config().rumbleNotify && !m_lock.isLocked() && !m_leaving && !m_launching)
+        m_rumble.notify(m_time);
 }
 
 // The owner's notice sound (OmniLaunch-Mod): with every island and every

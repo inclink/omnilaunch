@@ -90,6 +90,88 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
         settings::system_prefs::setDockedNativeRender(!settings::system_prefs::dockedNativeRender());
     };
     s.rows.push_back(std::move(native));
+    // Ronda 76: the rest of the console's own TV settings (none of them need
+    // Nintendo's servers). TvSettings::flags, per switchbrew: bit 2 AllowsCec
+    // (match the TV's power), bit 3 PreventsScreenBurnIn.
+    Row size;
+    size.label = i18n.tr("cards.tv_size", "Screen size");
+    size.value = []() {
+        SetSysTvSettings tv{};
+        if (R_FAILED(setsysGetTvSettings(&tv)))
+            return std::string("-");
+        return std::to_string(100 - static_cast<int>(std::min<u32>(tv.underscan, 5u))) + " %";
+    };
+    size.opens = true;
+    size.onA = [this]() { openScreen(SubScreenKind::TvSize, true); };
+    s.rows.push_back(std::move(size));
+    auto tvGet = []() {
+        SetSysTvSettings tv{};
+        setsysGetTvSettings(&tv);
+        return tv;
+    };
+    Row rgb;
+    rgb.label = i18n.tr("settings.audio.hdmi_rgb_range", "RGB range");
+    rgb.value = [tvGet]() {
+        auto& t = nxui::I18n::instance();
+        switch (tvGet().rgb_range) {
+        case 1: return t.tr("settings.audio.full", "Full");
+        case 2: return t.tr("settings.audio.limited", "Limited");
+        default: return t.tr("common.auto", "Auto");
+        }
+    };
+    rgb.onChange = [](int d) {
+        SetSysTvSettings tv{};
+        if (R_FAILED(setsysGetTvSettings(&tv)))
+            return;
+        tv.rgb_range = (std::clamp(static_cast<int>(tv.rgb_range), 0, 2) + d + 3) % 3;
+        const Result rc = setsysSetTvSettings(&tv);
+        DebugLog::log("[settings] rgb range -> %d rc=0x%X", static_cast<int>(tv.rgb_range), rc);
+    };
+    s.rows.push_back(std::move(rgb));
+    Row sound;
+    sound.label = i18n.tr("cards.tv_sound", "TV sound");
+    sound.value = []() {
+        auto& t = nxui::I18n::instance();
+        SetSysAudioOutputMode mode = static_cast<SetSysAudioOutputMode>(1);
+        setsysGetAudioOutputMode(SetSysAudioOutputModeTarget_Unknown0, &mode);
+        switch (static_cast<int>(mode)) {
+        case 0: return t.tr("settings.audio.mono", "Mono");
+        case 2: return t.tr("settings.audio.surround", "Surround");
+        default: return t.tr("settings.audio.stereo", "Stereo");
+        }
+    };
+    sound.onChange = [](int d) {
+        SetSysAudioOutputMode mode = static_cast<SetSysAudioOutputMode>(1);
+        setsysGetAudioOutputMode(SetSysAudioOutputModeTarget_Unknown0, &mode);
+        const int next = (std::clamp(static_cast<int>(mode), 0, 2) + d + 3) % 3;
+        const Result rc = setsysSetAudioOutputMode(SetSysAudioOutputModeTarget_Unknown0, static_cast<SetSysAudioOutputMode>(next));
+        // To the TV at once too: audctl counts from 1 (1, 2 and 6 channels).
+        Result live = 0;
+        if (R_SUCCEEDED(audctlInitialize())) {
+            live = audctlSetAudioOutputMode(AudioTarget_Tv, static_cast<AudioOutputMode>(next + 1));
+            audctlExit();
+        }
+        DebugLog::log("[settings] tv sound -> %d rc=0x%X live=0x%X", next, rc, live);
+    };
+    s.rows.push_back(std::move(sound));
+    for (const bool burn : {false, true}) {
+        const u32 bit = burn ? (1u << 3) : (1u << 2);
+        Row flag;
+        flag.label = burn ? i18n.tr("cards.tv_burn_in", "Screen burn-in reduction")
+                          : i18n.tr("cards.tv_cec", "Match TV power state");
+        flag.detail = burn ? i18n.tr("cards.tv_burn_in_desc", "Dims the TV after five minutes without use")
+                           : i18n.tr("cards.tv_cec_desc", "The TV turns on with the console (HDMI-CEC)");
+        flag.toggle = [bit, tvGet]() { return (tvGet().flags & bit) != 0; };
+        flag.onChange = [bit](int) {
+            SetSysTvSettings tv{};
+            if (R_FAILED(setsysGetTvSettings(&tv)))
+                return;
+            tv.flags ^= bit;
+            const Result rc = setsysSetTvSettings(&tv);
+            DebugLog::log("[settings] tv flags -> 0x%X rc=0x%X", tv.flags, rc);
+        };
+        s.rows.push_back(std::move(flag));
+    }
 #endif
     // OmniLaunch-Mod: what a USB cable to a computer does. Ask (default)
     // shows a prompt on connection; Always shares the SD card at once;
@@ -251,16 +333,33 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     dateTime.detail = i18n.tr("settings.system.manual_time_desc",
                               "Available when Internet clock synchronization is disabled.");
     dateTime.opens = true; // Ronda 73: drawn with ›
+    // Ronda 76: the date and time it is now, as the clock at the top says.
+    dateTime.value = [this, at = -10.f, text = std::string()]() mutable {
+        if (m_time - at < 1.f)
+            return text; // read once a second, not every frame
+        at = m_time;
+        settings::system_prefs::DateTime now;
+        if (!settings::system_prefs::currentDateTime(now))
+            return text = "-";
+        char buf[40];
+        const bool h24 = !m_core.config().clockUse12Hour;
+        const int h = h24 ? now.hour : (now.hour % 12 == 0 ? 12 : now.hour % 12);
+        std::snprintf(buf, sizeof(buf), h24 ? "%02d/%02d/%04d  %02d:%02d" : "%02d/%02d/%04d  %d:%02d %s", now.day, now.month,
+                      now.year, h, now.minute, now.hour < 12 ? "a. m." : "p. m.");
+        return text = buf;
+    };
     dateTime.onA = [this]() { openDateTimeEditor(); };
     s.rows.push_back(std::move(dateTime));
     Row zone;
     zone.label = i18n.tr("settings.system.timezone", "Timezone");
     const std::string zoneName = settings::system_prefs::currentTimezone();
-    zone.value = [zoneName]() {
-        return zoneName;
+    // Ronda 76: with its difference from UTC (from the console's own rule).
+    zone.value = [zoneName, utc = settings::system_prefs::utcOffsetText(settings::system_prefs::currentUtcOffset())]() {
+        return zoneName + "  \u00B7  " + utc;
     };
     zone.opens = true; // Ronda 73: drawn with ›
     zone.onA = [this]() { openTimezonePicker(std::string()); };
+    readZoneOffsets(); // ready by the time the list is opened
     s.rows.push_back(std::move(zone));
     for (const bool docked : {false, true}) {
         Row r;
@@ -375,10 +474,14 @@ void CardsHomeActivity::addAboutSettings(SettingsMap& all) {
     all["about"] = std::move(s);
 }
 
+// Ronda 76: Settings › Connections. Each kind of connection, with its own
+// window: Wi-Fi, Bluetooth (headphones and speakers), NFC (amiibo) and
+// LocalSend; and the second Switch. Built here as "internet" and laid out by
+// arrangeSettings.
 void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
     auto& i18n = nxui::I18n::instance();
     using Row = CardsSheet::Row;
-    CardsSheet::Section s{i18n.tr("cards.tile_internet", "Internet"), {}, "wifi", nxui::Color(0.08f, 0.72f, 0.65f)};
+    CardsSheet::Section s{i18n.tr("cards.set_connections", "Connections"), {}, "wifi", nxui::Color(0.08f, 0.72f, 0.65f)};
 #ifdef SWITCHU_MENU
     std::string ssid, ipText;
     if (R_SUCCEEDED(nifmInitialize(NifmServiceType_User))) {
@@ -398,11 +501,10 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
         nifmExit();
     }
     Row network;
-    network.label = i18n.tr("cards.net_network", "Network");
+    network.label = "Wi-Fi";
     network.value = [ssid]() {
         return ssid.empty() ? nxui::I18n::instance().tr("cards.net_none", "None") : ssid;
     };
-    network.detail = i18n.tr("cards.net_network_desc", "Find and choose a network");
     network.opens = true; // Ronda 73: drawn with ›
     network.onA = [this]() { openWifi(true); };
     s.rows.push_back(std::move(network));
@@ -430,6 +532,22 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
     speed.opens = true; // Ronda 73: drawn with ›
     speed.onA = [this]() { openSpeedTest(); };
     s.rows.push_back(std::move(speed));
+    Row nfc;
+    nfc.label = i18n.tr("cards.nfc_row", "amiibo");
+    nfc.detail = i18n.tr("cards.nfc_row_desc", "Read an amiibo with the controller");
+    nfc.opens = true;
+    nfc.onA = [this]() { openScreen(SubScreenKind::Nfc, true); };
+    s.rows.push_back(std::move(nfc));
+    Row localsend;
+    localsend.label = "LocalSend";
+    localsend.detail = i18n.tr("cards.ls_row_desc", "Receive files from a phone or computer");
+    localsend.value = [this]() {
+        auto& t = nxui::I18n::instance();
+        return m_core.config().receiveInBackground ? t.tr("cards.ls_listening", "Receiving") : t.tr("cards.off", "Off");
+    };
+    localsend.opens = true;
+    localsend.onA = [this]() { openScreen(SubScreenKind::LocalSend, true); };
+    s.rows.push_back(std::move(localsend));
     Row other; // Ronda E
     other.label = i18n.tr("cards.other_title", "My other Switch");
     other.detail = i18n.tr("cards.other_desc", "Links your two consoles");
@@ -440,6 +558,9 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
     all["internet"] = std::move(s);
 }
 
+// Bluetooth for Connections, and Settings › Controllers (Ronda 76): the
+// controllers themselves, one row each (A: their options), then what can be
+// done with them. No row only opens the Controllers screen as it is.
 void CardsHomeActivity::addBluetoothSettings(SettingsMap& all) {
     auto& i18n = nxui::I18n::instance();
     using Row = CardsSheet::Row;
@@ -454,23 +575,7 @@ void CardsHomeActivity::addBluetoothSettings(SettingsMap& all) {
         if (R_FAILED(rc)) showToast(nxui::I18n::instance().tr("cards.bluetooth_failed", "Bluetooth change failed"));
     };
     s.rows.push_back(std::move(r));
-    Row controllers;
-    controllers.label = i18n.tr("cards.bt_pads", "Connected controllers");
-    controllers.detail = i18n.tr("cards.pads_desc", "Connection, order and battery");
-    controllers.opens = true; // Ronda 73: drawn with ›
-    controllers.onA = [this]() { openPads(true); };
-    s.rows.push_back(std::move(controllers));
 #ifdef SWITCHU_MENU
-    Row grip;
-    grip.label = i18n.tr("cards.bt_grip", "Change grip/order");
-    grip.opens = true; // Ronda 73: drawn with ›
-    grip.onA = [this]() { openPads(true, true); };
-    s.rows.push_back(std::move(grip));
-    Row remap;
-    remap.label = i18n.tr("cards.bt_remap", "Button mapping");
-    remap.opens = true; // Ronda 73: drawn with ›
-    remap.onA = [this]() { m_sheet.close(); m_core.launcher().launchControllerRemapping(); };
-    s.rows.push_back(std::move(remap));
     Row btAudio;
     btAudio.label = i18n.tr("cards.bt_audio", "Audio devices");
     btAudio.detail = i18n.tr("cards.bt_audio_desc", "Pair and connect Bluetooth headphones and speakers");
@@ -479,6 +584,52 @@ void CardsHomeActivity::addBluetoothSettings(SettingsMap& all) {
     s.rows.push_back(std::move(btAudio));
 #endif
     all["bluetooth"] = std::move(s);
+
+    // The controllers, as they are now (watchPadArrivals builds Settings
+    // again when one comes or goes).
+    CardsSheet::Section list{i18n.tr("cards.tile_controllers", "Controllers"), {}, "pad", nxui::Color(0.9f, 0.3f, 0.3f)};
+    const auto pads = padRows();
+    unsigned signature = 0;
+    for (const auto& pad : pads) {
+        if (pad.slot < 8)
+            signature |= 1u << pad.slot;
+        Row row;
+        row.label = pad.label;
+        row.value = [v = pad.battery]() { return v; };
+        row.picture = []() -> const nxui::Texture* { return nullptr; };
+        row.pictureIcon = "pad";
+        row.opens = true;
+        row.onA = [this, slot = pad.slot]() { openPads(true, false, slot); };
+        list.rows.push_back(std::move(row));
+    }
+    m_padSignature = signature;
+    if (pads.empty()) {
+        Row none;
+        none.label = i18n.tr("cards.pads_nobody", "No controllers connected");
+        none.enabled = false;
+        list.rows.push_back(std::move(none));
+    }
+    all["padlist"] = std::move(list);
+    CardsSheet::Section opts{i18n.tr("cards.tile_controllers", "Controllers"), {}, "pad", nxui::Color(0.9f, 0.3f, 0.3f)};
+    Row find;
+    find.label = i18n.tr("cards.pads_search", "Find controllers");
+    find.opens = true;
+    find.onA = [this]() { openPads(true, false, -1, true); };
+    opts.rows.push_back(std::move(find));
+    Row order;
+    order.label = i18n.tr("cards.pads_order", "Order controllers");
+    order.opens = true;
+    order.active = [this]() { return __builtin_popcount(m_padSignature) > 1; }; // two wireless or more
+    order.onA = [this]() { openPads(true, true); };
+    opts.rows.push_back(std::move(order));
+#ifdef SWITCHU_MENU
+    Row remap;
+    remap.label = i18n.tr("cards.pads_remap", "Change button mapping");
+    remap.opens = true; // Ronda 73: drawn with ›
+    remap.onA = [this]() { m_sheet.close(); m_core.launcher().launchControllerRemapping(); };
+    opts.rows.push_back(std::move(remap));
+#endif
+    all["pads"] = std::move(opts);
 }
 
 void CardsHomeActivity::addUpdatesSettings(SettingsMap& all) {

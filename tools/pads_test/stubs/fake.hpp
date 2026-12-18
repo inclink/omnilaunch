@@ -41,7 +41,7 @@ struct Renderer {
     void pushClipRect(const Rect& r) { cairo_save(c); cairo_rectangle(c, r.x, r.y, r.width, r.height); cairo_clip(c); } void popClipRect() { cairo_restore(c); }
     void drawCircle(const Vec2& p, float rad, const Color& k, int = 32) { cairo_new_path(c); cairo_arc(c, p.x, p.y, rad, 0, 2 * M_PI); ink(k); cairo_fill(c); }
 };
-enum class Button : uint64_t { A = HidNpadButton_A, B = HidNpadButton_B, Plus = HidNpadButton_Plus, Minus = HidNpadButton_Minus,
+enum class Button : uint64_t { A = HidNpadButton_A, B = HidNpadButton_B, X = HidNpadButton_X, Y = HidNpadButton_Y, Plus = HidNpadButton_Plus, Minus = HidNpadButton_Minus,
     DLeft = HidNpadButton_Left, DRight = HidNpadButton_Right, DUp = HidNpadButton_Up, DDown = HidNpadButton_Down,
     LStickL = HidNpadButton_StickLLeft, LStickR = HidNpadButton_StickLRight, LStickU = HidNpadButton_StickLUp, LStickD = HidNpadButton_StickLDown };
 struct Input { uint64_t down = 0; bool up = false; float x = 0, y = 0;
@@ -82,7 +82,13 @@ struct CardsHomeActivity {
     struct Core { nxui::ThreadPool p; L l; void startBluetooth() {} nxui::ThreadPool& threadPool() { return p; } L& launcher() { return l; } } m_core;
     CardsChrome m_chrome; nxui::Font m_fontIcons{20};
     void reopenSettings() {} void drawGlassCard(nxui::Renderer& r, const nxui::Rect& b, float rad, float a) { r.drawRoundedRect(b, {0.12f, 0.13f, 0.19f, 0.95f * a}, rad); }
-    bool padsOpen() const; void openPads(bool, bool = false); void closePads(bool = false); void updatePads(float); void handlePadsInput(nxui::Input&);
+    struct PadWatch; std::shared_ptr<PadWatch> m_padWatch; void watchPadArrivals();
+    struct PadRow { int slot; std::string label, battery; }; std::vector<PadRow> padRows(); unsigned m_padSignature = 0;
+    struct { bool isOpen() const { return false; } bool isClosing() const { return false; } std::string title() const { return {}; } } m_sheet;
+    std::string m_subSheetTitle; bool m_btAudioSheet = false, m_leaving = false, m_launching = false;
+    struct { bool isLocked() const { return false; } } m_lock;
+    void showToast(const std::string& s, const char* = nullptr) { std::printf("    toast: %s\n", s.c_str()); }
+    bool padsOpen() const; void openPads(bool, bool = false, int = -1, bool = false); void closePads(bool = false); void updatePads(float); void handlePadsInput(nxui::Input&);
     void drawPads(nxui::Renderer&); void startPadSearch(); void stopPadSearch(); void openPadMenu(int); void runPadMenu(int); void runPadButton(int);
     bool swapPads(int, int); void compactPads(); void finishPadOrder();
 };

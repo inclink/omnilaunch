@@ -1,7 +1,8 @@
 // CardsHomeActivity, Wi-Fi (OmniLaunch-Mod): the networks around, their
 // password, and connecting. It opens over the HOME, without leaving the menu;
 // what it does not cover (hidden networks, a page to sign in, fixed addresses)
-// stays in Nintendo's screen, one button away. The work: core/WifiControl.
+// stays in Nintendo's screen, in Ajustes › Internet (Ronda 76: no longer a
+// button here). The work: core/WifiControl.
 
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsMotion.hpp"
@@ -20,30 +21,41 @@ namespace cards {
 
 namespace {
 
-constexpr int kButtons = 2;      // search again (or turn on), Nintendo's screen
+constexpr int kButtons = 1;      // search again (or turn Wi-Fi on): after the networks in the focus order
 constexpr float kNoteFor = 3.f;
 constexpr float kRowStep = 66.f, kRowTall = 58.f;
-const nxui::Rect kPanel{60.f, 44.f, 1160.f, 622.f};
-// Ronda 75: a column as wide as a network needs, in the middle of the
-// window (the rows used to stretch to its full width).
-constexpr float kListW = 720.f;
-const nxui::Rect kList{640.f - kListW * 0.5f, 136.f, kListW, 6.f * kRowStep};
-const nxui::Rect kAsk{390.f, 190.f, 500.f, 300.f};
+// Ronda 76: the window is only as wide as the list (it had 1160 px with
+// empty sides). Search again lives at the top right, next to the title.
+constexpr float kListW = 640.f, kSide = 36.f;
+const nxui::Rect kPanel{640.f - kListW * 0.5f - kSide, 62.f, kListW + 2.f * kSide, 550.f};
+const nxui::Rect kList{640.f - kListW * 0.5f, 178.f, kListW, 6.f * kRowStep};
 
-nxui::Rect buttonRect(int i) {
-    const float w = (kList.width - 16.f * static_cast<float>(kButtons - 1)) / static_cast<float>(kButtons);
-    return {kList.x + static_cast<float>(i) * (w + 16.f), kPanel.bottom() - 80.f, w, 54.f};
+/// The window over the list: connecting (count 0, with the waves) or why it
+/// did not, as tall as its buttons need.
+nxui::Rect askBox(int count) {
+    const float h = count <= 0 ? 300.f : 128.f + 58.f * static_cast<float>(count);
+    return {390.f, kPanel.y + kPanel.height * 0.5f - h * 0.5f, 500.f, h};
 }
 
-nxui::Rect askButton(int i, int count) {
-    return {kAsk.x + 24.f, kAsk.bottom() - 20.f - 58.f * static_cast<float>(count - i), kAsk.width - 48.f, 50.f};
+/// The search button: a pill at the top right of the window; with Wi-Fi off,
+/// "Turn on Wi-Fi" under the message in the middle.
+nxui::Rect buttonRect(nxui::Font& f, const std::string& label, bool radioOff) {
+    const float w = f.measure(label).x + (radioOff ? 56.f : 76.f);
+    if (radioOff)
+        return {640.f - w * 0.5f, kPanel.y + 330.f, w, 54.f};
+    return {kList.right() - w, kPanel.y + 26.f, w, 46.f};
+}
+
+nxui::Rect askButton(int i, int count, bool connecting = false) {
+    const nxui::Rect box = askBox(connecting ? 0 : count);
+    return {box.x + 24.f, box.bottom() - 20.f - 58.f * static_cast<float>(count - i), box.width - 48.f, 50.f};
 }
 
 } // namespace
 
 struct CardsHomeActivity::Wifi {
     enum class Mode { Browse, Connecting, Failed };
-    enum Action { ActPassword, ActNintendo, ActClose };
+    enum Action { ActPassword, ActClose };
     struct Item { std::string label; int act; };
 
     explicit Wifi(::wifi::Control::Run run) : control(std::move(run)) {}
@@ -72,6 +84,7 @@ struct CardsHomeActivity::Wifi {
     float noteAt = -100.f;
     bool touching = false, dragging = false;
     float touchY = 0.f, touchScroll = 0.f;
+    nxui::Rect button;            // where the search button was drawn (for the finger)
 
     int count() const { return static_cast<int>(snap.networks.size()); }
     float maxScroll() const { return std::max(0.f, static_cast<float>(count()) * kRowStep - kList.height); }
@@ -189,14 +202,12 @@ void CardsHomeActivity::chooseWifi(int row) {
 }
 
 void CardsHomeActivity::runWifiButton(int button) {
+    (void)button; // only one: search again, or turn Wi-Fi on
     Wifi& w = *m_wifi;
-    if (button == 0) {
-        if (w.control.search(!w.snap.radio))
-            m_audio.playSfx(Sfx::Activate);
+    if (w.snap.busy == ::wifi::Busy::Searching)
         return;
-    }
-    closeWifi();
-    openSystemTile(pages::systemId(pages::SystemTile::Internet), true);
+    if (w.control.search(!w.snap.radio))
+        m_audio.playSfx(Sfx::Activate);
 }
 
 void CardsHomeActivity::runWifiAsk(int item) {
@@ -208,7 +219,6 @@ void CardsHomeActivity::runWifiAsk(int item) {
         m_audio.playSfx(Sfx::Activate);
         askWifiPassword();
         break;
-    case Wifi::ActNintendo: runWifiButton(1); break;
     default:
         w.mode = Wifi::Mode::Browse;
         m_audio.playSfx(Sfx::ModalHide);
@@ -244,9 +254,7 @@ void CardsHomeActivity::endWifiConnect() {
     w.items.clear();
     if (password)
         w.items.push_back({t.tr("cards.wifi_type", "Enter the password"), Wifi::ActPassword});
-    if (!password || f != F::Password)
-        w.items.push_back({t.tr("cards.wifi_nintendo", "Nintendo settings"), Wifi::ActNintendo});
-    w.items.push_back({t.tr("button.cancel", "Cancel"), Wifi::ActClose});
+    w.items.push_back({password ? t.tr("button.cancel", "Cancel") : t.tr("button.ok", "OK"), Wifi::ActClose});
     w.item = 0;
     w.mode = w.askShows = Wifi::Mode::Failed;
     m_audio.playSfx(Sfx::ToggleOff);
@@ -318,7 +326,7 @@ void CardsHomeActivity::handleWifiInput(nxui::Input& in) {
     const float tx = in.touchX(), ty = in.touchY();
 
     if (w.mode == Mode::Connecting) {
-        if (in.isDown(B::B) || (tap && askButton(0, 1).contains(tx, ty))) {
+        if (in.isDown(B::B) || (tap && askButton(0, 1, true).contains(tx, ty))) {
             w.control.cancel();
             w.mode = Mode::Browse;
             m_audio.playSfx(Sfx::ModalHide);
@@ -370,32 +378,29 @@ void CardsHomeActivity::handleWifiInput(nxui::Input& in) {
                     chooseWifi(i);
                     return;
                 }
-        for (int i = 0; i < kButtons; ++i)
-            if (buttonRect(i).contains(tx, ty)) {
-                w.focus = w.count() + i;
-                runWifiButton(i);
-                return;
-            }
+        if (w.button.contains(tx, ty)) {
+            w.focus = w.count();
+            runWifiButton(0);
+            return;
+        }
         if (!kPanel.contains(tx, ty))
             closeWifi(true);
         return;
     }
 
+    (void)left;
+    (void)right;
     const int n = w.count();
     int to = w.focus;
     if (w.focus < n) {
-        to += down ? 1 : up ? -1 : 0;
-        // Held, it stops at the last network before going on to the buttons.
-        if (to < 0 || (to == n && in.isRepeating()))
-            to = w.focus;
-    } else {
-        const int b = w.focus - n;
-        if (up && n > 0)
-            to = n - 1;
-        else if (left && b > 0)
-            --to;
-        else if (right && b + 1 < kButtons)
-            ++to;
+        // Up from the first network: the search button at the top. Held, it
+        // stops at the first one.
+        if (up && w.focus == 0 && !in.isRepeating())
+            to = n;
+        else
+            to = std::clamp(w.focus + (down ? 1 : up ? -1 : 0), 0, n - 1);
+    } else if (down && n > 0) {
+        to = 0;
     }
     if (to != w.focus) {
         w.focus = to;
@@ -405,6 +410,8 @@ void CardsHomeActivity::handleWifiInput(nxui::Input& in) {
     }
     if (in.isDown(B::B)) {
         closeWifi(true);
+    } else if (in.isDown(B::Y)) {
+        runWifiButton(0); // search again from anywhere
     } else if (in.isDown(B::A)) {
         if (w.focus < n)
             chooseWifi(w.focus);
@@ -442,14 +449,14 @@ void CardsHomeActivity::drawWifi(nxui::Renderer& ren) {
     drawGlassCard(ren, panel, 32.f, a);
 
     const bool searching = w.snap.busy == ::wifi::Busy::Searching;
-    m_chrome.textMid(ren, tf, "Wi-Fi", kList.x, panel.y + 34.f, white.withAlpha(a));
+    m_chrome.textMid(ren, tf, "Wi-Fi", kList.x, panel.y + 48.f, white.withAlpha(a));
     const std::string line = m_time - w.noteAt < kNoteFor ? w.note
                            : searching ? t.tr("cards.wifi_searching", "Searching for networks...")
                                        : t.tr("cards.wifi_hint", "Select a network");
     if (!w.snap.radio && !searching && m_time - w.noteAt >= kNoteFor) {
         // the middle of the screen already says it
     } else {
-        m_chrome.textMarquee(ren, sf, line, kList.x, panel.y + 68.f, kList.width, nxui::Color(0.80f, 0.83f, 0.90f, 0.9f * a));
+        m_chrome.textMarquee(ren, sf, line, kList.x, panel.y + 84.f, kList.width, nxui::Color(0.80f, 0.83f, 0.90f, 0.9f * a));
     }
 
     const int n = w.count();
@@ -457,11 +464,11 @@ void CardsHomeActivity::drawWifi(nxui::Renderer& ren) {
         if (searching || !w.snap.searched) {
             waves(middle, panel.y + 250.f, 96.f, 0.85f * a);
         } else {
-            m_chrome.icon(ren, "wifi_off", middle, panel.y + 240.f, 92.f, white.withAlpha(0.45f * a));
+            m_chrome.icon(ren, "wifi_off", middle, panel.y + 210.f, 92.f, white.withAlpha(0.45f * a));
             centred(sf, !w.snap.radio ? t.tr("cards.wifi_off", "Wi-Fi is off")
                         : w.snap.searchFailed ? t.tr("cards.wifi_search_failed", "The search could not be done")
                                               : t.tr("cards.wifi_none", "No networks found"),
-                    middle, panel.y + 326.f, white.withAlpha(0.65f * a));
+                    middle, panel.y + 290.f, white.withAlpha(0.65f * a));
         }
     } else {
         const nxui::Rect list = lowered(kList);
@@ -503,18 +510,28 @@ void CardsHomeActivity::drawWifi(nxui::Renderer& ren) {
         }
     }
 
-    const std::string labels[kButtons] = {
-        !w.snap.radio ? t.tr("cards.wifi_turn_on", "Turn on Wi-Fi") : t.tr("cards.wifi_search", "Search again"),
-        t.tr("cards.wifi_nintendo", "Nintendo settings"),
-    };
-    for (int i = 0; i < kButtons; ++i) {
-        const nxui::Rect r = lowered(buttonRect(i));
-        const bool sel = w.focus == n + i;
-        const float dim = i == 0 && searching ? 0.45f : 1.f;
-        ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (sel ? 0.20f : 0.09f) * a}, 27.f);
+    // Search again: a small pill by the title, its arrow turning while it
+    // looks. With Wi-Fi off it becomes "Turn on Wi-Fi", under the message.
+    {
+        const bool off = !w.snap.radio && !searching;
+        const std::string label = off ? t.tr("cards.wifi_turn_on", "Turn on Wi-Fi") : t.tr("button.search", "Search");
+        w.button = buttonRect(sf, label, off);
+        const nxui::Rect r = lowered(w.button);
+        const bool sel = w.focus == n;
+        const float dim = searching ? 0.55f : 1.f;
+        ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (sel ? 0.20f : 0.09f) * a}, r.height * 0.5f);
         if (sel)
-            ren.drawRoundedRectOutline(r.expanded(3.f), CardsChrome::accent(pulse * a), 30.f, 2.5f);
-        centred(sf, m_chrome.fit(sf, labels[i], r.width - 28.f), r.x + r.width * 0.5f, r.y + r.height * 0.5f, white.withAlpha(dim * a));
+            ren.drawRoundedRectOutline(r.expanded(3.f), CardsChrome::accent(pulse * a), r.height * 0.5f + 3.f, 2.5f);
+        const float cy = r.y + r.height * 0.5f;
+        if (off) {
+            centred(sf, label, r.x + r.width * 0.5f, cy, white.withAlpha(a));
+        } else {
+            if (searching)
+                waves(r.x + 30.f, cy - 1.f, 24.f, dim * a);
+            else
+                m_chrome.icon(ren, "restart", r.x + 30.f, cy, 22.f, white.withAlpha(a));
+            m_chrome.textMid(ren, sf, label, r.x + 50.f, cy, white.withAlpha(dim * a));
+        }
     }
 
     // The window over them: connecting, or why it did not.
@@ -522,7 +539,7 @@ void CardsHomeActivity::drawWifi(nxui::Renderer& ren) {
     if (q > 0.f) {
         ren.drawRoundedRect(panel, {0.f, 0.f, 0.f, 0.50f * q}, 32.f);
         const float dy = (1.f - q) * 16.f;
-        nxui::Rect box = kAsk;
+        nxui::Rect box = askBox(w.askShows == Mode::Connecting ? 0 : static_cast<int>(w.items.size()));
         box.y += dy;
         const float cx = box.x + box.width * 0.5f;
         ren.drawRoundedRect(box, {0.11f, 0.12f, 0.17f, 0.97f * q}, 28.f);
@@ -538,7 +555,7 @@ void CardsHomeActivity::drawWifi(nxui::Renderer& ren) {
             waves(cx, box.y + 78.f, 76.f, q);
             centred(lf, t.tr("cards.wifi_connecting", "Connecting..."), cx, box.y + 146.f, white.withAlpha(q));
             centred(sf, m_chrome.fit(sf, w.target.name, box.width - 48.f), cx, box.y + 180.f, white.withAlpha(0.70f * q));
-            button(askButton(0, 1), t.tr("button.cancel", "Cancel"), true);
+            button(askButton(0, 1, true), t.tr("button.cancel", "Cancel"), true);
         } else {
             centred(lf, t.tr("cards.wifi_failed", "Could not connect"), cx, box.y + 38.f, white.withAlpha(q));
             centred(sf, m_chrome.fit(sf, w.why, box.width - 40.f), cx, box.y + 74.f, white.withAlpha(0.75f * q));
@@ -550,6 +567,7 @@ void CardsHomeActivity::drawWifi(nxui::Renderer& ren) {
 
     const std::vector<ui::glyph::ActionHint> hints = {
         {ui::glyph::button(nxui::Button::A), t.tr("hint.select", "Select")},
+        {ui::glyph::button(nxui::Button::Y), t.tr("hint.search", "Search")},
         {ui::glyph::button(nxui::Button::B), t.tr("hint.back", "Back")}};
     ui::glyph::drawHintBar(ren, m_fontIcons, sf, hints, 1240.f, 696.f, a);
 }

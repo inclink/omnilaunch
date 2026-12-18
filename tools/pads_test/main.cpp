@@ -94,5 +94,11 @@ int main(int, char** v) {
     press(B::DUp); press(B::A); run(0.2f); nxui::Input hold; hold.held = true; hold.down = static_cast<uint64_t>(B::DDown);
     for (int i = 0; i < 9; ++i) h.handlePadsInput(hold);
     shot("18-held"); h.closePads(); run(0.5f);
+    std::printf("13. Settings lists them; A on one opens Mandos with its options (Ronda 76)\n");
+    for (auto& f : g) f = {}; g[2] = pro(3, 0xFF2D2D2D); g[5] = pair(2);
+    { const auto rows = h.padRows(); CHECK(rows.size() == 2 && rows[0].slot == 2 && rows[1].slot == 5);
+      for (const auto& r : rows) std::printf("    %s | %s\n", r.label.c_str(), r.battery.c_str()); }
+    h.openPads(true, false, 5); run(0.5f); CHECK(who() == "32------"); shot("19-from-settings"); h.closePads(); run(0.5f);
+    h.openPads(true, false, -1, true); run(0.5f); shot("20-search-from-settings"); h.closePads(); run(0.5f);
     std::printf("ALL OK\n");
 }

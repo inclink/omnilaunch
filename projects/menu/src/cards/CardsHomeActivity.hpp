@@ -507,7 +507,13 @@ private:
     std::shared_ptr<PadWatch> m_padWatch;
     void watchPadArrivals();
     bool padsOpen() const;
-    void openPads(bool fromSettings, bool reorder = false);
+    /// menuFor: a slot whose options open at once (a controller chosen in
+    /// Settings); search: start looking for new ones at once (Ronda 76).
+    void openPads(bool fromSettings, bool reorder = false, int menuFor = -1, bool search = false);
+    /// The controllers connected now, for the rows of Settings › Controllers (Ronda 76).
+    struct PadRow { int slot; std::string label, battery; };
+    std::vector<PadRow> padRows();
+    unsigned m_padSignature = 0; ///< who is connected, as last listed in Settings
     void closePads(bool back = false); ///< back: to Settings, if it came from there
     void updatePads(float dt);
     void handlePadsInput(nxui::Input& in);
@@ -522,7 +528,9 @@ private:
     void finishPadOrder();
     // Screens of their own opened from Settings (Ronda 74, CardsSettingsScreens.cpp):
     // external storage, SteamGridDB and updates.
-    enum class SubScreenKind { Storage, SteamGridDb, Updates };
+    // Ronda 76: LocalSend and NFC (Settings › Connections), and the screen
+    // size on the TV (Settings › Screen), drawn over the whole screen.
+    enum class SubScreenKind { Storage, SteamGridDb, Updates, LocalSend, Nfc, TvSize };
     struct SubScreen;
     struct ScreenItem;
     std::shared_ptr<SubScreen> m_screen;
@@ -536,6 +544,9 @@ private:
     void screenItems(std::vector<ScreenItem>& out);
     void runScreenItem(int item, int dir);
     void testSgdbKey();
+    void startNfcRead();
+    void drawTvSize(nxui::Renderer& ren, float a);
+    void handleTvSizeInput(nxui::Input& in);
     // Wi-Fi (CardsWifi.cpp): networks around, password, connecting.
     struct Wifi;
     std::shared_ptr<Wifi> m_wifi;
@@ -650,6 +661,7 @@ private:
     void pumpBluetoothAudioSheet();
     void openPadTest();
     void openTimezonePicker(const std::string& filter);
+    void readZoneOffsets(); ///< Ronda 76: each zone's UTC difference, once, in the background
     void openDateTimeEditor();
     void startWallpaper(bool shuffle);
     void pumpWallpaper();

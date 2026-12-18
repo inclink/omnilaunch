@@ -23,6 +23,12 @@ bool setVibrationVolume(float value);
 std::vector<std::string> timezoneNames();
 std::string currentTimezone();
 Result setTimezone(const std::string& name);
+/// Ronda 76: seconds from UTC now, in the console's zone or in another one
+/// (its rule read from the console). False if the console does not say.
+int currentUtcOffset();
+bool utcOffsetOf(const std::string& name, int& seconds);
+/// "UTC−07:00", "UTC+05:30", "UTC".
+std::string utcOffsetText(int seconds);
 
 struct DateTime {
     int year = 2000;

@@ -5,8 +5,40 @@
 #include "draw.hpp"
 #include <cassert>
 #include <chrono>
+#include <cstring>
 
 std::vector<ui::glyph::ActionHint>& ui::glyph::lastHints() { static std::vector<ActionHint> h; return h; }
+
+// Ronda 76: a console with a TV, an address, and an amiibo that comes after a moment.
+static SetSysTvSettings g_tv{};
+static bool g_docked = true;
+static std::atomic<int> g_nfcPolls{0};
+static int g_nfcFoundAfter = 8;  // polls; -1 never
+static bool g_nfcReader = true;
+extern "C" {
+Result setsysGetTvSettings(SetSysTvSettings* out) { *out = g_tv; return 0; }
+Result setsysSetTvSettings(const SetSysTvSettings* in) { g_tv = *in; return 0; }
+Result nifmInitialize(NifmServiceType) { return 0; }
+void nifmExit(void) {}
+Result nifmGetCurrentIpAddress(u32* ip) { *ip = 0x2A01A8C0; return 0; } // 192.168.1.42
+AppletOperationMode appletGetOperationMode(void) { return g_docked ? AppletOperationMode_Console : AppletOperationMode_Handheld; }
+void svcSleepThread(s64 ns) { std::this_thread::sleep_for(std::chrono::nanoseconds(ns / 10)); } // ten times faster
+Result nfpInitialize(NfpServiceType) { g_nfcPolls = 0; return 0; }
+void nfpExit(void) {}
+Result nfpListDevices(s32* total, NfcDeviceHandle*, s32) { *total = g_nfcReader ? 1 : 0; return 0; }
+Result nfpStartDetection(const NfcDeviceHandle*) { return 0; }
+Result nfpStopDetection(const NfcDeviceHandle*) { return 0; }
+Result nfpGetDeviceState(const NfcDeviceHandle*, NfpDeviceState* st) {
+    *st = g_nfcFoundAfter >= 0 && ++g_nfcPolls > g_nfcFoundAfter ? NfpDeviceState_TagFound : NfpDeviceState_SearchingForTag; return 0; }
+Result nfpMount(const NfcDeviceHandle*, NfpDeviceType, NfpMountTarget) { return 0; }
+Result nfpUnmount(const NfcDeviceHandle*) { return 0; }
+Result nfpGetRegisterInfo(const NfcDeviceHandle*, NfpRegisterInfo* r) {
+    std::memset(r, 0, sizeof(*r)); std::strcpy(r->amiibo_name, "Link de Martín");
+    const char16_t name[] = u"Martín"; std::memcpy(r->mii.mii_name, name, sizeof(name));
+    r->first_write_year = 2023; r->first_write_month = 5; r->first_write_day = 12; return 0; }
+Result nfpGetCommonInfo(const NfcDeviceHandle*, NfpCommonInfo* c) { std::memset(c, 0, sizeof(*c)); c->last_write_year = 2026; c->last_write_month = 11; c->last_write_day = 3; c->write_counter = 47; return 0; }
+Result nfpGetModelInfo(const NfcDeviceHandle*, NfpModelInfo* m) { const u8 id[8] = {0x01, 0x00, 0x00, 0x00, 0x00, 0x34, 0x09, 0x02}; std::memset(m, 0, sizeof(*m)); std::memcpy(m->amiibo_id, id, 8); return 0; }
+}
 
 using cards::CardsHomeActivity;
 using Kind = CardsHomeActivity::SubScreenKind;
@@ -95,5 +127,27 @@ int main(int, char** v) {
     h.upd = St::Failed; h.latest = 0; h.updError = "no internet"; h.openScreen(Kind::Updates, true); idle(300); shot("17-updates-offline");
     std::printf("14. a finger: out of the window closes\n");
     tap(30, 30); CHECK(!h.screenOpen()); run(0.5f);
+
+    std::printf("15. LocalSend: on in the background, for how long, the light; its screen\n");
+    h.openScreen(Kind::LocalSend, true); idle(); shot("18-localsend-off");
+    press(B::DDown); press(B::A); CHECK(askedFor("toggleReceive") && h.m_core.c.receiveInBackground);
+    press(B::DDown); press(B::DRight); CHECK(h.m_core.c.receiveBgMinutes == 5); press(B::DLeft); press(B::DLeft); CHECK(h.m_core.c.receiveBgMinutes == 30);
+    press(B::DDown); press(B::A); CHECK(h.m_core.c.receiveAutoAccept); press(B::DDown); press(B::A); CHECK(!h.m_core.c.receiveLed);
+    run(0.2f); shot("19-localsend-on");
+    press(B::DUp); press(B::DUp); press(B::DUp); press(B::DUp); press(B::A); CHECK(askedFor("openReceive") && !h.screenOpen()); run(0.5f);
+
+    std::printf("16. amiibo: it waits, reads, says who it belongs to\n");
+    h.openScreen(Kind::Nfc, true); run(0.1f); shot("20-nfc-waiting"); idle(400); run(0.2f); shot("21-nfc-read");
+    std::printf("17. none comes: stop; no reader\n");
+    g_nfcFoundAfter = -1; press(B::A); run(0.1f); press(B::A); idle(300); shot("22-nfc-stopped");
+    h.closeScreen(); run(0.5f); g_nfcReader = false; h.openScreen(Kind::Nfc, true); idle(500); shot("23-nfc-no-reader"); h.closeScreen(); run(0.5f);
+    g_nfcReader = true; g_nfcFoundAfter = 8;
+
+    std::printf("18. TV size: bigger and smaller within 95-100 %%, B puts it back, A keeps it\n");
+    g_tv.underscan = 2; h.openScreen(Kind::TvSize, true); idle(); shot("24-tv-98");
+    press(B::DDown); press(B::DDown); press(B::DDown); press(B::DDown); CHECK(g_tv.underscan == 5); shot("25-tv-95");
+    press(B::B); CHECK(g_tv.underscan == 2 && !h.screenOpen()); run(0.5f);
+    h.openScreen(Kind::TvSize, true); idle(); press(B::DUp); press(B::DUp); press(B::DUp); CHECK(g_tv.underscan == 0); press(B::A); CHECK(g_tv.underscan == 0 && !h.screenOpen()); run(0.5f);
+    g_docked = false; h.openScreen(Kind::TvSize, true); idle(); press(B::DDown); CHECK(g_tv.underscan == 0); shot("26-tv-handheld"); press(B::B); run(0.5f);
     std::printf("ALL OK\n"); std::fflush(stdout); std::_Exit(0);
 }

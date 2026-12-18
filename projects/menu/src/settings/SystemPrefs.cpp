@@ -1,4 +1,6 @@
 #include "settings/SystemPrefs.hpp"
+#include <cstdlib>
+#include <memory>
 #include "smi_commands.hpp"
 #include "core/DebugLog.hpp"
 #include <switchu/sd_commit.hpp>
@@ -66,6 +68,41 @@ Result setTimezone(const std::string& name) {
     TimeLocationName loc{};
     std::snprintf(loc.name, sizeof(loc.name), "%s", name.c_str());
     return timeSetDeviceLocationName(&loc);
+}
+
+int currentUtcOffset() {
+    u64 timestamp = 0;
+    TimeCalendarTime calendar{};
+    TimeCalendarAdditionalInfo additional{};
+    if (R_FAILED(timeGetCurrentTime(TimeType_UserSystemClock, &timestamp)) ||
+        R_FAILED(timeToCalendarTimeWithMyRule(timestamp, &calendar, &additional)))
+        return 0;
+    return additional.offset;
+}
+
+bool utcOffsetOf(const std::string& name, int& seconds) {
+    // 0x4000 bytes: on the heap, not on a worker's small stack.
+    auto rule = std::make_unique<TimeZoneRule>();
+    TimeLocationName loc{};
+    std::snprintf(loc.name, sizeof(loc.name), "%s", name.c_str());
+    u64 timestamp = 0;
+    TimeCalendarTime calendar{};
+    TimeCalendarAdditionalInfo additional{};
+    if (R_FAILED(timeGetCurrentTime(TimeType_UserSystemClock, &timestamp)) ||
+        R_FAILED(timeLoadTimeZoneRule(&loc, rule.get())) ||
+        R_FAILED(timeToCalendarTime(rule.get(), timestamp, &calendar, &additional)))
+        return false;
+    seconds = additional.offset;
+    return true;
+}
+
+std::string utcOffsetText(int seconds) {
+    if (seconds == 0)
+        return "UTC";
+    const int m = std::abs(seconds) / 60;
+    char buf[24];
+    std::snprintf(buf, sizeof(buf), "UTC%s%02d:%02d", seconds < 0 ? "\u2212" : "+", m / 60, m % 60);
+    return buf;
 }
 
 bool currentDateTime(DateTime& value) {

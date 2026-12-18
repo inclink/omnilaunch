@@ -1,5 +1,6 @@
 // CardsHomeActivity, screens of their own opened from Settings (OmniLaunch-Mod,
-// Ronda 74): external storage, SteamGridDB and updates. They open over
+// Ronda 74): external storage, SteamGridDB and updates. Ronda 76: LocalSend,
+// NFC (amiibo) and the screen size on the TV (that one over the whole screen). They open over
 // Settings, which stays behind; B goes back to it, HOME closes both. One shape
 // for the three: what can be done on the left, what is true now on the right.
 // What they do is what Settings already did (eject, format, the key, the
@@ -12,6 +13,7 @@
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
 #include "home/HomeFrontend.hpp"
+#include "localsend/LocalSendServer.hpp"
 #include "net/NetService.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
 #include "widgets/OverlayDialog.hpp"
@@ -22,7 +24,10 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <ctime>
 #include <mutex>
+#include <switch.h>
 
 namespace cards {
 
@@ -90,6 +95,52 @@ void drawSwitch(nxui::Renderer& ren, float x, float cy, bool on, float a) {
 const nxui::Color kDanger{1.f, 0.45f, 0.42f, 1.f};
 const nxui::Color kWarn{1.f, 0.72f, 0.30f, 1.f};
 
+constexpr int kTvMost = 5; // underscan 0..5: 100 % .. 95 %, as Nintendo's own screen
+
+int tvUnderscan() {
+    SetSysTvSettings tv{};
+    if (R_FAILED(setsysGetTvSettings(&tv)))
+        return 0;
+    return std::clamp(static_cast<int>(tv.underscan), 0, kTvMost);
+}
+
+bool setTvUnderscan(int value) {
+    SetSysTvSettings tv{};
+    if (R_FAILED(setsysGetTvSettings(&tv)))
+        return false;
+    tv.underscan = static_cast<u32>(std::clamp(value, 0, kTvMost));
+    const Result rc = setsysSetTvSettings(&tv);
+    DebugLog::log("[screen] tv underscan -> %u rc=0x%X", tv.underscan, rc);
+    return R_SUCCEEDED(rc);
+}
+
+// A Mii's name (UTF-16) as UTF-8.
+std::string fromUtf16(const u16* text, int most) {
+    std::string out;
+    for (int i = 0; i < most && text[i]; ++i) {
+        const unsigned c = text[i];
+        if (c < 0x80) {
+            out += static_cast<char>(c);
+        } else if (c < 0x800) {
+            out += static_cast<char>(0xC0 | (c >> 6));
+            out += static_cast<char>(0x80 | (c & 0x3F));
+        } else if (c < 0xD800 || c > 0xDFFF) {
+            out += static_cast<char>(0xE0 | (c >> 12));
+            out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+            out += static_cast<char>(0x80 | (c & 0x3F));
+        }
+    }
+    return out;
+}
+
+std::string dateText(int year, int month, int day) {
+    if (year <= 0)
+        return "\u2014";
+    char buf[24];
+    std::snprintf(buf, sizeof(buf), "%02d/%02d/%04d", day, month, year);
+    return buf;
+}
+
 } // namespace
 
 struct CardsHomeActivity::ScreenItem {
@@ -111,6 +162,10 @@ struct CardsHomeActivity::SubScreen {
         ActType, ActFromSd, ActTest, ActLanguage, ActRemove,
         // updates
         ActUpdate, ActAuto, ActHomebrew,
+        // LocalSend (Ronda 76)
+        ActLsOpen, ActLsOn, ActLsFor, ActLsAuto, ActLsLed,
+        // NFC (Ronda 76)
+        ActNfcRead, ActNfcStop,
     };
     // What a worker leaves for the frame; the screen may be gone by then.
     struct Shared {
@@ -128,6 +183,19 @@ struct CardsHomeActivity::SubScreen {
         bool notesDone = false, notesFailed = false;
         struct Release { int build; std::string date, body; };
         std::vector<Release> releases;
+        // LocalSend: the console's address, read once
+        std::string ip;
+        // NFC: a worker waits for an amiibo and reads it
+        enum class Nfc { Idle, Starting, Waiting, Reading, Done, Failed };
+        std::atomic<int> nfc{0};
+        std::atomic<bool> nfcCancel{false};
+        struct Amiibo {
+            std::string name, owner, made, written, id;
+            int writes = -1, kind = -1; // kind: 0 figure, 1 card, 2 yarn
+            bool registered = false;
+        } amiibo;
+        std::string nfcWhy;
+        Result nfcRc = 0;
     };
 
     SubScreenKind kind = SubScreenKind::Storage;
@@ -150,6 +218,10 @@ struct CardsHomeActivity::SubScreen {
     float scroll = 0.f, scrollTo = 0.f;
     bool touching = false, dragging = false;
     float touchY = 0.f, touchScroll = 0.f;
+    // TV size: what it was when opened (B puts it back) and what it is now.
+    int tvStart = 0, tvNow = 0;
+    int focusCountNfc = -1;       // NFC: the reader's phase last seen
+    float tvChangedAt = -100.f;
 
     void say(const std::string& s, float now) { note = s; noteAt = now; }
 };
@@ -178,6 +250,23 @@ void CardsHomeActivity::openScreen(SubScreenKind kind, bool fromSettings) {
     case SubScreenKind::SteamGridDb:
         if (!m_core.config().steamGridDbApiKey.empty())
             testSgdbKey();
+        break;
+    case SubScreenKind::LocalSend:
+        if (R_SUCCEEDED(nifmInitialize(NifmServiceType_User))) {
+            u32 ip = 0;
+            if (R_SUCCEEDED(nifmGetCurrentIpAddress(&ip)) && ip != 0) {
+                char buf[24];
+                std::snprintf(buf, sizeof(buf), "%u.%u.%u.%u", ip & 0xFF, (ip >> 8) & 0xFF, (ip >> 16) & 0xFF, (ip >> 24) & 0xFF);
+                shared->ip = buf;
+            }
+            nifmExit();
+        }
+        break;
+    case SubScreenKind::Nfc:
+        startNfcRead(); // it starts looking at once
+        break;
+    case SubScreenKind::TvSize:
+        s.tvStart = s.tvNow = tvUnderscan();
         break;
     case SubScreenKind::Updates: {
         const SysUpdateState st = sysUpdateState();
@@ -245,6 +334,7 @@ void CardsHomeActivity::closeScreen(bool back) {
         return;
     SubScreen& s = *m_screen;
     s.open = false;
+    s.shared->nfcCancel = true; // a reader waiting for an amiibo lets go
     m_waitRelease = true;
     if (back) {
         m_audio.playSfx(Sfx::ModalHide);
@@ -347,6 +437,136 @@ void CardsHomeActivity::updateScreen(float dt) {
         if (!s.dragging)
             s.scroll += (s.scrollTo - s.scroll) * (1.f - std::exp(-dt * 16.f));
         break;
+    case SubScreenKind::Nfc: {
+        // The reader's end, said once.
+        using N = SubScreen::Shared::Nfc;
+        const int phase = shared.nfc.load();
+        if (phase != s.focusCountNfc) {
+            if (phase == static_cast<int>(N::Done))
+                m_audio.playSfx(Sfx::ConfirmPositive);
+            else if (phase == static_cast<int>(N::Failed) && s.focusCountNfc >= 0)
+                m_audio.playSfx(Sfx::ToggleOff);
+            s.focusCountNfc = phase;
+        }
+        break;
+    }
+    case SubScreenKind::LocalSend:
+    case SubScreenKind::TvSize:
+        break;
+    }
+}
+
+// Ronda 76: waits for an amiibo on any controller that reads them (the right
+// Joy-Con's stick, the Pro Controller's mark) and reads what it says about
+// itself. Only reads: nothing is written to it.
+void CardsHomeActivity::startNfcRead() {
+    if (!m_screen)
+        return;
+    auto shared = m_screen->shared;
+    using N = SubScreen::Shared::Nfc;
+    const int phase = shared->nfc.load();
+    if (phase == static_cast<int>(N::Starting) || phase == static_cast<int>(N::Waiting) || phase == static_cast<int>(N::Reading))
+        return;
+    if (!m_core.threadPool().acceptingTasks())
+        return;
+    shared->nfcCancel = false;
+    shared->nfc = static_cast<int>(N::Starting);
+    try {
+        (void)m_core.threadPool().submit([shared]() {
+            auto fail = [&shared](const char* why, Result rc) {
+                DebugLog::log("[nfc] %s rc=0x%X", why, rc);
+                std::lock_guard<std::mutex> lock(shared->mutex);
+                shared->nfcWhy = why;
+                shared->nfcRc = rc;
+                shared->nfc = static_cast<int>(N::Failed);
+            };
+            Result rc = nfpInitialize(NfpServiceType_User);
+            if (R_FAILED(rc))
+                rc = nfpInitialize(NfpServiceType_System);
+            if (R_FAILED(rc))
+                return fail("init", rc);
+            NfcDeviceHandle handles[4]{};
+            s32 total = 0;
+            for (int i = 0; i < 20 && total <= 0 && !shared->nfcCancel; ++i) { // a controller may take a moment
+                rc = nfpListDevices(&total, handles, 4);
+                if (total <= 0)
+                    svcSleepThread(100'000'000);
+            }
+            total = std::clamp<s32>(total, 0, 4);
+            if (total <= 0) {
+                nfpExit();
+                return fail(shared->nfcCancel ? "cancelled" : "no reader", rc);
+            }
+            int started = 0;
+            for (s32 i = 0; i < total; ++i)
+                if (R_SUCCEEDED(nfpStartDetection(&handles[i])))
+                    ++started;
+            if (started == 0) {
+                nfpExit();
+                return fail("detection", rc);
+            }
+            shared->nfc = static_cast<int>(N::Waiting);
+            int found = -1;
+            for (int tick = 0; tick < 300 && found < 0 && !shared->nfcCancel; ++tick) { // 30 s
+                for (s32 i = 0; i < total && found < 0; ++i) {
+                    NfpDeviceState st = NfpDeviceState_Initialized;
+                    if (R_SUCCEEDED(nfpGetDeviceState(&handles[i], &st)) && st == NfpDeviceState_TagFound)
+                        found = static_cast<int>(i);
+                }
+                if (found < 0)
+                    svcSleepThread(100'000'000);
+            }
+            auto stop = [&]() {
+                for (s32 i = 0; i < total; ++i)
+                    nfpStopDetection(&handles[i]);
+                nfpExit();
+            };
+            if (found < 0) {
+                stop();
+                return fail(shared->nfcCancel ? "cancelled" : "timeout", 0);
+            }
+            shared->nfc = static_cast<int>(N::Reading);
+            const NfcDeviceHandle& h = handles[found];
+            rc = nfpMount(&h, NfpDeviceType_Amiibo, NfpMountTarget_All);
+            if (R_FAILED(rc)) {
+                stop();
+                return fail("not an amiibo", rc);
+            }
+            SubScreen::Shared::Amiibo got;
+            NfpRegisterInfo reg{};
+            if (R_SUCCEEDED(nfpGetRegisterInfo(&h, &reg))) {
+                got.registered = true;
+                std::size_t len = 0; // no strnlen: the Switch build is strict C++
+                while (len < sizeof(reg.amiibo_name) && reg.amiibo_name[len]) ++len;
+                got.name = std::string(reg.amiibo_name, len);
+                u16 owner[11]{}; // copied out: the struct is packed
+                std::memcpy(owner, &reg.mii.mii_name, std::min(sizeof(owner), sizeof(reg.mii.mii_name)));
+                got.owner = fromUtf16(owner, 10);
+                got.made = dateText(reg.first_write_year, reg.first_write_month, reg.first_write_day);
+            }
+            NfpCommonInfo common{};
+            if (R_SUCCEEDED(nfpGetCommonInfo(&h, &common))) {
+                got.written = dateText(common.last_write_year, common.last_write_month, common.last_write_day);
+                got.writes = common.write_counter;
+            }
+            NfpModelInfo model{};
+            if (R_SUCCEEDED(nfpGetModelInfo(&h, &model))) {
+                char id[24];
+                std::snprintf(id, sizeof(id), "%02X%02X%02X%02X %02X%02X%02X%02X", model.amiibo_id[0], model.amiibo_id[1],
+                              model.amiibo_id[2], model.amiibo_id[3], model.amiibo_id[4], model.amiibo_id[5],
+                              model.amiibo_id[6], model.amiibo_id[7]);
+                got.id = id;
+                got.kind = model.amiibo_id[3];
+            }
+            nfpUnmount(&h);
+            stop();
+            DebugLog::log("[nfc] read: registered=%d kind=%d", got.registered ? 1 : 0, got.kind);
+            std::lock_guard<std::mutex> lock(shared->mutex);
+            shared->amiibo = std::move(got);
+            shared->nfc = static_cast<int>(N::Done);
+        });
+    } catch (...) {
+        shared->nfc = static_cast<int>(N::Idle);
     }
 }
 
@@ -476,6 +696,52 @@ void CardsHomeActivity::screenItems(std::vector<ScreenItem>& out) {
         add(hb);
         break;
     }
+    case SubScreenKind::LocalSend: {
+        const auto& c = m_core.config();
+        ScreenItem open;
+        open.label = t.tr("cards.ls_open", "Receive files now");
+        open.act = Act::ActLsOpen;
+        open.opens = true;
+        add(open);
+        ScreenItem on;
+        on.label = t.tr("cards.ls_background", "Receive in the background");
+        on.type = Type::Switch;
+        on.on = c.receiveInBackground;
+        on.act = Act::ActLsOn;
+        add(on);
+        ScreenItem stay;
+        stay.label = t.tr("cards.receive_for", "Stays on");
+        stay.type = Type::Stepper;
+        stay.value = c.receiveBgMinutes <= 0 ? t.tr("cards.receive_always", "Always") : std::to_string(c.receiveBgMinutes) + " min";
+        stay.act = Act::ActLsFor;
+        add(stay);
+        ScreenItem autoOk;
+        autoOk.label = t.tr("cards.receive_auto", "Accept automatically");
+        autoOk.type = Type::Switch;
+        autoOk.on = c.receiveAutoAccept;
+        autoOk.act = Act::ActLsAuto;
+        add(autoOk);
+        ScreenItem led;
+        led.label = t.tr("cards.receive_led", "HOME button light");
+        led.type = Type::Switch;
+        led.on = c.receiveLed;
+        led.act = Act::ActLsLed;
+        add(led);
+        break;
+    }
+    case SubScreenKind::Nfc: {
+        using N = SubScreen::Shared::Nfc;
+        const auto phase = static_cast<N>(s.shared->nfc.load());
+        const bool busy = phase == N::Starting || phase == N::Waiting || phase == N::Reading;
+        ScreenItem read;
+        read.label = busy ? t.tr("cards.nfc_stop", "Stop") : phase == N::Done ? t.tr("cards.nfc_again", "Read another")
+                                                                            : t.tr("cards.nfc_read", "Read an amiibo");
+        read.act = busy ? Act::ActNfcStop : Act::ActNfcRead;
+        add(read);
+        break;
+    }
+    case SubScreenKind::TvSize:
+        break;
     }
 }
 
@@ -581,8 +847,135 @@ void CardsHomeActivity::runScreenItem(int index, int dir) {
         closeScreen();
         openHomebrewUpdates();
         break;
+    case Act::ActLsOpen:
+        // Its screen opens over the HOME, as from its tile.
+        closeScreen();
+        m_sheet.close();
+        openReceive();
+        break;
+    case Act::ActLsOn:
+        toggleReceive(); // says it at the top, as from the tile
+        break;
+    case Act::ActLsFor: {
+        auto& cfg = m_core.config();
+        static const int kSteps[] = {0, 5, 15, 30}; // 0 always
+        int cur = 0;
+        for (int i = 0; i < 4; ++i)
+            if (cfg.receiveBgMinutes == kSteps[i]) cur = i;
+        cfg.receiveBgMinutes = kSteps[(cur + (dir < 0 ? 3 : 1)) % 4];
+        if (cfg.receiveInBackground)
+            cfg.receiveBgUntil = cfg.receiveBgMinutes > 0
+                ? static_cast<std::int64_t>(std::time(nullptr)) + cfg.receiveBgMinutes * 60 : 0;
+        m_audio.playSfx(Sfx::Navigate);
+        saveConfig("cards receive time");
+        break;
+    }
+    case Act::ActLsAuto: {
+        auto& cfg = m_core.config();
+        cfg.receiveAutoAccept = !cfg.receiveAutoAccept;
+        m_audio.playSfx(cfg.receiveAutoAccept ? Sfx::Activate : Sfx::ToggleOff);
+        saveConfig("cards receive auto");
+        break;
+    }
+    case Act::ActLsLed: {
+        auto& cfg = m_core.config();
+        cfg.receiveLed = !cfg.receiveLed;
+        m_audio.playSfx(cfg.receiveLed ? Sfx::Activate : Sfx::ToggleOff);
+        saveConfig("cards receive led");
+        break;
+    }
+    case Act::ActNfcRead:
+        m_audio.playSfx(Sfx::Activate);
+        s.focusCountNfc = -1;
+        startNfcRead();
+        break;
+    case Act::ActNfcStop:
+        s.shared->nfcCancel = true;
+        m_audio.playSfx(Sfx::ModalHide);
+        break;
     default: break;
     }
+}
+
+// Ronda 76: the screen size on the TV, as Nintendo's own: the whole screen
+// with an arrow in each corner; it grows or shrinks until they all show.
+void CardsHomeActivity::handleTvSizeInput(nxui::Input& in) {
+    using B = nxui::Button;
+    SubScreen& s = *m_screen;
+    const bool docked = appletGetOperationMode() == AppletOperationMode_Console;
+    const bool bigger = in.isStep(B::DUp) || in.isStep(B::LStickU) || in.isStep(B::DRight) || in.isStep(B::LStickR);
+    const bool smaller = in.isStep(B::DDown) || in.isStep(B::LStickD) || in.isStep(B::DLeft) || in.isStep(B::LStickL);
+    if (docked && (bigger || smaller)) {
+        const int to = std::clamp(s.tvNow + (smaller ? 1 : -1), 0, kTvMost);
+        if (to != s.tvNow && setTvUnderscan(to)) {
+            s.tvNow = to;
+            s.tvChangedAt = m_time;
+            m_audio.playSfx(Sfx::Navigate);
+        } else {
+            m_audio.playSfx(Sfx::ToggleOff); // at an end
+        }
+    }
+    if (in.isDown(B::A) || (in.touchUp() && !docked)) {
+        m_audio.playSfx(docked ? Sfx::ConfirmPositive : Sfx::ModalHide);
+        closeScreen(true);
+    } else if (in.isDown(B::B)) {
+        if (s.tvNow != s.tvStart)
+            setTvUnderscan(s.tvStart); // as it was
+        closeScreen(true);
+    }
+}
+
+void CardsHomeActivity::drawTvSize(nxui::Renderer& ren, float a) {
+    SubScreen& s = *m_screen;
+    auto& t = nxui::I18n::instance();
+    auto& tf = m_chrome.titleFont();
+    auto& lf = m_chrome.labelFont();
+    auto& sf = m_chrome.smallFont();
+    const nxui::Color white = CardsChrome::kWhite;
+    const bool docked = appletGetOperationMode() == AppletOperationMode_Console;
+    auto centred = [&](nxui::Font& f, const std::string& str, float cy, const nxui::Color& c) {
+        m_chrome.textMid(ren, f, str, 640.f - f.measure(str).x * 0.5f, cy, c);
+    };
+    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.04f, 0.05f, 0.08f, 0.96f * a});
+    if (docked) {
+        // The edge of the picture, and an arrow in each corner pointing out.
+        const nxui::Color line = CardsChrome::accent(a);
+        ren.drawRectOutline({3.f, 3.f, 1274.f, 714.f}, line, 4.f);
+        const float k = 46.f;
+        const nxui::Vec2 corners[4] = {{4.f, 4.f}, {1276.f, 4.f}, {4.f, 716.f}, {1276.f, 716.f}};
+        for (int i = 0; i < 4; ++i) {
+            const float sx = i % 2 == 0 ? 1.f : -1.f, sy = i < 2 ? 1.f : -1.f;
+            const nxui::Vec2 c = corners[i];
+            ren.drawTriangle(c, {c.x + sx * k, c.y}, {c.x, c.y + sy * k}, white.withAlpha(a));
+            ren.drawLine({c.x + sx * 18.f, c.y + sy * 18.f}, {c.x + sx * 70.f, c.y + sy * 70.f}, white.withAlpha(a), 6.f);
+        }
+    }
+    centred(tf, t.tr("cards.tv_size", "Screen size"), 250.f, white.withAlpha(a));
+    if (!docked) {
+        centred(sf, t.tr("cards.tv_size_dock", "Put the console in the dock to adjust it on the TV"), 330.f, white.withAlpha(0.8f * a));
+    } else {
+        const std::string value = std::to_string(100 - s.tvNow) + " %";
+        const float pop = std::clamp((m_time - s.tvChangedAt) / 0.25f, 0.f, 1.f);
+        centred(tf, value, 330.f - 6.f * (1.f - pop), white.withAlpha(a));
+        // Six steps, the one in use lit.
+        for (int i = 0; i <= kTvMost; ++i) {
+            const float x = 640.f + (static_cast<float>(i) - 2.5f) * 34.f;
+            const bool on = kTvMost - i == s.tvNow;
+            ren.drawCircle({x, 380.f}, on ? 8.f : 5.f, on ? CardsChrome::accent(a) : white.withAlpha(0.35f * a), 20);
+        }
+        centred(sf, t.tr("cards.tv_size_hint", "Adjust until the four arrows show whole on the TV"), 440.f, white.withAlpha(0.8f * a));
+        centred(sf, t.tr("cards.tv_size_note", "Applies to the whole console"), 474.f, white.withAlpha(0.5f * a));
+    }
+    std::vector<ui::glyph::ActionHint> hints;
+    if (docked) {
+        hints.push_back({ui::glyph::dpad(), t.tr("hint.change", "Change")});
+        hints.push_back({ui::glyph::button(nxui::Button::A), t.tr("hint.save", "Save")});
+        hints.push_back({ui::glyph::button(nxui::Button::B), t.tr("button.cancel", "Cancel")});
+    } else {
+        hints.push_back({ui::glyph::button(nxui::Button::B), t.tr("hint.back", "Back")});
+    }
+    ui::glyph::drawHintBar(ren, m_fontIcons, sf, hints, 1200.f, 660.f, a);
+    (void)lf;
 }
 
 void CardsHomeActivity::handleScreenInput(nxui::Input& in) {
@@ -598,6 +991,10 @@ void CardsHomeActivity::handleScreenInput(nxui::Input& in) {
     if (m_waitRelease) {
         if (!home::anyInputHeld(in))
             m_waitRelease = false;
+        return;
+    }
+    if (s.kind == SubScreenKind::TvSize) {
+        handleTvSizeInput(in);
         return;
     }
     std::vector<ScreenItem> items;
@@ -704,15 +1101,22 @@ void CardsHomeActivity::drawScreen(nxui::Renderer& ren) {
     auto rightText = [&](nxui::Font& f, const std::string& str, float right, float cy, const nxui::Color& c) {
         m_chrome.textMid(ren, f, str, right - f.measure(str).x, cy, c);
     };
+    if (s.kind == SubScreenKind::TvSize) {
+        drawTvSize(ren, a);
+        return;
+    }
     const nxui::Rect panel = lowered(kPanel);
     drawGlassCard(ren, panel, 32.f, a);
 
     // Title, and the line under it: a note for a moment, or what is going on.
-    const char* title = s.kind == SubScreenKind::Storage ? "cards.usb_storage"
-                      : s.kind == SubScreenKind::SteamGridDb ? nullptr : "cards.set_updates";
-    const std::string titleText = !title ? std::string("SteamGridDB")
-                                : s.kind == SubScreenKind::Storage ? t.tr(title, "External storage")
-                                                                   : t.tr(title, "Updates");
+    std::string titleText;
+    switch (s.kind) {
+    case SubScreenKind::Storage: titleText = t.tr("cards.usb_storage", "External storage"); break;
+    case SubScreenKind::SteamGridDb: titleText = "SteamGridDB"; break;
+    case SubScreenKind::LocalSend: titleText = "LocalSend"; break;
+    case SubScreenKind::Nfc: titleText = t.tr("cards.nfc_title", "amiibo (NFC)"); break;
+    default: titleText = t.tr("cards.set_updates", "Updates"); break;
+    }
     m_chrome.textMid(ren, tf, titleText, panel.x + 34.f, panel.y + 34.f, white.withAlpha(a));
     std::string line;
     if (m_time - s.noteAt < kNoteFor)
@@ -1026,6 +1430,120 @@ void CardsHomeActivity::drawScreen(nxui::Renderer& ren) {
         }
         break;
     }
+    case SubScreenKind::LocalSend: {
+        const auto& c = m_core.config();
+        const bool listening = m_receiver && m_receiver->running();
+        float y = card.y + 48.f;
+        fact(t.tr("cards.ls_name", "Name"), t.tr("cards.receive_alias", "Nintendo Switch"), y, white);
+        y += 40.f;
+        std::string state = listening ? t.tr("cards.ls_listening", "Receiving") : t.tr("cards.off", "Off");
+        if (c.receiveInBackground && c.receiveBgUntil > 0) {
+            const long left = static_cast<long>(c.receiveBgUntil - static_cast<std::int64_t>(std::time(nullptr)));
+            if (left > 0)
+                state += "  \u00B7  " + std::to_string((left + 59) / 60) + " min";
+        }
+        fact(t.tr("cards.sgdb_state", "Status"), state, y, listening ? CardsChrome::kGreen : white);
+        y += 40.f;
+        std::string ip;
+        {
+            std::lock_guard<std::mutex> lock(s.shared->mutex);
+            ip = s.shared->ip;
+        }
+        fact(t.tr("cards.net_ip", "IP address"), ip.empty() ? t.tr("cards.net_none", "None") : ip, y, white);
+        y += 40.f;
+        fact(t.tr("cards.ls_port", "Port"), "53317", y, white);
+        y += 30.f;
+        ren.drawRect({x0, y, x1 - x0, 1.f}, {1.f, 1.f, 1.f, 0.10f * a});
+        y += 34.f;
+        y = paragraph(t.tr("cards.ls_how", "Open LocalSend on a phone or computer on the same Wi-Fi and choose this console."), y,
+                      white.withAlpha(0.85f), 3);
+        y += 14.f;
+        paragraph(t.tr("cards.ls_where", "Music, pictures and the rest go to the Prisma HOME folder of the micro SD card."), y,
+                  soft.withAlpha(0.7f), 3);
+        break;
+    }
+    case SubScreenKind::Nfc: {
+        using N = SubScreen::Shared::Nfc;
+        const auto phase = static_cast<N>(s.shared->nfc.load());
+        SubScreen::Shared::Amiibo am;
+        std::string why;
+        Result rc = 0;
+        {
+            std::lock_guard<std::mutex> lock(s.shared->mutex);
+            am = s.shared->amiibo;
+            why = s.shared->nfcWhy;
+            rc = s.shared->nfcRc;
+        }
+        const float mid = card.x + card.width * 0.5f;
+        if (phase == N::Starting || phase == N::Waiting || phase == N::Reading) {
+            // A ring that breathes where the amiibo goes.
+            const float k = 0.5f + 0.5f * std::sin(m_time * 3.f);
+            ren.drawCircle({mid, card.y + 150.f}, 52.f + 10.f * k, CardsChrome::accent((0.18f + 0.12f * k) * a), 48);
+            ren.drawCircle({mid, card.y + 150.f}, 40.f, {1.f, 1.f, 1.f, 0.10f * a}, 48);
+            m_chrome.icon(ren, "pad", mid, card.y + 150.f, 44.f, white.withAlpha(a));
+            centred(lf, phase == N::Reading ? t.tr("cards.nfc_reading", "Reading...") : t.tr("cards.nfc_waiting", "Touch the amiibo"),
+                    mid, card.y + 250.f, white.withAlpha(a));
+            const auto lines = m_chrome.wrap(sf, t.tr("cards.nfc_where", "On the right Joy-Con's stick, or on the Pro Controller's NFC mark"),
+                                             x1 - x0 - 20.f, 2);
+            float ly = card.y + 292.f;
+            for (const auto& l : lines) {
+                centred(sf, l, mid, ly, soft.withAlpha(0.75f * a));
+                ly += 28.f;
+            }
+            break;
+        }
+        if (phase == N::Failed) {
+            m_chrome.icon(ren, "pad", mid, card.y + 150.f, 56.f, white.withAlpha(0.35f * a));
+            std::string text = why == "no reader" ? t.tr("cards.nfc_no_reader", "No controller can read amiibo")
+                             : why == "timeout" ? t.tr("cards.nfc_timeout", "No amiibo found")
+                             : why == "not an amiibo" ? t.tr("cards.nfc_not_amiibo", "This is not an amiibo")
+                             : why == "cancelled" ? t.tr("cards.nfc_stopped", "Stopped")
+                                                  : t.tr("cards.nfc_failed", "NFC is not available now");
+            centred(sf, text, mid, card.y + 240.f, white.withAlpha(0.8f * a));
+            if (rc != 0) {
+                char code[32];
+                std::snprintf(code, sizeof(code), "%04d-%04d", 2000 + static_cast<int>(R_MODULE(rc)), static_cast<int>(R_DESCRIPTION(rc)));
+                centred(sf, code, mid, card.y + 272.f, soft.withAlpha(0.5f * a));
+            }
+            break;
+        }
+        if (phase != N::Done) {
+            m_chrome.icon(ren, "pad", mid, card.y + 150.f, 56.f, white.withAlpha(0.35f * a));
+            break;
+        }
+        // What the amiibo says about itself.
+        float y = card.y + 56.f;
+        m_chrome.textMid(ren, tf, m_chrome.fit(tf, am.registered && !am.name.empty() ? am.name : std::string("amiibo"), x1 - x0), x0,
+                         y, white.withAlpha(a));
+        y += 36.f;
+        const std::string kind = am.kind == 0 ? t.tr("cards.nfc_figure", "Figure") : am.kind == 1 ? t.tr("cards.nfc_card", "Card")
+                               : am.kind == 2 ? t.tr("cards.nfc_yarn", "Yarn") : std::string("amiibo");
+        m_chrome.textMid(ren, sf, kind, x0, y, soft.withAlpha(0.8f * a));
+        y += 46.f;
+        ren.drawRect({x0, y - 22.f, x1 - x0, 1.f}, {1.f, 1.f, 1.f, 0.10f * a});
+        if (am.registered) {
+            fact(t.tr("cards.nfc_owner", "Owner"), am.owner.empty() ? std::string("\u2014") : am.owner, y, white);
+            y += 40.f;
+            fact(t.tr("cards.nfc_made", "Set up"), am.made, y, white);
+            y += 40.f;
+        } else {
+            fact(t.tr("cards.nfc_owner", "Owner"), t.tr("cards.nfc_unregistered", "Not set up"), y, kWarn);
+            y += 40.f;
+        }
+        if (!am.written.empty()) {
+            fact(t.tr("cards.nfc_written", "Last saved"), am.written, y, white);
+            y += 40.f;
+        }
+        if (am.writes >= 0) {
+            fact(t.tr("cards.nfc_writes", "Times saved"), std::to_string(am.writes), y, white);
+            y += 40.f;
+        }
+        if (!am.id.empty())
+            fact("ID", am.id, y, soft);
+        break;
+    }
+    case SubScreenKind::TvSize:
+        break;
     }
 
     std::vector<ui::glyph::ActionHint> hints;

@@ -65,12 +65,16 @@ HidsysNotificationLedPattern pattern(Mode mode) {
         break;
     }
     case Mode::NoticeHold: {
-        // Lit, steady, for as long as the notice is shown: with no base
-        // duration the light stays at startIntensity (hidsys.h).
-        p.baseMiniCycleDuration = 0x0;
-        p.totalFullCycles = 0x0;
+        // Lit, steady, for as long as the notice is shown. Ronda 76: the
+        // "no base duration" form of hidsys.h only flashed once on the
+        // owner's controllers, so this is an endless pattern whose every
+        // step is the same level: nothing ever changes, so it never blinks.
+        p.baseMiniCycleDuration = 0xF; // 187.5 ms
+        p.totalFullCycles = 0x0;       // forever
         p.startIntensity = 0xC;
-        p.miniCycles[0] = {0xC, 0x0, 0x0, 0};
+        p.miniCycles[0] = {0xC, 0x0, 0xF, 0};
+        p.miniCycles[1] = {0xC, 0x0, 0xF, 0};
+        p.totalMiniCycles = 0x1;
         break;
     }
     case Mode::NoticeOut: {

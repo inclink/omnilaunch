@@ -7,4 +7,8 @@ extern "C" {
 #include "switch/services/hid.h"
 #include "switch/services/applet.h"
 #include "switch/runtime/pad.h"
+#include "switch/services/set.h"
+#include "switch/services/nifm.h"
+#include "switch/services/nfc.h"
+#include "switch/kernel/svc.h"
 }

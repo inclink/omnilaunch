@@ -141,6 +141,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 73 | ver `git log` («Ronda 73») | Aspecto de Ajustes: usuario y consola arriba, sección con color, `‹ valor ›`, › en filas que abren pantalla, barra de botones por fila, ola apagada atenúa sus filas (build 115) |
 | 74 | ver `git log` («Ronda 74») | Pantallas propias de Almacenamiento externo, SteamGridDB y Actualizaciones (con notas de la versión) (build 116, compiló bien) |
 | 75 | ver `git log` («Ronda 75») | Fondos desde la Galería; «Música del menú» con portada y duración; Wi-Fi más angosto; aviso al conectar un mando; luz de HOME al ritmo de la isla (build 117) |
+| 76 | ver `git log` («Ronda 76») | Conexiones (Wi-Fi, Bluetooth, amiibo, LocalSend); Mandos listados en Ajustes; tamaño de pantalla en la TV y más opciones de TV; zona horaria con UTC; luz fija y vibración con cada aviso; Wi-Fi angosto con «Buscar» arriba (build BUILD76) |
 
 ## Pendientes (en orden)
 
@@ -194,9 +195,24 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   - Pruebas en la PC: `tools/settings_test` (hoja «Música del menú» con portadas) y `tools/wifi_test` (la lista nueva); `pads_test` sigue bien.
 
 **Lista del dueño del 2026-12-17 (noche), repartida en rondas. Al final de todas, el menú de mantener HOME.**
-- **Ronda 76 — Ajustes:** sección nueva **Conexiones** (Wi-Fi, Bluetooth con audífonos y bocinas, NFC/amiibo y LocalSend, cada uno con su ventana; ya existe `openBluetoothAudioSheet`);
-  Mandos dentro de Ajustes directo (sin las filas que solo abren la misma pantalla); pulir TV: volver a poner el tamaño de la imagen y agrandarla con el control (ver qué opciones tenía Prisma TV);
-  zona horaria con diferencia UTC (revisar si existe el dato) y fecha y hora. «Nft» se entendió como NFC: confirmarlo.
+- **Ronda 76 — hecha** (build BUILD76; la pidió directo el 2026-12-17, con lo que faltó de la 75). **Sin probar en su consola.** Todo en el menú; el daemon no cambió.
+  Respuestas del dueño: luz **fija mientras está la isla**; NFC = amiibo; TV = **tamaño de pantalla de la consola** (no la app Prisma TV) y otras opciones de TV sin internet; Mandos = **lista de mandos en Ajustes**.
+  - **Luz de HOME** (`HomeLed.cpp`, `NoticeHold`): la forma «sin duración» de `hidsys.h` solo parpadeaba en su consola. Ahora es un patrón sin fin con todos los pasos al mismo nivel (0xC, base 0xF). **Por confirmar** que quede fija.
+  - **Vibrar con cada aviso:** `showToast` llama a `m_rumble.notify` (Ajustes › Vibrar con avisos). `Rumble.cpp`: vuelve a leer los mandos en cada aviso, usa la sesión de permiso como Mandos (sin ella, en portátil no vibraba), un poco más fuerte, y dos avisos en 0.6 s cuentan como uno.
+  - **Wi-Fi** (`CardsWifi.cpp`): ventana de 712 px (lista de 640). Sin «Ajustes de Nintendo» (ni en la ventana de error: ahí queda Aceptar). «Buscar» es una píldora junto al título (flecha que gira mientras busca); arriba desde la primera red llega a ella; Y busca desde cualquier lugar. Con el Wi-Fi apagado: «Activar Wi-Fi» al centro, bajo el mensaje. El respaldo de Nintendo sigue en Ajustes › Conexiones.
+  - **Conexiones** (sección `connections`; filas de `addInternetSettings` y `addBluetoothSettings`): Wi-Fi (abre Wi-Fi), IP, comprobar, prueba, ajustes de red de la consola; Bluetooth y Dispositivos de audio; **amiibo** (pantalla propia); **LocalSend** (pantalla propia); Mi otra Switch.
+    El dueño dudó si los audífonos van aquí («no sé si sea indicado»): se quedaron en Conexiones › Bluetooth; moverlos solo si lo pide.
+  - **Mandos** (sección `pads`): un renglón por mando conectado (`padRows` en `CardsPads.cpp`: «J1  Mando Pro», batería en %, «Con cable»), A abre Mandos con **sus opciones ya abiertas** (`openPads(true, false, slot)`).
+    Debajo: Buscar mandos (abre Mandos buscando), Ordenar mandos (apagada con menos de dos), Cambiar botones, Probar, Vibración. Se quitaron «Mandos conectados ›» y «Cambiar agarre/orden ›».
+    Si un mando llega o se va con Ajustes abierto, `watchPadArrivals` rearma Ajustes (`m_padSignature`).
+  - **Pantallas nuevas** en `CardsSettingsScreens.cpp`: `SubScreenKind::LocalSend` (recibir ahora, en segundo plano, cuánto tiempo, aceptar solo, luz; a la derecha nombre, estado, IP, puerto),
+    `Nfc` (`startNfcRead`: nfp en un hilo, espera 30 s en todos los lectores, monta, lee nombre, propietario, fechas, veces guardado e ID; **solo lee**) y `TvSize`.
+  - **Tamaño de pantalla** (`TvSize`, dibujada en toda la pantalla): flechas en las esquinas, 95–100 % como el de Nintendo (`TvSettings.underscan` 0–5), cruceta o stick, A guarda, B regresa al de antes. Solo en la base.
+    **Por confirmar:** que cambie en el momento (vi `SetDisplayUnderscan` está desactivado en consolas de venta; se escribe con `setsysSetTvSettings`). Si no cambia hasta volver a ponerla en la base, decírselo. Log: `[screen] tv underscan`.
+  - **Más de TV** en Ajustes › Pantalla › Televisión: Rango RGB, Sonido de la TV (mono, estéreo, envolvente; también por `audctl` al momento), Encender la TV con la consola (CEC, bit 2) y Reducir el desgaste (bit 3).
+  - **Hora:** «Fijar fecha y hora» muestra la fecha y hora actuales; «Zona horaria» dice `America/Mazatlan · UTC−07:00`; la lista de zonas trae `(UTC−07:00)` en cada una (leídas una vez en segundo plano, `readZoneOffsets`).
+  - Pruebas en la PC: `tools/screens_test` (LocalSend, amiibo y tamaño de pantalla con una consola simulada), `tools/pads_test` (lista de Ajustes y abrir con opciones), `tools/wifi_test` (Wi-Fi nuevo).
+  - **Idea del dueño, sin hacer:** que la luz de HOME indique un aviso pendiente (como un celular). Preguntarle cuándo se apaga (al abrir Notificaciones, al tocar algo).
 - **Ronda 77 — pestañas:** lo que está en una pestaña sigue sus reglas. Caso real: un port `.nro` movido de Homebrew a GameCube se cierra con HOME como homebrew; en una pestaña de juegos no debe cerrarse (revisar antes que un `.nro` pueda quedar suspendido sin problemas).
   Fondo animado propio para la pestaña Homebrew, al estilo de The Homebrew Channel (solo el fondo; sin viñeta ni efecto de TV; dibujado desde cero, sin sus imágenes).
 - **Ronda 78:** la app de música con estilo de Apple Music de iOS.
@@ -607,6 +623,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsInstall.cpp`: instalar cartuchos (diálogo y progreso).
 - `CardsPads.cpp`: Mandos (buscar, orden, batería y opciones de cada uno).
 - `CardsWifi.cpp`: Wi-Fi (redes, contraseña, conectar); la lógica en `core/WifiControl`.
+- `CardsSettingsScreens.cpp`: pantallas propias de Ajustes (almacenamiento, SteamGridDB, actualizaciones, LocalSend, amiibo y tamaño de pantalla en la TV).
 - `CardsReceive.cpp`: Recibir (LocalSend) y la luz del botón HOME.
 - `CardsShare.cpp`: Galería (álbumes, filtro por juego, borrar) y enviar capturas o canciones.
 - `CardsSystemUpdate.cpp`: actualizador. `CardsUsbModule.cpp`: instalar el módulo USB.

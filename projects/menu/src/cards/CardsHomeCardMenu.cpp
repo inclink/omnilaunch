@@ -263,7 +263,7 @@ void CardsHomeActivity::openCardOptions(bool full) {
     if (card.isHomebrew && m_core.config().closeHomebrewOnHome && !path.empty()) {
         // OmniLaunch-Mod: this homebrew stays open behind HOME (a player, a
         // download...) or closes like the rest.
-        const bool keep = m_core.config().keepHomebrewOpen(path);
+        const bool keep = homebrewStaysOpen(path); // its own choice, else its tab
         add(i18n.tr("cards.hb_keep_open", "On HOME") + ": " +
                 (keep ? i18n.tr("cards.hb_keep", "keep open") : i18n.tr("cards.hb_close", "close")),
             "home", [this, path, keep]() {

@@ -274,11 +274,21 @@ void CardsCatalog::publishOptionalPages(const AppConfig& config) {
             }
         }
     }
-    const bool threeDsAvailable = std::any_of(m_files.threeDs.begin(), m_files.threeDs.end(),
-        [&config](const HomebrewApp& hb) {
-            const int moved = config.cards.movedPage(pages::homebrewId(hb.path));
-            return moved < 0 || moved == pages::Prefs::k3ds;
-        }) ||
+    // Its own .nro files, and anything moved here by hand: a port from the
+    // Homebrew list counts too (it did not, so the tab never showed for it).
+    bool threeDsAvailable = false;
+    for (const auto* list : {&m_files.threeDs, &m_files.homebrew, &m_files.psVita}) {
+        for (const auto& hb : *list) {
+            const int moved = config.cards.movedPage(pg::homebrewId(hb.path));
+            if (moved == pg::Prefs::k3ds || (moved < 0 && list == &m_files.threeDs)) {
+                threeDsAvailable = true;
+                break;
+            }
+        }
+        if (threeDsAvailable)
+            break;
+    }
+    threeDsAvailable = threeDsAvailable ||
         std::any_of(m_all.begin(), m_all.end(), [&config](const AppEntry& app) {
             return config.cards.movedPage(app.titleId) == pg::Prefs::k3ds;
         });

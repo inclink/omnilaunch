@@ -11,6 +11,7 @@
 #include "cards/CardsMotion.hpp"
 #include "cards/CardsDotsNavigation.hpp"
 #include <sys/stat.h>
+#include <cctype>
 #include <cstring>
 #include <nxui/Application.hpp>
 #include <algorithm>
@@ -705,6 +706,31 @@ int CardsHomeActivity::homePage(std::uint64_t titleId, const std::string& title,
     if (moved >= 0) return moved;
     if (nroPath.empty() && c.isMedia(titleId)) return AppConfig::CardsPrefs::kMedia;
     return naturalPage(titleId, title, englishTitle, nroPath);
+}
+
+bool CardsHomeActivity::homebrewStaysOpen(const std::string& nroPath) const {
+    const auto& cfg = m_core.config();
+    if (!cfg.closeHomebrewOnHome)
+        return true; // the general switch is off: everything stays
+    std::string low = nroPath;
+    for (auto& ch : low) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (low.find("/retroarch/cores/") != std::string::npos)
+        return false; // the daemon closes it anyway (it saves the game)
+    for (const auto& r : cfg.homebrewOpenRules) { // chosen on its card
+        std::string rl = r.size() > 1 ? r.substr(1) : std::string();
+        for (auto& ch : rl) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (!rl.empty() && rl == low)
+            return r[0] == '+';
+    }
+    const std::uint64_t id = pages::homebrewId(nroPath);
+    std::string title;
+    const int idx = m_catalog.indexOf(id);
+    if (idx >= 0 && idx < m_catalog.count())
+        title = m_catalog.at(idx).app.englishTitle;
+    const int page = homePage(id, title, title, nroPath);
+    if (page != AppConfig::CardsPrefs::kHomebrew && page != AppConfig::CardsPrefs::kMedia)
+        return true; // on a games tab it is a game
+    return cfg.keepHomebrewOpen(nroPath); // TV players stay
 }
 
 // "Move to tab" (OmniLaunch-Mod): any card to any tab, e.g. an N64 port

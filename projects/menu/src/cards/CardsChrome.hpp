@@ -69,6 +69,10 @@ public:
                           const nxui::Color& tint, float zoom = 1.f, float panX = 0.f, float panY = 0.f);
 
     static void drawDefaultBackground(nxui::Renderer& r, float time, bool motion, float alpha = 1.f);
+    /// The Homebrew tab's own background (Ronda 77): light, with soft waves
+    /// drifting sideways, in the spirit of The Homebrew Channel (drawn here,
+    /// none of its pictures). With the owner's default picture, that one.
+    static void drawHomebrewBackground(nxui::Renderer& r, float time, bool motion, float alpha = 1.f);
     static void drawFramedArt(nxui::Renderer& r, const nxui::Texture* tex, const nxui::Texture* blur, float alpha,
                               const float* frame, float time, int hazePercent, bool bgMotion, float extraZoom = 1.f);
     static void drawBackgroundScrims(nxui::Renderer& r);

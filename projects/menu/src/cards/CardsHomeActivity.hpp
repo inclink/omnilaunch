@@ -333,7 +333,7 @@ private:
     float m_libraryClosedAt = -10.f;
     float m_bgGoneAt = -1.f, m_bgGoneFor = -1.f; // when the art was known to go (its fade start)
     // The background's layers, bottom to top (OmniLaunch-Mod, drawHomeBackground).
-    struct BgLayer { std::uint64_t id; bool plain; float t; };
+    struct BgLayer { std::uint64_t id; bool plain; float t; bool homebrew = false; }; // homebrew: the Homebrew tab's own plain one
     std::vector<BgLayer> m_bgLayers;
     float m_bgLayerClock = 0.f;
     void drawHomeBackground(nxui::Renderer& ren);
@@ -356,6 +356,11 @@ private:
                     const std::string& nroPath) const;
     int homePage(std::uint64_t titleId, const std::string& title, const std::string& englishTitle,
                  const std::string& nroPath) const;
+    /// Whether a homebrew stays suspended behind HOME (OmniLaunch-Mod): what
+    /// was chosen on its card (+), else the rule of its tab: on a games tab
+    /// (Games, a console, PS Vita, 3DS) it stays like a game; on Homebrew and
+    /// Media it closes, unless it is a TV player. RetroArch always closes.
+    bool homebrewStaysOpen(const std::string& nroPath) const;
     /// Icon, Cover, Background or Logo of a card: internet, SD card, remove.
     void openArtKindSheet(std::uint64_t titleId, SteamGridDbManager::ArtworkKind kind);
     /// A picture just chosen is shown, whatever "Images" said before.

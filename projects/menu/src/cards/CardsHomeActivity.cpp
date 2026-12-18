@@ -994,7 +994,7 @@ void CardsHomeActivity::onUpdate(float dt) {
         m_hbCloseChecked = true;
         const std::string hbRunning = m_core.launcher().runningHomebrew();
         if (m_core.config().closeHomebrewOnHome && !hbRunning.empty() &&
-            !m_core.config().keepHomebrewOpen(hbRunning) && // TV players and apps marked "keep open"
+            !homebrewStaysOpen(hbRunning) && // games tabs, TV players and apps marked "keep open"
             m_core.transitionReason() != switchu::smi::MenuTransitionReason::WakeLock &&
             m_core.transitionReason() != switchu::smi::MenuTransitionReason::SleepLock) {
             DebugLog::log("[cards] closing homebrew left open: %s", m_core.launcher().runningHomebrew().c_str());
@@ -1359,8 +1359,7 @@ void CardsHomeActivity::onUpdate(float dt) {
                 {
                     // The daemon closes this homebrew on HOME unless it is
                     // marked "keep open" (+ on its card). OmniLaunch-Mod.
-                    const auto& cfg = m_core.config();
-                    const bool keep = !cfg.closeHomebrewOnHome || cfg.keepHomebrewOpen(hbPath);
+                    const bool keep = homebrewStaysOpen(hbPath); // also by its tab
                     std::error_code kec;
                     if (keep) {
                         if (FILE* kf = std::fopen("sdmc:/config/OmniLaunch/hbl_keep_open.txt", "w")) {

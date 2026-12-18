@@ -371,13 +371,16 @@ void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
     }
     if (art && leaveSplashActive())
         m_splashBgId = m_bgId;
+    // With no art, the Homebrew tab has its own background (Ronda 77); it
+    // fades in and out over the other like any layer.
+    const bool hbPlain = m_page == AppConfig::CardsPrefs::kHomebrew;
     if (decided) {
         const bool topMatches = !m_bgLayers.empty() && m_bgLayers.back().plain == wantPlain &&
-                                (wantPlain || m_bgLayers.back().id == m_bgId);
+                                (wantPlain ? m_bgLayers.back().homebrew == hbPlain : m_bgLayers.back().id == m_bgId);
         if (!topMatches) {
             // A new layer from 0 on top of what shows now, even for a title
             // that is still under it (going back): the screen never jumps.
-            BgLayer layer{wantPlain ? 0 : m_bgId, wantPlain, 0.f};
+            BgLayer layer{wantPlain ? 0 : m_bgId, wantPlain, 0.f, wantPlain && hbPlain};
             if (splash || (m_bgLayers.empty() && !wantPlain && m_bgId == m_splashBgId))
                 layer.t = 1.f; // already up under the return splash: no second fade
             if (m_bgLayers.empty() && wantPlain)
@@ -410,7 +413,10 @@ void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
         if (a <= 0.001f) continue;
         const nxui::Texture* tex = l.plain ? nullptr : m_art.background(l.id);
         if (!tex) {
-            CardsChrome::drawDefaultBackground(ren, m_time, motion, a);
+            if (l.homebrew)
+                CardsChrome::drawHomebrewBackground(ren, m_time, motion, a);
+            else
+                CardsChrome::drawDefaultBackground(ren, m_time, motion, a);
             continue;
         }
         float frame[3];

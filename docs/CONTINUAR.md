@@ -11,6 +11,7 @@ En «Acerca de» se llama **Prisma HOME**. El fork es `inclink/omnilaunch`.
 
 - La rama local es `fork-master`.
 - Se sube con `git push fork fork-master:master`, al remoto `fork` = https://github.com/inclink/omnilaunch.
+- En una sesión nueva (clon con «Agrega el repositorio…») el remoto es `origin` y la rama `master`: `git push origin master`.
 
 **Partes:**
 - **daemon** (`projects/daemon`): reemplaza a qlaunch (`0100000000001000`). Lleva:
@@ -21,6 +22,7 @@ En «Acerca de» se llama **Prisma HOME**. El fork es `inclink/omnilaunch`.
   - Todo el diseño «Cards» está en `projects/menu/src/cards/`.
 - **share** (`projects/share`): módulo de sistema `0100000000001E01` de «Mi otra Switch». Lo enciende el daemon solo cuando el menú lo pide.
 - **Prisma TV**: basada en TsVitch, se arma con `projects/tv/prisma-tv.patch`.
+- **overlay** (`projects/overlay`): applet de overlay `010000000000100C`, lo que se dibuja encima de los juegos (volumen, menú de apagado). Solo si el dueño lo activa (Ronda 80).
 
 ## Reglas del dueño (obligatorias)
 
@@ -146,6 +148,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 77 | ver `git log` («Ronda 77») | `.nro` en pestañas de juegos se quedan en pausa con HOME; pestaña 3DS con homebrew movido; fondo animado propio en Homebrew (build 120) |
 | 78 | ver `git log` («Ronda 78») | Música con el estilo de Apple Music: colores de la portada, etiquetas reales, barra que mueve la canción, biblioteca con Álbumes y Artistas, mini reproductor abajo (build 121) |
 | 79 | ver `git log` («Ronda 79») | Música, parte 2: botón Biblioteca abajo a la izquierda (pestañas solo arriba), corazón en el reproductor y en L+R, anterior en las dos barras, portadas suaves, sin conteos ni marca de música del menú, movimientos y táctil suaves (build 122) |
+| 80 | ver `git log` («Ronda 80») | **Overlay propio** (`projects/overlay`, `010000000000100C`): barra de volumen y menú de apagado encima de los juegos; se activa en Ajustes › Sistema › Menús de Prisma (apagado de fábrica) |
 
 ## Pendientes (en orden)
 
@@ -253,8 +256,31 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
     al cambiar de pestaña, abrir o cerrar un álbum el contenido entra desde ese lado (`startSwap`). Táctil: la lista sigue al dedo, pasa los extremos con resistencia y regresa, y un lanzamiento sigue y se frena (`m_flingV`);
     tocar una fila ya no mueve la lista. `kScrollSnap` reemplaza el `-1` que significaba «ir directo a la fila».
   - Prueba en la PC: `bash tools/music_test/test.sh <carpeta>` (ahora con el botón Biblioteca, el corazón, la transición, el lanzamiento y «anterior» por toque).
-- **Ronda 80 — menú al mantener HOME** (revisarlo con él antes de empezar): hoy sale el de Nintendo. Lo dibuja el applet de overlay (`010000000000100C`), que también muestra volumen, batería baja, captura guardada y el menú de apagado.
-  Reemplazarlo es poner un programa propio en su lugar que haga todo eso; probar con una entrada aparte de Hekate antes de tocar el arranque normal.
+- **Ronda 80 — overlay propio, parte 1: hecha** («avancemos» el 2026-12-18; el dueño aprobó el plan de tres rondas y quiere aprovechar el menú de HOME para agregarle cosas). **Sin probar en su consola.**
+  - **Qué es:** `projects/overlay` (target `prisma-overlay`, npdm `overlay.json`, applet tipo Overlay). Reemplaza a `overlayDisp` de Nintendo: **solo puede haber uno**, así que lo que no haga desaparece.
+    Lo que dibujaba el de Nintendo: barra de volumen, menú de apagado, menú de mantener HOME, avisos de captura, batería baja, mandos, descargas, volumen alto con audífonos.
+  - **No va en `atmosphere/contents` por la build** (`switch.install_contents = false`): queda en `switch/OmniLaunch/bin/overlay/{main,main.npdm}`. Ajustes › Sistema › «Encima de los juegos» › **Menús de Prisma**
+    (`CardsOverlay.cpp`) lo copia a `atmosphere/contents/010000000000100C/exefs/` con la marca `prisma.txt` y ofrece reiniciar. Apagarlo borra solo si está la marca (lo de otro no se toca).
+    Tras una actualización, `syncOverlay` (al abrir el menú, en segundo plano) pone la copia nueva: corre **desde el reinicio siguiente**.
+  - **No se puede probar con una entrada aparte de Hekate** (lo de `atmosphere/contents` vale para todas). Red de seguridad: **mantener L al encender** desactiva los reemplazos de Atmosphère
+    (también Prisma, esa vez; **por confirmar** que su `atmosphere/config/override_config.ini` tenga `override_key=!L`). Si no arranca: borrar `atmosphere/contents/010000000000100C` desde Hekate (USB Tools).
+  - **Qué hace** (`main.cpp`): mensajes del sistema (log `[msg] N`): 22 (encendido corto) y 27/28/29/32 → pide dormir al daemon por el canal general (`SAMS` 3), **como el de Nintendo: con un juego al frente
+    el botón de encendido llega al overlay, no al HOME** (por eso el daemon veía `[sams] msg=3`). 23/24 (mantener encendido) → menú de apagado. 20 (HOME corto) solo cierra el menú. 21 (mantener HOME): por ahora nada.
+    Suspender = SAMS 3, Reiniciar = SAMS 6, Apagar = SAMS 5: pasan por `startPowerSequence` del daemon (cierra el juego y suelta el disco), igual que antes.
+    **Números 21, 23 y 24 por confirmar en el log** (no se encontró la tabla completa de AppletMessage).
+  - **Daemon:** ignora un segundo «dormir» si ya va a dormir (5 s), por `[sams]` o por `[ae]` (`menu_messages.cpp`): el overlay puede pasar lo que el HOME también recibe.
+  - **Dibujo:** por software, sin GPU: lienzo RGBA8 de 512×340 por región (`draw.cpp`, stb_truetype con DejaVu Sans y los íconos de `icons/cards`, reducidos promediando) copiado a una capa de 1280×720 en RGBA4444 con *dither*.
+    Heap: intenta 12, 10, 8 y 6 MB; con menos de 8 no dibuja, pero sigue pasando el botón de encendido (mantenerlo entonces suspende). Nunca se cierra solo; si falta el applet, espera sin hacer nada.
+  - **Barra de volumen** (`ui.cpp`, `VolumeIsland`): la isla del menú (misma caída y rebote), altavoz, barra y número. Lee el volumen cada 50 ms (`audctl`). Si puede leer los botones (`gpio` 25/26) y una pulsación no cambia el volumen en 0.25 s,
+    lo cambia él: el log dice cuál de los dos lo hace (`[vol] the console changed it` o `nobody changed it: the overlay does`). **Por confirmar:** que los botones de volumen sigan funcionando.
+  - **Menú de apagado** (`PowerMenu`): la misma tarjeta y fichas que el del menú (Suspender, Reiniciar, Apagar; sin Hekate), «¿Reiniciar?/¿Apagar?» con Cancelar primero, táctil, B/HOME cierran, se cierra solo a los 30 s.
+    Mientras está abierto tiene los botones (`BeginToWatchShortHomeButtonMessage`) y el juego no los recibe. Acento e idioma de `config.json` del menú.
+  - Al arrancar pone `SetScreenShotPermissionGlobally(true)` y `SetAutoSleepTimeAndDimmingTimeEnabled(true)` (como el de Nintendo, se supone) y anota si pide el aviso de salud.
+  - **Capturas:** las toma el sistema (desde la 5.0 `caps:sc` ya no tiene la orden); solo el aviso era del overlay. **Por confirmar** que se sigan guardando.
+  - **Log:** `config/OmniLaunch/overlay.log` (y `overlay-anterior.log`). Pedirle: `[overlay]`, `[layer]`, `[vol]`, `[msg]`, `[home]`, `[input]`.
+  - Prueba en la PC: `bash tools/overlay_test/test.sh <carpeta> [imagen]` (dibuja los cuadros reales sobre una imagen y revisa teclas, táctil y que la capa quede limpia).
+- **Ronda 81 — menú al mantener HOME** (la que más le interesa, «le veo potencial para integrarle cosas»): con el overlay propio. Preguntarle qué quiere dentro (brillo, volumen, modo avión, Wi-Fi, mandos, batería, música, suspender…).
+- **Ronda 82 — avisos encima de los juegos:** batería baja, captura o video guardado, mandos, descargas. Llegan al overlay por `ovln` (sin libnx): investigarlo primero.
 - Después, lo que ya estaba: Bluetooth de audio se junta con la 76; pulir Wi-Fi, Mandos y PIN.
 
 **Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. La 70 y la 71 quedaron completas; la Ronda H también. Falta que pruebe la build 113.**
@@ -664,6 +690,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsReceive.cpp`: Recibir (LocalSend) y la luz del botón HOME.
 - `CardsShare.cpp`: Galería (álbumes, filtro por juego, borrar) y enviar capturas o canciones.
 - `CardsSystemUpdate.cpp`: actualizador. `CardsUsbModule.cpp`: instalar el módulo USB.
+- `CardsOverlay.cpp`: activar, quitar y actualizar el overlay propio (Ajustes › Sistema › Menús de Prisma).
 - `CardsArtSources.cpp`: de dónde sale el arte y cómo se guarda; `CardsArt.cpp`: cargarlo; `CardsLocalImages.cpp`: imágenes de la SD.
 - `CardsLibrary.cpp`: biblioteca (cascada al entrar).
 - `CardsHomeSettingsExtra.cpp`: sub-hojas de Ajustes (imagen de fondo, música de fondo, hora).

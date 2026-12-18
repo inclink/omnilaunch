@@ -239,6 +239,11 @@ private:
     static bool usb3Enabled();
     bool setUsb3(bool on);
     void askUsb3();
+    // Ronda 80: Prisma's overlay (CardsOverlay.cpp).
+    static bool overlayOn();
+    int setOverlay(bool on); // 0 done, 1 failed, 2 something else there, 3 files missing
+    void syncOverlay();
+    void askOverlay();
     void askMoveToUsb(std::uint64_t titleId, const std::string& title);
     void askRemoveFromConsole(std::uint64_t titleId, const std::string& title);
     static constexpr int kInstallOnDrive = 100; // a place to install: not an ncm storage

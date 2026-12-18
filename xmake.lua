@@ -508,6 +508,38 @@ target("omnilaunch-share")
     set_values("switch.format",  "nsp")
 target_end()
 
+-- Prisma's overlay (Ronda 80): its own overlay applet (010000000000100C), drawn
+-- above the games. Not put in atmosphere/contents by the build: it goes to
+-- switch/OmniLaunch/bin/overlay, and the menu installs it only when the owner
+-- turns it on (CardsOverlay.cpp).
+target("prisma-overlay")
+    set_kind("binary")
+    add_ldflags("-Wl,-Map=build/maps/prisma-overlay.map", {force = true})
+    add_defines(version_define)
+    if not is_plat("cross") then return end
+    set_default(not has_config("homebrew"))
+
+    set_toolchains("devkita64")
+    set_languages("c++20")
+    add_rules("switch")
+    add_files("projects/overlay/src/*.cpp")
+    add_includedirs("lib/nxui/include/nxui/third_party", {public = false})
+    add_syslinks("nx")
+    add_cxxflags("-fno-rtti", "-fexceptions", {force = true})
+    if is_mode("release") then
+        add_cxflags("-O2", {force = true})
+    end
+
+    set_values("switch.name",    "prisma-overlay")
+    set_values("switch.author",  "ncarvalho99")
+    set_values("switch.version", version)
+    set_values("switch.tid",     "010000000000100C")
+    set_values("switch.json",    "projects/overlay/overlay.json")
+    set_values("switch.format",  "nsp")
+    set_values("switch.install_contents", false)
+    set_values("switch.raw_exefs_dir", "switch/OmniLaunch/bin/overlay")
+target_end()
+
 target("switchu-daemon")
     set_kind("binary")
     -- Output-only: a linker map matching this exact ELF (does not change code).

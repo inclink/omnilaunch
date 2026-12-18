@@ -14,6 +14,11 @@ OmniLaunch combines software licensed under GNU General Public License version 3
 - **Scope:** The user-facing interactive launcher menu running as a Horizon OS application/applet (`010000000000100d`).
 - **Bundled Subcomponents:** Includes the vendored `haze` USB MTP responder (`lib/haze`), licensed under GNU General Public License version 2.0 (GPL-2.0-only) from Atmosphère-NX.
 
+### Prisma Overlay Applet (`switch/OmniLaunch/bin/overlay`)
+- **License:** GNU General Public License version 3.0 (GPL-3.0-or-later).
+- **Scope:** Prisma HOME's own overlay applet (`010000000000100c`): the volume bar and the power menu. Installed in `atmosphere/contents/010000000000100c` only when turned on in Settings.
+- **Bundled Subcomponents:** stb_truetype and stb_image (Public Domain / MIT).
+
 ### Background Daemon Sysmodule (`atmosphere/contents/0100000000001000/exefs.nsp`)
 - **License:** GNU General Public License version 2.0 (GPL-2.0-only).
 - **Scope:** The persistent background system module managing process lifecycle, overrides, and hardware events.
@@ -76,6 +81,12 @@ OmniLaunch combines software licensed under GNU General Public License version 3
 
 ### stb_image
 - **Author:** Sean Barrett and contributors
+- **License:** Public Domain / MIT
+- **Source:** https://github.com/nothings/stb
+
+### stb_truetype (Prisma overlay, `projects/overlay/src/third_party`)
+- **Author:** Sean Barrett / RAD Game Tools and contributors
+- **Version:** v1.28
 - **License:** Public Domain / MIT
 - **Source:** https://github.com/nothings/stb
 

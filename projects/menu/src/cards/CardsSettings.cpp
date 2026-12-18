@@ -269,7 +269,9 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
                 {"console", "settings.system.timezone", "Timezone"}}},
             {"cards.grp_power", "Power", {
                 {"console", "cards.set_sleep_handheld", "Sleep in handheld mode"},
-                {"console", "cards.set_sleep_tv", "Sleep on TV"}}}}},
+                {"console", "cards.set_sleep_tv", "Sleep on TV"}}},
+            {"cards.grp_overlay", "Over games", {
+                {"console", "cards.ovl", "Prisma menus"}}}}},
         {"updates", "cards.set_updates", "Updates", "arrows", {
             {nullptr, "Prisma HOME", {
                 {"updates", "cards.sysupd_check", "Check for updates"},

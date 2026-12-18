@@ -433,6 +433,7 @@ bool CardsHomeActivity::onCreate() {
     if (!m_core.config().safeMode())
         requestPageSnapshot(m_page); // queued ahead of the catalogue load
     m_catalog.startLoad(m_core.catalog(), m_core.threadPool(), m_core.config());
+    syncOverlay(); // Ronda 80: a newer overlay after an update (background)
 
 #ifdef SWITCHU_MENU
     if (m_fastReturn && m_core.launcher().suspendedTitleId() != 0) {

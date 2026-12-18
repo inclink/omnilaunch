@@ -408,6 +408,17 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     };
     s.rows.push_back(std::move(bright));
 #endif
+    // Ronda 80: Prisma's overlay (volume and power menu over the games).
+    Row ovl;
+    ovl.label = i18n.tr("cards.ovl", "Prisma menus");
+    ovl.detail = i18n.tr("cards.ovl_desc", "Volume and power. Applies after a restart");
+    const bool ovlOn = overlayOn();
+    ovl.toggle = [ovlOn]() { return ovlOn; };
+    ovl.onChange = [this](int) {
+        m_sheet.close();
+        askOverlay();
+    };
+    s.rows.push_back(std::move(ovl));
     all["console"] = std::move(s);
 }
 

@@ -2771,7 +2771,18 @@
     "music_artist_unknown": "Unknown artist",
     "music_count_one": "1 song",
     "music_count": "{n} songs",
-    "music_library": "Library"
+    "music_library": "Library",
+    "ovl": "Prisma menus",
+    "ovl_desc": "Volume and power. Applies after a restart",
+    "grp_overlay": "Over games",
+    "ovl_body": "The volume bar and the power menu will be Prisma's, over games too. For now, holding HOME opens nothing and the capture notice does not show. Applies after a restart.",
+    "ovl_go": "Turn on",
+    "ovl_later": "Later",
+    "ovl_saved": "Applies when the console restarts",
+    "ovl_restart_body": "Applies when the console restarts.",
+    "ovl_failed": "The change could not be saved",
+    "ovl_other": "Something else is in its place",
+    "ovl_missing": "Its files are missing. Update Prisma"
   },
   "news": {
     "empty_title": "No news",

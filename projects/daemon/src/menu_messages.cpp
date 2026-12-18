@@ -230,6 +230,13 @@ void handleGeneralChannel() {
         openMenuFromHome("sams");
         break;
         case 3:
+        // Ronda 80: Prisma's overlay also passes on what the HOME may get by
+        // itself (the power button with the menu in front, heat, battery):
+        // the second request of the same press finds the sleep under way.
+        if (g_asleep && armTicksToNs(armGetSystemTick() - g_diagLastSleepTick) < 5'000'000'000ULL) {
+            switchu::FileLog::log("[sams] -> Sleep: already going to sleep");
+            break;
+        }
         switchu::FileLog::log("[sams] -> Sleep");
         // With a game in front the power button arrives here, not as an
         // applet message (console log 2026-12-16): same road as the others.
@@ -318,6 +325,11 @@ void handleAppletMessages() {
                 msg == 28 ? "ae-low-battery" :
                 msg == 29 ? "ae-auto-power-down" :
                             "ae-cec-standby";
+            // Ronda 80: the same press may also come from Prisma's overlay.
+            if (g_asleep && armTicksToNs(armGetSystemTick() - g_diagLastSleepTick) < 5'000'000'000ULL) {
+                switchu::FileLog::log("[ae] -> Sleep source=%s: already going to sleep", source);
+                break;
+            }
             switchu::FileLog::log("[ae] -> Sleep source=%s msg=%u", source, msg);
             // Heat and an empty battery do not wait for anything.
             if (msg == 27 || msg == 28)

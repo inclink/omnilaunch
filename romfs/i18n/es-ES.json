@@ -2751,7 +2751,18 @@
     "music_artist_unknown": "Artista desconocido",
     "music_count_one": "1 canción",
     "music_count": "{n} canciones",
-    "music_library": "Biblioteca"
+    "music_library": "Biblioteca",
+    "ovl": "Menús de Prisma",
+    "ovl_desc": "Volumen y apagado. Se aplica al reiniciar",
+    "grp_overlay": "Encima de los juegos",
+    "ovl_body": "La barra de volumen y el menú de apagado serán de Prisma, también encima de los juegos. Por ahora, mantener HOME no abre ningún menú y no sale el aviso de captura. Se aplica al reiniciar.",
+    "ovl_go": "Activar",
+    "ovl_later": "Después",
+    "ovl_saved": "Se aplica al reiniciar la consola",
+    "ovl_restart_body": "Se aplica al reiniciar la consola.",
+    "ovl_failed": "No se pudo guardar el cambio",
+    "ovl_other": "Hay otro programa en su lugar",
+    "ovl_missing": "Faltan sus archivos. Actualiza Prisma"
   },
   "news": {
     "empty_title": "Sin noticias",

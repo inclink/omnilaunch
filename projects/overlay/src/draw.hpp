@@ -69,6 +69,11 @@ public:
     // Premultiplied RGBA8, row by row, width() * height().
     const std::uint8_t* pixels() const { return m_px.data(); }
 
+    // Shapes drawn after this only touch `r` (until unclip). Ronda 81, parte 3:
+    // the shadow under a card is only drawn where it shows.
+    void clip(Rect r) { m_clip = r; m_clipped = true; }
+    void unclip() { m_clipped = false; }
+
     void fillRect(Rect r, Color c);
     void fillRoundRect(Rect r, float radius, Color c);
     void strokeRoundRect(Rect r, float radius, float width, Color c);
@@ -81,11 +86,15 @@ public:
 
 private:
     void blend(int x, int y, Color c, float cover);
+    void blendSpan(int x0, int x1, int y, Color c);
     template <typename F> void shape(Rect bounds, Color c, F coverage);
+    template <typename Edge> void roundRows(Rect r, float radius, float pad, bool fillInside, Color c, Edge edge);
 
     std::vector<std::uint8_t> m_px;
     int m_capacity = 0;
     int m_x = 0, m_y = 0, m_w = 0, m_h = 0;
+    Rect m_clip;
+    bool m_clipped = false;
     GlyphCache* m_glyphs = nullptr;
 };
 

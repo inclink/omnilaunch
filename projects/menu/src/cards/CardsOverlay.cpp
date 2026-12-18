@@ -14,6 +14,7 @@
 #include "cards/CardsHomeShared.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
+#include "themeshop/ZipReader.hpp"
 #include "widgets/OverlayDialog.hpp"
 #include <nxui/core/I18n.hpp>
 #include <switchu/sd_commit.hpp>
@@ -163,6 +164,40 @@ void CardsHomeActivity::syncOverlay() {
 #endif
         DebugLog::log("[overlay] new version %s, from the next start", ok ? "placed" : "FAILED");
     });
+}
+
+// Ronda 81, parte 3: the overlay out of a downloaded update, placed right
+// before the update's restart. syncOverlay only copies it once the menu has
+// started again, and the console reads it when it starts: it took a second
+// restart (build 128's HOME menu did not show after updating).
+void CardsHomeActivity::placeUpdateOverlay() {
+#ifdef SWITCHU_MENU
+    if (!overlayOn())
+        return;
+    constexpr const char* kZip = "sdmc:/config/OmniLaunch/update/update.zip";
+    constexpr const char* kTmp = "sdmc:/config/OmniLaunch/update/overlay-tmp";
+    std::error_code ec;
+    if (!std::filesystem::exists(kZip, ec))
+        return;
+    std::filesystem::remove_all(kTmp, ec);
+    themeshop::ZipExtractPolicy policy;
+    policy.allowExecutablePayload = true;
+    policy.requiredRoots = {"atmosphere/", "switch/"};
+    policy.onlyRoots = {"switch/OmniLaunch/bin/overlay/"};
+    const auto result = themeshop::extractZipFile(kZip, kTmp, {}, policy);
+    const std::string from = std::string(kTmp) + "/switch/OmniLaunch/bin/overlay/";
+    bool ok = result.success;
+    for (const char* f : kOvlFiles)
+        ok = ok && std::filesystem::is_regular_file(from + f, ec);
+    if (ok) {
+        std::filesystem::create_directories(kOvlExefs, ec);
+        for (const char* f : kOvlFiles)
+            ok = ok && copyChecked(from + f, std::string(kOvlExefs) + "/" + f);
+    }
+    std::filesystem::remove_all(kTmp, ec);
+    switchu::commitSdCard("update overlay");
+    DebugLog::log("[overlay] update's overlay %s before the restart", ok ? "placed" : "NOT placed (next start copies it)");
+#endif
 }
 
 void CardsHomeActivity::askOverlay() {

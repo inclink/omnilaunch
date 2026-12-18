@@ -212,8 +212,12 @@ void VolumeIsland::draw(Canvas& c, const Assets& as, float now) const {
     if (box.bottom() <= 0.f)
         return;
     const float rad = std::min(chh, 46.f) * 0.5f;
+    c.clip({box.x - 2.f, box.bottom() - rad, box.w + 4.f, rad + 8.f});
     c.fillRoundRect({box.x, box.y + 6.f, box.w, box.h}, rad, {0.f, 0.f, 0.f, 0.30f});
-    c.fillRoundRect(box, rad, {0.f, 0.f, 0.f, 0.97f});
+    c.unclip();
+    // Solid black: at 0.97 the 4-bit layer mixed two levels and it looked
+    // like a texture (Ronda 81, parte 3).
+    c.fillRoundRect(box, rad, {0.f, 0.f, 0.f, 1.f});
     const float ta = std::clamp((open - 0.5f) / 0.5f, 0.f, 1.f);
     if (ta <= 0.f)
         return;
@@ -303,9 +307,11 @@ std::vector<Region> PowerMenu::regions(float now) const {
     std::vector<Region> out;
     if (!visible(now))
         return out;
-    // The card with room for the overshoot and its shadow, and the hint bar.
-    const int w = static_cast<int>(kCardW) + 100;
-    out.push_back({640 - w / 2, 0, w, static_cast<int>(kCardY + kCardH) + 16});
+    // The card as it is now (with its shadow), not its final size: while it
+    // grows, far less is drawn and copied each frame (Ronda 81, parte 3).
+    const Rect b = shape(now).box;
+    const int x0 = static_cast<int>(std::floor(b.x)) - 4, x1 = static_cast<int>(std::ceil(b.right())) + 4;
+    out.push_back({x0, 0, x1 - x0, std::max(1, static_cast<int>(std::ceil(b.bottom())) + 12)});
     if (shape(now).content > 0.f)
         out.push_back({1240 - 360, 696 - 18, 372, 36});
     return out;
@@ -319,7 +325,10 @@ void PowerMenu::draw(Canvas& c, const Assets& as, float now) const {
         return;
     // The island's black turns into the card's dark blue as it grows.
     const float g = sh.grown;
+    // The shadow only where it shows: under the card's lower edge.
+    c.clip({sh.box.x - 2.f, sh.box.bottom() - sh.radius, sh.box.w + 4.f, sh.radius + 8.f});
     c.fillRoundRect({sh.box.x, sh.box.y + 6.f, sh.box.w, sh.box.h}, sh.radius, {0.f, 0.f, 0.f, 0.30f});
+    c.unclip();
     c.fillRoundRect(sh.box, sh.radius, {lerp(0.f, 0.06f, g), lerp(0.f, 0.07f, g), lerp(0.f, 0.10f, g), lerp(0.97f, 0.95f, g)});
     if (g > 0.f) {
         c.strokeRoundRect(sh.box, sh.radius, 1.5f, kWhite.withAlpha(0.14f * g));
@@ -590,8 +599,9 @@ std::vector<Region> HomeMenu::regions(float now) const {
     std::vector<Region> out;
     if (!visible(now))
         return out;
-    const int w = static_cast<int>(kHomeW) + 100;
-    out.push_back({640 - w / 2, 0, w, static_cast<int>(kHomeY + cardH()) + 16});
+    const Rect b = shape(now).box; // as it is now (see PowerMenu::regions)
+    const int x0 = static_cast<int>(std::floor(b.x)) - 4, x1 = static_cast<int>(std::ceil(b.right())) + 4;
+    out.push_back({x0, 0, x1 - x0, std::max(1, static_cast<int>(std::ceil(b.bottom())) + 12)});
     if (shape(now).content > 0.f)
         out.push_back({1240 - 480, 696 - 18, 492, 36});
     return out;
@@ -604,7 +614,10 @@ void HomeMenu::draw(Canvas& c, const Assets& as, float now) const {
     if (sh.box.bottom() <= 0.f)
         return;
     const float g = sh.grown;
+    // The shadow only where it shows: under the card's lower edge.
+    c.clip({sh.box.x - 2.f, sh.box.bottom() - sh.radius, sh.box.w + 4.f, sh.radius + 8.f});
     c.fillRoundRect({sh.box.x, sh.box.y + 6.f, sh.box.w, sh.box.h}, sh.radius, {0.f, 0.f, 0.f, 0.30f});
+    c.unclip();
     c.fillRoundRect(sh.box, sh.radius, {lerp(0.f, 0.06f, g), lerp(0.f, 0.07f, g), lerp(0.f, 0.10f, g), lerp(0.97f, 0.95f, g)});
     if (g > 0.f) {
         c.strokeRoundRect(sh.box, sh.radius, 1.5f, kWhite.withAlpha(0.14f * g));
@@ -875,7 +888,10 @@ HomeAction HomeMenu::input(const PadInput& in, float now) {
 // ── A frame ────────────────────────────────────────────────────────────────
 bool renderFrame(std::uint16_t* fb, int stride, Canvas& canvas, const Assets& assets, const VolumeIsland& volume,
                  const PowerMenu& power, const HomeMenu& home, float now, FrameState& state) {
-    const Color dim{0.f, 0.f, 0.f, std::max(power.dim(now), home.dim(now))};
+    // The darkening on the layer's own 16 steps: no dithered texture over the
+    // game, and the whole picture is filled again only when it moves a step
+    // (it was every frame of the opening: Ronda 81, parte 3).
+    const Color dim{0.f, 0.f, 0.f, std::round(std::max(power.dim(now), home.dim(now)) * 15.f) / 15.f};
     // The darkening changed: the whole picture again. Otherwise only where
     // something was drawn last frame (it may have moved or gone).
     if (std::fabs(dim.a - state.dim) > 0.001f) {

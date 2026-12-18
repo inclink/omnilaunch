@@ -212,18 +212,50 @@ void Canvas::blend(int x, int y, Color c, float cover) {
     y -= m_y;
     if (x < 0 || y < 0 || x >= m_w || y >= m_h)
         return;
-    const float a = clamp01(c.a * cover);
-    if (a <= 0.f)
+    // In whole numbers (Ronda 81, parte 3): the float version was most of a frame.
+    const int a = static_cast<int>(clamp01(c.a * cover) * 255.f + 0.5f);
+    if (a <= 0)
         return;
     std::uint8_t* p = &m_px[(static_cast<std::size_t>(y) * m_w + x) * 4];
-    const float k = 1.f - a;
-    p[0] = static_cast<std::uint8_t>(std::min(255.f, clamp01(c.r) * a * 255.f + p[0] * k + 0.5f));
-    p[1] = static_cast<std::uint8_t>(std::min(255.f, clamp01(c.g) * a * 255.f + p[1] * k + 0.5f));
-    p[2] = static_cast<std::uint8_t>(std::min(255.f, clamp01(c.b) * a * 255.f + p[2] * k + 0.5f));
-    p[3] = static_cast<std::uint8_t>(std::min(255.f, a * 255.f + p[3] * k + 0.5f));
+    const int k = 255 - a;
+    const int r = static_cast<int>(clamp01(c.r) * 255.f + 0.5f), g = static_cast<int>(clamp01(c.g) * 255.f + 0.5f),
+              b = static_cast<int>(clamp01(c.b) * 255.f + 0.5f);
+    p[0] = static_cast<std::uint8_t>((r * a + p[0] * k + 127) / 255);
+    p[1] = static_cast<std::uint8_t>((g * a + p[1] * k + 127) / 255);
+    p[2] = static_cast<std::uint8_t>((b * a + p[2] * k + 127) / 255);
+    p[3] = static_cast<std::uint8_t>((255 * a + p[3] * k + 127) / 255);
+}
+
+// The same color over a row from x0 to x1 (screen pixels), worked out once.
+void Canvas::blendSpan(int x0, int x1, int y, Color c) {
+    y -= m_y;
+    x0 = std::max(0, x0 - m_x);
+    x1 = std::min(m_w, x1 - m_x);
+    if (y < 0 || y >= m_h || x0 >= x1)
+        return;
+    const int a = static_cast<int>(clamp01(c.a) * 255.f + 0.5f);
+    if (a <= 0)
+        return;
+    const int k = 255 - a;
+    const int r = static_cast<int>(clamp01(c.r) * 255.f + 0.5f) * a + 127,
+              g = static_cast<int>(clamp01(c.g) * 255.f + 0.5f) * a + 127,
+              b = static_cast<int>(clamp01(c.b) * 255.f + 0.5f) * a + 127, al = 255 * a + 127;
+    std::uint8_t* p = &m_px[(static_cast<std::size_t>(y) * m_w + x0) * 4];
+    for (int x = x0; x < x1; ++x, p += 4) {
+        p[0] = static_cast<std::uint8_t>((r + p[0] * k) / 255);
+        p[1] = static_cast<std::uint8_t>((g + p[1] * k) / 255);
+        p[2] = static_cast<std::uint8_t>((b + p[2] * k) / 255);
+        p[3] = static_cast<std::uint8_t>((al + p[3] * k) / 255);
+    }
 }
 
 template <typename F> void Canvas::shape(Rect b, Color c, F coverage) {
+    if (m_clipped) {
+        const float x0 = std::max(b.x, m_clip.x), y0 = std::max(b.y, m_clip.y);
+        b = {x0, y0, std::min(b.right(), m_clip.right()) - x0, std::min(b.bottom(), m_clip.bottom()) - y0};
+        if (b.w <= 0.f || b.h <= 0.f)
+            return;
+    }
     const int x0 = std::max(m_x, static_cast<int>(std::floor(b.x)));
     const int y0 = std::max(m_y, static_cast<int>(std::floor(b.y)));
     const int x1 = std::min(m_x + m_w, static_cast<int>(std::ceil(b.right())));
@@ -234,6 +266,45 @@ template <typename F> void Canvas::shape(Rect b, Color c, F coverage) {
             if (cov > 0.f)
                 blend(x, y, c, cov);
         }
+}
+
+// Ronda 81, parte 3: a rounded box row by row. Away from the corners a row is
+// edge, inside, edge: the inside is filled (fill) or skipped (stroke) without
+// working out the distance of every pixel, which made the cards slow.
+template <typename Edge> void Canvas::roundRows(Rect r, float radius, float pad, bool fillInside, Color c, Edge edge) {
+    Rect b{r.x - pad, r.y - pad, r.w + pad * 2.f, r.h + pad * 2.f};
+    if (m_clipped) {
+        const float x0 = std::max(b.x, m_clip.x), y0 = std::max(b.y, m_clip.y);
+        b = {x0, y0, std::min(b.right(), m_clip.right()) - x0, std::min(b.bottom(), m_clip.bottom()) - y0};
+        if (b.w <= 0.f || b.h <= 0.f)
+            return;
+    }
+    const int x0 = std::max(m_x, static_cast<int>(std::floor(b.x)));
+    const int y0 = std::max(m_y, static_cast<int>(std::floor(b.y)));
+    const int x1 = std::min(m_x + m_w, static_cast<int>(std::ceil(b.right())));
+    const int y1 = std::min(m_y + m_h, static_cast<int>(std::ceil(b.bottom())));
+    // The straight part: rows past the corners, columns past the edge band.
+    const float straightTop = r.y + radius, straightBottom = r.bottom() - radius;
+    const int inL = static_cast<int>(std::ceil(r.x + pad + 1.f)), inR = static_cast<int>(std::floor(r.right() - pad - 1.f));
+    for (int y = y0; y < y1; ++y) {
+        const float py = y + 0.5f;
+        const bool straight = py > straightTop && py < straightBottom && py > r.y + pad + 1.f && py < r.bottom() - pad - 1.f;
+        for (int x = x0; x < x1; ++x) {
+            if (straight && x >= inL && x < inR) {
+                if (fillInside) {
+                    const int to = std::min(inR, x1);
+                    blendSpan(x, to, y, c);
+                    x = to - 1;
+                    continue;
+                }
+                x = std::min(inR, x1) - 1;
+                continue;
+            }
+            const float cov = edge(x + 0.5f, py);
+            if (cov > 0.f)
+                blend(x, y, c, cov);
+        }
+    }
 }
 
 void Canvas::fillRect(Rect r, Color c) {
@@ -247,7 +318,7 @@ void Canvas::fillRect(Rect r, Color c) {
 void Canvas::fillRoundRect(Rect r, float radius, Color c) {
     radius = std::min(radius, std::min(r.w, r.h) * 0.5f);
     const float cx = r.x + r.w * 0.5f, cy = r.y + r.h * 0.5f;
-    shape({r.x - 1.f, r.y - 1.f, r.w + 2.f, r.h + 2.f}, c, [&](float px, float py) {
+    roundRows(r, radius, 1.f, true, c, [&](float px, float py) {
         return clamp01(0.5f - roundBoxDist(px - cx, py - cy, r.w * 0.5f, r.h * 0.5f, radius));
     });
 }
@@ -255,7 +326,7 @@ void Canvas::fillRoundRect(Rect r, float radius, Color c) {
 void Canvas::strokeRoundRect(Rect r, float radius, float width, Color c) {
     radius = std::min(radius, std::min(r.w, r.h) * 0.5f);
     const float cx = r.x + r.w * 0.5f, cy = r.y + r.h * 0.5f;
-    shape({r.x - width, r.y - width, r.w + width * 2.f, r.h + width * 2.f}, c, [&](float px, float py) {
+    roundRows(r, radius, width, false, c, [&](float px, float py) {
         const float d = roundBoxDist(px - cx, py - cy, r.w * 0.5f, r.h * 0.5f, radius);
         return clamp01(width * 0.5f + 0.5f - std::fabs(d));
     });
@@ -377,13 +448,23 @@ void Canvas::text(const Font& f, const std::string& s, float px, float x, float 
 // ── To the layer ───────────────────────────────────────────────────────────
 namespace {
 const std::uint8_t kBayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+// Each 8-bit value to 4 bits for each of the 16 places of the pattern, worked
+// out once (it was a division per channel per pixel: a third of a frame).
+struct DitherTable {
+    std::uint8_t q[16][256];
+    DitherTable() {
+        for (int t = 0; t < 16; ++t)
+            for (int v = 0; v < 256; ++v)
+                q[t][v] = static_cast<std::uint8_t>(std::min(15, (v * 15 * 16 / 255 + t) / 16));
+    }
+};
+const DitherTable kDither;
 // One premultiplied RGBA8 pixel to 4 bits, dithered by where it is.
-std::uint16_t dither4444(const std::uint8_t* p, int sx, int sy) {
-    const int t = kBayer[sy & 3][sx & 3];
-    auto q = [t](int v) { return std::min(15, (v * 15 * 16 / 255 + t) / 16); };
-    const int a = q(p[3]);
+inline std::uint16_t dither4444(const std::uint8_t* p, int sx, int sy) {
+    const std::uint8_t* q = kDither.q[kBayer[sy & 3][sx & 3]];
+    const int a = q[p[3]];
     // Premultiplied: no color brighter than its alpha.
-    const int r = std::min(q(p[0]), a), g = std::min(q(p[1]), a), b = std::min(q(p[2]), a);
+    const int r = std::min<int>(q[p[0]], a), g = std::min<int>(q[p[1]], a), b = std::min<int>(q[p[2]], a);
     return static_cast<std::uint16_t>(r | (g << 4) | (b << 8) | (a << 12));
 }
 } // namespace

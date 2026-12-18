@@ -389,7 +389,7 @@ void CardsHomeActivity::pollSystemUpdate() {
             m_userSelect->show(i18n.tr("cards.sysupd_ready_title", "Update ready"),
                                i18n.tr("cards.sysupd_ready_game",
                                        "Restart the console to install it? The open game will close."),
-                               {{i18n.tr("cards.sysupd_restart", "Restart"), [this]() { startPowerOut(true, [this]() { placeUpdateDaemon(); m_core.launcher().reboot(); }); }, true},
+                               {{i18n.tr("cards.sysupd_restart", "Restart"), [this]() { startPowerOut(true, [this]() { placeUpdateDaemon(); placeUpdateOverlay(); m_core.launcher().reboot(); }); }, true},
                                 {i18n.tr("cards.sysupd_later", "Later"), []() {}, false}},
                                0, {});
             focusManager().setFocus(m_userSelect.get());
@@ -459,6 +459,7 @@ void CardsHomeActivity::tickSystemUpdateReboot() {
         startPowerOut(true, [this]() {
             saveConfigNow("before update restart");
             placeUpdateDaemon(); // only right before the restart
+            placeUpdateOverlay();
             m_core.launcher().reboot();
         });
     }

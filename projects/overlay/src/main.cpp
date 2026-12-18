@@ -595,9 +595,11 @@ int main(int, char**) {
     bool running = true;
     ovl::FrameState frame;   // what the layer's picture holds already
     // Ronda 81: the clock the drawings move by. While something is on screen
-    // it moves at most 1/40 s per frame, so a slow frame (the first one after
+    // it moves at most 1/15 s per frame, so a slow frame (the first one after
     // the layer was idle, above all) does not eat the start of an animation:
-    // the volume island came in cut inside games.
+    // the volume island came in cut inside games. (It was 1/40: every frame
+    // slower than that stretched the animations, the power menu came in and
+    // went out slowly. Ronda 81, parte 3.)
     float anim = seconds(), lastReal = anim;
     // Holding a direction repeats it (the sliders of the HOME menu).
     float repeatAt[4] = {0.f, 0.f, 0.f, 0.f};
@@ -677,7 +679,7 @@ int main(int, char**) {
 
     while (running) {
         const float now = seconds();
-        anim += layerShown ? std::min(now - lastReal, 1.f / 40.f) : now - lastReal;
+        anim += layerShown ? std::min(now - lastReal, 1.f / 15.f) : now - lastReal;
         lastReal = now;
 
         u32 msg = 0;

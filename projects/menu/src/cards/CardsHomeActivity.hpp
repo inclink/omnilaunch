@@ -275,6 +275,7 @@ private:
     void pollSystemUpdate();
     void tickSystemUpdateReboot();
     void placeUpdateDaemon();
+    void placeUpdateOverlay(); ///< Ronda 81, parte 3: in place before the update restart
     std::string installStatusText() const; // "Installing 45%" / "Paused 45%"
     std::string installDoingText() const;
     std::string installSpeedText() const;  // "  ·  32 MB/s"

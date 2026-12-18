@@ -279,7 +279,15 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   - **Capturas:** las toma el sistema (desde la 5.0 `caps:sc` ya no tiene la orden); solo el aviso era del overlay. **Por confirmar** que se sigan guardando.
   - **Log:** `config/OmniLaunch/overlay.log` (y `overlay-anterior.log`). Pedirle: `[overlay]`, `[layer]`, `[vol]`, `[msg]`, `[home]`, `[input]`.
   - Prueba en la PC: `bash tools/overlay_test/test.sh <carpeta> [imagen]` (dibuja los cuadros reales sobre una imagen y revisa teclas, táctil y que la capa quede limpia).
-- **Ronda 81 — menú al mantener HOME** (la que más le interesa, «le veo potencial para integrarle cosas»): con el overlay propio. Preguntarle qué quiere dentro (brillo, volumen, modo avión, Wi-Fi, mandos, batería, música, suspender…).
+- **Ronda 81 — menú al mantener HOME** (2026-12-18). **Primero: la build 123 no dibuja nada.** El dueño activó el overlay y reinició: no sale la barra de volumen (el volumen sí cambia) ni el menú de apagado;
+  **no hay `overlay.log`**; sí están `atmosphere/contents/010000000000100C/exefs/main` y `main.npdm`. La barra de Nintendo tampoco sale: la consola sí intentó arrancar el nuestro.
+  - **Build 124 (diagnóstico, nada visible cambia):** el overlay abre su log antes de `appletInitialize` y anota cada paso (`[start] …`); el daemon anota a los 10 s, 30 s y 2 min
+    si el proceso `010000000000100C` corre (`[overlay] N s: process running/NOT running`, `checkOverlayProcess` en `main.cpp`).
+  - Siguiente: pedirle `overlay.log` y el log del daemon tras actualizar a la 124 y reiniciar, y si hay `atmosphere/crash_reports` o `fatal_reports` con `010000000000100C`.
+    Él copia archivos a `C:\Users\marti\Desktop\OmniLaunch-Mod` (carpeta ya conectada en esa sesión; pedir acceso de nuevo en un chat nuevo).
+    Ojo: libnx reintenta sin fin si AM responde «ocupado» al abrir el proxy del overlay (`applet.c`, `AM_BUSY_ERROR`): si el log se queda en `[start] applet: asking`, es eso.
+  - **Lo que eligió para el menú** (repartido): **81** = overlay funcionando + brillo, volumen, batería y hora, mandos (J1–J8 con batería, «Buscar» abre Mandos de Prisma).
+    **81 parte 2** = modo avión, Wi-Fi (red actual, «Cambiar» abre el Wi-Fi de Prisma), Rendimiento, «Ir a Ajustes de Prisma». Música, después. Quiere agregarle más cosas más adelante.
 - **Ronda 82 — avisos encima de los juegos:** batería baja, captura o video guardado, mandos, descargas. Llegan al overlay por `ovln` (sin libnx): investigarlo primero.
 - Después, lo que ya estaba: Bluetooth de audio se junta con la 76; pulir Wi-Fi, Mandos y PIN.
 

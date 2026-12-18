@@ -148,7 +148,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 77 | ver `git log` («Ronda 77») | `.nro` en pestañas de juegos se quedan en pausa con HOME; pestaña 3DS con homebrew movido; fondo animado propio en Homebrew (build 120) |
 | 78 | ver `git log` («Ronda 78») | Música con el estilo de Apple Music: colores de la portada, etiquetas reales, barra que mueve la canción, biblioteca con Álbumes y Artistas, mini reproductor abajo (build 121) |
 | 79 | ver `git log` («Ronda 79») | Música, parte 2: botón Biblioteca abajo a la izquierda (pestañas solo arriba), corazón en el reproductor y en L+R, anterior en las dos barras, portadas suaves, sin conteos ni marca de música del menú, movimientos y táctil suaves (build 122) |
-| 80 | ver `git log` («Ronda 80») | **Overlay propio** (`projects/overlay`, `010000000000100C`): barra de volumen y menú de apagado encima de los juegos; se activa en Ajustes › Sistema › Menús de Prisma (apagado de fábrica) |
+| 80 | ver `git log` («Ronda 80») | **Overlay propio** (build 123) (`projects/overlay`, `010000000000100C`): barra de volumen y menú de apagado encima de los juegos; se activa en Ajustes › Sistema › Menús de Prisma (apagado de fábrica) |
 
 ## Pendientes (en orden)
 
@@ -256,7 +256,7 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
     al cambiar de pestaña, abrir o cerrar un álbum el contenido entra desde ese lado (`startSwap`). Táctil: la lista sigue al dedo, pasa los extremos con resistencia y regresa, y un lanzamiento sigue y se frena (`m_flingV`);
     tocar una fila ya no mueve la lista. `kScrollSnap` reemplaza el `-1` que significaba «ir directo a la fila».
   - Prueba en la PC: `bash tools/music_test/test.sh <carpeta>` (ahora con el botón Biblioteca, el corazón, la transición, el lanzamiento y «anterior» por toque).
-- **Ronda 80 — overlay propio, parte 1: hecha** («avancemos» el 2026-12-18; el dueño aprobó el plan de tres rondas y quiere aprovechar el menú de HOME para agregarle cosas). **Sin probar en su consola.**
+- **Ronda 80 — overlay propio, parte 1: hecha** (build 123, compiló bien; «avancemos» el 2026-12-18; el dueño aprobó el plan de tres rondas y quiere aprovechar el menú de HOME para agregarle cosas). **Sin probar en su consola.**
   - **Qué es:** `projects/overlay` (target `prisma-overlay`, npdm `overlay.json`, applet tipo Overlay). Reemplaza a `overlayDisp` de Nintendo: **solo puede haber uno**, así que lo que no haga desaparece.
     Lo que dibujaba el de Nintendo: barra de volumen, menú de apagado, menú de mantener HOME, avisos de captura, batería baja, mandos, descargas, volumen alto con audífonos.
   - **No va en `atmosphere/contents` por la build** (`switch.install_contents = false`): queda en `switch/OmniLaunch/bin/overlay/{main,main.npdm}`. Ajustes › Sistema › «Encima de los juegos» › **Menús de Prisma**

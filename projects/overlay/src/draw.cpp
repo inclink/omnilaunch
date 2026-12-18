@@ -208,6 +208,8 @@ bool Canvas::begin(int x, int y, int w, int h, Color bg) {
 }
 
 void Canvas::blend(int x, int y, Color c, float cover) {
+    if (m_clipped && (x < m_clip.x || y < m_clip.y || x >= m_clip.right() || y >= m_clip.bottom()))
+        return;
     x -= m_x;
     y -= m_y;
     if (x < 0 || y < 0 || x >= m_w || y >= m_h)
@@ -228,6 +230,12 @@ void Canvas::blend(int x, int y, Color c, float cover) {
 
 // The same color over a row from x0 to x1 (screen pixels), worked out once.
 void Canvas::blendSpan(int x0, int x1, int y, Color c) {
+    if (m_clipped) {
+        if (y < m_clip.y || y >= m_clip.bottom())
+            return;
+        x0 = std::max(x0, static_cast<int>(std::ceil(m_clip.x)));
+        x1 = std::min(x1, static_cast<int>(std::ceil(m_clip.right())));
+    }
     y -= m_y;
     x0 = std::max(0, x0 - m_x);
     x1 = std::min(m_w, x1 - m_x);
@@ -305,6 +313,16 @@ template <typename Edge> void Canvas::roundRows(Rect r, float radius, float pad,
                 blend(x, y, c, cov);
         }
     }
+}
+
+void Canvas::clear(Rect r) {
+    const int x0 = std::max(m_x, static_cast<int>(std::floor(r.x))) - m_x;
+    const int y0 = std::max(m_y, static_cast<int>(std::floor(r.y))) - m_y;
+    const int x1 = std::min(m_x + m_w, static_cast<int>(std::ceil(r.right()))) - m_x;
+    const int y1 = std::min(m_y + m_h, static_cast<int>(std::ceil(r.bottom()))) - m_y;
+    for (int y = y0; y < y1; ++y)
+        if (x1 > x0)
+            std::memset(&m_px[(static_cast<std::size_t>(y) * m_w + x0) * 4], 0, static_cast<std::size_t>(x1 - x0) * 4);
 }
 
 void Canvas::fillRect(Rect r, Color c) {
@@ -504,6 +522,49 @@ void copyTo4444(const Canvas& c, std::uint16_t* fb, int stride, int fbWidth, int
                 continue;
             const std::uint8_t* p = &src[(static_cast<std::size_t>(y) * c.width() + x) * 4];
             fb[static_cast<std::size_t>(sy) * stride + sx] = dither4444(p, sx, sy);
+        }
+    }
+}
+
+void copyTo4444Shifted(const Canvas& c, std::uint16_t* fb, int stride, int fbWidth, int fbHeight, int dx,
+                       int sx, int sy, int sw, int sh) {
+    const int x0 = std::max(sx, c.x0()), y0 = std::max(sy, c.y0());
+    const int x1 = std::min(sx + sw, c.x0() + c.width()), y1 = std::min(sy + sh, c.y0() + c.height());
+    const std::uint8_t* src = c.pixels();
+    for (int y = std::max(0, y0); y < std::min(fbHeight, y1); ++y) {
+        std::uint16_t* row = fb + static_cast<std::size_t>(y) * stride;
+        const std::uint8_t* line = src + static_cast<std::size_t>(y - c.y0()) * c.width() * 4;
+        for (int x = x0; x < x1; ++x) {
+            const int tx = x + dx;
+            if (tx < 0)
+                continue;
+            if (tx >= fbWidth)
+                break;
+            row[tx] = dither4444(line + static_cast<std::size_t>(x - c.x0()) * 4, tx, y);
+        }
+    }
+}
+
+void toBlockLinear(const std::uint16_t* linear, int linearStride, std::uint8_t* out, int width, int height,
+                   int x, int y, int w, int h) {
+    // A GOB is 64 bytes by 8 rows (32 pixels of 16 bits); a block is 16 GOBs
+    // stacked (128 rows); blocks go left to right, then down.
+    const int widthBlocks = (width * 2 + 63) / 64;
+    const int gx0 = std::max(0, x) / 32, gx1 = (std::min(width, x + w) + 31) / 32;
+    const int gy0 = std::max(0, y) / 8, gy1 = (std::min(height, y + h) + 7) / 8;
+    const auto* in = reinterpret_cast<const std::uint8_t*>(linear);
+    const int strideBytes = linearStride * 2;
+    for (int gy = gy0; gy < gy1; ++gy) {
+        const int blockY = gy / 16, gobInBlock = gy % 16;
+        for (int gx = gx0; gx < gx1; ++gx) {
+            std::uint8_t* gob = out + (static_cast<std::size_t>(blockY * widthBlocks + gx) * 16 + gobInBlock) * 512;
+            const std::uint8_t* src = in + static_cast<std::size_t>(gy * 8) * strideBytes + gx * 64;
+            // libnx's _convertGobTo16Bx2: 32 pieces of 16 bytes in sector order.
+            for (int i = 0; i < 32; ++i) {
+                const int py = ((i >> 1) & 0x06) | (i & 0x01);
+                const int px = ((i << 3) & 0x10) | ((i << 1) & 0x20);
+                std::memcpy(gob + i * 16, src + py * strideBytes + px, 16);
+            }
         }
     }
 }

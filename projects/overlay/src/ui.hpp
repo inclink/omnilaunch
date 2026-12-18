@@ -70,7 +70,7 @@ struct PadInput {
 class PowerMenu {
 public:
     // Seconds to open and to close all the way.
-    static constexpr float kGrow = 0.55f, kShrink = 0.42f;
+    static constexpr float kGrow = 0.40f, kShrink = 0.30f; // were 0.55 and 0.42 ("lenta")
     void open(float now);
     void close(float now);
     bool isOpen() const { return m_open; }
@@ -128,53 +128,57 @@ struct HomeStatus {
 
 enum class HomeAction { None, Close, Brightness, AutoBrightness, Volume, FindPads };
 
-// It comes out of the island like the power menu: the pill drops, opens wide
-// and grows down into the card; closing runs the same way back.
+// Ronda 81, parte 3: a panel the height of the screen that slides in from
+// the right, where Nintendo's quick settings were. It is drawn once into a
+// picture of its own and only moved while it slides; afterwards only the
+// part that changes is drawn again (takeDirty).
 class HomeMenu {
 public:
-    static constexpr float kGrow = 0.55f, kShrink = 0.42f;
+    static constexpr float kIn = 0.26f, kOut = 0.2f;
+    static constexpr int kWidth = 420;
     void open(float now, const HomeStatus& st);
     void close(float now);
     bool isOpen() const { return m_open; }
     bool visible(float now) const;
     float dim(float now) const;
     float progress(float now) const;
-    // Something moves on its own (opening, closing, the highlight sliding).
+    // Sliding in or out.
     bool animating(float now) const;
-    std::vector<Region> regions(float now) const;
-    void draw(Canvas& c, const Assets& a, float now) const;
-    // The status read again: the values the owner is not moving now.
+    // Its left edge on the screen now (1280 = not on screen).
+    int panelX(float now) const;
+    // The panel at its place, open (the picture that slides).
+    void draw(Canvas& c, const Assets& a) const;
+    // The parts of that picture to draw again: true = all of it.
+    bool takeDirty(std::vector<Rect>& parts) const;
     void update(const HomeStatus& st, float now);
     HomeAction input(const PadInput& in, float now);
-    // What the owner chose (after HomeAction::Brightness / ::Volume).
     float brightness() const { return m_st.brightness; }
     int volume() const { return m_st.volume; }
     const HomeStatus& status() const { return m_st; }
 
-    // The rows that take the focus.
     enum Row { kBright = 0, kVolume = 1, kFind = 2 };
+    static Rect panel();
 
 private:
-    struct Shape {
-        Rect box;
-        float radius = 0.f, grown = 0.f, content = 0.f;
-    };
-    Shape shape(float now) const;
-    float cardH() const;
-    Rect card() const;
-    Rect row(int i) const;      // the two sliders
-    Rect bar(int i) const;      // the slider's track inside its row
-    Rect findButton() const;
-    Rect chip(int i) const;     // a controller
+    static Rect row(int i);
+    static Rect bar(int i);
+    static Rect findButton();
+    static Rect padRow(int i);
+    static Rect header();
+    static Rect hints();
+    static Rect padsArea();
     void setFromTouch(int i, float x);
+    void select(int i);
+    void dirty(const Rect& r) const { m_dirty.push_back(r); }
 
     bool m_open = false;
     float m_p0 = 0.f, m_t0 = -100.f;
-    int m_sel = kBright, m_selFrom = kBright;
-    float m_selAt = -100.f, m_touchedAt = -100.f;
-    int m_dragging = -1;        // the slider under the finger
-    float m_brightAt = -100.f, m_volumeAt = -100.f; // last moved by the owner
+    int m_sel = kBright;
+    int m_dragging = -1;
+    float m_brightAt = -100.f, m_volumeAt = -100.f;
     HomeStatus m_st;
+    mutable bool m_allDirty = true;
+    mutable std::vector<Rect> m_dirty;
 };
 
 // What the layer's (single, linear) picture holds from the frame before:
@@ -182,7 +186,18 @@ private:
 struct FrameState {
     float dim = 0.f;            // the darkening all over the picture
     std::vector<Region> drawn;  // the parts drawn last frame
-    void cleared() { dim = 0.f; drawn.clear(); }
+    // Ronda 81, parte 3: every part of the picture written this frame (main.cpp
+    // puts only those in the layer's block order).
+    std::vector<Region> dirty;
+    // The HOME panel's own picture, and where its left edge was last frame.
+    Canvas* panel = nullptr;
+    bool panelTried = false;
+    int panelX = 1280;
+    void cleared() { dim = 0.f; drawn.clear(); panelX = 1280; }
+    FrameState() = default;
+    FrameState(const FrameState&) = delete;
+    FrameState& operator=(const FrameState&) = delete;
+    ~FrameState() { delete panel; }
 };
 
 // One frame of the layer: the darkened screen (or nothing) and every part

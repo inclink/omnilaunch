@@ -328,6 +328,17 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
       Overlay más rápido (en la PC 3.8 → 1.8 ms por cuadro del menú de apagado): regiones del tamaño de la tarjeta en ese momento (no la final), sombra solo bajo el borde (`Canvas::clip`), tarjetas por renglones (`roundRows`: el interior se llena de corrido con `blendSpan` o se salta en el borde), mezcla en enteros y tabla para el *dither*.
       Reloj: máx. 1/15 s por cuadro (era 1/40). Oscurecido en los 16 niveles exactos de la capa (sin textura encima del juego; se rellena toda la pantalla solo al cambiar de nivel). Isla negra sólida (0.97 hacía textura).
       **Propuesto, sin hacer (esperando su sí):** fondo de las tarjetas en un color exacto de 4 bits para quitar la textura que queda en ellas.
+    - **Build 129 probada (2026-12-18):** el menú de HOME ya sale (con el segundo reinicio). Quejas: apagado aún algo lento; el menú de HOME entra, sale y funciona lento;
+      **lo quiere desde el lado derecho, como el original de Nintendo, sin la isla**; mientras está abierto (y al mover sus barras) **la música del menú y del juego se entrecorta**; con overclock en portátil se corta menos, pero la animación igual de lenta.
+    - **Arreglos (build 130):**
+      - **Sin conversión completa por cuadro:** antes libnx (`framebufferMakeLinear`) pasaba los 1280×720 al orden de bloques de la GPU **cada cuadro**. Ahora `main.cpp` tiene su propia imagen lineal y `ovl::toBlockLinear` (`draw.cpp`) solo pasa los rectángulos tocados (`FrameState::dirty`),
+        con una lista pendiente por cada uno de los dos buffers (`pending[slot]`, el slot sale del puntero de `framebufferBegin`). La prueba en la PC compara con el algoritmo de libnx byte por byte.
+      - **Prioridad del hilo 52** (era 44): la música del menú y lo del sistema en ese núcleo van primero.
+      - **Menú de HOME = panel a la derecha** (`HomeMenu` reescrito en `ui.cpp`): 420 px de ancho, alto completo, entra en 0.26 s (outCubic) y sale en 0.2 s (lineal). Oscurece 6/15 en solo 3 pasos.
+        Se dibuja una vez en su propio lienzo (`FrameState::panel`, 420×720) y al deslizarse solo se copia movido (`copyTo4444Shifted`); quieto, solo se redibuja la parte que cambia (`takeDirty` + `Canvas::clip`, que ahora también vale para letras e íconos, y `Canvas::clear`). El foco ya no se desliza (salta).
+        Mismo contenido: hora, batería, brillo (A automático), volumen, mandos uno por renglón, Buscar; botones abajo en el panel; tocar fuera lo cierra.
+      - **Menú de apagado:** abre en 0.40 s y cierra en 0.30 s (eran 0.55 y 0.42).
+      - En la PC (x86): panel deslizándose 0.85 ms por cuadro, mover una barra 0.45 ms, menú de apagado 1.85 ms.
     - **Siguiente (Ronda 81, parte 3):** modo avión, Wi-Fi (red actual, «Cambiar» abre el Wi-Fi de Prisma), Rendimiento, «Ir a Ajustes de Prisma». Música, después.
     - (Plan original de la 81 parte 2, ya cubierto arriba lo primero:) overlay + brillo, volumen, batería y hora, mandos; luego modo avión, Wi-Fi, Rendimiento, «Ir a Ajustes de Prisma».
   - **Lo que eligió para el menú** (repartido): **81** = overlay funcionando + brillo, volumen, batería y hora, mandos (J1–J8 con batería, «Buscar» abre Mandos de Prisma).

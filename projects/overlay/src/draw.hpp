@@ -71,8 +71,13 @@ public:
 
     // Shapes drawn after this only touch `r` (until unclip). Ronda 81, parte 3:
     // the shadow under a card is only drawn where it shows.
+    // Ronda 81, parte 3: every pixel outside it is left as it was, also for
+    // letters and pictures (a part of a cached picture is drawn again).
     void clip(Rect r) { m_clip = r; m_clipped = true; }
     void unclip() { m_clipped = false; }
+
+    // The pixels of `r` (screen) back to transparent.
+    void clear(Rect r);
 
     void fillRect(Rect r, Color c);
     void fillRoundRect(Rect r, float radius, Color c);
@@ -107,6 +112,19 @@ bool loadPng(const std::string& path, Image& out);
 // Copies the canvas's last pass into a framebuffer of `stride` pixels per
 // row, with an ordered dither so dark gradients do not band in 4 bits.
 void copyTo4444(const Canvas& c, std::uint16_t* fb, int stride, int fbWidth, int fbHeight);
+// Ronda 81, parte 3: the part `src` (screen pixels) of the canvas, moved `dx`
+// pixels to the right, into the framebuffer; what falls outside is dropped.
+// The canvas must be opaque there (nothing below shows through).
+void copyTo4444Shifted(const Canvas& c, std::uint16_t* fb, int stride, int fbWidth, int fbHeight, int dx,
+                       int sx, int sy, int sw, int sh);
+
+// The layer's 1280x720 RGBA4444 picture in the GPU's block order (libnx's
+// framebuffer: 16 GOBs a block), only the rectangle x, y, w, h (widened to
+// whole GOBs of 32x8 pixels). Same result as libnx's framebufferEnd with a
+// linear copy, which converted the whole picture every frame.
+void toBlockLinear(const std::uint16_t* linear, int linearStride, std::uint8_t* out, int width, int height,
+                   int x, int y, int w, int h);
+
 // The whole framebuffer in one color, dithered the same way (so a region the
 // canvas drew over it does not show its edges).
 void fill4444(std::uint16_t* fb, int stride, int fbWidth, int fbHeight, Color c);

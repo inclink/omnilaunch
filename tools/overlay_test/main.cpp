@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -159,7 +160,7 @@ int main(int argc, char** argv) {
             ++failures;
         }
     }
-    // Ronda 81, parte 2: the menu of holding HOME.
+    // Ronda 81, parte 3: the menu of holding HOME, a panel from the right.
     {
         VolumeIsland v;
         PowerMenu p;
@@ -175,16 +176,51 @@ int main(int argc, char** argv) {
                   {2, PadKind::Snes, 4, false, true}, {8, PadKind::Pair, 4, false, false},
                   {3, PadKind::Left, 1, false, false}};
         h.open(1.f, s);
-        const float steps[] = {1.06f, 1.14f, 1.24f, 1.36f, 1.46f, 1.7f};
-        for (int i = 0; i < 6; ++i) {
+        const float steps[] = {1.03f, 1.08f, 1.15f, 1.4f};
+        for (int i = 0; i < 4; ++i) {
             renderFrame(fb.data(), 1280, canvas, as, v, p, h, steps[i], st);
             save(fb, out + "/home" + std::to_string(i) + ".raw");
+        }
+        if (h.panelX(1.4f) != 1280 - HomeMenu::kWidth) {
+            std::puts("FAIL: the panel is not in its place");
+            ++failures;
+        }
+        // Standing still: nothing to draw again.
+        renderFrame(fb.data(), 1280, canvas, as, v, p, h, 1.5f, st);
+        if (!st.dirty.empty()) {
+            std::printf("FAIL: still panel wrote %d parts\n", (int)st.dirty.size());
+            ++failures;
         }
         PadInput right;
         right.right = true;
         if (h.input(right, 2.f) != HomeAction::Brightness || std::fabs(h.brightness() - 0.7f) > 0.001f) {
             std::puts("FAIL: brightness right");
             ++failures;
+        }
+        renderFrame(fb.data(), 1280, canvas, as, v, p, h, 2.02f, st);
+        int area = 0;
+        for (auto& r : st.dirty) area += r.w * r.h;
+        if (area <= 0 || area > 420 * 100) {
+            std::printf("FAIL: moving brightness wrote %d pixels\n", area);
+            ++failures;
+        }
+        // The same picture as drawing it all again.
+        {
+            HomeMenu fresh;
+            fresh.open(0.f, s);
+            PadInput r2 = right;
+            fresh.input(r2, 1.f);
+            FrameState st2;
+            std::vector<std::uint16_t> fb2(1280 * 720, 0);
+            renderFrame(fb2.data(), 1280, canvas, as, v, p, fresh, 1.5f, st2);
+            int diff = 0;
+            for (int y = 0; y < 720; ++y)
+                for (int x = 860; x < 1280; ++x)
+                    diff += fb[y * 1280 + x] != fb2[y * 1280 + x];
+            if (diff > 0) {
+                std::printf("FAIL: partial redraw differs in %d pixels\n", diff);
+                ++failures;
+            }
         }
         PadInput down;
         down.down = true;
@@ -193,11 +229,9 @@ int main(int argc, char** argv) {
             std::puts("FAIL: volume right");
             ++failures;
         }
-        renderFrame(fb.data(), 1280, canvas, as, v, p, h, 2.25f, st);
-        save(fb, out + "/home6.raw"); // the highlight sliding down
         h.input(down, 2.5f);
         renderFrame(fb.data(), 1280, canvas, as, v, p, h, 3.f, st);
-        save(fb, out + "/home7.raw"); // on Find
+        save(fb, out + "/home4.raw"); // on Find
         PadInput a;
         a.a = true;
         if (h.input(a, 3.1f) != HomeAction::FindPads) {
@@ -207,22 +241,21 @@ int main(int argc, char** argv) {
         // Touch: the brightness bar follows the finger.
         PadInput t;
         t.touchDown = t.touching = true;
-        t.tx = 640.f - 300.f + 16.f + 62.f; // the start of the bar
-        t.ty = 12.f + 100.f + 27.f;
+        t.tx = 860.f + 16.f + 58.f;
+        t.ty = 128.f + 30.f;
         if (h.input(t, 3.5f) != HomeAction::Brightness || std::fabs(h.brightness() - 0.05f) > 0.001f) {
             std::printf("FAIL: touching brightness (%.2f)\n", h.brightness());
             ++failures;
         }
         PadInput drag;
         drag.touching = true;
-        drag.tx = 640.f;
-        drag.ty = 400.f; // dragging keeps the slider even off the row
+        drag.tx = 1100.f;
+        drag.ty = 400.f;
         if (h.input(drag, 3.55f) != HomeAction::Brightness) {
             std::puts("FAIL: dragging brightness");
             ++failures;
         }
-        h.input(PadInput{}, 3.6f); // lifted
-        // The status read again does not undo what the owner just moved.
+        h.input(PadInput{}, 3.6f);
         HomeStatus later = s;
         later.brightness = 0.6f;
         h.update(later, 3.7f);
@@ -250,29 +283,71 @@ int main(int argc, char** argv) {
         std::vector<std::uint16_t> fb2(1280 * 720, 0);
         h2.open(1.f, none);
         renderFrame(fb2.data(), 1280, canvas, en, v, p, h2, 2.f, st2);
-        save(fb2, out + "/home8.raw");
-        // Outside the card closes; then it shrinks back and leaves nothing.
+        save(fb2, out + "/home5.raw");
+        // Outside the panel closes; then it slides out and leaves nothing.
         PadInput outside;
         outside.touchDown = outside.touching = true;
-        outside.tx = 100.f;
-        outside.ty = 650.f;
+        outside.tx = 400.f;
+        outside.ty = 300.f;
         if (h.input(outside, 7.f) != HomeAction::Close) {
-            std::puts("FAIL: touching outside the HOME menu");
+            std::puts("FAIL: touching outside the HOME panel");
             ++failures;
         }
         h.close(7.f);
-        const float back[] = {7.08f, 7.2f};
-        for (int i = 0; i < 2; ++i) {
-            renderFrame(fb.data(), 1280, canvas, as, v, p, h, back[i], st);
-            save(fb, out + "/homeout" + std::to_string(i) + ".raw");
-        }
+        renderFrame(fb.data(), 1280, canvas, as, v, p, h, 7.1f, st);
+        save(fb, out + "/homeout0.raw");
         for (int i = 0; i < 3; ++i)
             renderFrame(fb.data(), 1280, canvas, as, v, p, h, 8.5f + i * 0.02f, st);
         bool clear = true;
         for (auto px : fb)
             clear = clear && px == 0;
         if (!clear || h.visible(8.5f)) {
-            std::puts("FAIL: something stays on the layer after the HOME menu closes");
+            std::puts("FAIL: something stays on the layer after the HOME panel closes");
+            ++failures;
+        }
+    }
+    // The block order: a few rectangles give the same bytes as libnx's whole
+    // conversion (framebuffer.c, _convertToBlocklinear).
+    {
+        std::vector<std::uint16_t> lin(1280 * 720);
+        for (std::size_t i = 0; i < lin.size(); ++i)
+            lin[i] = static_cast<std::uint16_t>(i * 2654435761u >> 7);
+        const int fbSize = 2560 * 768;
+        std::vector<std::uint8_t> ref(fbSize, 0), mine(fbSize, 0);
+        {
+            const auto* in = reinterpret_cast<const std::uint8_t*>(lin.data());
+            std::uint8_t* outgob = ref.data();
+            for (int by = 0; by < 6; ++by)
+                for (int bx = 0; bx < 40; ++bx)
+                    for (int gy = 0; gy < 16; ++gy) {
+                        const int x = bx * 64, y = by * 128 + gy * 8;
+                        if (y < 720) {
+                            const std::uint8_t* ingob = in + y * 2560 + x;
+                            for (int i = 0; i < 32; ++i) {
+                                const int yy = ((i >> 1) & 0x06) | (i & 0x01);
+                                const int xx = ((i << 3) & 0x10) | ((i << 1) & 0x20);
+                                std::memcpy(outgob + i * 16, ingob + yy * 2560 + xx, 16);
+                            }
+                        }
+                        outgob += 512;
+                    }
+        }
+        toBlockLinear(lin.data(), 1280, mine.data(), 1280, 720, 0, 0, 640, 300);
+        toBlockLinear(lin.data(), 1280, mine.data(), 1280, 720, 630, 290, 700, 500);
+        toBlockLinear(lin.data(), 1280, mine.data(), 1280, 720, 0, 280, 700, 440);
+        toBlockLinear(lin.data(), 1280, mine.data(), 1280, 720, 600, 0, 680, 300);
+        if (ref != mine) {
+            std::puts("FAIL: block order differs from libnx");
+            ++failures;
+        }
+        // A small one touches only its own GOBs.
+        std::vector<std::uint8_t> one(fbSize, 0);
+        toBlockLinear(lin.data(), 1280, one.data(), 1280, 720, 100, 100, 10, 10);
+        int touched = 0;
+        for (int i = 0; i < fbSize; i += 512)
+            touched += std::any_of(one.begin() + i, one.begin() + i + 512, [](std::uint8_t b) { return b != 0; });
+        if (touched != 2) {
+            std::printf("FAIL: a 10x10 change wrote %d GOBs\n", touched);
             ++failures;
         }
     }

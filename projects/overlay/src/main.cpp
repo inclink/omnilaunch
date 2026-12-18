@@ -478,7 +478,13 @@ struct Layer {
         if (R_SUCCEEDED(rc)) { step = "scaling"; rc = viSetLayerScalingMode(&layer, ViScalingMode_FitToLayer); }
         if (R_SUCCEEDED(rc)) { step = "window"; rc = nwindowCreateFromLayer(&window, &layer); }
         if (R_SUCCEEDED(rc)) { step = "pictures"; rc = framebufferCreate(&fb, &window, 1280, 720, PIXEL_FORMAT_RGBA_4444, 2); }
-        if (R_SUCCEEDED(rc)) { step = "plain copy"; rc = framebufferMakeLinear(&fb); }
+        // Ronda 81, parte 3: no plain copy from libnx (it converted the whole
+        // picture every frame); main.cpp keeps its own and converts only what
+        // changed (ovl::toBlockLinear). Both pictures start empty.
+        if (R_SUCCEEDED(rc)) {
+            std::memset(fb.buf, 0, static_cast<size_t>(fb.num_fbs) * fb.fb_size);
+            armDCacheFlush(fb.buf, static_cast<size_t>(fb.num_fbs) * fb.fb_size);
+        }
         struct mallinfo mi = mallinfo();
         logf("[layer] open rc=0x%X (%s) layer=%llu, heap used %u KB", rc, R_SUCCEEDED(rc) ? "ok" : step,
              (unsigned long long)layer.layer_id, (unsigned)(mi.uordblks / 1024));
@@ -542,12 +548,18 @@ int main(int, char**) {
     const Result hrc = appletIsHealthWarningRequired(&health);
     logf("[overlay] health warning required=%d rc=0x%X", health ? 1 : 0, hrc);
 
+    // Ronda 81, parte 3: below the menu's music and the system on this core
+    // (it was 44: drawing took the core and the music cut out).
+    logf("[overlay] priority rc=0x%X", svcSetThreadPriority(CUR_THREAD_HANDLE, 52));
     Layer layer;
     ovl::Canvas* canvas = nullptr;
+    std::vector<u16> linear;               // the whole picture, row by row
+    std::vector<ovl::Region> pending[2];   // changed since each picture was shown
     ovl::Assets assets;
     if (g_heapSize >= 8 * 0x100000 && layer.open()) {
         try {
             canvas = new ovl::Canvas(512 * 340);
+            linear.assign(1280 * 720, 0);
             loadAssets(assets);
         } catch (...) {
             logf("[overlay] out of memory for the canvas or the font");
@@ -555,16 +567,13 @@ int main(int, char**) {
             canvas = nullptr;
         }
         // A clear first frame: the layer starts with nothing on it.
-        u32 stride = 0;
-        if (auto* px = static_cast<u16*>(framebufferBegin(&layer.fb, &stride))) {
-            std::memset(px, 0, static_cast<size_t>(stride) * 720);
+        if (framebufferBegin(&layer.fb, nullptr))
             framebufferEnd(&layer.fb);
-        }
     } else {
         logf("[overlay] nothing will be drawn (heap %u KB)", (unsigned)(g_heapSize / 1024));
     }
     // The menu needs the buttons too: without them, holding power sleeps.
-    bool canDraw = canvas && layer.ready && assets.font.valid() && g_hidReady;
+    bool canDraw = canvas && !linear.empty() && layer.ready && assets.font.valid() && g_hidReady;
     logf("[overlay] draws=%d hid=%d", canDraw ? 1 : 0, g_hidReady ? 1 : 0);
 
     MenuLook look = readMenuLook();
@@ -857,20 +866,32 @@ int main(int, char**) {
         const bool still = home.isOpen() && !home.animating(anim) && !power.visible(anim) && !island.visible(anim) &&
                            anim - homeChangedAt > 0.3f && layerShown;
         if ((wantShown || layerShown) && !still) {
-            u32 stride = 0;
-            auto* px = static_cast<u16*>(framebufferBegin(&layer.fb, &stride));
-            if (px) {
+            u8* slotPx = static_cast<u8*>(framebufferBegin(&layer.fb, nullptr));
+            if (slotPx) {
+                const ptrdiff_t off = slotPx - static_cast<u8*>(layer.fb.buf);
+                const int slot = std::clamp<int>(static_cast<int>(off / static_cast<ptrdiff_t>(layer.fb.fb_size)), 0, 1);
                 try {
-                    layerShown = ovl::renderFrame(px, static_cast<int>(stride / 2), *canvas, assets, island, power, home,
-                                                  anim, frame);
+                    layerShown = ovl::renderFrame(linear.data(), 1280, *canvas, assets, island, power, home, anim, frame);
                 } catch (...) {
                     // Out of memory while drawing (letters): clear and stop drawing.
-                    std::memset(px, 0, static_cast<size_t>(stride) * 720);
+                    std::fill(linear.begin(), linear.end(), 0);
                     frame.cleared();
+                    frame.dirty.assign(1, ovl::Region{0, 0, 1280, 720});
                     layerShown = false;
                     canDraw = false;
                     logf("[overlay] out of memory while drawing: drawing stops");
                 }
+                // What changed goes to both pictures: to this one now, to the
+                // other when it is its turn.
+                for (auto& list : pending) {
+                    for (const ovl::Region& r : frame.dirty)
+                        list.push_back(r);
+                    if (list.size() > 48)
+                        list.assign(1, ovl::Region{0, 0, 1280, 720});
+                }
+                for (const ovl::Region& r : pending[slot])
+                    ovl::toBlockLinear(linear.data(), 1280, slotPx, 1280, 720, r.x, r.y, r.w, r.h);
+                pending[slot].clear();
                 framebufferEnd(&layer.fb);
             }
             // framebufferBegin waits for the screen: about 60 times a second.

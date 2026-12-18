@@ -145,6 +145,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 76 | ver `git log` («Ronda 76») | Conexiones (Wi-Fi, Bluetooth, amiibo, LocalSend); Mandos listados en Ajustes; tamaño de pantalla en la TV y más opciones de TV; zona horaria con UTC; luz fija y vibración con cada aviso; Wi-Fi angosto con «Buscar» arriba (build 119; la 118 no compiló) |
 | 77 | ver `git log` («Ronda 77») | `.nro` en pestañas de juegos se quedan en pausa con HOME; pestaña 3DS con homebrew movido; fondo animado propio en Homebrew (build 120) |
 | 78 | ver `git log` («Ronda 78») | Música con el estilo de Apple Music: colores de la portada, etiquetas reales, barra que mueve la canción, biblioteca con Álbumes y Artistas, mini reproductor abajo (build 121) |
+| 79 | ver `git log` («Ronda 79») | Música, parte 2: botón Biblioteca abajo a la izquierda (pestañas solo arriba), corazón en el reproductor y en L+R, anterior en las dos barras, portadas suaves, sin conteos ni marca de música del menú, movimientos y táctil suaves (build BUILD79) |
 
 ## Pendientes (en orden)
 
@@ -236,7 +237,23 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   - **Mini reproductor** (`CardsMiniPlayer.cpp`): barra que sube desde abajo con portada, título, artista, ⏯ y ⏭ (izq./der.), hilo de progreso. Se quitaron aleatorio, anterior y repetir de la barra (aprobado); ZL/ZR, Y, B y L+R igual.
   - Textos nuevos: `music_songs`, `music_artists`, `music_artist_unknown`, `music_count(_one)`; «Top» ahora «Más escuchadas».
   - Prueba en la PC: `bash tools/music_test/test.sh <carpeta>` (crea canciones con ffmpeg, revisa etiquetas y dibuja cada pantalla).
-- **Ronda 79 — menú al mantener HOME** (revisarlo con él al final): hoy sale el de Nintendo. Lo dibuja el applet de overlay (`010000000000100C`), que también muestra volumen, batería baja, captura guardada y el menú de apagado.
+- **Ronda 79 — hecha** (build BUILD79; la pidió directo el 2026-12-17 tras ver la 78, «aplica todo esto»). **Sin probar en su consola.** Todo en el menú; el daemon no cambió.
+  - **Reproduciendo:** ya no tiene las cinco pestañas abajo (subían al abrir la biblioteca: el dueño notó que se movían). Un botón **Biblioteca** abajo a la izquierda (`kLibButton`, zona 3)
+    abre la biblioteca en la última pestaña; ahí las pestañas están siempre arriba. B regresa al reproductor sobre ese botón.
+  - **Corazón** al final del título (`kHeart`, zona 6: arriba desde la barra de progreso o los controles; o con el dedo). Lo mismo en el mini reproductor de L+R.
+    Favoritas por nombre de archivo, compartidas: `CardsMusicSheet::favoriteSong` / `toggleFavoriteSong`. Íconos `heart`, `heart_fill`, `heart_small` (`tools/make_heart_icons.py`).
+  - **Barra de abajo de la biblioteca:** 600 px al centro (era de lado a lado) con anterior, ⏯ y siguiente (zona 5, columnas 0 canción, 1–3 botones).
+  - **Mini reproductor (L+R):** corazón, anterior, ⏯, siguiente (`miniPress`, orden 6-1-2-3). **Táctil arreglado:** buscaba el reproductor arriba de la pantalla (donde ya no está), así que cualquier toque lo cerraba;
+    ahora los botones responden, tocar la canción abre Música y solo un toque fuera lo cierra (`handleMiniPlayerTouch`, `m_miniBox`).
+  - **Portadas pixeleadas:** la reducción de nxui (`fitSide`) toma un pixel de cada N (vecino más cercano) y las texturas no tienen *mipmaps*. `decodeCover` (en `SongLibrary`) reduce promediando.
+    `SongLibrary` guarda dos tamaños: chica 96 px (filas, barra, mini; 150 máx.) y grande 224 px (cuadrícula de álbumes; 36 máx.); `cover(path, now, fade, large)`, `coverSettled`.
+    La portada grande del reproductor y la de la pantalla de música también pasan por `decodeCover`. `fitSide` no se tocó (lo usa todo el menú).
+  - **Lo que el dueño no tiene por qué ver:** sin «34x» en Más escuchadas (se cuenta igual, solo para ordenar; se muestra la duración) y sin el ícono de casita en canciones usadas como música del menú. Solo el corazón.
+  - **Movimiento:** la biblioteca entra en 0.34 s con curva suave (`m_listT`) y casi sin encimarse con el reproductor; la luz de la pestaña se desliza; la fila o el álbum elegido se desliza (`m_hlX/m_hlY`);
+    al cambiar de pestaña, abrir o cerrar un álbum el contenido entra desde ese lado (`startSwap`). Táctil: la lista sigue al dedo, pasa los extremos con resistencia y regresa, y un lanzamiento sigue y se frena (`m_flingV`);
+    tocar una fila ya no mueve la lista. `kScrollSnap` reemplaza el `-1` que significaba «ir directo a la fila».
+  - Prueba en la PC: `bash tools/music_test/test.sh <carpeta>` (ahora con el botón Biblioteca, el corazón, la transición, el lanzamiento y «anterior» por toque).
+- **Ronda 80 — menú al mantener HOME** (revisarlo con él antes de empezar): hoy sale el de Nintendo. Lo dibuja el applet de overlay (`010000000000100C`), que también muestra volumen, batería baja, captura guardada y el menú de apagado.
   Reemplazarlo es poner un programa propio en su lugar que haga todo eso; probar con una entrada aparte de Hekate antes de tocar el arranque normal.
 - Después, lo que ya estaba: Bluetooth de audio se junta con la 76; pulir Wi-Fi, Mandos y PIN.
 

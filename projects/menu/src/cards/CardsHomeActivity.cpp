@@ -1726,10 +1726,9 @@ bool CardsHomeActivity::handleTouchInput() {
                   "touch::TopSlot must follow cards::TopButton");
     auto& in = app().input();
     if (m_mini) {
-        // A tap outside the mini player closes it; nothing behind reacts.
-        if (in.touchDown() && !(in.touchY() < 210.f && std::abs(in.touchX() - 640.f) < 310.f))
-            closeMiniPlayer();
-        return in.isTouching() || in.touchUp() || in.touchDown();
+        // The mini player takes the finger; nothing behind reacts (Ronda 79:
+        // its buttons answer, and only a tap outside it closes it).
+        return handleMiniPlayerTouch();
     }
     touch::Pointer p;
     p.down = in.touchDown();

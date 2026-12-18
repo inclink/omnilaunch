@@ -10,3 +10,4 @@ microsd.png, microsd_logo.png: pictures given by the owner of OmniLaunch-Mod, re
 microsd_small.png: microsd.png, reduced. gamecard.png: romfs/icons/gamecard.png of OmniLaunch, cropped, lightened and reduced.
 
 pads/: drawn for OmniLaunch-Mod by tools/make_pad_art.py, GPL-3.0. No console pictures and no logos.
+heart.png, heart_fill.png, heart_small.png: drawn for OmniLaunch-Mod by tools/make_heart_icons.py, GPL-3.0.

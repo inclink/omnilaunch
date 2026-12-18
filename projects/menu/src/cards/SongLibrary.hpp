@@ -6,9 +6,11 @@
 // Settings lists, so a song is read once.
 //
 // - get(path): the tags and length (read once, in the background).
-// - cover(path): the small cover, asked for only when a row shows it. Only
-//   the most recently drawn ones keep a texture (kMaxCovers); one dropped is
-//   read again the next time it is drawn.
+// - cover(path, now, fade, large): the cover, asked for only when something
+//   shows it. Two sizes (Ronda 79): small for rows (kSmallSide) and large
+//   for the album grid (kLargeSide), each shrunk smoothly (decodeCover) so
+//   it is not jagged. Only the most recently drawn ones keep a texture; one
+//   dropped is read again the next time it is drawn.
 // - pump(): once a frame on the main thread (uploads and the next job).
 
 #include <atomic>
@@ -19,14 +21,20 @@
 #include <string>
 #include <vector>
 
+#include <nxui/core/DecodedImage.hpp>
+
 namespace nxui {
 class Renderer;
 class Texture;
 class ThreadPool;
-struct DecodedImage;
 }
 
 namespace cards {
+
+// A cover picture decoded and shrunk to fit `side` with an average of the
+// pixels under each one (the menu's own shrink picks one pixel in N and
+// leaves the edges jagged). CPU only (worker thread). Ronda 79.
+nxui::DecodedImage decodeCover(const std::uint8_t* bytes, std::size_t size, int side);
 
 class SongLibrary {
 public:
@@ -34,18 +42,24 @@ public:
         std::atomic<bool> ready{false}; // tags and length filled (worker sets it last)
         double seconds = 0.0;
         std::string title, artist, album; // from the tags; empty when the file has none
-        // Cover: asked for, decoded on the worker, uploaded here.
-        bool coverAsked = false;
-        std::atomic<bool> coverReady{false};
-        std::shared_ptr<nxui::DecodedImage> img;
-        std::unique_ptr<nxui::Texture> tex; // main thread only
-        bool coverDone = false;             // uploaded (or none in the file)
-        float at = 0.f;                     // when the picture arrived (fades in)
-        float used = 0.f;                   // last time a row drew it
+        // Cover, in two sizes (0 small, 1 large): asked for, decoded on the
+        // worker, uploaded here.
+        struct Pic {
+            bool asked = false;
+            std::atomic<bool> ready{false};
+            std::shared_ptr<nxui::DecodedImage> img;
+            std::unique_ptr<nxui::Texture> tex; // main thread only
+            bool done = false;                  // uploaded (or none in the file)
+            float at = 0.f;                     // when the picture arrived (fades in)
+            float used = 0.f;                   // last time something drew it
+        };
+        Pic pic[2];
     };
 
-    static constexpr int kCoverSide = 128;  // drawn at 46-180 px
-    static constexpr int kMaxCovers = 150;  // textures kept (about 10 MB)
+    static constexpr int kSmallSide = 96;   // rows, 46-60 px (twice the size: sharp, not jagged)
+    static constexpr int kLargeSide = 224;  // the album grid, 164-174 px
+    static constexpr int kMaxSmall = 150;   // textures kept (about 5.5 MB)
+    static constexpr int kMaxLarge = 36;    // (about 7 MB)
 
     SongLibrary();
     ~SongLibrary();
@@ -53,9 +67,11 @@ public:
     // The entry of a song; its tags are read in the background the first
     // time. Never null.
     std::shared_ptr<Entry> get(const std::string& path);
-    // Its small cover, or null while it loads or when the song has none.
-    // `fadeK` (optional) gets 0..1 for its fade-in.
-    const nxui::Texture* cover(const std::string& path, float now, float* fadeK = nullptr);
+    // Its cover, or null while it loads or when the song has none. `fadeK`
+    // (optional) gets 0..1 for its fade-in. `large` for the album grid.
+    const nxui::Texture* cover(const std::string& path, float now, float* fadeK = nullptr, bool large = false);
+    // Whether the cover of that size was already looked for (found or not).
+    bool coverSettled(const std::string& path, bool large = false);
     // Grows each time new tags arrive: lists grouped by artist or album are
     // built again when it changes.
     unsigned tagsGen() const { return m_tagsGen; }
@@ -64,11 +80,17 @@ public:
 
 private:
     std::map<std::string, std::shared_ptr<Entry>> m_all;
-    std::vector<std::pair<std::string, std::shared_ptr<Entry>>> m_tagQueue, m_coverQueue;
+    struct CoverAsk {
+        std::string path;
+        std::shared_ptr<Entry> e;
+        int size; // 0 small, 1 large
+    };
+    std::vector<std::pair<std::string, std::shared_ptr<Entry>>> m_tagQueue;
+    std::vector<CoverAsk> m_coverQueue;
     std::vector<std::shared_ptr<Entry>> m_waitingTags; // read by the running job
     std::future<void> m_job;
     unsigned m_tagsGen = 0;
-    int m_covers = 0;
+    int m_covers[2] = {0, 0};
     float m_now = 0.f;
     void dropOldCovers();
 };

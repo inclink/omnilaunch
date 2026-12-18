@@ -102,10 +102,13 @@ int main(int argc, char** argv) {
 
     settle(120);
     shot("01-nada-sonando");
-    // Play the first song: down to the tabs, open Songs, A on the first.
+    // Play the first song: down to the Library button, open it (Songs), A on the first.
     press(B::DDown); press(B::DDown);
     CHECK(true);
-    press(B::A); // opens Songs
+    { nxui::Input in; in.down = static_cast<std::uint64_t>(B::A); frame(in); }
+    settle(9);
+    cairo_surface_write_to_png(surf, (out + "/01b-biblioteca-entrando.png").c_str());
+    std::printf("  -> 01b-biblioteca-entrando.png\n");
     shot("02-canciones");
     press(B::DDown); press(B::A); // play the second
     CHECK(svc.queue == home::HomeAudio::Queue::User && svc.audio.cur == 1);
@@ -119,6 +122,14 @@ int main(int argc, char** argv) {
     settle(60);
     shot("05-en-pausa");
     svc.audio.paused = false;
+    // The heart, at the end of the title: up from the Library button
+    // (volume, controls, progress, heart), A fills it.
+    press(B::DUp); press(B::DUp); press(B::DUp); press(B::DUp);
+    { nxui::Input in; in.down = static_cast<std::uint64_t>(B::A); frame(in); }
+    settle(10);
+    shot("05b-corazon");
+    CHECK(cfg.musicFavorites.size() == 3);
+    press(B::DDown); press(B::DDown); press(B::DDown); press(B::DDown); // back to the Library button
     // The progress bar: up from the controls, right twice; it jumps after a rest.
     press(B::DUp); // controls -> volume? (zone 3 -> 1 -> 0 ...)
     press(B::DUp); press(B::DUp);
@@ -131,7 +142,7 @@ int main(int argc, char** argv) {
     CHECK(std::abs(svc.audio.pos - 82.0) < 0.5);
     // Library: Albums (grid), open one, Artists, Favourites, Most played.
     press(B::DDown); press(B::DDown); press(B::DDown);
-    press(B::DRight); press(B::A); // Albums
+    press(B::A); press(B::R); // the library, then Albums
     settle(80);
     shot("07-albumes");
     press(B::A);
@@ -147,6 +158,27 @@ int main(int argc, char** argv) {
     press(B::R); press(B::DDown); press(B::DDown); press(B::Y);
     shot("13-opciones");
     press(B::B);
+    // A flick of the finger up the Songs list: it keeps going, then rests
+    // inside the list (no gap past the end).
+    settle(40); // the options menu is gone
+    {
+        nxui::Input d; d.pressed = true; d.touching = true; d.x = 600; d.y = 520; frame(d);
+        for (int i = 1; i <= 6; ++i) { nxui::Input m; m.touching = true; m.x = 600; m.y = 520.f - i * 40.f; frame(m); }
+        nxui::Input u; u.up = true; u.x = 600; u.y = 280; frame(u);
+        settle(4);
+        cairo_surface_write_to_png(surf, (out + "/14-lista-lanzada.png").c_str());
+        std::printf("  -> 14-lista-lanzada.png\n");
+        shot("15-lista-quieta");
+    }
+    // The bar at the bottom: previous by touch.
+    {
+        const int before = svc.audio.cur;
+        nxui::Input d; d.pressed = true; d.touching = true; d.x = 940.f - 172.f; d.y = 662; frame(d);
+        nxui::Input u; u.up = true; u.x = d.x; u.y = d.y; frame(u);
+        settle(10);
+        std::printf("  bar previous: %d -> %d\n", before, svc.audio.cur);
+        CHECK(svc.audio.cur == before - 1 || before == 0);
+    }
     cfg.cards.bgMotion = true;
     std::printf("textures alive: %d\n", nxui::g_textures.load());
     std::printf(fails ? "FAILED: %d\n" : "all good\n", fails);

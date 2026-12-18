@@ -847,8 +847,13 @@ private:
     bool m_mini = false;
     float m_miniK = 0.f, m_miniV = 0.f, m_miniLastT = 0.f, m_miniOpenAt = 0.f;
     float m_miniPressAt = -10.f;
-    int m_miniPressed = -1; // 0 previous, 1 play/pause, 2 next, 3 music: a short press flash
-    int m_miniFocus = 1;    // the focused control (same numbers)
+    int m_miniPressed = -1; // 1 previous, 2 play / pause, 3 next, 6 heart: a short press flash
+    int m_miniFocus = 2;    // the focused control (same numbers)
+    float m_miniHeartAt = -10.f;     // the heart grows a little when it fills (Ronda 79)
+    nxui::Rect m_miniBox{};          // where it was drawn, for the finger
+    float m_miniBtnX[4] = {};        // heart, previous, play / pause, next (centres)
+    bool handleMiniPlayerTouch();
+    void miniPress(int which); // 1 previous, 2 play / pause, 3 next, 6 heart (others as before)
     std::unique_ptr<nxui::Texture> m_miniCover;
     std::shared_ptr<nxui::DecodedImage> m_miniCoverImg;
     std::future<void> m_miniCoverJob;

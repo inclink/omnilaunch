@@ -1,12 +1,13 @@
 // Mini player (OmniLaunch-Mod): L + R together on the HOME bring up a small
 // player. Ronda 78: a bar that rises from the bottom with a soft spring, as
-// Apple Music's: the song's cover, name and artist, play / pause and next
-// (left / right and A), a hairline of progress. ZL / ZR change the song, Y
-// opens the Music app, B closes it. While it is open the controller drives
-// only it.
+// Apple Music's: the song's cover, name and artist, a hairline of progress.
+// Ronda 79: heart, previous, play / pause and next (left / right and A, or
+// the finger). ZL / ZR change the song, Y opens the Music app, B closes it.
+// While it is open the controller drives only it.
 
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsMusicSheet.hpp"
+#include "cards/SongLibrary.hpp"
 #include "cards/CardsPages.hpp"
 #include "core/ButtonGlyph.hpp"
 #include "core/DebugLog.hpp"
@@ -52,6 +53,68 @@ void CardsHomeActivity::closeMiniPlayer() {
     m_audio.playSfx(Sfx::ModalHide);
 }
 
+void CardsHomeActivity::miniPress(int which) {
+    auto& service = m_core.audioServices();
+    const bool local = service.song().any;
+    m_miniPressed = which;
+    m_miniPressAt = m_time;
+    auto& cfg = m_core.config();
+    switch (which) {
+    case 0:
+        m_audio.setShuffle(!m_audio.isShuffle());
+        cfg.customBgmShuffle = m_audio.isShuffle();
+        break;
+    case 1:
+        if (local && (!service.hasParked() || service.unpark(m_core.config(), true))) m_audio.previousTrack();
+        break;
+    case 2:
+        if (!local) {
+            m_mini = false;
+            openMusicSheet(); // nothing of yours playing: choose a song
+            return;
+        }
+        if (service.hasParked()) service.unpark(m_core.config(), true); // where it was
+        else if (m_audio.isPaused()) m_audio.resume();
+        else m_audio.pause();
+        break;
+    case 3:
+        if (local && (!service.hasParked() || service.unpark(m_core.config(), true))) m_audio.nextTrack();
+        break;
+    case 4:
+        // Off -> the whole list -> this song -> off (as the Music app).
+        if (m_audio.isRepeat()) {
+            m_audio.setRepeat(false);
+            m_audio.setRepeatAll(false);
+        } else if (m_audio.isRepeatAll()) {
+            m_audio.setRepeatAll(false);
+            m_audio.setRepeat(true);
+        } else {
+            m_audio.setRepeatAll(true);
+        }
+        cfg.bgmRepeat = m_audio.isRepeat();
+        cfg.playerRepeatAll = m_audio.isRepeatAll();
+        break;
+    case 5:
+        m_mini = false;
+        openMusicSheet();
+        return;
+    case 6:
+        // The song that plays, in or out of the favourites (the same list
+        // as the Music app's).
+        if (local && !service.song().path.empty()) {
+            if (CardsMusicSheet::toggleFavoriteSong(cfg, service.song().path)) {
+                m_miniHeartAt = m_time;
+                m_audio.playSfx(Sfx::ThemeToggle);
+            } else {
+                m_audio.playSfx(Sfx::ToggleOff);
+            }
+            saveConfig("music favourite");
+        }
+        return;
+    }
+    m_audio.playSfx(Sfx::Navigate);
+}
+
 void CardsHomeActivity::handleMiniPlayerInput() {
     auto& in = app().input();
     using B = nxui::Button;
@@ -81,57 +144,17 @@ void CardsHomeActivity::handleMiniPlayerInput() {
         return;
     }
     // Controls (OmniLaunch-Mod): 0 shuffle, 1 previous, 2 play / pause,
-    // 3 next, 4 repeat; Y opens the Music app.
-    auto press = [&](int which) {
-        m_miniPressed = which;
-        m_miniPressAt = m_time;
-        auto& cfg = m_core.config();
-        switch (which) {
-        case 0:
-            m_audio.setShuffle(!m_audio.isShuffle());
-            cfg.customBgmShuffle = m_audio.isShuffle();
-            break;
-        case 1:
-            if (local && (!service.hasParked() || service.unpark(m_core.config(), true))) m_audio.previousTrack();
-            break;
-        case 2:
-            if (!local) {
-                m_mini = false;
-                openMusicSheet(); // nothing of yours playing: choose a song
-                return;
-            }
-            if (service.hasParked()) service.unpark(m_core.config(), true); // where it was
-            else if (m_audio.isPaused()) m_audio.resume();
-            else m_audio.pause();
-            break;
-        case 3:
-            if (local && (!service.hasParked() || service.unpark(m_core.config(), true))) m_audio.nextTrack();
-            break;
-        case 4:
-            // Off -> the whole list -> this song -> off (as the Music app).
-            if (m_audio.isRepeat()) {
-                m_audio.setRepeat(false);
-                m_audio.setRepeatAll(false);
-            } else if (m_audio.isRepeatAll()) {
-                m_audio.setRepeatAll(false);
-                m_audio.setRepeat(true);
-            } else {
-                m_audio.setRepeatAll(true);
-            }
-            cfg.bgmRepeat = m_audio.isRepeat();
-            cfg.playerRepeatAll = m_audio.isRepeatAll();
-            break;
-        case 5:
-            m_mini = false;
-            openMusicSheet();
-            return;
-        }
-        m_audio.playSfx(Sfx::Navigate);
-    };
+    // 3 next, 4 repeat, 6 heart; Y opens the Music app.
+    auto press = [&](int which) { miniPress(which); };
     const bool l = in.isDown(B::DLeft) || in.isDown(B::LStickL);
     const bool r = in.isDown(B::DRight) || in.isDown(B::LStickR);
     if (l || r) {
-        const int next = std::clamp(m_miniFocus + (l ? -1 : 1), 2, 3);
+        // Left to right: heart, previous, play / pause, next.
+        static constexpr int kOrder[4] = {6, 1, 2, 3};
+        int at = 2;
+        for (int i = 0; i < 4; ++i)
+            if (kOrder[i] == m_miniFocus) at = i;
+        const int next = kOrder[std::clamp(at + (l ? -1 : 1), local ? 0 : 2, local ? 3 : 2)];
         if (next != m_miniFocus) {
             m_miniFocus = next;
             m_audio.playSfx(Sfx::Navigate);
@@ -151,6 +174,41 @@ void CardsHomeActivity::handleMiniPlayerInput() {
     if (in.isDown(B::ZL)) { press(1); return; }
     if (in.isDown(B::ZR)) { press(3); return; }
     // Everything else stays with the player: nothing moves behind it.
+}
+
+// The finger (Ronda 79): a tap on a button presses it, a tap on the song
+// opens the Music app, a tap anywhere else closes the player. It used to
+// look for the player at the top of the screen, where it no longer is.
+bool CardsHomeActivity::handleMiniPlayerTouch() {
+    auto& in = app().input();
+    if (!in.touchUp() && !in.touchDown() && !in.isTouching())
+        return false;
+    m_miniTouchedAt = m_time;
+    if (!in.touchUp())
+        return true; // acts when the finger lifts
+    const float x = in.touchX(), y = in.touchY();
+    if (m_time - m_miniOpenAt < 0.15f)
+        return true;
+    if (!m_miniBox.expanded(8.f).contains(x, y)) {
+        closeMiniPlayer();
+        return true;
+    }
+    auto& service = m_core.audioServices();
+    const bool local = service.song().any;
+    static constexpr int kIds[4] = {6, 1, 2, 3};
+    const float cy = m_miniBox.y + m_miniBox.height * 0.5f;
+    for (int i = local ? 0 : 2; i < 4; ++i)
+        if (std::hypot(x - m_miniBtnX[i], y - cy) < 30.f) {
+            m_miniFocus = kIds[i];
+            miniPress(kIds[i]); // as A on it
+            return true;
+        }
+    if (x < m_miniBtnX[local ? 0 : 2] - 34.f) { // the song itself: the Music app
+        m_mini = false;
+        m_audio.playSfx(Sfx::ModalShow);
+        openMusicSheet();
+    }
+    return true;
 }
 
 void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
@@ -194,7 +252,7 @@ void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
                 m_miniCoverJob = m_core.threadPool().submit([img, path]() {
                     std::vector<std::uint8_t> bytes;
                     if (readSongCoverFile(path, bytes) && !bytes.empty())
-                        *img = nxui::Texture::decodeMemory(bytes.data(), bytes.size(), 256);
+                        *img = decodeCover(bytes.data(), bytes.size(), 256); // smooth, not jagged
                 });
             } catch (...) {
                 m_miniCoverImg.reset();
@@ -229,13 +287,16 @@ void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
     ren.drawRoundedRect(box, {0.09f, 0.10f, 0.13f, 0.94f * a}, 26.f);
     ren.drawRoundedRectOutline(box, {1.f, 1.f, 1.f, 0.10f * a}, 26.f, 1.f);
 
-    // Cover at the edge (a soft note when there is none).
+    m_miniBox = box;
+    // Cover at the edge (a soft note when there is none). The library's small
+    // cover: the bigger one would look jagged this small (Ronda 79).
     const float cs = 60.f;
     const nxui::Rect cover{x + 14.f, y + (H - cs) * 0.5f, cs, cs};
-    if (m_miniCover && m_miniCover->valid()) {
-        const float in = std::clamp((m_time - m_miniCoverAt) / 0.3f, 0.f, 1.f);
+    float coverIn = 0.f;
+    const nxui::Texture* small = local && !path.empty() ? m_songs.cover(path, m_time, &coverIn) : nullptr;
+    if (small) {
         ren.drawRoundedRect(cover, {0.16f, 0.18f, 0.24f, a}, 10.f);
-        CardsChrome::drawCover(ren, m_miniCover.get(), cover, 10.f, CardsChrome::kWhite.withAlpha(a * in));
+        CardsChrome::drawCover(ren, small, cover, 10.f, CardsChrome::kWhite.withAlpha(a * coverIn));
     } else {
         ren.drawRoundedRect(cover, {0.22f, 0.24f, 0.30f, a}, 10.f);
         m_chrome.icon(ren, "music", cover.x + cs * 0.5f, cover.y + cs * 0.5f, cs * 0.45f, CardsChrome::kWhite.withAlpha(0.6f * a));
@@ -257,8 +318,12 @@ void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
         ren.drawText(g, {hintX, rowY - gm.y * 0.5f}, &m_fontIcons, dim);
         m_chrome.textMid(ren, sf, label, hintX + gm.x + 6.f, rowY, dim);
     }
-    const float nextX = hintX - 44.f, playX = nextX - 62.f;
-    const float tx = cover.right() + 16.f, tw = std::max(60.f, playX - 40.f - tx);
+    const float nextX = hintX - 44.f, playX = nextX - 60.f, prevX = playX - 60.f, heartX = prevX - 62.f;
+    m_miniBtnX[0] = heartX;
+    m_miniBtnX[1] = prevX;
+    m_miniBtnX[2] = playX;
+    m_miniBtnX[3] = nextX;
+    const float tx = cover.right() + 16.f, tw = std::max(60.f, (local ? heartX : playX) - 40.f - tx);
     if (local) {
         // The name and artist from the tags when the file has them (Ronda 78).
         std::string title = song.title, artist;
@@ -301,8 +366,17 @@ void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
         }
         return CardsChrome::kWhite.withAlpha(a * (enabled ? 1.f : 0.4f));
     };
+    if (local) {
+        const bool fav = CardsMusicSheet::favoriteSong(m_core.config(), path);
+        const float pop = std::clamp((m_time - m_miniHeartAt) / 0.32f, 0.f, 1.f);
+        const float grow = fav ? 1.f + 0.28f * std::sin(pop * 3.14159f) : 1.f;
+        const nxui::Color base = button(heartX, 6, true);
+        m_chrome.icon(ren, fav ? "heart_fill" : "heart", heartX, rowY, 26.f * grow,
+                      fav ? nxui::Color{1.f, 0.36f, 0.47f, base.a} : base.withAlpha(base.a * 0.85f));
+    }
+    m_chrome.icon(ren, "prev", prevX, rowY, 26.f, button(prevX, 1, local));
     m_chrome.icon(ren, local && !paused ? "pause" : "play", playX, rowY, 32.f, button(playX, 2, true));
-    m_chrome.icon(ren, "next", nextX, rowY, 28.f, button(nextX, 3, local));
+    m_chrome.icon(ren, "next", nextX, rowY, 26.f, button(nextX, 3, local));
 }
 
 } // namespace cards

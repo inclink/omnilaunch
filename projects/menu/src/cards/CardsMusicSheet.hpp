@@ -62,6 +62,9 @@ public:
     void setClassicTheme(const nxui::Theme* theme) { m_classicTheme = theme; }
     // Tags, lengths and small covers of the songs (owned by the HOME).
     void setLibrary(SongLibrary* lib) { m_lib = lib; }
+    // Favourites by file name, shared with the mini player (Ronda 79).
+    static bool favoriteSong(const AppConfig& config, const std::string& path);
+    static bool toggleFavoriteSong(AppConfig& config, const std::string& path); // true: now a favourite
 
 private:
     // The owner's songs, five ways (Ronda 78): all, albums (a grid; A opens
@@ -105,8 +108,9 @@ private:
     float m_in = 0.f;
     float m_bass = 0.f;
     float m_viz[AudioManager::kBands]{}; // eased bars
-    // Now playing: 4 progress, 0 controls, 1 volume, 3 the library's tabs.
-    // Library: 2 the songs (or the grid), 5 the bar at the bottom.
+    // Now playing: 6 the heart, 4 progress, 0 controls, 1 volume, 3 the
+    // library button. Library: 2 the songs (or the grid), 5 the bar at the
+    // bottom (0 the song, 1 previous, 2 play / pause, 3 next).
     int m_zone = 0;
     bool m_listOpen = false; // the songs panel over the player
     bool m_trackMenuOpen = false;
@@ -130,7 +134,7 @@ private:
     mutable nxui::Color m_bgTarget{0.16f, 0.18f, 0.24f, 1.f};
     mutable nxui::Color m_bgColor{0.16f, 0.18f, 0.24f, 1.f};
     float m_touchY0 = 0.f, m_touchScroll0 = 0.f;
-    bool m_touchDragged = false, m_scrollHeld = false;
+    bool m_touchDragged = false, m_scrollHeld = false, m_touching = false;
     int m_col = 2;    // default Play/Pause
     int m_row = 0;    // list row
     float m_listScroll = 0.f; // pixels, eased toward the chosen row
@@ -150,6 +154,20 @@ private:
     bool m_dirty = false;
     std::string m_lastPlayed;      // to count plays
     void toggleFavorite(int row, const home::HomeAudio& service);
+    void toggleFavoritePath(const std::string& path);
+    float m_heartPopAt = -10.f; // the heart grows a little when it fills
+    // Ronda 79, smoother moves: the library slides in over a fixed time; the
+    // lit tab, the chosen row and the content of a new tab glide into place;
+    // a flick of the finger keeps the list going.
+    float m_listT = 0.f;          // 0..1 linear; drawn with an ease
+    float m_tabPos = 0.f;         // the lit tab, eased (index)
+    float m_hlX = 0.f, m_hlY = 0.f; // the chosen row / tile highlight, eased (screen)
+    bool m_hlValid = false;
+    float m_swapAt = -10.f;       // a tab, album or artist just changed: the content fades in
+    int m_swapDir = 0;            // -1 from the left, 1 from the right, 0 rises
+    float m_flingV = 0.f;         // px/s left by a flick
+    float m_lastTouchY = 0.f, m_lastTouchT = 0.f, m_touchV = 0.f;
+    void startSwap(int dir) { m_swapAt = m_time; m_swapDir = dir; m_hlValid = false; m_flingV = 0.f; }
     void toggleMenuTrack(int row, const home::HomeAudio& service);
     bool isFavorite(const std::string& path) const;
     bool isMenuTrack(const std::string& path) const;

@@ -2770,7 +2770,8 @@
     "music_artists": "Artists",
     "music_artist_unknown": "Unknown artist",
     "music_count_one": "1 song",
-    "music_count": "{n} songs"
+    "music_count": "{n} songs",
+    "music_library": "Library"
   },
   "news": {
     "empty_title": "No news",

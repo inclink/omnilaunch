@@ -2750,7 +2750,8 @@
     "music_artists": "Artistas",
     "music_artist_unknown": "Artista desconocido",
     "music_count_one": "1 canción",
-    "music_count": "{n} canciones"
+    "music_count": "{n} canciones",
+    "music_library": "Biblioteca"
   },
   "news": {
     "empty_title": "Sin noticias",

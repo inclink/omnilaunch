@@ -18,6 +18,9 @@ struct Texts {
     // Ronda 81, parte 2: the menu of holding HOME (the menu's own words).
     std::string brightness, volume, autoBrightness, pads, find, nobody, wired, change, player, onConsole;
     std::string padPro, padPair, padLeft, padRight, padNes, padSnes, padN64, padGenesis, padOther;
+    // Ronda 81, parte 3: the tiles (only how they look for now).
+    std::string tileAirplane, tileWifi, tileSleep, tileBoost, tileDockHand, tileReceive, tileMusic, tileQuiet, tileSettings;
+    std::string turnOn, turnOff, openIt;
     std::string days[7], months[12];
     bool spanish = true;
     // "¿Apagar?" / "Turn off?"
@@ -29,6 +32,8 @@ struct Assets {
     Font font;
     Image speaker, power, moon, restart, powerTile;
     Image sun, bolt, pad; // the menu of holding HOME
+    // Its tiles (Ronda 81, parte 3).
+    Image airplane, wifi, gauge, dockHand, download, music, bellOff, gear, moonTile;
     Color accent{0.36f, 0.68f, 1.f, 1.f};
     Texts text = textsFor(true);
 };
@@ -126,7 +131,18 @@ struct HomeStatus {
     std::vector<PadInfo> pads;
 };
 
-enum class HomeAction { None, Close, Brightness, AutoBrightness, Volume, FindPads };
+enum class HomeAction { None, Close, Brightness, AutoBrightness, Volume, FindPads, Tile };
+
+// Ronda 81, parte 3: the tiles under the sliders, three by three. For now
+// only how they look: A turns the switches on and off in the panel and
+// does nothing else (HomeAction::Tile, main.cpp only writes it down).
+enum class HomeTile { Airplane, Wifi, Sleep, Boost, DockHand, Receive, Music, Quiet, Settings };
+constexpr int kHomeTiles = 9;
+// The tiles that are switches (on or off); the rest open something.
+constexpr bool homeTileSwitch(HomeTile t) {
+    return t == HomeTile::Airplane || t == HomeTile::Wifi || t == HomeTile::Boost || t == HomeTile::DockHand ||
+           t == HomeTile::Receive || t == HomeTile::Quiet;
+}
 
 // Ronda 81, parte 3: a panel the height of the screen that slides in from
 // the right, where Nintendo's quick settings were. It is drawn once into a
@@ -155,8 +171,13 @@ public:
     float brightness() const { return m_st.brightness; }
     int volume() const { return m_st.volume; }
     const HomeStatus& status() const { return m_st; }
+    // The tile of the last HomeAction::Tile, and whether a switch is on.
+    HomeTile lastTile() const { return m_lastTile; }
+    bool tileOn(HomeTile t) const { return m_tileOn[static_cast<int>(t)]; }
+    int selected() const { return m_sel; }
 
-    enum Row { kBright = 0, kVolume = 1, kFind = 2 };
+    // The focus: the two sliders, the nine tiles, then Find.
+    enum Row { kBright = 0, kVolume = 1, kTile0 = 2, kFind = kTile0 + kHomeTiles };
     static Rect panel();
 
 private:
@@ -164,10 +185,13 @@ private:
     static Rect bar(int i);
     static Rect findButton();
     static Rect padRow(int i);
+    static Rect tile(int i);
+    static Rect focusRect(int sel);
     static Rect header();
     static Rect hints();
     static Rect padsArea();
     void setFromTouch(int i, float x);
+    HomeAction pressTile(int i);
     void select(int i);
     void dirty(const Rect& r) const { m_dirty.push_back(r); }
 
@@ -175,6 +199,9 @@ private:
     float m_p0 = 0.f, m_t0 = -100.f;
     int m_sel = kBright;
     int m_dragging = -1;
+    int m_col = 0; // the tiles' column to go back to from above or below
+    HomeTile m_lastTile = HomeTile::Airplane;
+    bool m_tileOn[kHomeTiles] = {false, true, false, false, false, false, false, false, false}; // Wi-Fi on
     float m_brightAt = -100.f, m_volumeAt = -100.f;
     HomeStatus m_st;
     mutable bool m_allDirty = true;

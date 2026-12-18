@@ -510,6 +510,15 @@ void loadAssets(ovl::Assets& as) {
     icon("sun", 30, as.sun);
     icon("bolt", 20, as.bolt);
     icon("pad", 24, as.pad);
+    icon("airplane", 30, as.airplane);
+    icon("wifi", 34, as.wifi);
+    icon("gauge", 30, as.gauge);
+    icon("dock_hand", 32, as.dockHand);
+    icon("download", 28, as.download);
+    icon("music", 28, as.music);
+    icon("bell_off", 30, as.bellOff);
+    icon("gear", 28, as.gear);
+    icon("moon", 28, as.moonTile);
     logf("[assets] font=%d icons=%d%d%d%d", font ? 1 : 0, as.speaker.valid() ? 1 : 0, as.moon.valid() ? 1 : 0,
          as.restart.valid() ? 1 : 0, as.power.valid() ? 1 : 0);
 }
@@ -848,6 +857,11 @@ int main(int, char**) {
                 closeHome();
                 stopWatching(); // the HOME needs the buttons back first
                 askMenuForPads();
+                break;
+            case ovl::HomeAction::Tile:
+                // Ronda 81, parte 3: only how the tiles look, nothing done yet.
+                logf("[home] tile %d on=%d (no action yet)", static_cast<int>(home.lastTile()),
+                     home.tileOn(home.lastTile()) ? 1 : 0);
                 break;
             case ovl::HomeAction::Close:
                 closeHome();

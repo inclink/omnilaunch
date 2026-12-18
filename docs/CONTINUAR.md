@@ -151,6 +151,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 80 | ver `git log` («Ronda 80») | **Overlay propio** (build 123) (`projects/overlay`, `010000000000100C`): barra de volumen y menú de apagado encima de los juegos; se activa en Ajustes › Sistema › Menús de Prisma (apagado de fábrica) |
 | 81 | ver `git log` («Ronda 81») | Overlay funcionando (builds 124–126); build 127: isla de volumen que ya no entra cortada; menú de apagado que sale de la isla; oscurecido más fuerte; menú de apagado del HOME más suave al entrar y salir |
 | 81 (parte 2) | ver `git log` («Ronda 81, parte 2») | Menú al mantener HOME encima de los juegos, saliendo de la isla: hora y fecha, batería, brillo, volumen, mandos y «Buscar» que abre Mandos de Prisma (build 128) |
+| 81 (parte 3) | ver `git log` («Ronda 81, parte 3») | Menú de HOME como panel a la derecha (build 130, probado bien); build 131: 9 fichas (avión, Wi-Fi, Suspender, Boost, Base en mano, Recibir, Música, No molestar, Ajustes), solo aspecto |
 
 ## Pendientes (en orden)
 
@@ -339,7 +340,19 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
         Mismo contenido: hora, batería, brillo (A automático), volumen, mandos uno por renglón, Buscar; botones abajo en el panel; tocar fuera lo cierra.
       - **Menú de apagado:** abre en 0.40 s y cierra en 0.30 s (eran 0.55 y 0.42).
       - En la PC (x86): panel deslizándose 0.85 ms por cuadro, mover una barra 0.45 ms, menú de apagado 1.85 ms.
-    - **Siguiente (Ronda 81, parte 3):** modo avión, Wi-Fi (red actual, «Cambiar» abre el Wi-Fi de Prisma), Rendimiento, «Ir a Ajustes de Prisma». Música, después.
+    - **Build 130 probada (2026-12-18): funciona bien** el menú de HOME (panel a la derecha) y el de apagado.
+    - **Ronda 81, parte 3 — solo el aspecto** (build 131; pedido directo: «agrega esas opciones pero no su función interna, primero quiero ver cómo queda el menú»). **Sin probar en su consola.**
+      - Panel: encabezado de 96 px, barras de 50 px, y abajo **9 fichas de 3×3** (`HomeTile`, `HomeMenu::tile`): Modo avión, Wi-Fi, Suspender / **Boost**, **Base en mano**, Recibir / Música, No molestar, Ajustes.
+        Modo avión y Suspender son las del menú original de Nintendo que faltaban. «Base en mano» = el modo sobremesa en portátil (nombre propuesto por el asistente; en inglés «Dock to go»). Recibir = LocalSend (sin decirlo).
+      - Interruptores (`homeTileSwitch`): avión, Wi-Fi (encendido de inicio), Boost, Base en mano, Recibir, No molestar: A o tocar cambia **solo el dibujo** (acento = encendido). Suspender, Música y Ajustes: nada.
+        `main.cpp` solo anota `[home] tile N on=… (no action yet)`. Barra: «A Activar/Desactivar», «A Abrir», «A Suspender».
+      - Movimiento: arriba/abajo pasa por barras → 3 filas de fichas (misma columna, `m_col`) → Buscar; izquierda/derecha entre fichas.
+      - Mandos: caben 5 renglones; con más, 4 y «+N».
+      - Íconos nuevos `gauge.png`, `dock_hand.png`, `bell_off.png` (`tools/make_quick_icons.py`); los demás ya estaban (`airplane`, `wifi`, `moon`, `download`, `music`, `gear`).
+      - Prueba en la PC: `bash tools/overlay_test/test.sh <carpeta>` (ahora `home6` fichas, `home7` siete mandos; revisa movimiento, toque y que el dibujo por partes sea igual al completo).
+    - **Siguiente (Ronda 81, parte 4): la función de cada ficha**, cuando el dueño apruebe cómo se ve. Ideas: avión `nifmSetWirelessCommunicationEnabled`/setsys; Wi-Fi como Prisma; Suspender = SAMS 3;
+      Boost y Base en mano = reloj de CPU/GPU (`clkrst`/`pcv`, como sys-clk; investigar y avisar riesgos antes); Recibir = el interruptor de LocalSend del menú; Música = mini reproductor; No molestar = callar avisos; Ajustes = abrir Ajustes de Prisma (pedido al menú como «Buscar»).
+      Wi-Fi con la red actual y «Cambiar» (abre el Wi-Fi de Prisma) seguía pendiente de la parte 2.
     - (Plan original de la 81 parte 2, ya cubierto arriba lo primero:) overlay + brillo, volumen, batería y hora, mandos; luego modo avión, Wi-Fi, Rendimiento, «Ir a Ajustes de Prisma».
   - **Lo que eligió para el menú** (repartido): **81** = overlay funcionando + brillo, volumen, batería y hora, mandos (J1–J8 con batería, «Buscar» abre Mandos de Prisma).
     **81 parte 2** = modo avión, Wi-Fi (red actual, «Cambiar» abre el Wi-Fi de Prisma), Rendimiento, «Ir a Ajustes de Prisma». Música, después. Quiere agregarle más cosas más adelante.

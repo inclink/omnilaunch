@@ -106,6 +106,18 @@ Texts textsFor(bool spanish) {
         t.change = "Cambiar";
         t.player = "J";
         t.onConsole = "En la consola";
+        t.tileAirplane = "Modo avión";
+        t.tileWifi = "Wi-Fi";
+        t.tileSleep = "Suspender";
+        t.tileBoost = "Boost";
+        t.tileDockHand = "Base en mano";
+        t.tileReceive = "Recibir";
+        t.tileMusic = "Música";
+        t.tileQuiet = "No molestar";
+        t.tileSettings = "Ajustes";
+        t.turnOn = "Activar";
+        t.turnOff = "Desactivar";
+        t.openIt = "Abrir";
         t.padPro = "Mando Pro";
         t.padPair = "Joy-Con (par)";
         t.padLeft = "Joy-Con (izquierdo)";
@@ -142,6 +154,18 @@ Texts textsFor(bool spanish) {
         t.change = "Change";
         t.player = "P";
         t.onConsole = "On the console";
+        t.tileAirplane = "Airplane mode";
+        t.tileWifi = "Wi-Fi";
+        t.tileSleep = "Sleep";
+        t.tileBoost = "Boost";
+        t.tileDockHand = "Dock to go";
+        t.tileReceive = "Receive";
+        t.tileMusic = "Music";
+        t.tileQuiet = "Do not disturb";
+        t.tileSettings = "Settings";
+        t.turnOn = "Turn on";
+        t.turnOff = "Turn off";
+        t.openIt = "Open";
         t.padPro = "Pro Controller";
         t.padPair = "Joy-Con (pair)";
         t.padLeft = "Joy-Con (left)";
@@ -459,14 +483,19 @@ PowerAction PowerMenu::input(const PadInput& in, float now) {
 namespace {
 constexpr float kPanelW = static_cast<float>(HomeMenu::kWidth);
 constexpr float kPanelX = 1280.f - kPanelW;
-constexpr float kHeadH = 112.f;
-constexpr float kRowY = 128.f, kRowH = 60.f, kRowGap = 8.f;
-constexpr float kPadsY = 2.f * (kRowH + kRowGap) + kRowY + 12.f; // the "Controllers" line
-constexpr float kPadRowY = kPadsY + 56.f, kPadRowH = 34.f, kPadRowGap = 4.f;
+// Ronda 81, parte 3: a shorter header and sliders, to make room for the tiles.
+constexpr float kHeadH = 96.f;
+constexpr float kRowY = 106.f, kRowH = 50.f, kRowGap = 4.f;
+constexpr float kTileY = kRowY + 2.f * (kRowH + kRowGap) + 10.f, kTileH = 62.f, kQuickGap = 8.f;
+constexpr float kTileW = (kPanelW - 32.f - 2.f * kQuickGap) / 3.f;
+constexpr float kPadsY = kTileY + 3.f * kTileH + 2.f * kQuickGap + 20.f; // the "Controllers" line
+constexpr float kPadRowY = kPadsY + 46.f, kPadRowH = 32.f, kPadRowGap = 4.f;
+constexpr int kPadRows = 5; // more than this: the last row says how many more
 constexpr float kHintsY = 700.f;
 // How dark the game gets beside the panel, on the layer's own steps.
 constexpr float kPanelDim = 6.f / 15.f;
 const Color kPanelColor{0.06f, 0.07f, 0.10f, 1.f};
+constexpr float kTileRadius = 16.f;
 
 std::string padName(const Texts& t, PadKind k) {
     switch (k) {
@@ -518,8 +547,22 @@ Rect HomeMenu::bar(int i) {
 }
 
 Rect HomeMenu::findButton() {
-    const float w = 124.f, h = 40.f;
+    const float w = 124.f, h = 36.f;
     return {1280.f - 16.f - w, kPadsY + 2.f, w, h};
+}
+
+Rect HomeMenu::tile(int i) {
+    const int r = i / 3, c = i % 3;
+    return {kPanelX + 16.f + static_cast<float>(c) * (kTileW + kQuickGap), kTileY + static_cast<float>(r) * (kTileH + kQuickGap),
+            kTileW, kTileH};
+}
+
+Rect HomeMenu::focusRect(int sel) {
+    if (sel == kFind)
+        return findButton();
+    if (sel >= kTile0)
+        return tile(sel - kTile0);
+    return row(sel);
 }
 
 Rect HomeMenu::padRow(int i) {
@@ -539,6 +582,7 @@ void HomeMenu::open(float now, const HomeStatus& st) {
     m_t0 = now;
     m_open = true;
     m_sel = kBright;
+    m_col = 0;
     m_dragging = -1;
     m_st = st;
     m_brightAt = m_volumeAt = -100.f;
@@ -627,7 +671,7 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
         } else {
             time = two(m_st.hour) + ":" + two(m_st.minute);
         }
-        const float tx = pn.x + 28.f, ty = 44.f;
+        const float tx = pn.x + 28.f, ty = 38.f;
         c.text(as.font, time, 34.f, tx, ty, kWhite);
         if (m_st.use12Hour)
             c.text(as.font, t.spanish ? (m_st.hour < 12 ? "a. m." : "p. m.") : (m_st.hour < 12 ? "AM" : "PM"), kSmall,
@@ -636,11 +680,11 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
         const std::string& month = t.months[std::clamp(m_st.month, 0, 11)];
         const std::string date = t.spanish ? day + ", " + std::to_string(m_st.day) + " de " + month
                                            : day + ", " + month + " " + std::to_string(m_st.day);
-        c.text(as.font, fit(as.font, date, kSmall, pn.w - 56.f), kSmall, tx, 80.f, Color{0.80f, 0.83f, 0.90f, 0.85f});
+        c.text(as.font, fit(as.font, date, kSmall, pn.w - 56.f), kSmall, tx, 72.f, Color{0.80f, 0.83f, 0.90f, 0.85f});
     }
     if (m_st.battery >= 0) {
         const std::string pct = std::to_string(m_st.battery) + " %";
-        const float right = pn.right() - 28.f, cy = 46.f;
+        const float right = pn.right() - 28.f, cy = 40.f;
         const float pw = as.font.measure(pct, kLabel);
         c.text(as.font, pct, kLabel, std::round(right - pw), cy, kWhite);
         const float bx = right - pw - 12.f - 39.f;
@@ -652,9 +696,11 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
 
     // The focus: a light box and the accent around it.
     {
-        const Rect f = m_sel == kFind ? findButton() : row(m_sel);
-        const float rad = std::min(f.h * 0.5f, 18.f);
-        c.fillRoundRect(f, rad, kWhite.withAlpha(0.10f));
+        const Rect f = focusRect(m_sel);
+        const bool onTile = m_sel >= kTile0 && m_sel < kFind;
+        const float rad = onTile ? kTileRadius : std::min(f.h * 0.5f, 18.f);
+        if (!onTile)
+            c.fillRoundRect(f, rad, kWhite.withAlpha(0.10f));
         c.strokeRoundRect(grow(f, 2.f), rad + 2.f, 2.5f, as.accent);
     }
 
@@ -683,7 +729,34 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
         if (i == kBright && known && m_st.autoBrightness)
             textCentered(c, as.font, "AUTO", 11.f, r.right() - 40.f, cy + 18.f, as.accent);
     }
-    c.fillRect({pn.x + 24.f, kPadsY - 6.f, pn.w - 48.f, 1.f}, kWhite.withAlpha(0.10f));
+    // The tiles (Ronda 81, parte 3): on = the accent, off = a light box.
+    for (int i = 0; i < kHomeTiles; ++i) {
+        const Rect r = tile(i);
+        const HomeTile k = static_cast<HomeTile>(i);
+        const bool on = homeTileSwitch(k) && m_tileOn[i];
+        c.fillRoundRect(r, kTileRadius, on ? as.accent : kWhite.withAlpha(i + kTile0 == m_sel ? 0.13f : 0.07f));
+        const Image* icon = nullptr;
+        const std::string* label = nullptr;
+        float size = 30.f; // the pictures are loaded at these sizes (main.cpp)
+        switch (k) {
+        case HomeTile::Airplane: icon = &as.airplane; label = &t.tileAirplane; break;
+        case HomeTile::Wifi: icon = &as.wifi; label = &t.tileWifi; size = 34.f; break;
+        case HomeTile::Sleep: icon = &as.moonTile; label = &t.tileSleep; size = 28.f; break;
+        case HomeTile::Boost: icon = &as.gauge; label = &t.tileBoost; break;
+        case HomeTile::DockHand: icon = &as.dockHand; label = &t.tileDockHand; size = 32.f; break;
+        case HomeTile::Receive: icon = &as.download; label = &t.tileReceive; size = 28.f; break;
+        case HomeTile::Music: icon = &as.music; label = &t.tileMusic; size = 28.f; break;
+        case HomeTile::Quiet: icon = &as.bellOff; label = &t.tileQuiet; break;
+        case HomeTile::Settings: icon = &as.gear; label = &t.tileSettings; size = 28.f; break;
+        }
+        const Color ink = on ? Color{0.04f, 0.06f, 0.12f, 1.f} : kWhite;
+        const float cx = r.x + r.w * 0.5f;
+        if (icon && icon->valid())
+            c.image(*icon, cx, r.y + 23.f, size, ink);
+        const float px = 14.f;
+        textCentered(c, as.font, fit(as.font, *label, px, r.w - 12.f), px, cx, r.y + 49.f, ink.withAlpha(on ? 1.f : 0.9f));
+    }
+    c.fillRect({pn.x + 24.f, kPadsY - 8.f, pn.w - 48.f, 1.f}, kWhite.withAlpha(0.10f));
 
     // The controllers.
     {
@@ -699,7 +772,14 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
             c.fillRoundRect(r, 12.f, kWhite.withAlpha(0.05f));
             textCentered(c, as.font, t.nobody, kSmall, r.x + r.w * 0.5f, r.y + r.h * 0.5f, Color{0.80f, 0.83f, 0.90f, 0.8f});
         }
-        for (std::size_t i = 0; i < m_st.pads.size() && i < 9; ++i) {
+        const std::size_t shown = m_st.pads.size() > static_cast<std::size_t>(kPadRows) ? kPadRows - 1 : m_st.pads.size();
+        if (shown < m_st.pads.size()) {
+            const Rect r = padRow(kPadRows - 1);
+            c.fillRoundRect(r, 12.f, kWhite.withAlpha(0.05f));
+            const std::string more = "+" + std::to_string(m_st.pads.size() - shown);
+            textCentered(c, as.font, more, kSmall, r.x + r.w * 0.5f, r.y + r.h * 0.5f, Color{0.80f, 0.83f, 0.90f, 0.8f});
+        }
+        for (std::size_t i = 0; i < shown; ++i) {
             const PadInfo& p = m_st.pads[i];
             const Rect r = padRow(static_cast<int>(i));
             c.fillRoundRect(r, 12.f, kWhite.withAlpha(0.06f));
@@ -727,6 +807,15 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
         std::vector<std::pair<std::string, const std::string*>> hs;
         if (m_sel == kFind) {
             hs.push_back({"A", &t.find});
+        } else if (m_sel >= kTile0) {
+            const int i = m_sel - kTile0;
+            const HomeTile k = static_cast<HomeTile>(i);
+            if (k == HomeTile::Sleep)
+                hs.push_back({"A", &t.tileSleep});
+            else if (homeTileSwitch(k))
+                hs.push_back({"A", m_tileOn[i] ? &t.turnOff : &t.turnOn});
+            else
+                hs.push_back({"A", &t.openIt});
         } else {
             if (m_sel == kBright && m_st.brightnessKnown)
                 hs.push_back({"A", &t.autoBrightness});
@@ -759,11 +848,23 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
 void HomeMenu::select(int i) {
     if (i == m_sel)
         return;
-    auto focusRect = [](int k) { return grow(k == kFind ? findButton() : row(k), 6.f); };
-    dirty(focusRect(m_sel));
-    dirty(focusRect(i));
+    dirty(grow(focusRect(m_sel), 6.f));
+    dirty(grow(focusRect(i), 6.f));
+    if (i >= kTile0 && i < kFind)
+        m_col = (i - kTile0) % 3;
     dirty(hints());
     m_sel = i;
+}
+
+// Only how it looks for now: a switch turns on or off in the panel.
+HomeAction HomeMenu::pressTile(int i) {
+    m_lastTile = static_cast<HomeTile>(i);
+    if (homeTileSwitch(m_lastTile)) {
+        m_tileOn[i] = !m_tileOn[i];
+        dirty(grow(tile(i), 6.f));
+        dirty(hints());
+    }
+    return HomeAction::Tile;
 }
 
 void HomeMenu::setFromTouch(int i, float x) {
@@ -813,17 +914,45 @@ HomeAction HomeMenu::input(const PadInput& in, float now) {
             m_volumeAt = now;
             return HomeAction::Volume;
         }
+        for (int i = 0; i < kHomeTiles; ++i) {
+            if (inside(tile(i))) {
+                select(kTile0 + i);
+                return pressTile(i);
+            }
+        }
         if (inside(findButton())) {
             select(kFind);
             return HomeAction::FindPads;
         }
         return inside(panel()) ? HomeAction::None : HomeAction::Close;
     }
-    if (in.up && m_sel > kBright) select(m_sel - 1);
-    if (in.down && m_sel < kFind) select(m_sel + 1);
+    // Up and down: sliders, the three rows of tiles (same column), Find.
+    if (in.up || in.down) {
+        int next = m_sel;
+        if (m_sel == kBright)
+            next = in.down ? kVolume : kBright;
+        else if (m_sel == kVolume)
+            next = in.down ? kTile0 + m_col : kBright;
+        else if (m_sel == kFind)
+            next = in.up ? kTile0 + 6 + m_col : kFind;
+        else {
+            const int i = m_sel - kTile0, r = i / 3;
+            if (in.up)
+                next = r == 0 ? kVolume : m_sel - 3;
+            else
+                next = r == 2 ? kFind : m_sel + 3;
+        }
+        select(next);
+    }
     if (in.b) return HomeAction::Close;
     if (m_sel == kFind)
         return in.a ? HomeAction::FindPads : HomeAction::None;
+    if (m_sel >= kTile0) {
+        const int i = m_sel - kTile0, c = i % 3;
+        if (in.left && c > 0) select(m_sel - 1);
+        if (in.right && c < 2) select(m_sel + 1);
+        return in.a ? pressTile(m_sel - kTile0) : HomeAction::None;
+    }
     if (m_sel == kBright) {
         if (!m_st.brightnessKnown)
             return HomeAction::None;

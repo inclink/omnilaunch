@@ -40,6 +40,15 @@ int main(int argc, char** argv) {
     icon("sun", 30, as.sun);
     icon("bolt", 20, as.bolt);
     icon("pad", 24, as.pad);
+    icon("airplane", 30, as.airplane);
+    icon("wifi", 34, as.wifi);
+    icon("gauge", 30, as.gauge);
+    icon("dock_hand", 32, as.dockHand);
+    icon("download", 28, as.download);
+    icon("music", 28, as.music);
+    icon("bell_off", 30, as.bellOff);
+    icon("gear", 28, as.gear);
+    icon("moon", 28, as.moonTile);
     Canvas canvas(512 * 340);
     std::vector<std::uint16_t> fb(1280 * 720);
     int failures = 0;
@@ -229,9 +238,69 @@ int main(int argc, char** argv) {
             std::puts("FAIL: volume right");
             ++failures;
         }
+        // Ronda 81, parte 3: down goes through the three rows of tiles.
+        h.input(down, 2.3f);
+        if (h.selected() != HomeMenu::kTile0) {
+            std::puts("FAIL: down from volume is not the first tile");
+            ++failures;
+        }
+        PadInput a0;
+        a0.a = true;
+        if (h.input(a0, 2.32f) != HomeAction::Tile || h.lastTile() != HomeTile::Airplane || !h.tileOn(HomeTile::Airplane)) {
+            std::puts("FAIL: A on the airplane tile");
+            ++failures;
+        }
+        h.input(right, 2.34f);
+        h.input(down, 2.36f); // second column, second row = Base en mano
+        if (h.selected() != HomeMenu::kTile0 + 4) {
+            std::printf("FAIL: right then down is tile %d\n", h.selected() - HomeMenu::kTile0);
+            ++failures;
+        }
+        h.input(a0, 2.38f);
+        renderFrame(fb.data(), 1280, canvas, as, v, p, h, 2.4f, st);
+        save(fb, out + "/home6.raw"); // tiles, two on, focus on Base en mano
+        {
+            // Drawn only in parts: the same as drawing it all again.
+            HomeMenu whole = h;
+            FrameState fresh;
+            std::vector<std::uint16_t> fbw(1280 * 720, 0);
+            renderFrame(fbw.data(), 1280, canvas, as, v, p, whole, 2.4f, fresh);
+            int diff = 0;
+            for (int y = 0; y < 720; ++y)
+                for (int x = 860; x < 1280; ++x)
+                    diff += fb[y * 1280 + x] != fbw[y * 1280 + x];
+            if (diff > 0) {
+                std::printf("FAIL: tiles drawn in parts differ in %d pixels\n", diff);
+                ++failures;
+            }
+        }
         h.input(down, 2.5f);
+        h.input(down, 2.52f);
+        if (h.selected() != HomeMenu::kFind) {
+            std::puts("FAIL: down from the last row of tiles is not Find");
+            ++failures;
+        }
         renderFrame(fb.data(), 1280, canvas, as, v, p, h, 3.f, st);
         save(fb, out + "/home4.raw"); // on Find
+        h.input(PadInput{}, 3.02f);
+        {
+            PadInput up;
+            up.up = true;
+            HomeMenu back;
+            back.open(0.f, s);
+            back.input(down, 1.f);
+            back.input(down, 1.01f);
+            back.input(right, 1.02f);
+            back.input(right, 1.03f);
+            back.input(down, 1.04f);
+            back.input(down, 1.05f);
+            back.input(down, 1.06f);
+            back.input(up, 1.07f);
+            if (back.selected() != HomeMenu::kTile0 + 8) {
+                std::printf("FAIL: up from Find is tile %d, not the same column\n", back.selected() - HomeMenu::kTile0);
+                ++failures;
+            }
+        }
         PadInput a;
         a.a = true;
         if (h.input(a, 3.1f) != HomeAction::FindPads) {
@@ -242,7 +311,7 @@ int main(int argc, char** argv) {
         PadInput t;
         t.touchDown = t.touching = true;
         t.tx = 860.f + 16.f + 58.f;
-        t.ty = 128.f + 30.f;
+        t.ty = 106.f + 25.f;
         if (h.input(t, 3.5f) != HomeAction::Brightness || std::fabs(h.brightness() - 0.05f) > 0.001f) {
             std::printf("FAIL: touching brightness (%.2f)\n", h.brightness());
             ++failures;
@@ -268,6 +337,19 @@ int main(int argc, char** argv) {
             std::puts("FAIL: the brightness read later is not shown");
             ++failures;
         }
+        // Touching a tile: Sleep (first row, third column) is not a switch.
+        {
+            HomeMenu tm;
+            tm.open(0.f, s);
+            PadInput tt;
+            tt.touchDown = tt.touching = true;
+            tt.tx = 1280.f - 16.f - 40.f;
+            tt.ty = 106.f + 2.f * 54.f + 10.f + 30.f;
+            if (tm.input(tt, 1.f) != HomeAction::Tile || tm.lastTile() != HomeTile::Sleep || tm.tileOn(HomeTile::Sleep)) {
+                std::puts("FAIL: touching the Sleep tile");
+                ++failures;
+            }
+        }
         // No controllers, English, 12-hour clock.
         Assets en = as;
         en.text = textsFor(false);
@@ -284,6 +366,19 @@ int main(int argc, char** argv) {
         h2.open(1.f, none);
         renderFrame(fb2.data(), 1280, canvas, en, v, p, h2, 2.f, st2);
         save(fb2, out + "/home5.raw");
+        // Seven controllers: four rows and "+3".
+        {
+            HomeStatus many = s;
+            many.pads = {{0, PadKind::Pro, 3, false, false}, {1, PadKind::Pair, 2, true, false}, {2, PadKind::Snes, 4, false, true},
+                         {3, PadKind::Left, 1, false, false}, {4, PadKind::Right, 2, false, false}, {5, PadKind::N64, 4, false, true},
+                         {8, PadKind::Pair, 4, false, false}};
+            HomeMenu h3;
+            FrameState st3;
+            std::vector<std::uint16_t> fb3(1280 * 720, 0);
+            h3.open(1.f, many);
+            renderFrame(fb3.data(), 1280, canvas, as, v, p, h3, 2.f, st3);
+            save(fb3, out + "/home7.raw");
+        }
         // Outside the panel closes; then it slides out and leaves nothing.
         PadInput outside;
         outside.touchDown = outside.touching = true;

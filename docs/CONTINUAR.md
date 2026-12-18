@@ -141,7 +141,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 73 | ver `git log` («Ronda 73») | Aspecto de Ajustes: usuario y consola arriba, sección con color, `‹ valor ›`, › en filas que abren pantalla, barra de botones por fila, ola apagada atenúa sus filas (build 115) |
 | 74 | ver `git log` («Ronda 74») | Pantallas propias de Almacenamiento externo, SteamGridDB y Actualizaciones (con notas de la versión) (build 116, compiló bien) |
 | 75 | ver `git log` («Ronda 75») | Fondos desde la Galería; «Música del menú» con portada y duración; Wi-Fi más angosto; aviso al conectar un mando; luz de HOME al ritmo de la isla (build 117) |
-| 76 | ver `git log` («Ronda 76») | Conexiones (Wi-Fi, Bluetooth, amiibo, LocalSend); Mandos listados en Ajustes; tamaño de pantalla en la TV y más opciones de TV; zona horaria con UTC; luz fija y vibración con cada aviso; Wi-Fi angosto con «Buscar» arriba (build BUILD76) |
+| 76 | ver `git log` («Ronda 76») | Conexiones (Wi-Fi, Bluetooth, amiibo, LocalSend); Mandos listados en Ajustes; tamaño de pantalla en la TV y más opciones de TV; zona horaria con UTC; luz fija y vibración con cada aviso; Wi-Fi angosto con «Buscar» arriba (build 119; la 118 no compiló) |
 
 ## Pendientes (en orden)
 
@@ -195,7 +195,7 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   - Pruebas en la PC: `tools/settings_test` (hoja «Música del menú» con portadas) y `tools/wifi_test` (la lista nueva); `pads_test` sigue bien.
 
 **Lista del dueño del 2026-12-17 (noche), repartida en rondas. Al final de todas, el menú de mantener HOME.**
-- **Ronda 76 — hecha** (build BUILD76; la pidió directo el 2026-12-17, con lo que faltó de la 75). **Sin probar en su consola.** Todo en el menú; el daemon no cambió.
+- **Ronda 76 — hecha** (build 119, la 118 no compiló por las estructuras de libnx; la pidió directo el 2026-12-17, con lo que faltó de la 75). **Sin probar en su consola.** Todo en el menú; el daemon no cambió.
   Respuestas del dueño: luz **fija mientras está la isla**; NFC = amiibo; TV = **tamaño de pantalla de la consola** (no la app Prisma TV) y otras opciones de TV sin internet; Mandos = **lista de mandos en Ajustes**.
   - **Luz de HOME** (`HomeLed.cpp`, `NoticeHold`): la forma «sin duración» de `hidsys.h` solo parpadeaba en su consola. Ahora es un patrón sin fin con todos los pasos al mismo nivel (0xC, base 0xF). **Por confirmar** que quede fija.
   - **Vibrar con cada aviso:** `showToast` llama a `m_rumble.notify` (Ajustes › Vibrar con avisos). `Rumble.cpp`: vuelve a leer los mandos en cada aviso, usa la sesión de permiso como Mandos (sin ella, en portátil no vibraba), un poco más fuerte, y dos avisos en 0.6 s cuentan como uno.

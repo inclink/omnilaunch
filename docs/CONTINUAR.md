@@ -139,6 +139,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 71 | ver `git log` («Ronda 71») | Wi-Fi y Mandos encima de Ajustes; Ronda H completa (certificado de LocalSend, recibir solo del aceptado, xmake fijo); la copia al disco se detiene antes de suspender (build 113) |
 | 72 | ver `git log` («Ronda 72») | Ajustes en 13 secciones con títulos de grupo; nombres más claros; la barra de secciones cabe entera (build 114) |
 | 73 | ver `git log` («Ronda 73») | Aspecto de Ajustes: usuario y consola arriba, sección con color, `‹ valor ›`, › en filas que abren pantalla, barra de botones por fila, ola apagada atenúa sus filas (build 115) |
+| 74 | ver `git log` («Ronda 74») | Pantallas propias de Almacenamiento externo, SteamGridDB y Actualizaciones (con notas de la versión) (build 116, compiló bien) |
 
 ## Pendientes (en orden)
 
@@ -165,7 +166,18 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   - **Barra de botones** (`CardsSheet::drawHints`, todas las hojas): A Cambiar (interruptor), A Abrir / Seleccionar, cruceta Cambiar (valor o deslizador), Y Mover; sin A en filas de solo información o apagadas.
   - Íconos: Pantalla usa `moon` y Mandos `pad` (ya estaban).
   - Prueba en la PC: `bash tools/settings_test/test.sh <carpeta>`; ahora usa DejaVu Sans (la fuente real del menú) y revisa la barra de botones y la ola apagada.
-- **Ronda 74:** pantallas propias de Almacenamiento externo (espacio y barra; formatear con confirmación clara), SteamGridDB (nunca la clave completa) y Actualizaciones (notas de la versión).
+- **Ronda 74 — hecha** (build 116, compiló bien). **Sin probar en su consola.** Todo en el menú; el daemon no cambió.
+  - **Una sola pieza para las tres** (`CardsSettingsScreens.cpp`, `openScreen(SubScreenKind, fromSettings)`): se abren encima de Ajustes como Wi-Fi y Mandos; B regresa a Ajustes, HOME cierra las dos,
+    el bloqueo la cierra. Izquierda: lo que se puede hacer (`screenItems`, armado cada cuadro); derecha: lo que es verdad ahora. Los diálogos (`m_userSelect`) y el teclado salen encima; mientras están, la pantalla no toma botones (`held`).
+  - **Almacenamiento externo** (Ajustes › Sistema › Almacenamiento, fila nueva `cards.usb_storage`, primera del grupo): `drive.txt` se lee en segundo plano cada 2 s. Barra usado/libre (naranja <15 %, roja <5 %), exFAT/FAT32 (`UsbDrive::exfat`, nuevo),
+    juegos (`m_usbGames`), módulo y USB 3.0. Expulsar, Formatear (mismas dos preguntas de antes, Cancelar primero; solo FAT32 o sin leer), USB 3.0 y Módulo USB (este cierra Ajustes, como antes).
+    **Las filas viejas de Expulsar, Formatear, Módulo y USB 3.0 siguen en Ajustes** (regla 6): quitarlas solo si él lo pide.
+  - **SteamGridDB** (la fila de la clave en Ajustes › Imágenes ahora abre la pantalla): la clave sale como `••••••••  abcd`; «Escribir otra clave» abre el teclado **vacío** (antes salía la clave entera);
+    vacío no cambia nada. Al guardarla y al abrir la pantalla se prueba sola (`SteamGridDbManager::checkKey`: una búsqueda; 401/403 = no válida). Quitar pregunta antes. Idioma ‹ › (lista en `CardsHomeShared.hpp`, la misma de Ajustes).
+  - **Actualizaciones** («Buscar actualizaciones» ahora abre la pantalla, que busca sola): instalada, más reciente, «Instalar la build N», barra de descarga, error si falla. Mientras está abierta, `pollSystemUpdate` no saca el diálogo ni el aviso; con «Ready» la cierra y reinicia como siempre.
+    **Novedades:** pide `releases?per_page=6` y muestra las notas de las builds más nuevas que la instalada (o la instalada). Derecha entra a las notas; arriba/abajo, stick derecho o el dedo las mueven.
+  - **Notas = mensaje del commit.** `switch.yml` ahora pone el mensaje completo sin las líneas `Co-Authored-By`/`Claude-Session`/`Signed-off-by` (la pantalla también las quita). **Escribir los commits como notas para el dueño**: primera línea «Ronda N: …» y puntos `- ` cortos en español.
+  - Prueba en la PC: `bash tools/screens_test/test.sh <carpeta>` (las tres pantallas reales con un HOME falso; dibuja con DejaVu Sans).
 - **Ronda 75:** galería de fondos con miniaturas y lista de música con portadas (revisar antes si hay duración de las canciones).
 - **Ronda 76:** Bluetooth de audio, zona horaria con diferencia UTC (revisar si existe el dato) y fecha y hora; pulir Wi-Fi, Mandos y PIN (ya existen).
 

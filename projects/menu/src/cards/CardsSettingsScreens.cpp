@@ -133,6 +133,41 @@ std::string fromUtf16(const u16* text, int most) {
     return out;
 }
 
+std::string dateText(int year, int month, int day);
+
+// libnx changed these structs (dates in an NfpDate, the model split in its
+// parts): both shapes are read, so the PC check and the Switch build agree.
+template <class R> std::string madeText(const R& r) {
+    if constexpr (requires { r.first_write_date.year; })
+        return dateText(r.first_write_date.year, r.first_write_date.month, r.first_write_date.day);
+    else
+        return dateText(r.first_write_year, r.first_write_month, r.first_write_day);
+}
+template <class C> std::string writtenText(const C& c) {
+    if constexpr (requires { c.last_write_date.year; })
+        return dateText(c.last_write_date.year, c.last_write_date.month, c.last_write_date.day);
+    else
+        return dateText(c.last_write_year, c.last_write_month, c.last_write_day);
+}
+template <class M> void modelText(const M& m, std::string& id, int& kind) {
+    u8 b[8]{};
+    if constexpr (requires { m.nfp_type; }) {
+        // As written on the tag: character (3), type, number (2, big-endian), series.
+        b[0] = m.character_id[0]; b[1] = m.character_id[1]; b[2] = m.character_id[2];
+        b[3] = m.nfp_type;
+        const u16 number = m.numbering_id;
+        b[4] = static_cast<u8>(number >> 8); b[5] = static_cast<u8>(number & 0xFF);
+        b[6] = m.series_id; b[7] = 0x02;
+        kind = m.nfp_type;
+    } else {
+        for (int i = 0; i < 8; ++i) b[i] = m.amiibo_id[i];
+        kind = b[3];
+    }
+    char text[24];
+    std::snprintf(text, sizeof(text), "%02X%02X%02X%02X %02X%02X%02X%02X", b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]);
+    id = text;
+}
+
 std::string dateText(int year, int month, int day) {
     if (year <= 0)
         return "\u2014";
@@ -542,22 +577,16 @@ void CardsHomeActivity::startNfcRead() {
                 u16 owner[11]{}; // copied out: the struct is packed
                 std::memcpy(owner, &reg.mii.mii_name, std::min(sizeof(owner), sizeof(reg.mii.mii_name)));
                 got.owner = fromUtf16(owner, 10);
-                got.made = dateText(reg.first_write_year, reg.first_write_month, reg.first_write_day);
+                got.made = madeText(reg);
             }
             NfpCommonInfo common{};
             if (R_SUCCEEDED(nfpGetCommonInfo(&h, &common))) {
-                got.written = dateText(common.last_write_year, common.last_write_month, common.last_write_day);
+                got.written = writtenText(common);
                 got.writes = common.write_counter;
             }
             NfpModelInfo model{};
-            if (R_SUCCEEDED(nfpGetModelInfo(&h, &model))) {
-                char id[24];
-                std::snprintf(id, sizeof(id), "%02X%02X%02X%02X %02X%02X%02X%02X", model.amiibo_id[0], model.amiibo_id[1],
-                              model.amiibo_id[2], model.amiibo_id[3], model.amiibo_id[4], model.amiibo_id[5],
-                              model.amiibo_id[6], model.amiibo_id[7]);
-                got.id = id;
-                got.kind = model.amiibo_id[3];
-            }
+            if (R_SUCCEEDED(nfpGetModelInfo(&h, &model)))
+                modelText(model, got.id, got.kind);
             nfpUnmount(&h);
             stop();
             DebugLog::log("[nfc] read: registered=%d kind=%d", got.registered ? 1 : 0, got.kind);

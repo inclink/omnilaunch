@@ -314,6 +314,208 @@ bool oggCover(const std::string& path, std::vector<std::uint8_t>& out) {
     return false;
 }
 
+// ── Tags (Ronda 78) ─────────────────────────────────────────────────────────
+namespace {
+
+void putUtf8(std::string& s, std::uint32_t cp) {
+    if (cp < 0x80) {
+        s += static_cast<char>(cp);
+    } else if (cp < 0x800) {
+        s += static_cast<char>(0xC0 | (cp >> 6));
+        s += static_cast<char>(0x80 | (cp & 0x3F));
+    } else if (cp < 0x10000) {
+        s += static_cast<char>(0xE0 | (cp >> 12));
+        s += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+        s += static_cast<char>(0x80 | (cp & 0x3F));
+    } else {
+        s += static_cast<char>(0xF0 | (cp >> 18));
+        s += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
+        s += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+        s += static_cast<char>(0x80 | (cp & 0x3F));
+    }
+}
+
+// Leading and trailing blanks off; the first of several values (ID3v2.4
+// separates them with a 0).
+std::string tidy(std::string s) {
+    const auto z = s.find('\0');
+    if (z != std::string::npos) s.resize(z);
+    const auto b = s.find_first_not_of(" \t\r\n");
+    if (b == std::string::npos) return {};
+    const auto e = s.find_last_not_of(" \t\r\n");
+    return s.substr(b, e - b + 1);
+}
+
+std::string latin1(const std::uint8_t* p, std::size_t n) {
+    std::string s;
+    for (std::size_t i = 0; i < n && p[i]; ++i) putUtf8(s, p[i]);
+    return s;
+}
+
+// A valid UTF-8 run is kept; anything else is read as Latin-1 (some taggers
+// write UTF-8 and call it Latin-1, others the reverse).
+std::string utf8OrLatin1(const std::uint8_t* p, std::size_t n) {
+    std::size_t i = 0;
+    while (i < n && p[i]) {
+        const std::uint8_t c = p[i];
+        const int more = c < 0x80 ? 0 : (c & 0xE0) == 0xC0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : (c & 0xF8) == 0xF0 ? 3 : -1;
+        if (more < 0 || i + static_cast<std::size_t>(more) >= n) return latin1(p, n);
+        for (int k = 1; k <= more; ++k)
+            if ((p[i + static_cast<std::size_t>(k)] & 0xC0) != 0x80) return latin1(p, n);
+        i += 1 + static_cast<std::size_t>(more);
+    }
+    return std::string(reinterpret_cast<const char*>(p), i);
+}
+
+std::string utf16(const std::uint8_t* p, std::size_t n, bool bigEndian) {
+    std::string s;
+    std::size_t i = 0;
+    if (n >= 2 && p[0] == 0xFF && p[1] == 0xFE) { bigEndian = false; i = 2; }
+    else if (n >= 2 && p[0] == 0xFE && p[1] == 0xFF) { bigEndian = true; i = 2; }
+    for (; i + 1 < n; i += 2) {
+        std::uint32_t u = bigEndian ? (p[i] << 8 | p[i + 1]) : (p[i + 1] << 8 | p[i]);
+        if (u == 0) break;
+        if (u >= 0xD800 && u < 0xDC00 && i + 3 < n) {
+            const std::uint32_t lo = bigEndian ? (p[i + 2] << 8 | p[i + 3]) : (p[i + 3] << 8 | p[i + 2]);
+            if (lo >= 0xDC00 && lo < 0xE000) {
+                u = 0x10000 + ((u - 0xD800) << 10) + (lo - 0xDC00);
+                i += 2;
+            }
+        }
+        putUtf8(s, u);
+    }
+    return s;
+}
+
+// An ID3v2 text frame: the encoding byte, then the text.
+std::string id3Text(const std::vector<std::uint8_t>& d) {
+    if (d.empty()) return {};
+    const std::uint8_t* p = d.data() + 1;
+    const std::size_t n = d.size() - 1;
+    switch (d[0]) {
+    case 1: return tidy(utf16(p, n, false));
+    case 2: return tidy(utf16(p, n, true));
+    case 3: return tidy(utf8OrLatin1(p, n));
+    default: return tidy(utf8OrLatin1(p, n));
+    }
+}
+
+bool id3v2Tags(const File& f, long size, Tags& out) {
+    std::uint8_t h[10];
+    if (size < 10 || !f.read(0, h, 10) || std::memcmp(h, "ID3", 3) != 0) return false;
+    const int ver = h[3];
+    if (ver < 2 || ver > 4) return false;
+    if (ver < 4 && (h[5] & 0x80)) return false; // whole tag unsynchronised: rare, use ID3v1
+    const long tagSize = (h[6] & 0x7F) << 21 | (h[7] & 0x7F) << 14 | (h[8] & 0x7F) << 7 | (h[9] & 0x7F);
+    const long end = std::min(size, 10 + tagSize);
+    long at = 10;
+    if (ver >= 3 && (h[5] & 0x40)) { // extended header
+        std::uint8_t e[4];
+        if (!f.read(at, e, 4)) return false;
+        at += ver == 4 ? ((e[0] & 0x7F) << 21 | (e[1] & 0x7F) << 14 | (e[2] & 0x7F) << 7 | (e[3] & 0x7F))
+                       : static_cast<long>(be32(e)) + 4;
+    }
+    const int hs = ver == 2 ? 6 : 10;
+    std::string albumArtist;
+    for (int guard = 0; at + hs <= end && guard < 512; ++guard) {
+        std::uint8_t fr[10];
+        if (!f.read(at, fr, static_cast<std::size_t>(hs)) || fr[0] == 0) break;
+        long n;
+        if (ver == 2) n = fr[3] << 16 | fr[4] << 8 | fr[5];
+        else if (ver == 4) n = (fr[4] & 0x7F) << 21 | (fr[5] & 0x7F) << 14 | (fr[6] & 0x7F) << 7 | (fr[7] & 0x7F);
+        else n = static_cast<long>(be32(fr + 4));
+        if (n <= 0 || at + hs + n > end) break;
+        const std::string id(reinterpret_cast<const char*>(fr), ver == 2 ? 3 : 4);
+        std::string* into = nullptr;
+        if (id == "TIT2" || id == "TT2") into = &out.title;
+        else if (id == "TPE1" || id == "TP1") into = &out.artist;
+        else if (id == "TALB" || id == "TAL") into = &out.album;
+        else if (id == "TPE2" || id == "TP2") into = &albumArtist;
+        // Compressed or encrypted frames (2.3/2.4 flags) are skipped.
+        const bool plain = ver == 2 || (ver == 3 ? (fr[9] & 0xC0) == 0 : (fr[9] & 0x0C) == 0);
+        if (into && into->empty() && plain && n < 4096) {
+            std::vector<std::uint8_t> d(static_cast<std::size_t>(n));
+            if (f.read(at + hs, d.data(), d.size())) {
+                if (ver == 4 && (fr[9] & 0x02)) { // this frame unsynchronised: FF 00 -> FF
+                    std::vector<std::uint8_t> u;
+                    for (std::size_t i = 0; i < d.size(); ++i)
+                        if (!(i > 0 && d[i] == 0 && d[i - 1] == 0xFF)) u.push_back(d[i]);
+                    d.swap(u);
+                }
+                *into = id3Text(d);
+            }
+        }
+        at += hs + n;
+        if (!out.title.empty() && !out.artist.empty() && !out.album.empty()) break;
+    }
+    if (out.artist.empty()) out.artist = albumArtist;
+    return !out.title.empty() || !out.artist.empty() || !out.album.empty();
+}
+
+bool id3v1Tags(const File& f, long size, Tags& out) {
+    std::uint8_t t[128];
+    if (size < 128 || !f.read(size - 128, t, 128) || std::memcmp(t, "TAG", 3) != 0) return false;
+    auto field = [&t](int at) { return tidy(utf8OrLatin1(t + at, 30)); };
+    if (out.title.empty()) out.title = field(3);
+    if (out.artist.empty()) out.artist = field(33);
+    if (out.album.empty()) out.album = field(63);
+    return !out.title.empty() || !out.artist.empty() || !out.album.empty();
+}
+
+bool oggTags(const File& f, long size, Tags& out) {
+    const auto packets = oggPackets(f, size, 2, 16u * 1024u * 1024u);
+    if (packets.size() < 2) return false;
+    const auto& c = packets[1];
+    std::size_t at = 0;
+    if (c.size() > 7 && c[0] == 3 && std::memcmp(c.data() + 1, "vorbis", 6) == 0) at = 7;
+    else if (c.size() > 8 && std::memcmp(c.data(), "OpusTags", 8) == 0) at = 8;
+    else return false;
+    auto u32 = [&c](std::size_t i) { return i + 4 <= c.size() ? le32(c.data() + i) : 0xFFFFFFFFu; };
+    const std::uint32_t vendor = u32(at);
+    if (vendor > c.size()) return false;
+    at += 4 + vendor;
+    const std::uint32_t count = u32(at);
+    if (count == 0xFFFFFFFFu) return false;
+    at += 4;
+    std::string albumArtist;
+    for (std::uint32_t k = 0; k < count && at + 4 <= c.size(); ++k) {
+        const std::uint32_t n = u32(at);
+        at += 4;
+        if (n > c.size() - at) return false;
+        const std::uint8_t* s = c.data() + at;
+        at += n;
+        auto take = [&](const char* key, std::string& into) {
+            const std::size_t k2 = std::strlen(key);
+            if (into.empty() && keyIs(s, n, key) && n - k2 < 4096)
+                into = tidy(utf8OrLatin1(s + k2, n - k2));
+        };
+        take("TITLE=", out.title);
+        take("ARTIST=", out.artist);
+        take("ALBUM=", out.album);
+        take("ALBUMARTIST=", albumArtist);
+    }
+    if (out.artist.empty()) out.artist = albumArtist;
+    return !out.title.empty() || !out.artist.empty() || !out.album.empty();
+}
+
+} // namespace
+
+bool tags(const std::string& path, Tags& out) {
+    out = {};
+    File f(path);
+    const long size = f.size();
+    if (size <= 0) return false;
+    const std::string ext = lowerExt(path);
+    if (ext == ".ogg" || ext == ".oga" || ext == ".opus") return oggTags(f, size, out);
+    if (ext == ".mp3") {
+        const bool v2 = id3v2Tags(f, size, out);
+        if (out.title.empty() || out.artist.empty() || out.album.empty())
+            return id3v1Tags(f, size, out) || v2;
+        return v2;
+    }
+    return false;
+}
+
 std::string label(double s) {
     if (!(s > 0.0)) return {};
     const long t = static_cast<long>(s + 0.5);

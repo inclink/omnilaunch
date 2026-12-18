@@ -2765,7 +2765,12 @@
     "tv_size_dock": "Put the console in the dock to adjust it on the TV",
     "tv_size_hint": "Adjust until the four arrows show whole on the TV",
     "tv_size_note": "Applies to the whole console",
-    "tv_sound": "TV sound"
+    "tv_sound": "TV sound",
+    "music_songs": "Songs",
+    "music_artists": "Artists",
+    "music_artist_unknown": "Unknown artist",
+    "music_count_one": "1 song",
+    "music_count": "{n} songs"
   },
   "news": {
     "empty_title": "No news",

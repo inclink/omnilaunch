@@ -108,14 +108,17 @@ void CardsHomeActivity::openMenuMusicSheet() {
         const std::string path = song.path;
         // Ronda 75: its cover on the left and its length under the name.
         r.pictureIcon = "music";
-        if (auto info = songRowInfo(path)) {
-            r.picture = [info]() -> const nxui::Texture* { return info->tex.get(); };
-            r.pictureK = [this, info]() { return std::clamp((m_time - info->at) / 0.25f, 0.f, 1.f); };
+        {
+            auto info = m_songs.get(path);
+            r.picture = [this, path]() -> const nxui::Texture* { return m_songs.cover(path, m_time); };
+            r.pictureK = [this, path]() {
+                float k = 0.f;
+                m_songs.cover(path, m_time, &k);
+                return k;
+            };
             r.subline = [info]() {
                 return info->ready.load(std::memory_order_acquire) ? songinfo::label(info->seconds) : std::string();
             };
-        } else {
-            r.picture = []() -> const nxui::Texture* { return nullptr; };
         }
         r.toggle = [this, path]() {
             const auto& v = m_core.config().menuTracks;
@@ -144,69 +147,9 @@ void CardsHomeActivity::openMenuMusicSheet() {
     openSubSheet(tr.tr("cards.set_menu_music", "Menu music"), std::move(sections));
 }
 
-// ── Cover and length of the menu songs (Ronda 75) ──────────────────────────
-namespace {
-constexpr std::size_t kSongInfoMax = 300; // songs remembered
-constexpr int kSongCoverSide = 96;        // drawn at 46 px
-} // namespace
-
-std::shared_ptr<CardsHomeActivity::SongRowInfo> CardsHomeActivity::songRowInfo(const std::string& path) {
-    const auto it = m_songInfo.find(path);
-    if (it != m_songInfo.end())
-        return it->second;
-    if (m_songInfo.size() >= kSongInfoMax)
-        return nullptr;
-    auto info = std::make_shared<SongRowInfo>();
-    m_songInfo.emplace(path, info);
-    m_songInfoQueue.emplace_back(path, info);
-    return info;
-}
-
+// ── Cover and length of the songs (Ronda 75; SongLibrary since Ronda 78) ──
 void CardsHomeActivity::pumpSongInfo() {
-    // Pictures that arrived: on the GPU, two a frame.
-    int uploads = 0;
-    for (auto& [path, info] : m_songInfo) {
-        if (uploads >= 2)
-            break;
-        if (info->uploaded || !info->ready.load(std::memory_order_acquire))
-            continue;
-        info->uploaded = true;
-        if (info->img && info->img->valid()) {
-            auto tex = std::make_unique<nxui::Texture>();
-            if (tex->loadFromDecoded(app().gpu(), app().renderer(), *info->img)) {
-                info->tex = std::move(tex);
-                info->at = m_time;
-            }
-            ++uploads;
-        }
-        info->img.reset();
-    }
-    if (m_songInfoJob.valid()) {
-        if (m_songInfoJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-            return;
-        try { m_songInfoJob.get(); } catch (...) {}
-    }
-    if (m_songInfoQueue.empty())
-        return;
-    auto work = std::move(m_songInfoQueue);
-    m_songInfoQueue.clear();
-    try {
-        m_songInfoJob = m_core.threadPool().submit([work]() {
-            for (const auto& [path, info] : work) {
-                info->seconds = songinfo::seconds(path);
-                std::vector<std::uint8_t> bytes;
-                if (readSongCoverFile(path, bytes) && !bytes.empty()) {
-                    auto img = std::make_shared<nxui::DecodedImage>(
-                        nxui::Texture::decodeMemory(bytes.data(), bytes.size(), kSongCoverSide));
-                    if (img->valid())
-                        info->img = std::move(img);
-                }
-                info->ready.store(true, std::memory_order_release);
-            }
-        });
-    } catch (...) {
-        // Pool shutting down: nothing more to read.
-    }
+    m_songs.pump(app().renderer(), m_core.threadPool(), m_time);
 }
 
 void CardsHomeActivity::waitWallpaper() {

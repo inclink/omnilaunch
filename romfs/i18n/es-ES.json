@@ -2147,7 +2147,7 @@
     "music_hint_menu": "Música del menú",
     "music_all": "Todas",
     "music_favs": "Favoritas",
-    "music_top": "Top",
+    "music_top": "Más escuchadas",
     "music_albums": "Álbumes",
     "music_album_loose": "Otras canciones",
     "music_albums_empty": "Crea carpetas en Prisma HOME/Musica para ver álbumes.",
@@ -2745,7 +2745,12 @@
     "tv_size_dock": "Pon la consola en la base para ajustarlo en la TV",
     "tv_size_hint": "Ajústalo hasta que las cuatro flechas se vean completas en la TV",
     "tv_size_note": "Se aplica a toda la consola",
-    "tv_sound": "Sonido de la TV"
+    "tv_sound": "Sonido de la TV",
+    "music_songs": "Canciones",
+    "music_artists": "Artistas",
+    "music_artist_unknown": "Artista desconocido",
+    "music_count_one": "1 canción",
+    "music_count": "{n} canciones"
   },
   "news": {
     "empty_title": "Sin noticias",

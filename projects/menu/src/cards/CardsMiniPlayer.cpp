@@ -1,8 +1,9 @@
-// Mini player (OmniLaunch-Mod): L + R together on the HOME drop a small player
-// from the top of the screen with a soft spring. It shows the song's cover,
-// its name and progress, and four round controls picked with left / right and
-// A: previous, play / pause, next, and the Music app. L / R also skip, B
-// closes it. While it is open the controller drives only it.
+// Mini player (OmniLaunch-Mod): L + R together on the HOME bring up a small
+// player. Ronda 78: a bar that rises from the bottom with a soft spring, as
+// Apple Music's: the song's cover, name and artist, play / pause and next
+// (left / right and A), a hairline of progress. ZL / ZR change the song, Y
+// opens the Music app, B closes it. While it is open the controller drives
+// only it.
 
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsMusicSheet.hpp"
@@ -40,7 +41,7 @@ void CardsHomeActivity::openMiniPlayer() {
     m_mini = true;
     m_miniOpenAt = m_time;
     m_miniPressed = -1;
-    m_miniFocus = 2; // play / pause
+    m_miniFocus = 2; // play / pause (3 is next)
     m_audio.playSfx(Sfx::ModalShow);
 }
 
@@ -130,7 +131,7 @@ void CardsHomeActivity::handleMiniPlayerInput() {
     const bool l = in.isDown(B::DLeft) || in.isDown(B::LStickL);
     const bool r = in.isDown(B::DRight) || in.isDown(B::LStickR);
     if (l || r) {
-        const int next = std::clamp(m_miniFocus + (l ? -1 : 1), 0, 4);
+        const int next = std::clamp(m_miniFocus + (l ? -1 : 1), 2, 3);
         if (next != m_miniFocus) {
             m_miniFocus = next;
             m_audio.playSfx(Sfx::Navigate);
@@ -216,128 +217,92 @@ void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
         return;
 
     // Dim the HOME behind a little, so the player reads as on top.
-    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.34f * a});
+    ren.drawGradientRect({0.f, 360.f, 1280.f, 360.f}, {0.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 0.42f * a});
 
-    const float W = 600.f, H = 172.f;
+    const float W = 720.f, H = 88.f;
     const float x = 640.f - W * 0.5f;
-    const float y = -H - 20.f + (H + 20.f + 22.f) * k; // drops from above the screen
+    const float y = 720.f + 20.f - (H + 20.f + 28.f) * k; // rises from below the screen
     const nxui::Rect box{x, y, W, H};
     // Soft shadow, glass, a thin light edge.
     for (int i = 0; i < 4; ++i)
-        ren.drawRoundedRect(box.expanded(4.f + i * 5.f), {0.f, 0.f, 0.f, (0.10f - i * 0.022f) * a}, 30.f + i * 5.f);
-    ren.drawRoundedRect(box, {0.07f, 0.08f, 0.11f, 0.93f * a}, 30.f);
-    ren.drawRoundedRectOutline(box, {1.f, 1.f, 1.f, 0.10f * a}, 30.f, 1.f);
+        ren.drawRoundedRect(box.expanded(4.f + i * 5.f), {0.f, 0.f, 0.f, (0.10f - i * 0.022f) * a}, 26.f + i * 5.f);
+    ren.drawRoundedRect(box, {0.09f, 0.10f, 0.13f, 0.94f * a}, 26.f);
+    ren.drawRoundedRectOutline(box, {1.f, 1.f, 1.f, 0.10f * a}, 26.f, 1.f);
 
     // Cover at the edge (a soft note when there is none).
-    const float cs = H - 36.f;
-    const nxui::Rect cover{x + 18.f, y + 18.f, cs, cs};
+    const float cs = 60.f;
+    const nxui::Rect cover{x + 14.f, y + (H - cs) * 0.5f, cs, cs};
     if (m_miniCover && m_miniCover->valid()) {
         const float in = std::clamp((m_time - m_miniCoverAt) / 0.3f, 0.f, 1.f);
-        ren.drawRoundedRect(cover, {0.16f, 0.18f, 0.24f, a}, 18.f);
-        ren.drawTextureRounded(m_miniCover.get(), cover, 18.f, CardsChrome::kWhite.withAlpha(a * in));
+        ren.drawRoundedRect(cover, {0.16f, 0.18f, 0.24f, a}, 10.f);
+        CardsChrome::drawCover(ren, m_miniCover.get(), cover, 10.f, CardsChrome::kWhite.withAlpha(a * in));
     } else {
-        ren.drawRoundedRect(cover, {0.18f, 0.21f, 0.30f, a}, 18.f);
-        // A drawn eighth note.
-        const float cx = cover.x + cs * 0.5f, cy = cover.y + cs * 0.5f;
-        const nxui::Color ink = CardsChrome::kWhite.withAlpha(0.75f * a);
-        ren.drawCircle({cx - 9.f, cy + 16.f}, 11.f, ink, 24);
-        ren.drawRect({cx, cy - 26.f, 4.f, 44.f}, ink);
-        ren.drawTriangle({cx + 4.f, cy - 26.f}, {cx + 22.f, cy - 14.f}, {cx + 4.f, cy - 10.f}, ink);
+        ren.drawRoundedRect(cover, {0.22f, 0.24f, 0.30f, a}, 10.f);
+        m_chrome.icon(ren, "music", cover.x + cs * 0.5f, cover.y + cs * 0.5f, cs * 0.45f, CardsChrome::kWhite.withAlpha(0.6f * a));
     }
 
-    const float tx = cover.right() + 22.f, tw = x + W - 24.f - tx;
-    auto& tf = m_chrome.labelFont();
+    auto& tf = m_chrome.pillFont();
     auto& sf = m_chrome.smallFont();
     const nxui::Color white = CardsChrome::kWhite.withAlpha(a);
-    const nxui::Color dim{0.80f, 0.83f, 0.90f, 0.75f * a};
-    // Y: the Music app, a hint in the top right corner, inside the panel
-    // (it overflowed at the end of the buttons). The title leaves it room.
-    float titleW = tw;
+    const nxui::Color dim{0.80f, 0.83f, 0.90f, 0.72f * a};
+    // Right end: play / pause, next, and a quiet Y Music hint.
+    const float rowY = y + H * 0.5f;
+    float hintX;
     {
         const std::string g = ui::glyph::button(nxui::Button::Y);
         const std::string label = tr.tr("cards.music_title", "Music");
         const nxui::Vec2 gm = m_fontIcons.measure(g);
         const float hintW = gm.x + 6.f + sf.measure(label).x;
-        const float hx = x + W - 24.f - hintW;
-        ren.drawText(g, {hx, y + 36.f - gm.y * 0.5f}, &m_fontIcons, dim);
-        m_chrome.textMid(ren, sf, label, hx + gm.x + 6.f, y + 36.f, dim);
-        titleW = std::max(60.f, hx - 16.f - tx);
+        hintX = x + W - 22.f - hintW;
+        ren.drawText(g, {hintX, rowY - gm.y * 0.5f}, &m_fontIcons, dim);
+        m_chrome.textMid(ren, sf, label, hintX + gm.x + 6.f, rowY, dim);
     }
+    const float nextX = hintX - 44.f, playX = nextX - 62.f;
+    const float tx = cover.right() + 16.f, tw = std::max(60.f, playX - 40.f - tx);
     if (local) {
-        m_chrome.textMarquee(ren, tf, song.title, tx, y + 36.f, titleW, white);
-        m_chrome.textMid(ren, sf, paused ? tr.tr("cards.mini_paused", "Paused") : tr.tr("cards.mini_playing", "Playing"),
-                         tx, y + 64.f, dim);
-        // Progress.
+        // The name and artist from the tags when the file has them (Ronda 78).
+        std::string title = song.title, artist;
+        if (!path.empty()) {
+            const auto e = m_songs.get(path);
+            if (e->ready.load(std::memory_order_acquire)) {
+                if (!e->title.empty()) title = e->title;
+                artist = e->artist;
+            }
+        }
+        if (artist.empty())
+            artist = paused ? tr.tr("cards.mini_paused", "Paused") : tr.tr("cards.mini_playing", "Playing");
+        else if (paused)
+            artist = tr.tr("cards.mini_paused", "Paused") + "  \xc2\xb7  " + artist;
+        m_chrome.textMarquee(ren, tf, title, tx, rowY - 12.f, tw, white);
+        m_chrome.textMarquee(ren, sf, artist, tx, rowY + 13.f, tw, dim);
+        // A hairline of progress along the bottom edge.
         const double pos = song.position, dur = song.duration;
-        const float p = dur > 0.0 ? static_cast<float>(std::clamp(pos / dur, 0.0, 1.0)) : 0.f;
-        const float by = y + 88.f;
-        ren.drawRoundedRect({tx, by, tw, 4.f}, {1.f, 1.f, 1.f, 0.16f * a}, 2.f);
-        ren.drawRoundedRect({tx, by, std::max(4.f, tw * p), 4.f}, white, 2.f);
-        const std::string l = clockText(pos), r = clockText(dur);
-        m_chrome.textMid(ren, sf, l, tx, by + 16.f, dim);
-        m_chrome.textMid(ren, sf, r, tx + tw - sf.measure(r).x, by + 16.f, dim);
+        if (dur > 0.0) {
+            const float p = static_cast<float>(std::clamp(pos / dur, 0.0, 1.0));
+            const float lx = x + 26.f, lw = W - 52.f;
+            ren.drawRect({lx, y + H - 4.f, lw, 2.f}, {1.f, 1.f, 1.f, 0.12f * a});
+            ren.drawRect({lx, y + H - 4.f, lw * p, 2.f}, CardsChrome::kWhite.withAlpha(0.7f * a));
+        }
     } else {
-        m_chrome.textMarquee(ren, tf, tr.tr("cards.mini_none", "Nothing playing"), tx, y + 40.f, titleW, white);
-        m_chrome.textMarquee(ren, sf, tr.tr("cards.mini_pick", "Choose a song"), tx, y + 70.f, tw, dim);
+        m_chrome.textMarquee(ren, tf, tr.tr("cards.mini_none", "Nothing playing"), tx, rowY - 12.f, tw, white);
+        m_chrome.textMarquee(ren, sf, tr.tr("cards.mini_pick", "Choose a song"), tx, rowY + 13.f, tw, dim);
     }
 
-    // Controls: shuffle, previous, play / pause, next, repeat, and the
-    // Music app; the focused one has a white ring, a short flash on press.
-    const float rowY = y + H - 32.f;
-    const float mid = tx + tw * 0.5f - 30.f;
-    auto flash = [&](int i) {
-        return m_miniPressed == i ? std::max(0.f, 1.f - (m_time - m_miniPressAt) / 0.25f) : 0.f;
-    };
-    auto button = [&](float cx, float r, int i, bool enabled, bool on = false) {
-        const float f = flash(i);
-        const bool focus = m_miniFocus == i;
-        const nxui::Color fill = on ? CardsChrome::accent((0.45f + 0.25f * f) * a)
-                                    : nxui::Color{1.f, 1.f, 1.f, ((focus ? 0.24f : 0.10f) + 0.25f * f) * a * (enabled ? 1.f : 0.5f)};
-        ren.drawCircle({cx, rowY}, r + 2.f * f, fill, 32);
-        if (focus) {
+    // Play / pause and next: glyphs without circles; the chosen one sits on a
+    // soft platter with a white ring, a short flash on press.
+    auto button = [&](float cx, int i, bool enabled) {
+        const float f = m_miniPressed == i ? std::max(0.f, 1.f - (m_time - m_miniPressAt) / 0.25f) : 0.f;
+        if (m_miniFocus == i) {
             const float pulse = 0.75f + 0.25f * std::sin(m_time * 4.f);
-            ren.drawRoundedRectOutline({cx - r - 4.f, rowY - r - 4.f, (r + 4.f) * 2.f, (r + 4.f) * 2.f},
-                                       CardsChrome::kWhite.withAlpha(pulse * a), r + 4.f, 2.f);
+            ren.drawCircle({cx, rowY}, 25.f + 2.f * f, {1.f, 1.f, 1.f, (0.14f + 0.2f * f) * a}, 32);
+            ren.drawRoundedRectOutline({cx - 28.f, rowY - 28.f, 56.f, 56.f}, CardsChrome::kWhite.withAlpha(pulse * a), 28.f, 2.f);
+        } else if (f > 0.f) {
+            ren.drawCircle({cx, rowY}, 25.f, {1.f, 1.f, 1.f, 0.2f * f * a}, 32);
         }
         return CardsChrome::kWhite.withAlpha(a * (enabled ? 1.f : 0.4f));
     };
-    {
-        const float cx = mid - 124.f; // shuffle
-        const nxui::Color ink = button(cx, 16.f, 0, true, m_audio.isShuffle());
-        m_chrome.icon(ren, "shuffle", cx, rowY, 18.f, ink);
-    }
-    {
-        const float cx = mid - 62.f; // previous
-        const nxui::Color ink = button(cx, 18.f, 1, local);
-        ren.drawRect({cx - 8.f, rowY - 7.f, 3.f, 14.f}, ink);
-        ren.drawTriangle({cx + 7.f, rowY - 7.f}, {cx + 7.f, rowY + 7.f}, {cx - 5.f, rowY}, ink);
-    }
-    {
-        const float cx = mid; // play / pause
-        const nxui::Color ink = button(cx, 22.f, 2, true);
-        if (local && !paused) {
-            ren.drawRoundedRect({cx - 8.f, rowY - 9.f, 5.f, 18.f}, ink, 1.5f);
-            ren.drawRoundedRect({cx + 3.f, rowY - 9.f, 5.f, 18.f}, ink, 1.5f);
-        } else {
-            ren.drawTriangle({cx - 6.f, rowY - 10.f}, {cx - 6.f, rowY + 10.f}, {cx + 10.f, rowY}, ink);
-        }
-    }
-    {
-        const float cx = mid + 62.f; // next
-        const nxui::Color ink = button(cx, 18.f, 3, local);
-        ren.drawRect({cx + 5.f, rowY - 7.f, 3.f, 14.f}, ink);
-        ren.drawTriangle({cx - 7.f, rowY - 7.f}, {cx - 7.f, rowY + 7.f}, {cx + 5.f, rowY}, ink);
-    }
-    {
-        const float cx = mid + 124.f; // repeat (a small 1 for "this song")
-        const bool on = m_audio.isRepeat() || m_audio.isRepeatAll();
-        const nxui::Color ink = button(cx, 16.f, 4, true, on);
-        m_chrome.icon(ren, "repeat", cx, rowY, 18.f, ink);
-        if (m_audio.isRepeat()) {
-            ren.drawCircle({cx + 12.f, rowY - 12.f}, 7.f, CardsChrome::accent(a), 16);
-            m_chrome.textMid(ren, sf, "1", cx + 12.f - sf.measure("1").x * 0.5f, rowY - 12.f, white);
-        }
-    }
+    m_chrome.icon(ren, local && !paused ? "pause" : "play", playX, rowY, 32.f, button(playX, 2, true));
+    m_chrome.icon(ren, "next", nextX, rowY, 28.f, button(nextX, 3, local));
 }
 
 } // namespace cards

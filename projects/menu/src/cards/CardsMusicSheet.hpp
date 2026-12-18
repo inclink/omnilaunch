@@ -1,14 +1,13 @@
 #pragma once
-// The music player of both frontends (HomeNX E10, C-UI-7). Cards opens it from
-// TopButton::Music; Classic hosts the same sheet in MusicPlayerOverlay, so the
-// two never show different players or a different song:
-// - Turning vinyl record with bass glow
-// - Song title, list and position
-// - Controls: Shuffle, Previous, Play/Pause, Next, Repeat
-// - Volume slider
-// - Two lists: the HOME playlist (downloaded songs and the theme's music) and
-//   the music of every installed theme
-// - Live 48-band spectrum visualizer (HomeNX onMixed FFT)
+// The Music app (Ronda 78: in the style of Apple Music on iOS). Two screens:
+// - Now playing: the song's colours drifting behind, the cover big on the
+//   left (a little smaller while paused); name, artist, a progress bar that
+//   seeks, the controls, the volume, and the library's five tabs below.
+// - Library: Songs, Albums (a grid of covers), Artists, Favourites and Most
+//   played, each song with its small cover, artist and length; a bar at the
+//   bottom with the song that plays.
+// Names, artists and albums come from the files' tags (SongLibrary); a song
+// without them uses its file name and folder, as before.
 // Decode remains off the UI thread via AudioManager / SDL_mixer.
 
 #include "cards/CardsChrome.hpp"
@@ -30,6 +29,8 @@ namespace home { class HomeAudio; }
 namespace nxui { class ThreadPool; struct Theme; }
 
 namespace cards {
+
+class SongLibrary;
 
 /// The cover of a song file (tags, or a picture beside it). OmniLaunch-Mod.
 bool readSongCoverFile(const std::string& path, std::vector<std::uint8_t>& out);
@@ -59,16 +60,25 @@ public:
     // Classic draws the card as its own clear glass panels (theme panel tint,
     // settings glass tuning) instead of the darker Cards sheet. Null = Cards.
     void setClassicTheme(const nxui::Theme* theme) { m_classicTheme = theme; }
+    // Tags, lengths and small covers of the songs (owned by the HOME).
+    void setLibrary(SongLibrary* lib) { m_lib = lib; }
 
 private:
-    // OmniLaunch-Mod: the owner's songs, four ways: all, favourites, most
-    // played, and albums (one per folder; A opens one, B goes back).
-    enum class List { All, Favorites, Top, Albums };
-    std::string m_album;                  // the open album ("" = the album list)
+    // The owner's songs, five ways (Ronda 78): all, albums (a grid; A opens
+    // one, B goes back), artists (the same), favourites and most played.
+    enum class List { Songs, Albums, Artists, Favorites, Top };
+    static constexpr int kLists = 5;
+    std::string m_album;                  // the open album or artist ("" = the grid / list of them)
     mutable std::string m_listCacheAlbum;
-    static std::string albumOf(const std::string& path);
-    static bool isAlbumRow(const TrackInfo& t) { return t.path.rfind("album:", 0) == 0; }
-    mutable std::map<std::string, int> m_albumCounts;
+    std::string albumOf(const std::string& path) const;  // tag, or the folder
+    std::string artistOf(const std::string& path) const; // tag, or "Unknown artist"
+    std::string titleOf(const TrackInfo& t) const;       // tag, or the file's name
+    static bool isAlbumRow(const TrackInfo& t) { return t.path.rfind("album:", 0) == 0 || t.path.rfind("artist:", 0) == 0; }
+    bool gridShown() const { return m_list == List::Albums && m_album.empty(); }
+    mutable std::map<std::string, std::vector<std::string>> m_groupPaths; // the songs of each album / artist
+    mutable unsigned m_listCacheTags = 0;
+    SongLibrary* m_lib = nullptr;
+    bool m_tagsAsked = false;
     void controlAction(int col, home::HomeAudio& service, AppConfig& config);
     bool handleTouch(const nxui::Input& in, home::HomeAudio& service, AppConfig& config);
     void setList(List list);
@@ -93,10 +103,11 @@ private:
 
     bool m_open = false;
     float m_in = 0.f;
-    float m_spin = 0.f;
     float m_bass = 0.f;
     float m_viz[AudioManager::kBands]{}; // eased bars
-    int m_zone = 0;   // 0 controls, 1 volume, 2 list (panel open), 3 list buttons
+    // Now playing: 4 progress, 0 controls, 1 volume, 3 the library's tabs.
+    // Library: 2 the songs (or the grid), 5 the bar at the bottom.
+    int m_zone = 0;
     bool m_listOpen = false; // the songs panel over the player
     bool m_trackMenuOpen = false;
     float m_trackMenuK = 0.f;
@@ -105,6 +116,16 @@ private:
     float m_multiShareK = 0.f;
     std::vector<std::string> m_multiShareSelection;
     float m_listK = 0.f;     // its rise, 0..1
+    float m_playK = 1.f;     // 1 playing, 0 paused (the cover shrinks)
+    double m_scrub = -1.0;   // seconds being chosen on the progress bar (-1 none)
+    bool m_scrubDrag = false;
+    float m_scrubIdle = 0.f; // time since the last step; the jump happens after a short rest
+    void finishScrub(home::HomeAudio& service);
+    // The colours behind the player: a tiny picture made from the cover,
+    // stretched and drifting (Ronda 78).
+    mutable std::unique_ptr<nxui::Texture> m_blob, m_blobOld;
+    mutable float m_blobAt = 0.f, m_blobOldAt = 0.f;
+    float m_progK = 0.f, m_volK = 0.f; // the bars grow while chosen
     bool m_closing = false;
     mutable nxui::Color m_bgTarget{0.16f, 0.18f, 0.24f, 1.f};
     mutable nxui::Color m_bgColor{0.16f, 0.18f, 0.24f, 1.f};
@@ -124,7 +145,7 @@ private:
     bool m_confirmDelete = false; // X pressed once on a downloaded song
     float m_toastTime = 0.f;
     std::string m_toast;
-    List m_list = List::All;
+    List m_list = List::Songs;
     AppConfig* m_cfg = nullptr;
     bool m_dirty = false;
     std::string m_lastPlayed;      // to count plays

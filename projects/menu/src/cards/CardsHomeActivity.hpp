@@ -12,6 +12,7 @@
 #include "cards/CardsCatalog.hpp"
 #include "cards/CardsChrome.hpp"
 #include "cards/CardsMusicSheet.hpp"
+#include "cards/SongLibrary.hpp"
 #include "cards/CardsNewsSheet.hpp"
 #include "cards/CardsTouch.hpp"
 #include "cards/CardsSheet.hpp"
@@ -639,20 +640,10 @@ private:
     CardsSheet::Profile settingsProfile(); // who and which console, above the sections (Ronda 73)
     void openSubSheet(std::string title, std::vector<CardsSheet::Section> sections);
     void openMenuMusicSheet(); // the songs of the menu (Settings > Sound)
-    // Ronda 75: the cover and length of each song of that list, read on the
-    // pool (one job at a time, in order) and kept while the menu runs.
-    struct SongRowInfo {
-        std::atomic<bool> ready{false}; // set by the worker when the rest is filled
-        double seconds = 0.0;
-        std::shared_ptr<nxui::DecodedImage> img;
-        std::unique_ptr<nxui::Texture> tex; // main thread only
-        bool uploaded = false;
-        float at = 0.f; // when the picture arrived (fades in)
-    };
-    std::map<std::string, std::shared_ptr<SongRowInfo>> m_songInfo;
-    std::vector<std::pair<std::string, std::shared_ptr<SongRowInfo>>> m_songInfoQueue;
-    std::future<void> m_songInfoJob;
-    std::shared_ptr<SongRowInfo> songRowInfo(const std::string& path);
+    // Ronda 75/78: the tags, length and small cover of the owner's songs,
+    // read on the pool and kept while the menu runs (Settings lists and the
+    // Music app share it).
+    SongLibrary m_songs;
     void pumpSongInfo();
     // Ronda 75: Settings > Background picture / Default background open the
     // Gallery to choose (1 = background picture, 2 = default background).

@@ -21,4 +21,12 @@ bool oggCover(const std::string& path, std::vector<std::uint8_t>& out);
 // "3:25", or "1:02:07" from an hour.
 std::string label(double seconds);
 
+// Ronda 78: the song's own name, artist and album, in UTF-8. MP3: ID3v2
+// (2.2, 2.3, 2.4; the album artist when there is no artist) or ID3v1 at the
+// end; OGG Vorbis / Opus: the comments. Empty fields are not in the file.
+struct Tags {
+    std::string title, artist, album;
+};
+bool tags(const std::string& path, Tags& out);
+
 } // namespace songinfo

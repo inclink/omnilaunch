@@ -200,6 +200,7 @@ void CardsHomeActivity::openMusicSheet() {
         }
     });
     m_musicSheet.onShare([this](const std::vector<std::string>& paths) { openMusicShare(paths); });
+    m_musicSheet.setLibrary(&m_songs); // tags, lengths and small covers (Ronda 78)
     m_musicSheet.open(m_core.audioServices(), m_core.config(), &m_core.threadPool());
 }
 

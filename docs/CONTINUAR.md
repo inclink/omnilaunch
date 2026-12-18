@@ -143,6 +143,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 74 | ver `git log` («Ronda 74») | Pantallas propias de Almacenamiento externo, SteamGridDB y Actualizaciones (con notas de la versión) (build 116, compiló bien) |
 | 75 | ver `git log` («Ronda 75») | Fondos desde la Galería; «Música del menú» con portada y duración; Wi-Fi más angosto; aviso al conectar un mando; luz de HOME al ritmo de la isla (build 117) |
 | 76 | ver `git log` («Ronda 76») | Conexiones (Wi-Fi, Bluetooth, amiibo, LocalSend); Mandos listados en Ajustes; tamaño de pantalla en la TV y más opciones de TV; zona horaria con UTC; luz fija y vibración con cada aviso; Wi-Fi angosto con «Buscar» arriba (build 119; la 118 no compiló) |
+| 77 | ver `git log` («Ronda 77») | `.nro` en pestañas de juegos se quedan en pausa con HOME; pestaña 3DS con homebrew movido; fondo animado propio en Homebrew (build 120) |
 
 ## Pendientes (en orden)
 
@@ -214,8 +215,14 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   - **Hora:** «Fijar fecha y hora» muestra la fecha y hora actuales; «Zona horaria» dice `America/Mazatlan · UTC−07:00`; la lista de zonas trae `(UTC−07:00)` en cada una (leídas una vez en segundo plano, `readZoneOffsets`).
   - Pruebas en la PC: `tools/screens_test` (LocalSend, amiibo y tamaño de pantalla con una consola simulada), `tools/pads_test` (lista de Ajustes y abrir con opciones), `tools/wifi_test` (Wi-Fi nuevo).
   - **Idea del dueño, sin hacer:** que la luz de HOME indique un aviso pendiente (como un celular). Preguntarle cuándo se apaga (al abrir Notificaciones, al tocar algo).
-- **Ronda 77 — pestañas:** lo que está en una pestaña sigue sus reglas. Caso real: un port `.nro` movido de Homebrew a GameCube se cierra con HOME como homebrew; en una pestaña de juegos no debe cerrarse (revisar antes que un `.nro` pueda quedar suspendido sin problemas).
-  Fondo animado propio para la pestaña Homebrew, al estilo de The Homebrew Channel (solo el fondo; sin viñeta ni efecto de TV; dibujado desde cero, sin sus imágenes).
+- **Ronda 77 — hecha** (build 120; «dale a todo» el 2026-12-17). **Sin probar en su consola.** Todo en el menú; el daemon no cambió.
+  - **Regla de pestaña** (`homebrewStaysOpen` en `CardsHomePages.cpp`): lo elegido en el menú + gana; si no, un `.nro` cuya pestaña (`homePage`) no es Homebrew ni Multimedia se queda en pausa con HOME. En Homebrew/Multimedia, como antes (solo los reproductores de TV se quedan).
+    Con «Cerrar homebrew» apagado todo se queda; RetroArch siempre se cierra. Se usa al abrir (escribe `hbl_keep_open.txt`, que lee el daemon), en la revisión del primer cuadro y en el texto del menú +.
+    Aplica también a ports que caen solos en una pestaña de consola (`retro::portPage`) y a los `.nro` de 3DS y Vita. Si un port en pausa pone lento el menú: «Al pulsar HOME: cerrar» en su menú +.
+  - **Pestaña 3DS** (`publishOptionalPages` en `CardsCatalog.cpp`): solo contaba los `.nro` de su carpeta y títulos instalados; ahora también cualquier homebrew movido a ella.
+  - **Fondo de Homebrew** (`CardsChrome::drawHomebrewBackground`): cielo claro y 5 cintas suaves (5 bandas de opacidad cada una, ~4300 vértices) que ondulan y se mueven. Es la capa «sin arte» (`BgLayer::homebrew`) cuando `m_page` es Homebrew: entra y sale con fundido.
+    Con «Fondo predeterminado» propio o «Imagen de fondo» para todo, gana la del dueño. El bloqueo usa el fondo de siempre. Con «Movimiento del fondo» apagado, quieto.
+  - **4K (pregunta del dueño):** se le explicó que no se puede: el sistema saca 1080p como máximo y no hay homebrew que lo cambie; el Tegra X1 no tiene fuerza para eso. Su TV ya escala.
 - **Ronda 78:** la app de música con estilo de Apple Music de iOS.
 - **Ronda 79 — menú al mantener HOME** (revisarlo con él al final): hoy sale el de Nintendo. Lo dibuja el applet de overlay (`010000000000100C`), que también muestra volumen, batería baja, captura guardada y el menú de apagado.
   Reemplazarlo es poner un programa propio en su lugar que haga todo eso; probar con una entrada aparte de Hekate antes de tocar el arranque normal.

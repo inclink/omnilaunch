@@ -100,5 +100,7 @@ void copyTo4444(const Canvas& c, std::uint16_t* fb, int stride, int fbWidth, int
 // The whole framebuffer in one color, dithered the same way (so a region the
 // canvas drew over it does not show its edges).
 void fill4444(std::uint16_t* fb, int stride, int fbWidth, int fbHeight, Color c);
+// Only the rectangle x, y, w, h of it (clipped to the framebuffer).
+void fill4444(std::uint16_t* fb, int stride, int fbWidth, int fbHeight, int x, int y, int w, int h, Color c);
 
 } // namespace ovl

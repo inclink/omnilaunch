@@ -364,18 +364,41 @@ void CardsHomeActivity::drawGlassCard(nxui::Renderer& ren, const nxui::Rect& car
 }
 
 void CardsHomeActivity::drawPower(nxui::Renderer& ren) {
-    const float a = motion::step(m_powerIn, m_powerOpen);
-    if (a <= 0.f)
+    // Ronda 81: softer than the shared rule (CardsMotion). It still comes up
+    // from below, a little smaller; the tiles follow one after another. It
+    // goes back down the same way, shrinking a little as it fades.
+    constexpr float kInStep = 1.f / 19.f, kOutStep = 1.f / 14.f; // ~0.32 s in, ~0.23 s out
+    m_powerIn = m_powerOpen ? std::min(1.f, m_powerIn + kInStep) : std::max(0.f, m_powerIn - kOutStep);
+    const float t = m_powerIn;
+    if (t <= 0.f)
         return;
+    float a, rise, scale;
+    if (m_powerOpen) {
+        const float k = 1.f - t;
+        const float e = 1.f - k * k * k * k; // fast start, long soft landing
+        a = std::min(1.f, e * 1.15f);
+        rise = (1.f - e) * 26.f;
+        scale = 0.95f + 0.05f * e;
+    } else {
+        const float u = 1.f - t;
+        const float e = u * u * (3.f - 2.f * u); // eases in and out
+        a = 1.f - e;
+        rise = 18.f * u * u;
+        scale = 1.f - 0.04f * e;
+    }
     auto& tf = m_chrome.titleFont();
     auto& lf = m_chrome.labelFont();
     auto& sf = m_chrome.smallFont();
     auto& i18n = nxui::I18n::instance();
 
     (void)tf;
-    const float rise = (1.f - a) * 20.f;
-    nxui::Rect card = kPowerCard;
-    card.y += rise;
+    // Everything scales around the card's center and moves with it.
+    const float cx = kPowerCard.x + kPowerCard.width * 0.5f, cy = kPowerCard.y + kPowerCard.height * 0.5f;
+    auto place = [&](nxui::Rect r, float extra = 0.f) {
+        return nxui::Rect{cx + (r.x - cx) * scale, cy + (r.y - cy) * scale + rise + extra, r.width * scale,
+                          r.height * scale};
+    };
+    const nxui::Rect card = place(kPowerCard);
     drawGlassCard(ren, card, 30.f, a);
     m_chrome.icon(ren, "power", card.x + 40.f, card.y + 40.f, 22.f, CardsChrome::kWhite.withAlpha(a));
     m_chrome.textMid(ren, lf, i18n.tr("cards.power_title", "Power options"), card.x + 62.f, card.y + 40.f,
@@ -393,23 +416,33 @@ void CardsHomeActivity::drawPower(nxui::Renderer& ren) {
          "hekate", {0.70f, 0.50f, 1.f, 1.f}},
     };
     for (int i = 0; i < 4; ++i) {
+        // Coming in, each tile starts a moment after the one before it.
+        float ta = a, lift = 0.f;
+        if (m_powerOpen) {
+            const float local = std::clamp((t - 0.07f * static_cast<float>(i)) / 0.72f, 0.f, 1.f);
+            const float k = 1.f - local;
+            const float e = 1.f - k * k * k;
+            ta = a * e;
+            lift = (1.f - e) * 14.f;
+        }
+        if (ta <= 0.f)
+            continue;
         const bool sel = i == m_powerSel;
-        nxui::Rect r = powerRow(i);
-        r.y += rise;
-        ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (sel ? 0.18f : 0.06f) * a}, 24.f);
+        const nxui::Rect r = place(powerRow(i), lift);
+        ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (sel ? 0.18f : 0.06f) * ta}, 24.f);
         if (sel) {
             const float pulse = 0.8f + 0.2f * std::sin(m_time * 5.f);
-            ren.drawRoundedRectOutline(r.expanded(3.f), CardsChrome::accent(pulse * a), 27.f, 2.5f);
+            ren.drawRoundedRectOutline(r.expanded(3.f), CardsChrome::accent(pulse * ta), 27.f, 2.5f);
         }
-        const nxui::Vec2 ic{r.x + r.width * 0.5f, r.y + 54.f};
+        const nxui::Vec2 ic{r.x + r.width * 0.5f, r.y + 54.f * scale};
         if (sel)
-            ren.drawCircle(ic, 33.f, defs[i].color.withAlpha(0.25f * a), 36);
-        ren.drawCircle(ic, 27.f, defs[i].color.withAlpha(0.92f * a), 36);
-        m_chrome.icon(ren, defs[i].icon, ic.x, ic.y, 26.f, CardsChrome::kWhite.withAlpha(a));
+            ren.drawCircle(ic, 33.f * scale, defs[i].color.withAlpha(0.25f * ta), 36);
+        ren.drawCircle(ic, 27.f * scale, defs[i].color.withAlpha(0.92f * ta), 36);
+        m_chrome.icon(ren, defs[i].icon, ic.x, ic.y, 26.f, CardsChrome::kWhite.withAlpha(ta));
         const std::string name = m_chrome.fit(sf, defs[i].name, r.width - 16.f);
         const float nw = sf.measure(name).x;
-        m_chrome.textMid(ren, sf, name, r.x + (r.width - nw) * 0.5f, r.bottom() - 26.f,
-                         CardsChrome::kWhite.withAlpha((sel ? 1.f : 0.8f) * a));
+        m_chrome.textMid(ren, sf, name, r.x + (r.width - nw) * 0.5f, r.bottom() - 26.f * scale,
+                         CardsChrome::kWhite.withAlpha((sel ? 1.f : 0.8f) * ta));
     }
     // What the chosen one does, in one line under the tiles.
     if (m_powerSel >= 0 && m_powerSel < 4) {

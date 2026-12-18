@@ -452,6 +452,12 @@ int main(int, char**) {
     bool layerShown = false; // something is on the layer
     s32 lastTouches = 0;
     bool running = true;
+    ovl::FrameState frame;   // what the layer's picture holds already
+    // Ronda 81: the clock the drawings move by. While something is on screen
+    // it moves at most 1/40 s per frame, so a slow frame (the first one after
+    // the layer was idle, above all) does not eat the start of an animation:
+    // the volume island came in cut inside games.
+    float anim = seconds(), lastReal = anim;
 
     auto refreshLook = [&](float now) {
         if (now - lookReadAt < 5.f)
@@ -468,7 +474,8 @@ int main(int, char**) {
             return;
         }
         refreshLook(now);
-        power.open(now);
+        island.hide(); // the menu comes out of the island's place
+        power.open(anim);
         if (!watching) {
             logf("[input] watch rc=0x%X", appletBeginToWatchShortHomeButtonMessage());
             handleTouch(true);
@@ -481,6 +488,8 @@ int main(int, char**) {
 
     while (running) {
         const float now = seconds();
+        anim += layerShown ? std::min(now - lastReal, 1.f / 40.f) : now - lastReal;
+        lastReal = now;
 
         u32 msg = 0;
         while (R_SUCCEEDED(appletGetMessage(&msg))) {
@@ -491,14 +500,14 @@ int main(int, char**) {
                 break;
             case 20: // HOME, short: only while the menu has the input
                 if (power.isOpen())
-                    power.close(now);
+                    power.close(anim);
                 break;
             case 21: // HOME, held: Prisma's own menu comes in the next round
                 logf("[home] held: no menu yet");
                 break;
             case 22: // power, short: with a game in front it comes here
                 if (power.isOpen())
-                    power.close(now);
+                    power.close(anim);
                 tellHome(3);
                 break;
             case 23: // power, held (the power menu)
@@ -510,7 +519,7 @@ int main(int, char**) {
             case 29: // second one right after the first)
             case 32:
                 if (power.isOpen())
-                    power.close(now);
+                    power.close(anim);
                 tellHome(3);
                 break;
             default:
@@ -520,8 +529,9 @@ int main(int, char**) {
         if (!running)
             break;
 
-        if (volume.poll(now) && canDraw)
-            island.changed(now, volume.level, volume.max);
+        // While the power menu shows, it is where the island would be.
+        if (volume.poll(now) && canDraw && !power.visible(anim))
+            island.changed(anim, volume.level, volume.max);
 
         if (watching) {
             padUpdate(&pad);
@@ -546,23 +556,23 @@ int main(int, char**) {
                 lastInputAt = now;
             if (now - lastInputAt > 30.f) {
                 logf("[power] left alone: closed");
-                power.close(now);
+                power.close(anim);
             }
-            switch (power.input(in, now)) {
+            switch (power.input(in, anim)) {
             case ovl::PowerAction::Sleep:
-                power.close(now);
+                power.close(anim);
                 tellHome(3);
                 break;
             case ovl::PowerAction::Reboot:
-                power.close(now);
+                power.close(anim);
                 tellHome(6);
                 break;
             case ovl::PowerAction::Off:
-                power.close(now);
+                power.close(anim);
                 tellHome(5);
                 break;
             case ovl::PowerAction::Close:
-                power.close(now);
+                power.close(anim);
                 break;
             case ovl::PowerAction::None:
                 break;
@@ -575,16 +585,17 @@ int main(int, char**) {
             }
         }
 
-        const bool wantShown = canDraw && (island.visible(now) || power.visible(now));
+        const bool wantShown = canDraw && (island.visible(anim) || power.visible(anim));
         if (wantShown || layerShown) {
             u32 stride = 0;
             auto* px = static_cast<u16*>(framebufferBegin(&layer.fb, &stride));
             if (px) {
                 try {
-                    layerShown = ovl::renderFrame(px, static_cast<int>(stride / 2), *canvas, assets, island, power, now);
+                    layerShown = ovl::renderFrame(px, static_cast<int>(stride / 2), *canvas, assets, island, power, anim, frame);
                 } catch (...) {
                     // Out of memory while drawing (letters): clear and stop drawing.
                     std::memset(px, 0, static_cast<size_t>(stride) * 720);
+                    frame.cleared();
                     layerShown = false;
                     canDraw = false;
                     logf("[overlay] out of memory while drawing: drawing stops");
@@ -593,8 +604,9 @@ int main(int, char**) {
             }
             // framebufferBegin waits for the screen: about 60 times a second.
         } else {
-            // Nothing on screen: wake for a message or to look at the volume.
-            eventWait(appletGetMessageEvent(), 50'000'000ULL);
+            // Nothing on screen: wake for a message or to look at the volume
+            // (every 16 ms, a frame: at 50 ms the island started late).
+            eventWait(appletGetMessageEvent(), 16'000'000ULL);
         }
     }
     logf("[overlay] exit");

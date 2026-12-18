@@ -389,19 +389,25 @@ std::uint16_t dither4444(const std::uint8_t* p, int sx, int sy) {
 } // namespace
 
 void fill4444(std::uint16_t* fb, int stride, int fbWidth, int fbHeight, Color c) {
+    fill4444(fb, stride, fbWidth, fbHeight, 0, 0, fbWidth, fbHeight, c);
+}
+
+void fill4444(std::uint16_t* fb, int stride, int fbWidth, int fbHeight, int x, int y, int w, int h, Color c) {
     const std::uint8_t p[4] = {
         static_cast<std::uint8_t>(std::lround(clamp01(c.r) * clamp01(c.a) * 255.f)),
         static_cast<std::uint8_t>(std::lround(clamp01(c.g) * clamp01(c.a) * 255.f)),
         static_cast<std::uint8_t>(std::lround(clamp01(c.b) * clamp01(c.a) * 255.f)),
         static_cast<std::uint8_t>(std::lround(clamp01(c.a) * 255.f))};
     std::uint16_t pattern[4][4];
-    for (int y = 0; y < 4; ++y)
-        for (int x = 0; x < 4; ++x)
-            pattern[y][x] = dither4444(p, x, y);
-    for (int y = 0; y < fbHeight; ++y) {
-        std::uint16_t* row = fb + static_cast<std::size_t>(y) * stride;
-        for (int x = 0; x < fbWidth; ++x)
-            row[x] = pattern[y & 3][x & 3];
+    for (int py = 0; py < 4; ++py)
+        for (int px = 0; px < 4; ++px)
+            pattern[py][px] = dither4444(p, px, py);
+    const int x0 = std::max(0, x), y0 = std::max(0, y);
+    const int x1 = std::min(fbWidth, x + w), y1 = std::min(fbHeight, y + h);
+    for (int py = y0; py < y1; ++py) {
+        std::uint16_t* row = fb + static_cast<std::size_t>(py) * stride;
+        for (int px = x0; px < x1; ++px)
+            row[px] = pattern[py & 3][px & 3];
     }
 }
 

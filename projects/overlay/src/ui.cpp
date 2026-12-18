@@ -28,11 +28,18 @@ namespace {
 constexpr Color kWhite{1.f, 1.f, 1.f, 1.f};
 constexpr float kLabel = 22.f, kSmall = 17.f; // the menu's label and small fonts
 
-// Same as the menu (CardsHomePower.cpp): the card, the tiles and their colors.
-constexpr float kCardW = 492.f, kCardH = 292.f, kCardY = 216.f;
-constexpr float kTile = 132.f, kTileGap = 16.f;
+// Ronda 81: a compact card that hangs from the island at the top (the tiles
+// and their colors are the menu's, CardsHomePower.cpp).
+constexpr float kCardW = 480.f, kCardH = 262.f, kCardY = 12.f;
+constexpr float kTile = 124.f, kTileGap = 14.f;
 const Color kTileColor[3] = {{0.38f, 0.56f, 1.f, 1.f}, {0.25f, 0.82f, 0.68f, 1.f}, {1.f, 0.38f, 0.38f, 1.f}};
-constexpr float kOpen = 0.22f, kClose = 0.18f, kAskFade = 0.2f;
+constexpr float kAskFade = 0.2f;
+// How dark the game gets behind the open menu (was 0.55: "un poquito más").
+constexpr float kDim = 0.68f;
+// The island it starts from: the same pill as the volume's.
+constexpr float kStartW = 110.f, kStartH = 34.f;
+float lerp(float a, float b, float t) { return a + (b - a) * t; }
+float part(float p, float from, float len) { return std::clamp((p - from) / len, 0.f, 1.f); }
 
 void textCentered(Canvas& c, const Font& f, const std::string& s, float px, float cx, float cy, Color col) {
     c.text(f, s, px, std::round(cx - f.measure(s, px) * 0.5f), cy, col);
@@ -184,13 +191,19 @@ void VolumeIsland::draw(Canvas& c, const Assets& as, float now) const {
 }
 
 // ── Power menu ─────────────────────────────────────────────────────────────
+float PowerMenu::progress(float now) const {
+    if (m_open)
+        return std::min(1.f, m_p0 + std::max(0.f, now - m_t0) / kGrow);
+    return std::max(0.f, m_p0 - std::max(0.f, now - m_t0) / kShrink);
+}
+
 void PowerMenu::open(float now) {
     if (m_open)
         return;
-    m_open = true;
     // Opening again while it closes continues from where it is.
-    const float a = alpha(now);
-    m_openedAt = now - a * kOpen;
+    m_p0 = progress(now);
+    m_t0 = now;
+    m_open = true;
     m_sel = 0;
     m_ask = -1;
     m_askAt = -100.f;
@@ -200,56 +213,77 @@ void PowerMenu::open(float now) {
 void PowerMenu::close(float now) {
     if (!m_open)
         return;
-    const float a = alpha(now);
+    m_p0 = progress(now);
+    m_t0 = now;
     m_open = false;
-    m_closedAt = now - (1.f - a) * kClose;
 }
 
-float PowerMenu::alpha(float now) const {
-    if (m_open)
-        return ease::outCubic((now - m_openedAt) / kOpen);
-    return 1.f - ease::outCubic((now - m_closedAt) / kClose);
+bool PowerMenu::visible(float now) const { return m_open || progress(now) > 0.f; }
+
+float PowerMenu::dim(float now) const { return kDim * ease::outCubic(part(progress(now), 0.f, 0.6f)); }
+
+// One timeline, played forward to open and backward to close: the pill drops,
+// opens wide (with a little overshoot), grows down, and the content fades in.
+PowerMenu::Shape PowerMenu::shape(float now) const {
+    const float p = progress(now);
+    const float drop = ease::outCubic(part(p, 0.f, 0.3f));
+    const float wide = ease::outBack(part(p, 0.1f, 0.45f));
+    const float tall = ease::outCubic(part(p, 0.32f, 0.48f));
+    Shape s;
+    const float w = lerp(kStartW, kCardW, wide), h = lerp(kStartH, kCardH, tall);
+    s.box = {640.f - w * 0.5f, lerp(-h - 8.f, kCardY, drop), w, h};
+    s.radius = std::min(h * 0.5f, 30.f);
+    s.grown = tall;
+    s.content = ease::outCubic(part(p, 0.68f, 0.32f));
+    return s;
 }
 
-bool PowerMenu::visible(float now) const { return m_open || alpha(now) > 0.f; }
+Rect PowerMenu::card() { return {640.f - kCardW * 0.5f, kCardY, kCardW, kCardH}; }
 
-float PowerMenu::dim(float now) const { return visible(now) ? 0.55f * alpha(now) : 0.f; }
-
-Rect PowerMenu::card(float now) const {
-    const float rise = (1.f - alpha(now)) * 20.f;
-    return {640.f - kCardW * 0.5f, kCardY + rise, kCardW, kCardH};
-}
-
-Rect PowerMenu::tile(int i, const Rect& cd) const {
+Rect PowerMenu::tile(int i) {
     const float total = kTile * 3.f + kTileGap * 2.f;
-    return {640.f - total * 0.5f + static_cast<float>(i) * (kTile + kTileGap), cd.y + 76.f, kTile, kTile};
+    return {640.f - total * 0.5f + static_cast<float>(i) * (kTile + kTileGap), kCardY + 64.f, kTile, kTile};
 }
 
-Rect PowerMenu::button(int i, const Rect& cd) const {
+Rect PowerMenu::button(int i) {
     const float w = 180.f, h = 52.f, gap = 16.f;
-    return {640.f - w - gap * 0.5f + static_cast<float>(i) * (w + gap), cd.bottom() - 92.f, w, h};
+    return {640.f - w - gap * 0.5f + static_cast<float>(i) * (w + gap), kCardY + 166.f, w, h};
 }
 
 std::vector<Region> PowerMenu::regions(float now) const {
     std::vector<Region> out;
     if (!visible(now))
         return out;
-    // The card (with room for the rise and the outline) and the hint bar.
-    out.push_back({static_cast<int>(640.f - kCardW * 0.5f) - 8, static_cast<int>(kCardY) - 8,
-                   static_cast<int>(kCardW) + 16, static_cast<int>(kCardH) + 36});
-    out.push_back({1240 - 360, 696 - 18, 372, 36});
+    // The card with room for the overshoot and its shadow, and the hint bar.
+    const int w = static_cast<int>(kCardW) + 100;
+    out.push_back({640 - w / 2, 0, w, static_cast<int>(kCardY + kCardH) + 16});
+    if (shape(now).content > 0.f)
+        out.push_back({1240 - 360, 696 - 18, 372, 36});
     return out;
 }
 
 void PowerMenu::draw(Canvas& c, const Assets& as, float now) const {
-    const float a = alpha(now);
+    if (!visible(now))
+        return;
+    const Shape sh = shape(now);
+    if (sh.box.bottom() <= 0.f)
+        return;
+    // The island's black turns into the card's dark blue as it grows.
+    const float g = sh.grown;
+    c.fillRoundRect({sh.box.x, sh.box.y + 6.f, sh.box.w, sh.box.h}, sh.radius, {0.f, 0.f, 0.f, 0.30f});
+    c.fillRoundRect(sh.box, sh.radius, {lerp(0.f, 0.06f, g), lerp(0.f, 0.07f, g), lerp(0.f, 0.10f, g), lerp(0.97f, 0.95f, g)});
+    if (g > 0.f) {
+        c.strokeRoundRect(sh.box, sh.radius, 1.5f, kWhite.withAlpha(0.14f * g));
+        c.gradientRect({sh.box.x + 2.f, sh.box.y + 2.f, sh.box.w - 4.f, std::min(80.f, sh.box.h - 4.f)},
+                       std::max(0.f, sh.radius - 2.f), kWhite.withAlpha(0.05f * g), kWhite.withAlpha(0.f));
+    }
+    const float a = sh.content;
     if (a <= 0.f)
         return;
-    const Rect cd = card(now);
-    // The menu's card without the glass (its fallback look, drawGlassCard).
-    c.fillRoundRect(cd, 30.f, {0.08f, 0.09f, 0.13f, 0.86f * a});
-    c.strokeRoundRect(cd, 30.f, 1.5f, kWhite.withAlpha(0.16f * a));
-    c.gradientRect({cd.x + 2.f, cd.y + 2.f, cd.w - 4.f, 90.f}, 28.f, kWhite.withAlpha(0.05f * a), kWhite.withAlpha(0.f));
+    // The content settles down a few pixels as it fades in.
+    Rect cd = card();
+    const float slide = (1.f - a) * -8.f;
+    cd.y += slide;
 
     const bool asking = m_ask >= 0;
     const float k = asking ? ease::outCubic((now - m_askAt) / kAskFade)
@@ -260,39 +294,41 @@ void PowerMenu::draw(Canvas& c, const Assets& as, float now) const {
     const Image* icons[3] = {&as.moon, &as.restart, &as.powerTile};
 
     // Title row: the power sign and the menu's title, or the question.
-    c.image(as.power, cd.x + 40.f, cd.y + 40.f, 22.f, kWhite.withAlpha(a));
+    c.image(as.power, cd.x + 36.f, cd.y + 36.f, 22.f, kWhite.withAlpha(a));
     const float ta = a * (1.f - k), qa = a * k;
     if (ta > 0.f)
-        c.text(as.font, as.text.powerTitle, kLabel, cd.x + 62.f, cd.y + 40.f, kWhite.withAlpha(ta));
+        c.text(as.font, as.text.powerTitle, kLabel, cd.x + 58.f, cd.y + 36.f, kWhite.withAlpha(ta));
     if (qa > 0.f)
-        c.text(as.font, as.text.ask(*names[askOf]), kLabel, cd.x + 62.f, cd.y + 40.f, kWhite.withAlpha(qa));
+        c.text(as.font, as.text.ask(*names[askOf]), kLabel, cd.x + 58.f, cd.y + 36.f, kWhite.withAlpha(qa));
 
     if (ta > 0.f) {
         const float pulse = 0.8f + 0.2f * std::sin(now * 5.f);
         for (int i = 0; i < 3; ++i) {
             const bool sel = i == m_sel;
-            const Rect r = tile(i, cd);
-            c.fillRoundRect(r, 24.f, kWhite.withAlpha((sel ? 0.18f : 0.06f) * ta));
+            Rect r = tile(i);
+            r.y += slide;
+            c.fillRoundRect(r, 22.f, kWhite.withAlpha((sel ? 0.18f : 0.06f) * ta));
             if (sel)
-                c.strokeRoundRect({r.x - 3.f, r.y - 3.f, r.w + 6.f, r.h + 6.f}, 27.f, 2.5f,
+                c.strokeRoundRect({r.x - 3.f, r.y - 3.f, r.w + 6.f, r.h + 6.f}, 25.f, 2.5f,
                                   as.accent.withAlpha(pulse * ta));
-            const float icx = r.x + r.w * 0.5f, icy = r.y + 54.f;
+            const float icx = r.x + r.w * 0.5f, icy = r.y + 50.f;
             if (sel)
-                c.fillCircle(icx, icy, 33.f, kTileColor[i].withAlpha(0.25f * ta));
-            c.fillCircle(icx, icy, 27.f, kTileColor[i].withAlpha(0.92f * ta));
+                c.fillCircle(icx, icy, 31.f, kTileColor[i].withAlpha(0.25f * ta));
+            c.fillCircle(icx, icy, 25.f, kTileColor[i].withAlpha(0.92f * ta));
             c.image(*icons[i], icx, icy, 26.f, kWhite.withAlpha(ta));
             const std::string name = fit(as.font, *names[i], kSmall, r.w - 16.f);
-            textCentered(c, as.font, name, kSmall, icx, r.bottom() - 26.f, kWhite.withAlpha((sel ? 1.f : 0.8f) * ta));
+            textCentered(c, as.font, name, kSmall, icx, r.bottom() - 22.f, kWhite.withAlpha((sel ? 1.f : 0.8f) * ta));
         }
         const std::string about = fit(as.font, *abouts[m_sel], kSmall, cd.w - 60.f);
-        textCentered(c, as.font, about, kSmall, 640.f, cd.bottom() - 34.f, Color{0.80f, 0.83f, 0.90f, 0.85f * ta});
+        textCentered(c, as.font, about, kSmall, 640.f, cd.bottom() - 30.f, Color{0.80f, 0.83f, 0.90f, 0.85f * ta});
     }
     if (qa > 0.f) {
-        textCentered(c, as.font, as.text.gamesClose, kLabel - 2.f, 640.f, cd.y + 128.f, kWhite.withAlpha(0.85f * qa));
+        textCentered(c, as.font, as.text.gamesClose, kLabel - 2.f, 640.f, cd.y + 110.f, kWhite.withAlpha(0.85f * qa));
         const std::string* labels[2] = {&as.text.cancel, names[askOf]};
         for (int i = 0; i < 2; ++i) {
             const bool sel = asking && i == m_askSel;
-            const Rect r = button(i, cd);
+            Rect r = button(i);
+            r.y += slide;
             c.fillRoundRect(r, r.h * 0.5f, kWhite.withAlpha((sel ? 0.18f : 0.08f) * qa));
             if (sel)
                 c.strokeRoundRect({r.x - 3.f, r.y - 3.f, r.w + 6.f, r.h + 6.f}, r.h * 0.5f + 3.f, 2.5f,
@@ -306,9 +342,9 @@ void PowerMenu::draw(Canvas& c, const Assets& as, float now) const {
 }
 
 PowerAction PowerMenu::input(const PadInput& in, float now) {
-    if (!m_open || alpha(now) < 0.6f)
+    if (!m_open || progress(now) < 0.85f)
         return PowerAction::None;
-    const Rect cd = card(now);
+    const Rect cd = card();
     auto inside = [&](const Rect& r) { return in.tx >= r.x && in.tx < r.right() && in.ty >= r.y && in.ty < r.bottom(); };
     auto choose = [&](int i) -> PowerAction {
         m_sel = i;
@@ -331,7 +367,7 @@ PowerAction PowerMenu::input(const PadInput& in, float now) {
         };
         if (in.touchDown) {
             for (int i = 0; i < 2; ++i)
-                if (inside(button(i, cd)))
+                if (inside(button(i)))
                     return answer(i);
             if (!inside(cd)) {
                 m_ask = -1;
@@ -350,7 +386,7 @@ PowerAction PowerMenu::input(const PadInput& in, float now) {
     }
     if (in.touchDown) {
         for (int i = 0; i < 3; ++i)
-            if (inside(tile(i, cd)))
+            if (inside(tile(i)))
                 return choose(i);
         return inside(cd) ? PowerAction::None : PowerAction::Close;
     }
@@ -363,12 +399,21 @@ PowerAction PowerMenu::input(const PadInput& in, float now) {
 
 // ── A frame ────────────────────────────────────────────────────────────────
 bool renderFrame(std::uint16_t* fb, int stride, Canvas& canvas, const Assets& assets, const VolumeIsland& volume,
-                 const PowerMenu& power, float now) {
+                 const PowerMenu& power, float now, FrameState& state) {
     const Color dim{0.f, 0.f, 0.f, power.dim(now)};
-    fill4444(fb, stride, 1280, 720, dim);
+    // The darkening changed: the whole picture again. Otherwise only where
+    // something was drawn last frame (it may have moved or gone).
+    if (std::fabs(dim.a - state.dim) > 0.001f) {
+        fill4444(fb, stride, 1280, 720, dim);
+        state.dim = dim.a;
+    } else {
+        for (const Region& r : state.drawn)
+            fill4444(fb, stride, 1280, 720, r.x, r.y, r.w, r.h, dim);
+    }
     std::vector<Region> regions = power.regions(now);
     if (volume.visible(now))
         regions.push_back(volume.region());
+    state.drawn = regions;
     if (regions.empty())
         return dim.a > 0.f;
     for (const Region& r : regions) {

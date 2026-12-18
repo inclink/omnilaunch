@@ -59,8 +59,12 @@ struct PadInput {
     float tx = 0.f, ty = 0.f;
 };
 
+// Ronda 81: it comes out of the island. A small pill drops from the top,
+// opens wide, then grows down into the card; closing runs the same way back.
 class PowerMenu {
 public:
+    // Seconds to open and to close all the way.
+    static constexpr float kGrow = 0.55f, kShrink = 0.42f;
     void open(float now);
     void close(float now);
     bool isOpen() const { return m_open; }
@@ -71,24 +75,40 @@ public:
     void draw(Canvas& c, const Assets& a, float now) const;
     PowerAction input(const PadInput& in, float now);
 
+    // 0 = the island is gone, 1 = the card is fully open.
+    float progress(float now) const;
+
 private:
-    float alpha(float now) const;
-    Rect card(float now) const;
-    Rect tile(int i, const Rect& card) const;
-    Rect button(int i, const Rect& card) const;
+    // The card's shape at this moment, and how much of its content shows.
+    struct Shape {
+        Rect box;
+        float radius = 0.f, grown = 0.f, content = 0.f;
+    };
+    Shape shape(float now) const;
+    static Rect card();
+    static Rect tile(int i);
+    static Rect button(int i);
 
     bool m_open = false;
-    float m_openedAt = -100.f, m_closedAt = -100.f;
+    float m_p0 = 0.f, m_t0 = -100.f; // progress at the last open or close, and when
     int m_sel = 0;
     // Restart and turn off ask first, as in the menu: -1 = not asking.
     int m_ask = -1, m_askSel = 0;
     float m_askAt = -100.f, m_selAt = -100.f;
 };
 
+// What the layer's (single, linear) picture holds from the frame before:
+// only what changed is drawn again (a whole 1280x720 every frame is slow).
+struct FrameState {
+    float dim = 0.f;            // the darkening all over the picture
+    std::vector<Region> drawn;  // the parts drawn last frame
+    void cleared() { dim = 0.f; drawn.clear(); }
+};
+
 // One frame of the layer: the darkened screen (or nothing) and every part
 // that shows. Returns whether anything is on screen.
 bool renderFrame(std::uint16_t* fb, int stride, Canvas& canvas, const Assets& assets, const VolumeIsland& volume,
-                 const PowerMenu& power, float now);
+                 const PowerMenu& power, float now, FrameState& state);
 
 namespace ease {
 float outCubic(float t);

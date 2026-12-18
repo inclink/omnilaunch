@@ -149,6 +149,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 78 | ver `git log` («Ronda 78») | Música con el estilo de Apple Music: colores de la portada, etiquetas reales, barra que mueve la canción, biblioteca con Álbumes y Artistas, mini reproductor abajo (build 121) |
 | 79 | ver `git log` («Ronda 79») | Música, parte 2: botón Biblioteca abajo a la izquierda (pestañas solo arriba), corazón en el reproductor y en L+R, anterior en las dos barras, portadas suaves, sin conteos ni marca de música del menú, movimientos y táctil suaves (build 122) |
 | 80 | ver `git log` («Ronda 80») | **Overlay propio** (build 123) (`projects/overlay`, `010000000000100C`): barra de volumen y menú de apagado encima de los juegos; se activa en Ajustes › Sistema › Menús de Prisma (apagado de fábrica) |
+| 81 | ver `git log` («Ronda 81») | Overlay funcionando (builds 124–126); isla de volumen que ya no entra cortada; menú de apagado que sale de la isla; oscurecido más fuerte; menú de apagado del HOME más suave al entrar y salir |
 
 ## Pendientes (en orden)
 
@@ -285,7 +286,7 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
     `new picture refused: GPU memory pinned`, `no picture slots left` (cada línea con veces, pinned y heap libre; 1–3, 10, 100, 1000…). Ya existía `[gpu-q] quiesce … NOT proven` (pin pegajoso: desde ahí todo se queda sin liberar → se acaban los lugares).
   - Siguiente: que copie algo al disco hasta que pase y, **sin abrir juegos ni reiniciar**, copie los `menu*.log` de `config/OmniLaunch/` y `cart_install/log.txt`. Arreglar según la línea que salga.
   - Le sugerí apagar el overlay (Ajustes › Sistema › Menús de Prisma) mientras tanto: con él puesto no tiene barra de volumen ni menú de encendido.
-- **Ronda 81 — menú al mantener HOME** (2026-12-18). **Primero: la build 123 no dibuja nada.** El dueño activó el overlay y reinició: no sale la barra de volumen (el volumen sí cambia) ni el menú de apagado;
+- **Ronda 81 — arreglos del overlay (hecha, ver abajo) y después el menú al mantener HOME** (2026-12-18). **Primero: la build 123 no dibuja nada.** El dueño activó el overlay y reinició: no sale la barra de volumen (el volumen sí cambia) ni el menú de apagado;
   **no hay `overlay.log`**; sí están `atmosphere/contents/010000000000100C/exefs/main` y `main.npdm`. La barra de Nintendo tampoco sale: la consola sí intentó arrancar el nuestro.
   - **Build 124 (diagnóstico, nada visible cambia):** el overlay abre su log antes de `appletInitialize` y anota cada paso (`[start] …`); el daemon anota a los 10 s, 30 s y 2 min
     si el proceso `010000000000100C` corre (`[overlay] N s: process running/NOT running`, `checkOverlayProcess` en `main.cpp`).
@@ -303,6 +304,14 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
     la isla arriba al centro crece hacia abajo hasta ser la tarjeta (ancho y luego alto, contenido aparece al final) y al cerrar se encoge de vuelta a la isla;
     tarjeta más compacta (Suspender / Reiniciar / Apagar en fila, ícono + nombre; «¿Apagar?» dentro de la misma tarjeta); sin el oscurecido de pantalla completa
     (o uno muy ligero): redibujar 1280×720 en cada cuadro es lo que lo hace tosco. Pregunta abierta: ¿igualar también el menú de encendido del HOME?
+  - **Ronda 81 — hecha** (respuestas del dueño el 2026-12-18: oscurecido «un poquito más» que antes; HOME con el mismo estilo pero **entrando por el mismo lado de siempre**, más suave y con mejor salida). **Sin probar en su consola.**
+    - **Reloj de animación** (`anim` en `main.cpp` del overlay): con algo en pantalla avanza máx. 1/40 s por cuadro, así un cuadro lento (el primero tras estar quieto) ya no se come la entrada. En reposo revisa el volumen cada 16 ms (era 50).
+    - **Solo se redibuja lo que cambia** (`ovl::FrameState`): la imagen lineal guarda el cuadro anterior; se rellena todo solo si cambia el oscurecido, si no solo las regiones del cuadro anterior. `fill4444` con rectángulo nuevo en `draw.cpp`.
+    - **Menú de apagado desde la isla** (`PowerMenu` en `ui.cpp`): una línea de tiempo `progress` 0–1 (abre en `kGrow` 0.55 s, cierra al revés en `kShrink` 0.42 s; abrir a medio cierre sigue desde ahí): la píldora baja, se abre a lo ancho (con rebote), crece hacia abajo y el contenido aparece al final.
+      Tarjeta compacta de 480×262 colgada arriba (y=12), negro de isla que pasa a azul oscuro; tres fichas de 124 px; «¿Apagar?» dentro de la misma tarjeta. Oscurecido `kDim` = 0.68 (era 0.55). Con el menú abierto la isla de volumen no sale (está en su lugar).
+    - **HOME** (`drawPower` en `CardsHomePower.cpp`): ya no usa `motion::step`; entra en ~0.32 s desde abajo, un poco más chica (0.95→1), con las fichas una tras otra; sale en ~0.23 s bajando y encogiéndose un poco. El oscurecido del HOME no cambió (`drawGlassCard`, lo usan otras ventanas).
+    - Prueba en la PC: `bash tools/overlay_test/test.sh <carpeta>` (ahora con `grow0–4` y `shrink0–2`, y revisa que la capa quede limpia).
+    - **Siguiente (81 parte 2, lo del menú de mantener HOME):** overlay + brillo, volumen, batería y hora, mandos; luego modo avión, Wi-Fi, Rendimiento, «Ir a Ajustes de Prisma».
   - **Lo que eligió para el menú** (repartido): **81** = overlay funcionando + brillo, volumen, batería y hora, mandos (J1–J8 con batería, «Buscar» abre Mandos de Prisma).
     **81 parte 2** = modo avión, Wi-Fi (red actual, «Cambiar» abre el Wi-Fi de Prisma), Rendimiento, «Ir a Ajustes de Prisma». Música, después. Quiere agregarle más cosas más adelante.
 - **Ronda 82 — avisos encima de los juegos:** batería baja, captura o video guardado, mandos, descargas. Llegan al overlay por `ovln` (sin libnx): investigarlo primero.

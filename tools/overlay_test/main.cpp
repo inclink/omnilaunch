@@ -3,6 +3,7 @@
 // console gets. test.sh puts them over a picture and saves PNGs.
 #include "ui.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -42,25 +43,26 @@ int main(int argc, char** argv) {
     {
         VolumeIsland v;
         PowerMenu p;
+        FrameState st;
         v.changed(10.f, 9, 15);
         const float times[] = {10.1f, 10.25f, 10.6f};
         int n = 0;
         for (float t : times) {
-            renderFrame(fb.data(), 1280, canvas, as, v, p, t);
+            renderFrame(fb.data(), 1280, canvas, as, v, p, t, st);
             save(fb, out + "/vol" + std::to_string(n++) + ".raw");
         }
         v.changed(10.7f, 10, 15);
-        renderFrame(fb.data(), 1280, canvas, as, v, p, 10.78f);
+        renderFrame(fb.data(), 1280, canvas, as, v, p, 10.78f, st);
         save(fb, out + "/vol3.raw");
         v.changed(11.f, 15, 15);
         v.changed(11.2f, 15, 15); // pressed again at the top: bounces
-        renderFrame(fb.data(), 1280, canvas, as, v, p, 11.3f);
+        renderFrame(fb.data(), 1280, canvas, as, v, p, 11.3f, st);
         save(fb, out + "/vol4.raw");
         v.changed(12.f, 0, 15);
-        renderFrame(fb.data(), 1280, canvas, as, v, p, 12.5f);
+        renderFrame(fb.data(), 1280, canvas, as, v, p, 12.5f, st);
         save(fb, out + "/vol5.raw");
         // Gone after it closes: nothing left on the layer.
-        const bool shown = renderFrame(fb.data(), 1280, canvas, as, v, p, 12.f + VolumeIsland::kHold + 0.5f);
+        const bool shown = renderFrame(fb.data(), 1280, canvas, as, v, p, 12.f + VolumeIsland::kHold + 0.5f, st);
         bool clear = true;
         for (auto px : fb)
             clear = clear && px == 0;
@@ -73,10 +75,18 @@ int main(int argc, char** argv) {
     {
         VolumeIsland v;
         PowerMenu p;
+        FrameState st;
+        std::fill(fb.begin(), fb.end(), 0);
         p.open(1.f);
-        renderFrame(fb.data(), 1280, canvas, as, v, p, 1.08f);
+        // Out of the island: pill, wide, growing down, open.
+        const float steps[] = {1.06f, 1.14f, 1.24f, 1.36f, 1.46f};
+        for (int i = 0; i < 5; ++i) {
+            renderFrame(fb.data(), 1280, canvas, as, v, p, steps[i], st);
+            save(fb, out + "/grow" + std::to_string(i) + ".raw");
+        }
+        renderFrame(fb.data(), 1280, canvas, as, v, p, 1.08f, st);
         save(fb, out + "/pow0.raw");
-        renderFrame(fb.data(), 1280, canvas, as, v, p, 1.5f);
+        renderFrame(fb.data(), 1280, canvas, as, v, p, 1.5f, st);
         save(fb, out + "/pow1.raw");
         PadInput right;
         right.right = true;
@@ -88,7 +98,7 @@ int main(int argc, char** argv) {
             std::puts("FAIL: turn off went without asking");
             ++failures;
         }
-        renderFrame(fb.data(), 1280, canvas, as, v, p, 2.2f);
+        renderFrame(fb.data(), 1280, canvas, as, v, p, 2.2f, st);
         save(fb, out + "/pow2.raw");
         // A again answers Cancel (it is first).
         if (p.input(a, 2.3f) != PowerAction::None) {
@@ -106,8 +116,8 @@ int main(int argc, char** argv) {
         q.open(5.f);
         PadInput touch;
         touch.touchDown = true;
-        touch.tx = 640.f - 148.f;
-        touch.ty = 216.f + 76.f + 60.f;
+        touch.tx = 640.f - 138.f;
+        touch.ty = 12.f + 64.f + 60.f;
         if (q.input(touch, 5.5f) != PowerAction::Sleep) {
             std::puts("FAIL: touching Sleep");
             ++failures;
@@ -120,13 +130,26 @@ int main(int argc, char** argv) {
         }
         // While the volume shows over the menu.
         v.changed(6.f, 4, 15);
-        renderFrame(fb.data(), 1280, canvas, as, v, q, 6.5f);
+        renderFrame(fb.data(), 1280, canvas, as, v, q, 6.5f, st);
         save(fb, out + "/pow3.raw");
         q.close(7.f);
-        renderFrame(fb.data(), 1280, canvas, as, v, q, 7.1f);
-        save(fb, out + "/pow4.raw");
-        if (q.visible(7.3f)) {
+        const float back[] = {7.08f, 7.2f, 7.32f};
+        for (int i = 0; i < 3; ++i) {
+            renderFrame(fb.data(), 1280, canvas, as, v, q, back[i], st);
+            save(fb, out + "/shrink" + std::to_string(i) + ".raw");
+        }
+        if (q.visible(7.f + PowerMenu::kShrink + 0.01f)) {
             std::puts("FAIL: the menu stays after closing");
+            ++failures;
+        }
+        // Gone: the darkening and every part cleared, only what changed drawn.
+        for (int i = 0; i < 3; ++i)
+            renderFrame(fb.data(), 1280, canvas, as, v, q, 8.5f + i * 0.02f, st);
+        bool clear = true;
+        for (auto px : fb)
+            clear = clear && px == 0;
+        if (!clear) {
+            std::puts("FAIL: something stays on the layer after the menu closes");
             ++failures;
         }
     }

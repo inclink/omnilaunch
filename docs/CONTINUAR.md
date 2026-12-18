@@ -149,7 +149,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 78 | ver `git log` («Ronda 78») | Música con el estilo de Apple Music: colores de la portada, etiquetas reales, barra que mueve la canción, biblioteca con Álbumes y Artistas, mini reproductor abajo (build 121) |
 | 79 | ver `git log` («Ronda 79») | Música, parte 2: botón Biblioteca abajo a la izquierda (pestañas solo arriba), corazón en el reproductor y en L+R, anterior en las dos barras, portadas suaves, sin conteos ni marca de música del menú, movimientos y táctil suaves (build 122) |
 | 80 | ver `git log` («Ronda 80») | **Overlay propio** (build 123) (`projects/overlay`, `010000000000100C`): barra de volumen y menú de apagado encima de los juegos; se activa en Ajustes › Sistema › Menús de Prisma (apagado de fábrica) |
-| 81 | ver `git log` («Ronda 81») | Overlay funcionando (builds 124–126); isla de volumen que ya no entra cortada; menú de apagado que sale de la isla; oscurecido más fuerte; menú de apagado del HOME más suave al entrar y salir |
+| 81 | ver `git log` («Ronda 81») | Overlay funcionando (builds 124–126); build 127: isla de volumen que ya no entra cortada; menú de apagado que sale de la isla; oscurecido más fuerte; menú de apagado del HOME más suave al entrar y salir |
 
 ## Pendientes (en orden)
 
@@ -304,7 +304,7 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
     la isla arriba al centro crece hacia abajo hasta ser la tarjeta (ancho y luego alto, contenido aparece al final) y al cerrar se encoge de vuelta a la isla;
     tarjeta más compacta (Suspender / Reiniciar / Apagar en fila, ícono + nombre; «¿Apagar?» dentro de la misma tarjeta); sin el oscurecido de pantalla completa
     (o uno muy ligero): redibujar 1280×720 en cada cuadro es lo que lo hace tosco. Pregunta abierta: ¿igualar también el menú de encendido del HOME?
-  - **Ronda 81 — hecha** (respuestas del dueño el 2026-12-18: oscurecido «un poquito más» que antes; HOME con el mismo estilo pero **entrando por el mismo lado de siempre**, más suave y con mejor salida). **Sin probar en su consola.**
+  - **Ronda 81 — hecha** (build 127, compiló bien; respuestas del dueño el 2026-12-18: oscurecido «un poquito más» que antes; HOME con el mismo estilo pero **entrando por el mismo lado de siempre**, más suave y con mejor salida). **Sin probar en su consola.**
     - **Reloj de animación** (`anim` en `main.cpp` del overlay): con algo en pantalla avanza máx. 1/40 s por cuadro, así un cuadro lento (el primero tras estar quieto) ya no se come la entrada. En reposo revisa el volumen cada 16 ms (era 50).
     - **Solo se redibuja lo que cambia** (`ovl::FrameState`): la imagen lineal guarda el cuadro anterior; se rellena todo solo si cambia el oscurecido, si no solo las regiones del cuadro anterior. `fill4444` con rectángulo nuevo en `draw.cpp`.
     - **Menú de apagado desde la isla** (`PowerMenu` en `ui.cpp`): una línea de tiempo `progress` 0–1 (abre en `kGrow` 0.55 s, cierra al revés en `kShrink` 0.42 s; abrir a medio cierre sigue desde ahí): la píldora baja, se abre a lo ancho (con rebote), crece hacia abajo y el contenido aparece al final.

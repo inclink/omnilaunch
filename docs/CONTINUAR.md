@@ -144,6 +144,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 75 | ver `git log` («Ronda 75») | Fondos desde la Galería; «Música del menú» con portada y duración; Wi-Fi más angosto; aviso al conectar un mando; luz de HOME al ritmo de la isla (build 117) |
 | 76 | ver `git log` («Ronda 76») | Conexiones (Wi-Fi, Bluetooth, amiibo, LocalSend); Mandos listados en Ajustes; tamaño de pantalla en la TV y más opciones de TV; zona horaria con UTC; luz fija y vibración con cada aviso; Wi-Fi angosto con «Buscar» arriba (build 119; la 118 no compiló) |
 | 77 | ver `git log` («Ronda 77») | `.nro` en pestañas de juegos se quedan en pausa con HOME; pestaña 3DS con homebrew movido; fondo animado propio en Homebrew (build 120) |
+| 78 | ver `git log` («Ronda 78») | Música con el estilo de Apple Music: colores de la portada, etiquetas reales, barra que mueve la canción, biblioteca con Álbumes y Artistas, mini reproductor abajo (build 121) |
 
 ## Pendientes (en orden)
 
@@ -223,7 +224,18 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   - **Fondo de Homebrew** (`CardsChrome::drawHomebrewBackground`): cielo claro y 5 cintas suaves (5 bandas de opacidad cada una, ~4300 vértices) que ondulan y se mueven. Es la capa «sin arte» (`BgLayer::homebrew`) cuando `m_page` es Homebrew: entra y sale con fundido.
     Con «Fondo predeterminado» propio o «Imagen de fondo» para todo, gana la del dueño. El bloqueo usa el fondo de siempre. Con «Movimiento del fondo» apagado, quieto.
   - **4K (pregunta del dueño):** se le explicó que no se puede: el sistema saca 1080p como máximo y no hay homebrew que lo cambie; el Tegra X1 no tiene fuerza para eso. Su TV ya escala.
-- **Ronda 78:** la app de música con estilo de Apple Music de iOS.
+- **Ronda 78 — hecha** (build 121; «si todo» el 2026-12-17). **Sin probar en su consola.** Todo en el menú; el daemon no cambió.
+  - **Etiquetas** (`songinfo::tags` en `core/SongInfo`): ID3v2.2/2.3/2.4 (UTF-16, UTF-8, Latin-1; TPE2 si no hay artista), ID3v1 al final, comentarios de OGG/Opus. WAV no.
+  - **`cards/SongLibrary`** (reemplaza `SongRowInfo` de la 75): etiquetas y duración de cada canción, leídas una vez en segundo plano; portada chica (128 px) solo cuando se dibuja, máx. 150 texturas (las menos usadas se sueltan y se vuelven a leer).
+    Primero portadas, luego etiquetas (32 por tarea). `m_songs` en el HOME; la usan la Música y Ajustes › Música del menú.
+  - **Reproduciendo** (`CardsMusicSheet.cpp`): fondo con una imagen de 6×6 hecha de la portada (`makeBlob`), estirada y moviéndose (quieta con «Movimiento del fondo» apagado); portada al 84 % en pausa.
+    Zonas: 4 progreso (izq./der. ±5 s, salta al soltar 0.45 s o con A; también con el dedo, `seekTo`), 0 botones, 1 volumen, 3 las cinco pestañas abajo.
+  - **Biblioteca:** pestañas Canciones, Álbumes, Artistas, Favoritas, Más escuchadas (L/R). Álbum = etiqueta o carpeta; artista = etiqueta o «Artista desconocido». Álbumes en cuadrícula de 6; Artistas en lista con círculo.
+    Barra de abajo (zona 5): canción (vuelve a Reproduciendo), ⏯, ⏭. Se quitó el reproductor compacto de la izquierda (aprobado). Y, X, − y compartir varias, igual que antes.
+  - **Títulos:** se muestra el título de la etiqueta si existe; el orden de «Canciones» sigue siendo el de los archivos.
+  - **Mini reproductor** (`CardsMiniPlayer.cpp`): barra que sube desde abajo con portada, título, artista, ⏯ y ⏭ (izq./der.), hilo de progreso. Se quitaron aleatorio, anterior y repetir de la barra (aprobado); ZL/ZR, Y, B y L+R igual.
+  - Textos nuevos: `music_songs`, `music_artists`, `music_artist_unknown`, `music_count(_one)`; «Top» ahora «Más escuchadas».
+  - Prueba en la PC: `bash tools/music_test/test.sh <carpeta>` (crea canciones con ffmpeg, revisa etiquetas y dibuja cada pantalla).
 - **Ronda 79 — menú al mantener HOME** (revisarlo con él al final): hoy sale el de Nintendo. Lo dibuja el applet de overlay (`010000000000100C`), que también muestra volumen, batería baja, captura guardada y el menú de apagado.
   Reemplazarlo es poner un programa propio en su lugar que haga todo eso; probar con una entrada aparte de Hekate antes de tocar el arranque normal.
 - Después, lo que ya estaba: Bluetooth de audio se junta con la 76; pulir Wi-Fi, Mandos y PIN.

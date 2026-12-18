@@ -150,7 +150,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 79 | ver `git log` («Ronda 79») | Música, parte 2: botón Biblioteca abajo a la izquierda (pestañas solo arriba), corazón en el reproductor y en L+R, anterior en las dos barras, portadas suaves, sin conteos ni marca de música del menú, movimientos y táctil suaves (build 122) |
 | 80 | ver `git log` («Ronda 80») | **Overlay propio** (build 123) (`projects/overlay`, `010000000000100C`): barra de volumen y menú de apagado encima de los juegos; se activa en Ajustes › Sistema › Menús de Prisma (apagado de fábrica) |
 | 81 | ver `git log` («Ronda 81») | Overlay funcionando (builds 124–126); build 127: isla de volumen que ya no entra cortada; menú de apagado que sale de la isla; oscurecido más fuerte; menú de apagado del HOME más suave al entrar y salir |
-| 81 (parte 2) | ver `git log` («Ronda 81, parte 2») | Menú al mantener HOME encima de los juegos, saliendo de la isla: hora y fecha, batería, brillo, volumen, mandos y «Buscar» que abre Mandos de Prisma |
+| 81 (parte 2) | ver `git log` («Ronda 81, parte 2») | Menú al mantener HOME encima de los juegos, saliendo de la isla: hora y fecha, batería, brillo, volumen, mandos y «Buscar» que abre Mandos de Prisma (build 128) |
 
 ## Pendientes (en orden)
 
@@ -312,7 +312,7 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
       Tarjeta compacta de 480×262 colgada arriba (y=12), negro de isla que pasa a azul oscuro; tres fichas de 124 px; «¿Apagar?» dentro de la misma tarjeta. Oscurecido `kDim` = 0.68 (era 0.55). Con el menú abierto la isla de volumen no sale (está en su lugar).
     - **HOME** (`drawPower` en `CardsHomePower.cpp`): ya no usa `motion::step`; entra en ~0.32 s desde abajo, un poco más chica (0.95→1), con las fichas una tras otra; sale en ~0.23 s bajando y encogiéndose un poco. El oscurecido del HOME no cambió (`drawGlassCard`, lo usan otras ventanas).
     - Prueba en la PC: `bash tools/overlay_test/test.sh <carpeta>` (ahora con `grow0–4` y `shrink0–2`, y revisa que la capa quede limpia).
-    - **Ronda 81, parte 2 — hecha** (2026-12-18; el dueño: «el menú HOME no entra desde la isla dinámica, el de volumen entra y sale bien», es decir: no había menú y lo quiere saliendo de la isla). **Sin probar en su consola.**
+    - **Ronda 81, parte 2 — hecha** (build 128, compiló bien; 2026-12-18; el dueño: «el menú HOME no entra desde la isla dinámica, el de volumen entra y sale bien», es decir: no había menú y lo quiere saliendo de la isla). **Sin probar en su consola.**
       - **Overlay** (`HomeMenu` en `ui.cpp`): mensaje 21 (mantener HOME) lo abre; otra vez 21, HOME corto, B, tocar fuera o 30 s sin tocar lo cierran. Misma línea de tiempo que el de apagado (píldora → ancho → alto → contenido; al cerrar, al revés). Tarjeta de 600 px colgada arriba; alto según los mandos.
         Arriba hora (24 h o 12 h según `clockUse12Hour` de `config.json`) y fecha, batería dibujada (verde cargando, roja ≤15 %). Brillo (`lbl`, pasos de 10 %, mín. 5 %; A = automático, marca «AUTO»; se guarda con `lblSaveCurrentSetting` al cerrar) y volumen (`audctl`, el mismo destino que la isla). Mantener izquierda/derecha repite; el dedo arrastra la barra.
         Mandos: J1–J8 y «En la consola» (misma lectura que `readLook` de Mandos, el par muestra la batería menor), con batería en % o «Con cable». **Buscar** escribe `config/OmniLaunch/overlay_ask.txt` (`pads <tick>`) y pide HOME (SAMS 2).

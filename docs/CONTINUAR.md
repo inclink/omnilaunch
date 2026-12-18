@@ -330,7 +330,7 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
       **Propuesto, sin hacer (esperando su sí):** fondo de las tarjetas en un color exacto de 4 bits para quitar la textura que queda en ellas.
     - **Build 129 probada (2026-12-18):** el menú de HOME ya sale (con el segundo reinicio). Quejas: apagado aún algo lento; el menú de HOME entra, sale y funciona lento;
       **lo quiere desde el lado derecho, como el original de Nintendo, sin la isla**; mientras está abierto (y al mover sus barras) **la música del menú y del juego se entrecorta**; con overclock en portátil se corta menos, pero la animación igual de lenta.
-    - **Arreglos (build 130):**
+    - **Arreglos (build 130, compiló bien; sin probar en su consola):**
       - **Sin conversión completa por cuadro:** antes libnx (`framebufferMakeLinear`) pasaba los 1280×720 al orden de bloques de la GPU **cada cuadro**. Ahora `main.cpp` tiene su propia imagen lineal y `ovl::toBlockLinear` (`draw.cpp`) solo pasa los rectángulos tocados (`FrameState::dirty`),
         con una lista pendiente por cada uno de los dos buffers (`pending[slot]`, el slot sale del puntero de `framebufferBegin`). La prueba en la PC compara con el algoritmo de libnx byte por byte.
       - **Prioridad del hilo 52** (era 44): la música del menú y lo del sistema en ese núcleo van primero.

@@ -295,6 +295,14 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   - **Resultado de la 125 (2026-12-18):** el overlay SÍ arranca (`applet rc=0x0`, hid/set/audctl/gpio = 1) y recibe **21 = mantener HOME** y **23 = mantener encendido** (confirmados; 55/56/57 también llegan).
     El volumen lo cambia él. Falla solo la pantalla: `[layer] open rc=0x559` = libnx OutOfMemory. Causa: `__nx_nv_transfermem_size` por defecto 8 MB + 2 cuadros 1280×720 + copia lineal > 12 MB.
     **Build 126:** `__nx_nv_transfermem_size = 0x40000` (como Tesla/Ultrahand) y el log dice el paso que falla y el heap usado. Siguiente: que pruebe si ya sale la barra y el menú de encendido encima del juego.
+  - **Build 126 probada (2026-12-18): FUNCIONA.** Sale la barra de volumen desde la isla y el menú de encendido encima del juego. Al dueño le gustó.
+    Notas suyas: (1) dentro de un juego, la **entrada** de la isla de volumen se ve cortada (la salida no). Causa probable: el overlay en reposo revisa el volumen cada 50 ms
+    (`eventWait(..., 50 ms)`) y el reloj de la animación arranca al detectar el cambio, no al primer cuadro mostrado; el primer cuadro (copia lineal de 1280×720) llega tarde y se
+    come el inicio. Arreglo propuesto: el reloj de entrada arranca en el primer cuadro mostrado y en reposo revisar cada ~16 ms.
+    (2) El menú de encendido entra y sale «muy seco»: quiere que **salga desde la isla dinámica** (rediseño de la ventana). Propuesta enviada (esperando su sí):
+    la isla arriba al centro crece hacia abajo hasta ser la tarjeta (ancho y luego alto, contenido aparece al final) y al cerrar se encoge de vuelta a la isla;
+    tarjeta más compacta (Suspender / Reiniciar / Apagar en fila, ícono + nombre; «¿Apagar?» dentro de la misma tarjeta); sin el oscurecido de pantalla completa
+    (o uno muy ligero): redibujar 1280×720 en cada cuadro es lo que lo hace tosco. Pregunta abierta: ¿igualar también el menú de encendido del HOME?
   - **Lo que eligió para el menú** (repartido): **81** = overlay funcionando + brillo, volumen, batería y hora, mandos (J1–J8 con batería, «Buscar» abre Mandos de Prisma).
     **81 parte 2** = modo avión, Wi-Fi (red actual, «Cambiar» abre el Wi-Fi de Prisma), Rendimiento, «Ir a Ajustes de Prisma». Música, después. Quiere agregarle más cosas más adelante.
 - **Ronda 82 — avisos encima de los juegos:** batería baja, captura o video guardado, mandos, descargas. Llegan al overlay por `ovln` (sin libnx): investigarlo primero.

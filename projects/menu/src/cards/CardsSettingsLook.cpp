@@ -520,21 +520,8 @@ void CardsHomeActivity::addImagesSettings(SettingsMap& all) {
             ? t.tr("cards.art_sgdb_none", "None")
             : t.tr("cards.art_sgdb_set", "Set");
     };
-    sgdbKey.onA = [this]() {
-        // Typing a 32-character key with the pad is slow; a file on the SD is easier.
-        auto& t = nxui::I18n::instance();
-        m_audio.playSfx(Sfx::ModalShow);
-        m_userSelect->show(t.tr("cards.art_sgdb_key", "SteamGridDB API key"),
-                           t.tr("settings.steamgriddb.pair_choice_sd",
-                                "Put the key in config/OmniLaunch/steamgriddb.txt on the SD card, or type it here."),
-                           {{t.tr("settings.steamgriddb.pair_sd", "Read from SD card"),
-                             [this]() { loadSgdbKeyFromSd(); }, true},
-                            {t.tr("settings.steamgriddb.pair_type", "Type it"),
-                             [this]() { typeSgdbKey(); }, true},
-                            {t.tr("button.cancel", "Cancel"), []() {}, true}},
-                           0, {});
-        focusManager().setFocus(m_userSelect.get());
-    };
+    sgdbKey.opens = true; // Ronda 74: its own screen
+    sgdbKey.onA = [this]() { openScreen(SubScreenKind::SteamGridDb, true); };
     sgdbKey.detail = i18n.tr("cards.art_sgdb_key_desc", "Free at steamgriddb.com (Preferences > API)");
     s.rows.push_back(std::move(sgdbKey));
 
@@ -542,36 +529,10 @@ void CardsHomeActivity::addImagesSettings(SettingsMap& all) {
     sgdbLang.label = i18n.tr("settings.steamgriddb.language", "Search language");
     sgdbLang.detail = i18n.tr("settings.steamgriddb.language_desc",
                              "Preferred language for SteamGridDB game title searches.");
-    const std::vector<std::string> sgdbLangTags = {
-        "auto", "en", "ja", "es", "fr", "de", "it", "pt-BR", "ru", "zh-Hans", "zh-Hant", "ko"
-    };
-    const std::vector<std::string> sgdbLangNames = {
-        i18n.tr("common.auto", "Auto"),
-        i18n.tr("languages.en-US", "English"),
-        i18n.tr("languages.ja-JP", "Japanese"),
-        i18n.tr("languages.es-ES", "Spanish"),
-        i18n.tr("languages.fr-FR", "French"),
-        i18n.tr("languages.de-DE", "German"),
-        i18n.tr("languages.it-IT", "Italian"),
-        i18n.tr("languages.pt-BR", "Portuguese (Brazil)"),
-        i18n.tr("languages.ru-RU", "Russian"),
-        i18n.tr("languages.zh-CN", "Simplified Chinese"),
-        i18n.tr("languages.zh-TW", "Traditional Chinese"),
-        i18n.tr("languages.ko-KR", "Korean")
-    };
-    sgdbLang.value = [this, sgdbLangTags, sgdbLangNames]() {
-        const std::string& cur = m_core.config().steamGridDbLanguage;
-        auto it = std::find(sgdbLangTags.begin(), sgdbLangTags.end(), cur);
-        std::size_t idx = (it != sgdbLangTags.end()) ? static_cast<std::size_t>(std::distance(sgdbLangTags.begin(), it)) : 0;
-        return sgdbLangNames[idx];
-    };
-    sgdbLang.onChange = [this, reopen, sgdbLangTags](int dir) {
+    sgdbLang.value = [this]() { return sgdbLanguageName(m_core.config().steamGridDbLanguage); };
+    sgdbLang.onChange = [this, reopen](int dir) {
         auto& c = m_core.config();
-        auto it = std::find(sgdbLangTags.begin(), sgdbLangTags.end(), c.steamGridDbLanguage);
-        int idx = (it != sgdbLangTags.end()) ? static_cast<int>(std::distance(sgdbLangTags.begin(), it)) : 0;
-        const int n = static_cast<int>(sgdbLangTags.size());
-        idx = ((idx + (dir < 0 ? -1 : 1)) % n + n) % n;
-        c.steamGridDbLanguage = sgdbLangTags[static_cast<std::size_t>(idx)];
+        c.steamGridDbLanguage = sgdbLanguageStep(c.steamGridDbLanguage, dir);
         saveConfig("cards steamgriddb language");
         reopen();
     };

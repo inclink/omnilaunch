@@ -210,7 +210,10 @@ jobs:
         run: |
           set -e
           mv dl/OmniLaunch-sysmodule-release.zip OmniLaunch.zip
-          msg="$(gh api "repos/$REPO/commits/$SHA" -q .commit.message | head -n 1)"
+          # The whole commit message is the build's notes (Settings › Updates
+          # shows them on the console), without the attribution lines.
+          msg="$(gh api "repos/$REPO/commits/$SHA" -q .commit.message \
+            | grep -v -i -E '^(Co-Authored-By|Claude-Session|Signed-off-by):' || true)"
           gh release create "b$RUN" OmniLaunch.zip --repo "$REPO" --target "$SHA" \
             --title "Prisma HOME build $RUN" --notes "$msg" --latest
           # Keep the last 5 builds.

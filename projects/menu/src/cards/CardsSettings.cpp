@@ -243,6 +243,7 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
                 {"bluetooth", "cards.bt_audio", "Audio devices"}}}}},
         {"console", "cards.set_system", "System", "gear", {
             {"cards.grp_storage", "Storage", {
+                {"console", "cards.usb_storage", "External storage"},
                 {"home", "cards.set_install_target", "Install game cards on"},
                 {"console", "cards.set_usb_mode", "When connected to a computer"},
                 {"console", "cards.usb_eject", "Eject external storage"},

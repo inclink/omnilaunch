@@ -119,6 +119,23 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     };
     s.rows.push_back(std::move(mtp));
     const UsbDrive drive = usbDrive();
+    {
+        // Ronda 74: space, format and the rest in a screen of its own.
+        Row storage;
+        storage.label = i18n.tr("cards.usb_storage", "External storage");
+        storage.opens = true;
+        std::string v = i18n.tr("cards.usb_storage_none", "Not connected");
+        if (drive.count > 0) {
+            char free[48];
+            std::snprintf(free, sizeof(free), "%.1f GB ", static_cast<double>(drive.free) / (1024.0 * 1024.0 * 1024.0));
+            v = free + i18n.tr("cards.install_free", "free");
+        } else if (drive.needsFormat) {
+            v = drive.unreadable ? i18n.tr("cards.usb_storage_unreadable", "Cannot be read") : std::string("FAT32");
+        }
+        storage.value = [v]() { return v; };
+        storage.onA = [this]() { openScreen(SubScreenKind::Storage, true); };
+        s.rows.push_back(std::move(storage));
+    }
     if (drive.count > 0) {
         Row eject;
         eject.label = i18n.tr("cards.usb_eject", "Eject external storage");
@@ -466,7 +483,6 @@ void CardsHomeActivity::addBluetoothSettings(SettingsMap& all) {
 
 void CardsHomeActivity::addUpdatesSettings(SettingsMap& all) {
     auto& i18n = nxui::I18n::instance();
-    auto reopen = [this]() { reopenSettings(); };
     using Row = CardsSheet::Row;
     CardsSheet::Section s{i18n.tr("cards.set_updates", "Updates"), {}, "arrows", nxui::Color(0.98f, 0.45f, 0.09f)};
     {
@@ -479,14 +495,8 @@ void CardsHomeActivity::addUpdatesSettings(SettingsMap& all) {
             sys.detail = b > 0 ? i18n.tr("cards.sysupd_installed", "Installed: build") + " " + std::to_string(b)
                                : i18n.tr("cards.sysupd_installed_unknown", "Installed build unknown");
         }
-        sys.onA = [this, reopen]() {
-            const auto st = sysUpdateState();
-            if (st == SysUpdateState::Checked && sysUpdateLatest() > localBuild())
-                startSystemUpdate();
-            else if (st != SysUpdateState::Downloading && st != SysUpdateState::Ready)
-                checkSystemUpdate(true);
-            reopen();
-        };
+        sys.opens = true; // Ronda 74: its own screen, which checks
+        sys.onA = [this]() { openScreen(SubScreenKind::Updates, true); };
         s.rows.push_back(std::move(sys));
         Row autoChk;
         autoChk.label = i18n.tr("cards.sysupd_auto", "Look for updates at start");

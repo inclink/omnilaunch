@@ -91,6 +91,10 @@ public:
                std::function<bool(std::uint64_t)> isPortPredicate = nullptr);
 
     // Single authoritative tri/four-state probe.
+    /// OmniLaunch-Mod (Ronda 74): one small search with the key. Bad: the
+    /// site refused it (401/403); Offline: no answer to tell.
+    enum class KeyCheck { Good, Bad, Offline };
+    static KeyCheck checkKey(const std::string& apiKey);
     static ArtworkStatus probeArtwork(const std::string& path, ArtworkKind kind);
 
     // Backward-compatible display helper: returns true only for confirmed Valid artwork.

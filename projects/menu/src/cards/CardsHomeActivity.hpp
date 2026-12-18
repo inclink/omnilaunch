@@ -195,6 +195,7 @@ private:
         int count = 0;          // drives a copy could go to; 0 with none, or an older module
         long long free = 0, size = 0;
         unsigned module = 0;    // 2: it also takes files and can be formatted
+        bool exfat = false;     // the format of the one in use
         bool takesFiles() const { return count > 0 && module >= 2; }
         // A drive that should be formatted: FAT32, or one that cannot be read.
         bool needsFormat = false, unreadable = false;
@@ -258,6 +259,7 @@ private:
     float m_sysUpdRebootAt = -1.f;
     int m_localBuild = -1;
     int localBuild();
+    std::string sysUpdateError() const;
     SysUpdateState sysUpdateState() const;
     int sysUpdateLatest() const;
     float sysUpdateProgress() const;
@@ -514,6 +516,22 @@ private:
     bool swapPads(int a, int b);
     void compactPads();        ///< no gaps: P1, P2, P3...
     void finishPadOrder();
+    // Screens of their own opened from Settings (Ronda 74, CardsSettingsScreens.cpp):
+    // external storage, SteamGridDB and updates.
+    enum class SubScreenKind { Storage, SteamGridDb, Updates };
+    struct SubScreen;
+    struct ScreenItem;
+    std::shared_ptr<SubScreen> m_screen;
+    bool screenOpen() const;
+    bool screenShows(SubScreenKind kind) const;
+    void openScreen(SubScreenKind kind, bool fromSettings);
+    void closeScreen(bool back = false); ///< back: to Settings, if it came from there
+    void updateScreen(float dt);
+    void handleScreenInput(nxui::Input& in);
+    void drawScreen(nxui::Renderer& ren);
+    void screenItems(std::vector<ScreenItem>& out);
+    void runScreenItem(int item, int dir);
+    void testSgdbKey();
     // Wi-Fi (CardsWifi.cpp): networks around, password, connecting.
     struct Wifi;
     std::shared_ptr<Wifi> m_wifi;

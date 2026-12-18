@@ -183,6 +183,12 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             m_sheet.close();
             break;
         }
+        if (screenOpen()) {
+            closeScreen();
+            m_sheet.close(); // HOME goes home, also past the Settings behind
+            m_waitRelease = true;
+            break;
+        }
         if (m_quick && m_quick->isActive()) {
             closeQuickSettings();
             m_overlayLatch = true;

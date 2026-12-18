@@ -290,6 +290,7 @@ CardsHomeActivity::UsbDrive CardsHomeActivity::usbDrive() {
         if (!std::fgets(line, sizeof(line), f) ||
             std::sscanf(line, "%d %lld %lld %d %u", &d.count, &d.free, &d.size, &exfat, &d.module) < 3)
             d = {};
+        d.exfat = exfat != 0;
         char kind[16] = {};
         int name = 0;
         if (d.module >= 2 && std::fgets(line, sizeof(line), f) &&

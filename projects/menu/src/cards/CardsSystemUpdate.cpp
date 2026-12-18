@@ -135,6 +135,12 @@ int CardsHomeActivity::sysUpdateLatest() const {
     return m_sysUpd->latest;
 }
 
+std::string CardsHomeActivity::sysUpdateError() const {
+    if (!m_sysUpd) return {};
+    std::lock_guard<std::mutex> lock(m_sysUpd->mutex);
+    return m_sysUpd->error;
+}
+
 float CardsHomeActivity::sysUpdateProgress() const {
     return m_sysUpd ? m_sysUpd->progress.load() : 0.f;
 }
@@ -330,6 +336,20 @@ void CardsHomeActivity::pollSystemUpdate() {
     const SysUpdateState st = sysUpdateState();
     if (st == m_sysUpdSeen)
         return;
+    // Ronda 74: its own screen already shows what came out of a check. Ready
+    // still restarts: the screen gets out of the way for it.
+    if (screenShows(SubScreenKind::Updates)) {
+        if (st != SysUpdateState::Ready) {
+            m_sysUpdSeen = st;
+            if (st == SysUpdateState::Failed)
+                DebugLog::log("[sysupd] failed: %s", sysUpdateError().c_str());
+            else if (st == SysUpdateState::Checked)
+                DebugLog::log("[sysupd] build %d is the latest (running %d)", sysUpdateLatest(), localBuild());
+            return;
+        }
+        closeScreen();
+        m_sheet.close();
+    }
     // Wait for a calm moment to speak (not over a dialog or a sheet).
     if (overlayActive() || m_launching || m_leaving)
         return;

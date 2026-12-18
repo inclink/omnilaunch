@@ -563,6 +563,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     // Opened from Settings they sit on top of it; Settings stays behind.
     drawPads(ren);
     drawWifi(ren);
+    drawScreen(ren);
     m_musicSheet.render(ren, m_chrome, m_core.audioServices());
     drawShare(ren);
     m_newsSheet.render(ren, m_chrome, m_time);

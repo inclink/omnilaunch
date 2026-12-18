@@ -2146,3 +2146,20 @@ void SteamGridDbManager::scrape(std::string apiKey, std::vector<AppEntry> apps, 
     });
     m_running.store(false);
 }
+
+SteamGridDbManager::KeyCheck SteamGridDbManager::checkKey(const std::string& apiKey) {
+    if (apiKey.empty())
+        return KeyCheck::Bad;
+    try {
+        (void)apiData(std::string(kApiBase) + "/search/autocomplete/zelda", makeBackend(apiKey).headers);
+        return KeyCheck::Good;
+    } catch (const themeshop::http::HttpError& e) {
+        DebugLog::log("[sgdb] key check: HTTP %ld", e.code()); // never the key
+        return e.code() == 401 || e.code() == 403 ? KeyCheck::Bad : KeyCheck::Offline;
+    } catch (const std::exception& e) {
+        DebugLog::log("[sgdb] key check: %s", e.what());
+        return KeyCheck::Offline;
+    } catch (...) {
+        return KeyCheck::Offline;
+    }
+}

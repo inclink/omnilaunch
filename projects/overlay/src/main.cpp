@@ -17,6 +17,7 @@
 #include "draw.hpp"
 #include "ui.hpp"
 
+#include <malloc.h>
 #include <switch.h>
 
 #include <algorithm>
@@ -72,6 +73,13 @@ bool g_setReady = false, g_audctlReady = false, g_gpioReady = false, g_hidReady 
 Result g_appletRc = 0;
 
 } // namespace
+
+// The GPU service reserves 8 MB of the heap by default; with the two 1280x720
+// pictures and the plain copy it did not fit in 12 MB (build 124: layer open
+// rc=0x559, out of memory). The overlays of Ultrahand use 256 KB too.
+extern "C" {
+u32 __nx_nv_transfermem_size = 0x40000;
+}
 
 extern "C" void __libnx_initheap(void) {
     extern char* fake_heap_start;
@@ -330,14 +338,17 @@ struct Layer {
     bool ready = false;
 
     bool open() {
+        const char* step = "vi";
         Result rc = viInitialize(ViServiceType_Default);
-        if (R_SUCCEEDED(rc)) rc = viOpenDefaultDisplay(&display);
-        if (R_SUCCEEDED(rc)) rc = viCreateLayer(&display, &layer);
-        if (R_SUCCEEDED(rc)) rc = viSetLayerScalingMode(&layer, ViScalingMode_FitToLayer);
-        if (R_SUCCEEDED(rc)) rc = nwindowCreateFromLayer(&window, &layer);
-        if (R_SUCCEEDED(rc)) rc = framebufferCreate(&fb, &window, 1280, 720, PIXEL_FORMAT_RGBA_4444, 2);
-        if (R_SUCCEEDED(rc)) rc = framebufferMakeLinear(&fb);
-        logf("[layer] open rc=0x%X layer=%llu", rc, (unsigned long long)layer.layer_id);
+        if (R_SUCCEEDED(rc)) { step = "display"; rc = viOpenDefaultDisplay(&display); }
+        if (R_SUCCEEDED(rc)) { step = "layer"; rc = viCreateLayer(&display, &layer); }
+        if (R_SUCCEEDED(rc)) { step = "scaling"; rc = viSetLayerScalingMode(&layer, ViScalingMode_FitToLayer); }
+        if (R_SUCCEEDED(rc)) { step = "window"; rc = nwindowCreateFromLayer(&window, &layer); }
+        if (R_SUCCEEDED(rc)) { step = "pictures"; rc = framebufferCreate(&fb, &window, 1280, 720, PIXEL_FORMAT_RGBA_4444, 2); }
+        if (R_SUCCEEDED(rc)) { step = "plain copy"; rc = framebufferMakeLinear(&fb); }
+        struct mallinfo mi = mallinfo();
+        logf("[layer] open rc=0x%X (%s) layer=%llu, heap used %u KB", rc, R_SUCCEEDED(rc) ? "ok" : step,
+             (unsigned long long)layer.layer_id, (unsigned)(mi.uordblks / 1024));
         ready = R_SUCCEEDED(rc);
         return ready;
     }

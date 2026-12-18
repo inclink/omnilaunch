@@ -1,4 +1,5 @@
 #include "cards/CardsMusicSheet.hpp"
+#include "core/SongInfo.hpp"
 #include "core/AudioManager.hpp"
 #include "core/ButtonGlyph.hpp"
 #include "core/Config.hpp"
@@ -1242,7 +1243,7 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
 }
 
 namespace {
-// The picture inside an MP3's ID3v2 tag (APIC), or a picture next to the
+// The picture inside an MP3's ID3v2 tag (APIC) or an OGG's comments, or a picture next to the
 // file: <song>.jpg/.png, cover.jpg, folder.jpg. CPU only (worker thread).
 bool readSongCover(const std::string& path, std::vector<std::uint8_t>& out) {
     out.clear();
@@ -1310,6 +1311,9 @@ bool readSongCover(const std::string& path, std::vector<std::uint8_t>& out) {
         }
         std::fclose(f);
     }
+    // OGG Vorbis / Opus carry theirs in the comments (Ronda 75).
+    if (songinfo::oggCover(path, out) && !out.empty())
+        return true;
     for (const std::string& p : {stem + ".jpg", stem + ".png", dir + "/cover.jpg", dir + "/folder.jpg"})
         if (readFile(p))
             return true;

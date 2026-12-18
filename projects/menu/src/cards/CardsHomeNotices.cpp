@@ -25,7 +25,6 @@ void CardsHomeActivity::showToast(const std::string& text, const char* icon) {
     }
     if (!showing)
         m_toastAt = m_time;
-    m_noticeLedUntil = m_time + 2.2f; // the HOME button light swells with it
     m_toastFromW = m_toastW;
     m_toastChangedAt = showing ? m_time : -10.f;
     m_toast = text;

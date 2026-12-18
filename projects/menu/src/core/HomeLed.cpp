@@ -51,6 +51,38 @@ HidsysNotificationLedPattern pattern(Mode mode) {
         ramp(lv, 4, 0x6, 0x2);
         break;
     }
+    case Mode::NoticeIn: {
+        // As the island: up past its size, back a little, settled (~0.42 s).
+        // The last level is held long: the menu sets NoticeHold before it ends.
+        static const u8 lv[] = {0x7, 0xF, 0xA, 0xC};
+        static const u8 steps[] = {0x3, 0x4, 0x4, 0x5};
+        p.baseMiniCycleDuration = 0x2; // 25 ms
+        p.totalFullCycles = 0x1;
+        p.startIntensity = 0x0;
+        for (int k = 0; k < 4; ++k)
+            p.miniCycles[k] = {lv[k], steps[k], static_cast<u8>(k == 3 ? 0xF : 0x0), 0};
+        p.totalMiniCycles = 0x3;
+        break;
+    }
+    case Mode::NoticeHold: {
+        // Lit, steady, for as long as the notice is shown: with no base
+        // duration the light stays at startIntensity (hidsys.h).
+        p.baseMiniCycleDuration = 0x0;
+        p.totalFullCycles = 0x0;
+        p.startIntensity = 0xC;
+        p.miniCycles[0] = {0xC, 0x0, 0x0, 0};
+        break;
+    }
+    case Mode::NoticeOut: {
+        // Away little by little as the island draws back up (~0.7 s).
+        static const u8 lv[] = {0x9, 0x6, 0x3, 0x1, 0x0};
+        p.baseMiniCycleDuration = 0x2;
+        p.totalFullCycles = 0x1;
+        p.startIntensity = 0xC;
+        ramp(lv, 5, 0x5, 0x0);
+        p.miniCycles[4].finalStepDuration = 0xF;
+        break;
+    }
     case Mode::Off:
     default:
         break; // all zero: off

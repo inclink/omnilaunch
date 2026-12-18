@@ -188,7 +188,7 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
                 {"look", "cards.set_lock_dim", "Darken the lock screen"}}}}},
         {"music", "cards.set_music_section", "Music", "music", {
             {"cards.grp_playback", "Playback", {
-                {"sound", "cards.set_menu_music", "Background music"},
+                {"sound", "cards.set_menu_music", "Menu music"},
                 {"sound", "cards.set_shuffle", "Shuffle"},
                 {"sound", "cards.set_repeat", "Repeat song"}}},
             {"cards.grp_visualizer", "Visualizer", {

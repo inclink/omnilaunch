@@ -65,6 +65,9 @@ struct CardsChrome {
     nxui::Font t{30}, l{22}, s{18}, i{20};
     nxui::Font& titleFont() { return t; } nxui::Font& labelFont() { return l; } nxui::Font& smallFont() { return s; } nxui::Font& iconFont() { return i; }
     static nxui::Color accent(float a = 1) { return {0.35f, 0.62f, 1, a}; }
+    // Ronda 75: a cover, drawn as a coloured square (where it lands and how big).
+    static void drawCover(nxui::Renderer& r, const nxui::Texture*, const nxui::Rect& d, float rad, const nxui::Color& k) {
+        r.drawRoundedRect(d, {0.85f, 0.25f, 0.45f, k.a}, rad); }
     static int currentGlass() { return 1; }
     static nxui::Color glassTint(float a) { return {0, 0, 0, a}; }
     void textMid(nxui::Renderer&, nxui::Font&, const std::string&, float, float, const nxui::Color&);

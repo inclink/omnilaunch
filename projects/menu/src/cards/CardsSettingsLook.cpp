@@ -115,7 +115,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
                          : std::filesystem::path(p).filename().string();
     };
     defBg.opens = true; // Ronda 73: drawn with ›
-    defBg.onA = [this]() { openDefaultBgPicker(); };
+    defBg.onA = [this]() { openBackgroundGallery(2); }; // Ronda 75: in the Gallery
     s.rows.push_back(std::move(defBg));
 
     Row wave;
@@ -244,7 +244,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
         return std::filesystem::path(c.wallpaper).filename().string();
     };
     wallRow.opens = true; // Ronda 73: drawn with ›
-    wallRow.onA = [this]() { openWallpaperSheet(); };
+    wallRow.onA = [this]() { openBackgroundGallery(1); }; // Ronda 75: in the Gallery
     s.rows.push_back(std::move(wallRow));
     Row shuffleWall; // HomeNX "Shuffle background"
     shuffleWall.label = i18n.tr("cards.set_shuffle_wall", "Shuffle background");
@@ -427,7 +427,7 @@ void CardsHomeActivity::addSoundSettings(SettingsMap& all) {
     };
     s.rows.push_back(std::move(file));
     Row bgm;
-    bgm.label = i18n.tr("cards.set_menu_music", "Background music");
+    bgm.label = i18n.tr("cards.set_menu_music", "Menu music");
     bgm.detail = i18n.tr("cards.set_menu_music_desc", "The songs that play in the menu");
     bgm.value = [this]() {
         auto& t = nxui::I18n::instance();

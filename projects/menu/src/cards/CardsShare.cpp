@@ -54,6 +54,9 @@ constexpr int kMaxThumbs = 40;
 const nxui::Rect kSendButton{1280.f - 60.f - 220.f, 40.f, 220.f, 48.f};
 const nxui::Rect kAlbumSendButton{1280.f - 46.f - 142.f, 42.f, 142.f, 38.f};
 const nxui::Rect kAlbumDeleteButton{1280.f - 46.f - 142.f - 154.f, 42.f, 142.f, 38.f};
+// Choosing a background (Ronda 75): no picture (each game's art / the blue).
+const nxui::Rect kPickNoneButton{1280.f - 46.f - 330.f, 42.f, 330.f, 38.f};
+constexpr const char* kBackgroundsDir = "sdmc:/config/OmniLaunch/backgrounds";
 const nxui::Rect kDevicePanel{290.f, 120.f, 700.f, 480.f};
 const nxui::Rect kGameButton{1234.f - 400.f, 96.f, 400.f, 34.f};
 const nxui::Rect kGamePanel{380.f, 84.f, 520.f, 552.f};
@@ -199,11 +202,12 @@ std::string audioMime(const std::string& path) {
 } // namespace
 
 
-void CardsHomeActivity::openShare(bool albumMode) {
+void CardsHomeActivity::openShare(bool albumMode, int pickBg) {
     if (m_shareOpen)
         return;
     m_shareOpen = true;
     m_shareAlbumMode = albumMode;
+    m_sharePickBg = albumMode ? pickBg : 0;
     m_shareMusicMode = false;
     m_shareStage = 0;
     m_shareFocus = 0;
@@ -221,7 +225,7 @@ void CardsHomeActivity::openShare(bool albumMode) {
     m_shareSel.clear();
     m_shots.clear();
     m_albumShots.clear();
-    m_albumFilter = AlbumFilter::Captures;
+    m_albumFilter = m_sharePickBg ? AlbumFilter::Received : AlbumFilter::Captures;
     m_albumGame = 0;
     m_albumGames.clear();
     m_albumGameNames.clear();
@@ -246,7 +250,8 @@ void CardsHomeActivity::openShare(bool albumMode) {
             for (const auto& app : m_catalog.all())
                 if (app.titleId != 0 && !app.title.empty())
                     known.emplace(app.titleId, app.title);
-        m_shotList = m_core.threadPool().submit([found, albumMode, known = std::move(known)]() {
+        const bool backgrounds = m_sharePickBg != 0;
+        m_shotList = m_core.threadPool().submit([found, albumMode, backgrounds, known = std::move(known)]() {
             auto& out = found->shots;
             auto scan = [&out](const char* root, bool received) {
                 std::error_code ec;
@@ -274,6 +279,10 @@ void CardsHomeActivity::openShare(bool albumMode) {
             scan(prisma::kOldImages, true); // any that could not be moved
             scan(prisma::kDownloads, true); // received videos land here
             scan(prisma::kOldDownloads, true);
+            if (backgrounds) { // where background pictures were kept before
+                scan(kBackgroundsDir, true);
+                scan(prisma::kOldWallpapers, true);
+            }
             std::sort(out.begin(), out.end(), [](const ShareShot& a, const ShareShot& b) {
                 if (a.date != b.date) return a.date > b.date;
                 if (a.name != b.name) return a.name > b.name;
@@ -331,6 +340,50 @@ void CardsHomeActivity::openShare(bool albumMode) {
     m_waitRelease = true;
 }
 
+// Choosing a background, only pictures count (Ronda 75).
+bool CardsHomeActivity::pickable(const ShareShot& shot) const {
+    return !m_sharePickBg || (!shot.video && !shot.audio);
+}
+
+std::string CardsHomeActivity::pickedBackground() const {
+    const auto& c = m_core.config();
+    return m_sharePickBg == 1 ? c.cards.wallpaper : m_sharePickBg == 2 ? c.defaultBgPicture : std::string();
+}
+
+void CardsHomeActivity::openBackgroundGallery(int which) {
+    if (m_shareOpen)
+        return;
+    m_pickReturnSection = m_sheet.section();
+    m_pickReturnRow = m_sheet.row();
+    if (m_sheet.isOpen())
+        m_sheet.close(); // it comes back on B or once one is chosen
+    openShare(true, which);
+}
+
+void CardsHomeActivity::pickBackground(int index) {
+    if (!m_sharePickBg || index >= static_cast<int>(m_shots.size()))
+        return;
+    const std::string path = index >= 0 ? m_shots[static_cast<std::size_t>(index)].path : std::string();
+    if (m_sharePickBg == 1) {
+        m_core.config().cards.wallpaper = path;
+        saveConfig("cards wallpaper");
+        startWallpaper(false);
+    } else {
+        m_core.config().defaultBgPicture = path;
+        saveConfig("cards default bg");
+        loadDefaultBackground();
+    }
+    DebugLog::log("[gallery] background %d: %s", m_sharePickBg, path.empty() ? "(none)" : path.c_str());
+    m_audio.playSfx(Sfx::ConfirmPositive);
+    leaveBackgroundGallery();
+}
+
+void CardsHomeActivity::leaveBackgroundGallery() {
+    const int section = m_pickReturnSection, row = m_pickReturnRow;
+    closeShare();
+    openSettingsAt(section, row);
+}
+
 bool CardsHomeActivity::inAlbum(const ShareShot& shot, AlbumFilter album) {
     switch (album) {
         case AlbumFilter::Captures: return !shot.received; // photos and videos of the console
@@ -362,7 +415,7 @@ void CardsHomeActivity::applyAlbumFilter(bool keepPlace) {
     // The games of this album; a game that has nothing in it stops filtering.
     std::map<std::uint64_t, int> perGame;
     for (const auto& shot : m_albumShots)
-        if (shot.game != 0 && inAlbum(shot, m_albumFilter)) ++perGame[shot.game];
+        if (shot.game != 0 && pickable(shot) && inAlbum(shot, m_albumFilter)) ++perGame[shot.game];
     if (!perGame.count(m_albumGame))
         m_albumGame = 0;
     m_albumGames.clear();
@@ -376,7 +429,7 @@ void CardsHomeActivity::applyAlbumFilter(bool keepPlace) {
     });
     m_shots.clear();
     for (const auto& shot : m_albumShots)
-        if (inAlbum(shot, m_albumFilter) && (m_albumGame == 0 || shot.game == m_albumGame))
+        if (pickable(shot) && inAlbum(shot, m_albumFilter) && (m_albumGame == 0 || shot.game == m_albumGame))
             m_shots.push_back(shot);
     m_albumTileY.clear();
     m_albumTileColumn.clear();
@@ -626,6 +679,7 @@ void CardsHomeActivity::closeShare() {
     m_shareStartedServer = false;
     m_shareMusicMode = false;
     m_shareAlbumMode = false;
+    m_sharePickBg = 0;
     m_audio.playSfx(Sfx::ModalHide);
     m_waitRelease = true;
 }
@@ -679,7 +733,20 @@ void CardsHomeActivity::pollShare() {
             if (m_shareAlbumMode) {
                 if (m_shotsFound) m_albumGameNames = std::move(m_shotsFound->names);
                 m_albumShots = std::move(scanned);
-                applyAlbumFilter();
+                if (m_sharePickBg) {
+                    // Nothing of its own among the pictures: all of them. Then
+                    // the one in use, if it is there.
+                    if (std::none_of(m_albumShots.begin(), m_albumShots.end(), [this](const ShareShot& shot) {
+                            return shot.received && pickable(shot);
+                        }))
+                        m_albumFilter = AlbumFilter::All;
+                    applyAlbumFilter();
+                    const std::string current = pickedBackground();
+                    for (std::size_t i = 0; !current.empty() && i < m_shots.size(); ++i)
+                        if (m_shots[i].path == current) { m_shareFocus = static_cast<int>(i); break; }
+                } else {
+                    applyAlbumFilter();
+                }
             } else {
                 m_shots = std::move(scanned);
                 m_shareSel.assign(m_shots.size(), 0);
@@ -1056,6 +1123,8 @@ void CardsHomeActivity::handleShareInput() {
                 return;
             const float dx = x - m_shareTouchStartX;
             if (kViewBack.contains(x, y)) closePreview();
+            else if (m_sharePickBg && kViewSend.contains(x, y)) pickBackground(m_sharePreview);
+            else if (m_sharePickBg && kViewDelete.contains(x, y)) return;
             else if (kViewSend.contains(x, y)) beginShareSend(m_sharePreview);
             else if (m_shareAlbumMode && kViewDelete.contains(x, y)) askDelete();
             else if (video && m_galleryVideoPlayer && m_shareTouchStartY >= 596.f && m_shareTouchStartY < 630.f) {
@@ -1070,6 +1139,8 @@ void CardsHomeActivity::handleShareInput() {
             return;
         }
         if (in.isDown(B::B)) closePreview();
+        else if (m_sharePickBg && in.isDown(B::A)) pickBackground(m_sharePreview);
+        else if (m_sharePickBg && (in.isDown(B::X) || in.isDown(B::Minus))) return;
         else if (in.isDown(B::X)) beginShareSend(m_sharePreview);
         else if (m_shareAlbumMode && in.isDown(B::Minus)) askDelete();
         else if (in.isDown(B::DLeft) || in.isDown(B::LStickL)) browse(-1);
@@ -1176,6 +1247,8 @@ void CardsHomeActivity::handleShareInput() {
             for (int i = 0; i < 4; ++i) {
                 if (!albumFilterRect(i).contains(x, y))
                     continue;
+                if (m_sharePickBg && static_cast<AlbumFilter>(i) == AlbumFilter::Videos)
+                    return; // no videos as a background
                 const AlbumFilter filter = static_cast<AlbumFilter>(i);
                 if (filter != m_albumFilter) {
                     m_albumFilter = filter;
@@ -1185,6 +1258,16 @@ void CardsHomeActivity::handleShareInput() {
                 return;
             }
             if (kGameButton.contains(x, y)) { openGamePanel(); return; }
+            if (m_sharePickBg) {
+                if (kPickNoneButton.contains(x, y)) { pickBackground(-1); return; }
+                if (y < kGridTop) return;
+                for (int i = 0; i < n; ++i) { // a tap chooses it
+                    const nxui::Rect r = shareTileRect(i, m_shareScroll);
+                    if (r.y > kGridBottom) break;
+                    if (r.contains(x, y)) { m_shareFocus = i; pickBackground(i); return; }
+                }
+                return;
+            }
             if (kAlbumDeleteButton.contains(x, y)) { askDelete(); return; }
         }
         if ((m_shareAlbumMode ? kAlbumSendButton : kSendButton).contains(x, y)) {
@@ -1208,10 +1291,17 @@ void CardsHomeActivity::handleShareInput() {
         return;
     }
 
-    if (in.isDown(B::B)) { closeShare(); return; }
+    if (in.isDown(B::B)) {
+        if (m_sharePickBg) leaveBackgroundGallery();
+        else closeShare();
+        return;
+    }
     if (m_shareAlbumMode && (in.isDown(B::L) || in.isDown(B::R))) {
-        const int filter = static_cast<int>(m_albumFilter) + (in.isDown(B::L) ? 3 : 1);
-        m_albumFilter = static_cast<AlbumFilter>(filter % 4);
+        const int step = in.isDown(B::L) ? 3 : 1;
+        int filter = (static_cast<int>(m_albumFilter) + step) % 4;
+        if (m_sharePickBg && static_cast<AlbumFilter>(filter) == AlbumFilter::Videos)
+            filter = (filter + step) % 4; // no videos as a background
+        m_albumFilter = static_cast<AlbumFilter>(filter);
         applyAlbumFilter();
         m_audio.playSfx(Sfx::Navigate);
         return;
@@ -1220,6 +1310,7 @@ void CardsHomeActivity::handleShareInput() {
         openGamePanel();
         return;
     }
+    if (m_sharePickBg && in.isDown(B::X)) { pickBackground(-1); return; }
     if (n == 0) return;
     int f = m_shareFocus;
     if (in.isStep(B::DLeft) || in.isStep(B::LStickL)) f -= 1;
@@ -1228,6 +1319,11 @@ void CardsHomeActivity::handleShareInput() {
     if (in.isStep(B::DUp) || in.isStep(B::LStickU)) f = shareNeighbor(f, -1);
     if (in.isStep(B::DDown) || in.isStep(B::LStickD)) f = shareNeighbor(f, 1);
     if (f != m_shareFocus) { m_shareFocus = f; m_audio.playSfx(Sfx::Navigate); }
+    if (m_sharePickBg) { // A sets it, Y shows it big
+        if (in.isDown(B::A)) pickBackground(m_shareFocus);
+        else if (in.isDown(B::Y)) openSharePreview(m_shareFocus);
+        return;
+    }
     const bool song = m_shots[static_cast<std::size_t>(m_shareFocus)].audio;
     if (in.isDown(B::A) && !song) {
         openSharePreview(m_shareFocus);
@@ -1272,12 +1368,15 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
     // Header: title, how many, and the Send button.
     const int n = static_cast<int>(m_shots.size());
     const int sel = shareSelectedCount();
-    const std::string title = m_shareMusicMode ? t.tr("cards.music_share_title", "Share songs")
+    const std::string title = m_sharePickBg == 1 ? t.tr("cards.set_wallpaper", "Background picture")
+                            : m_sharePickBg == 2 ? t.tr("cards.set_default_bg", "Default background")
+                            : m_shareMusicMode ? t.tr("cards.music_share_title", "Share songs")
                             : m_shareAlbumMode ? t.tr("cards.tile_album", "Album")
                                                : t.tr("cards.share_title", "Send captures");
     m_chrome.textMid(ren, tf, title, 60.f, 64.f, white);
     {
         std::string sub = !m_shareMusicMode && m_shotList.valid() ? t.tr("cards.share_loading", "Looking in the Album...")
+                        : m_sharePickBg ? (n == 0 ? std::string() : t.tr("cards.gallery_pickbg_hint", "A: set  ·  Y: view"))
                         : n == 0 && m_shareAlbumMode && !m_albumShots.empty()
                               ? t.tr("cards.gallery_empty_filter", "No items in this filter")
                         : n == 0 ? t.tr("cards.share_empty", "No captures in the Album yet")
@@ -1298,17 +1397,21 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
         for (int i = 0; i < 4; ++i) {
             const nxui::Rect chip = albumFilterRect(i);
             const bool active = static_cast<int>(m_albumFilter) == i;
+            const bool off = m_sharePickBg && static_cast<AlbumFilter>(i) == AlbumFilter::Videos;
             ren.drawRoundedRect(chip, active ? CardsChrome::accent(0.82f * a)
                                              : nxui::Color{1.f, 1.f, 1.f, 0.07f * a}, 17.f);
             if (active)
                 ren.drawRoundedRectOutline(chip, CardsChrome::kWhite.withAlpha(0.32f * a), 17.f, 1.f);
-            const auto count = std::count_if(m_albumShots.begin(), m_albumShots.end(), [i](const ShareShot& shot) {
-                return inAlbum(shot, static_cast<AlbumFilter>(i));
+            const auto count = std::count_if(m_albumShots.begin(), m_albumShots.end(), [this, i](const ShareShot& shot) {
+                return pickable(shot) && inAlbum(shot, static_cast<AlbumFilter>(i));
             });
-            const std::string label = m_chrome.fit(sf, t.tr(keys[i], fallbacks[i]) + "  " + std::to_string(count),
+            // Choosing a background, "Received" holds every picture of Prisma HOME.
+            const std::string name = m_sharePickBg && static_cast<AlbumFilter>(i) == AlbumFilter::Received
+                ? t.tr("cards.gallery_filter_pictures", "Pictures") : t.tr(keys[i], fallbacks[i]);
+            const std::string label = m_chrome.fit(sf, off ? name : name + "  " + std::to_string(count),
                                                    chip.width - 14.f);
             centred(sf, label, chip.x + chip.width * 0.5f, chip.y + chip.height * 0.5f,
-                    CardsChrome::kWhite.withAlpha((active ? 1.f : 0.78f) * a));
+                    CardsChrome::kWhite.withAlpha((off ? 0.3f : active ? 1.f : 0.78f) * a));
         }
         m_chrome.textMid(ren, sf, t.tr("cards.gallery_filter_hint", "L/R: album"), 656.f, 113.f, dim);
         if (!m_albumGames.empty()) { // which game
@@ -1321,6 +1424,18 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
             m_chrome.textMarquee(ren, sf, albumGameName(m_albumGame), g.x + 30.f + hintW, g.y + g.height * 0.5f,
                                  g.width - hintW - 46.f, white, true);
         }
+    }
+    if (m_sharePickBg) { // X: no picture
+        const nxui::Rect b = kPickNoneButton;
+        const bool inUse = pickedBackground().empty();
+        ren.drawRoundedRect(b, inUse ? CardsChrome::accent(0.82f * a) : nxui::Color{1.f, 1.f, 1.f, 0.13f * a},
+                            b.height * 0.5f);
+        ren.drawRoundedRectOutline(b, {1.f, 1.f, 1.f, 0.16f * a}, b.height * 0.5f, 1.f);
+        const std::string label = m_chrome.fit(sf, "X: " + (m_sharePickBg == 1
+            ? t.tr("cards.wall_game_art", "Each game's art")
+            : t.tr("cards.default_bg_blue", "Deep blue (drawn)")), b.width - 20.f);
+        centred(sf, label, b.x + b.width * 0.5f, b.y + b.height * 0.5f, white);
+    } else if (m_shareAlbumMode) {
         const nxui::Rect del = kAlbumDeleteButton;
         const bool canDelete = sel > 0 || n > 0;
         ren.drawRoundedRect(del, {1.f, 1.f, 1.f, (canDelete ? 0.08f : 0.04f) * a}, del.height * 0.5f);
@@ -1331,7 +1446,7 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
                          del.x + (del.width - sf.measure(deleteLabel).x) * 0.5f,
                          del.y + del.height * 0.5f, white);
     }
-    {
+    if (!m_sharePickBg) {
         const nxui::Rect b = m_shareAlbumMode ? kAlbumSendButton : kSendButton;
         const bool can = sel > 0 || n > 0;
         const nxui::Color button = m_shareAlbumMode
@@ -1398,7 +1513,9 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
             ren.drawCircle(c, 24.f, {0.f, 0.f, 0.f, 0.5f * a}, 32);
             ren.drawTriangle({c.x - 8.f, c.y - 12.f}, {c.x - 8.f, c.y + 12.f}, {c.x + 13.f, c.y}, white);
         }
-        const bool chosen = i < static_cast<int>(m_shareSel.size()) && m_shareSel[static_cast<std::size_t>(i)];
+        // Choosing a background, the tick is on the one in use.
+        const bool chosen = m_sharePickBg ? s.path == pickedBackground()
+                          : i < static_cast<int>(m_shareSel.size()) && m_shareSel[static_cast<std::size_t>(i)];
         if (chosen) {
             ren.drawRoundedRect(r, {0.f, 0.f, 0.f, 0.25f * a}, 12.f);
             ren.drawRoundedRectOutline(r, CardsChrome::accent(a), 12.f, 3.f);
@@ -1408,14 +1525,18 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
             ren.drawTriangle({c.x - 7.f, c.y}, {c.x - 4.f, c.y - 3.f}, {c.x - 1.f, c.y + 5.f}, white);
             ren.drawTriangle({c.x - 1.f, c.y + 5.f}, {c.x - 3.f, c.y + 1.f}, {c.x + 7.f, c.y - 6.f}, white);
         }
-        if (!chosen && (sel > 0 || i == m_shareFocus)) // where a finger marks it
+        if (!m_sharePickBg && !chosen && (sel > 0 || i == m_shareFocus)) // where a finger marks it
             ren.drawCircle({r.right() - 22.f, r.y + 22.f}, 11.f, {1.f, 1.f, 1.f, 0.28f * a}, 24);
         if (i == m_shareFocus && m_shareStage == 0)
             ren.drawRoundedRectOutline(r.expanded(4.f), CardsChrome::kWhite.withAlpha(ring * a), 15.f, 2.5f);
     }
     ren.popClipRect();
 
-    if (m_shareAlbumMode && n == 0 && !m_albumShots.empty())
+    if (m_sharePickBg && n == 0 && !m_shotList.valid() &&
+        std::none_of(m_albumShots.begin(), m_albumShots.end(), [this](const ShareShot& shot) { return pickable(shot); })) {
+        centred(lf, t.tr("cards.wall_none", "No pictures yet"), 640.f, 370.f, white);
+        centred(sf, t.tr("cards.wall_none_desc", "Copy JPG or PNG files to Prisma HOME/Imagenes"), 640.f, 404.f, dim);
+    } else if (m_shareAlbumMode && n == 0 && !m_albumShots.empty())
         centred(lf, t.tr("cards.gallery_empty_filter", "No items in this filter"), 640.f, 390.f, dim);
 
     if (m_sharePreviewK > 0.002f && m_sharePreviewDrawIndex >= 0 && m_sharePreviewDrawIndex < n) {
@@ -1502,9 +1623,13 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
                     CardsChrome::kWhite.withAlpha(k * a));
         };
         pill(kViewBack, "B: " + t.tr("cards.gallery_back", "Back"));
-        pill(kViewSend, "X: " + t.tr("cards.share_send", "Send"));
-        if (m_shareAlbumMode)
-            pill(kViewDelete, "-: " + t.tr("cards.gallery_delete", "Delete"));
+        if (m_sharePickBg) {
+            pill(kViewSend, "A: " + t.tr("cards.gallery_set", "Set"));
+        } else {
+            pill(kViewSend, "X: " + t.tr("cards.share_send", "Send"));
+            if (m_shareAlbumMode)
+                pill(kViewDelete, "-: " + t.tr("cards.gallery_delete", "Delete"));
+        }
     }
 
     // Choosing the device / sending: a card over the grid.

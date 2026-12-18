@@ -15,7 +15,16 @@ enum class Mode {
     Breathing, // slow, soft breathing: Receive files is listening
     Busy,      // quick bright pulses: a transfer is asked for or coming in
     Done,      // three bright flashes: files arrived (then back to Breathing)
+    // Ronda 75: with the island of a notice. It springs up as the island
+    // opens (a peak, a dip, settled), stays lit while the notice is there,
+    // then fades as it goes. The menu switches between the three in time.
+    NoticeIn,
+    NoticeHold,
+    NoticeOut,
 };
+/// How long NoticeIn and NoticeOut take, in seconds.
+constexpr float kNoticeInTime = 0.42f;
+constexpr float kNoticeOutTime = 0.75f;
 
 class Controller {
 public:

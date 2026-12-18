@@ -112,5 +112,25 @@ int main(int argc, char** argv) {
     picture("hoja-simple"); // another title: no profile, one column
     std::printf("  bar: %s\n", ui::glyph::lastHints.c_str());
     assert(ui::glyph::lastHints == "A Seleccionar | B Atrás");
+    // Ronda 75: the menu music, each song with its cover and its length (one
+    // still loading: the note on a plain square, no second line yet).
+    {
+        static nxui::Texture cover;
+        CardsSheet::Section mm{"Música del menú", {}, "music", {1, 1, 1, 1}};
+        mm.rows.push_back(row("Predeterminada", 1));
+        const char* songs[] = {"Atardecer en la playa", "Ciudad de noche (versión larga con un nombre muy largo)", "Sin portada"};
+        for (int i = 0; i < 3; ++i) {
+            auto r = row(songs[i], 1);
+            r.pictureIcon = "music";
+            r.picture = [i]() -> const nxui::Texture* { return i == 1 ? nullptr : &cover; };
+            r.pictureK = [] { return 1.f; };
+            r.subline = [i] { return i == 1 ? std::string() : std::string(i == 0 ? "3:25" : "1:02:07"); };
+            mm.rows.push_back(std::move(r));
+        }
+        sheet.open("Música del menú", {mm});
+        press(nxui::Button::DDown);
+        picture("musica-del-menu");
+        assert(sheet.row() == 1);
+    }
     std::printf("OK\n");
 }

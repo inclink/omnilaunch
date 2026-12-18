@@ -45,6 +45,15 @@ public:
         // while the wave is off). Drawn dim; A, Left / Right and touch do
         // nothing. Read each frame, so it follows that setting at once.
         std::function<bool()> active;
+        // Ronda 75: a small square picture left of the label (a song's
+        // cover). Set: the place is kept; null texture = `pictureIcon` on a
+        // plain square while it loads (or when there is none).
+        std::function<const nxui::Texture*()> picture;
+        std::function<float()> pictureK; // 0..1, how far the picture has faded in
+        std::string pictureIcon;
+        // Ronda 75: a second line read each frame (a song's length once it
+        // is known). Used when `detail` is empty.
+        std::function<std::string()> subline;
     };
     // Who and which console, above the sections of a two-column sheet
     // (Ronda 73). Read when drawn; empty name: not drawn.

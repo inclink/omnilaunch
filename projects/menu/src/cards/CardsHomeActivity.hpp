@@ -144,7 +144,6 @@ private:
     float m_idleDrawAt = 0.f;
     std::unique_ptr<nxui::Texture> m_defaultBgTex;
     void loadDefaultBackground();
-    void openDefaultBgPicker();
     nxui::Color waveColor() const;
     mutable std::map<std::uint64_t, bool> m_tileArt;
     bool m_usbPrompted = false;
@@ -442,7 +441,9 @@ private:
     std::shared_ptr<localsend::SendJob> m_sendJob;
     std::future<void> m_sendFuture;
     std::string m_sendPeer;
-    void openShare(bool albumMode = false);
+    void openShare(bool albumMode = false, int pickBg = 0);
+    int m_sharePickBg = 0; // the Gallery chooses a background (Ronda 75): 1 picture, 2 default
+    int m_pickReturnSection = 0, m_pickReturnRow = 0; // the Settings row it came from
     void openMusicShare(const std::vector<std::string>& paths);
     void startShareDiscovery();
     void openSharePreview(int index);
@@ -467,7 +468,6 @@ private:
     void pollShare();
     void handleShareInput();
     void drawShare(nxui::Renderer& ren);
-    float m_noticeLedUntil = -10.f;
     float m_noticeSoundAt = -10.f;   // the owner's notice sound: last time it played
     float m_noticeDuckUntil = -10.f; // the music stays low until then
     bool m_noticeSounding = false;
@@ -502,6 +502,10 @@ private:
     // Controllers (CardsPads.cpp): who plays as whom, finding new ones, order.
     struct Pads;
     std::shared_ptr<Pads> m_pads;
+    // Ronda 75: a notice when a controller connects (outside Mandos).
+    struct PadWatch;
+    std::shared_ptr<PadWatch> m_padWatch;
+    void watchPadArrivals();
     bool padsOpen() const;
     void openPads(bool fromSettings, bool reorder = false);
     void closePads(bool back = false); ///< back: to Settings, if it came from there
@@ -618,8 +622,29 @@ private:
     void openSettingsAt(int section, int row);
     CardsSheet::Profile settingsProfile(); // who and which console, above the sections (Ronda 73)
     void openSubSheet(std::string title, std::vector<CardsSheet::Section> sections);
-    void openWallpaperSheet();
-    void openMenuMusicSheet(); // the songs of the menu (Settings > Music)
+    void openMenuMusicSheet(); // the songs of the menu (Settings > Sound)
+    // Ronda 75: the cover and length of each song of that list, read on the
+    // pool (one job at a time, in order) and kept while the menu runs.
+    struct SongRowInfo {
+        std::atomic<bool> ready{false}; // set by the worker when the rest is filled
+        double seconds = 0.0;
+        std::shared_ptr<nxui::DecodedImage> img;
+        std::unique_ptr<nxui::Texture> tex; // main thread only
+        bool uploaded = false;
+        float at = 0.f; // when the picture arrived (fades in)
+    };
+    std::map<std::string, std::shared_ptr<SongRowInfo>> m_songInfo;
+    std::vector<std::pair<std::string, std::shared_ptr<SongRowInfo>>> m_songInfoQueue;
+    std::future<void> m_songInfoJob;
+    std::shared_ptr<SongRowInfo> songRowInfo(const std::string& path);
+    void pumpSongInfo();
+    // Ronda 75: Settings > Background picture / Default background open the
+    // Gallery to choose (1 = background picture, 2 = default background).
+    void openBackgroundGallery(int which);
+    void pickBackground(int index); // a picture of m_shots, or -1 for none
+    void leaveBackgroundGallery();
+    std::string pickedBackground() const;
+    bool pickable(const ShareShot& shot) const;
     void openBluetoothAudioSheet();
     std::vector<CardsSheet::Section> bluetoothAudioSections();
     void pumpBluetoothAudioSheet();

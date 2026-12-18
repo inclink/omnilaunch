@@ -2371,7 +2371,7 @@
     "set_notice_file": "Probar el sonido",
     "set_notice_file_desc": "Copia un WAV, OGG o MP3 (máx. 1 MB) en Prisma HOME/Sonidos",
     "notice_no_file": "Sin archivo",
-    "set_menu_music": "Música de fondo",
+    "set_menu_music": "Música del menú",
     "set_menu_music_desc": "Las canciones que suenan en el menú",
     "menu_music_default": "Predeterminada",
     "menu_music_count": "canciones",
@@ -2697,7 +2697,11 @@
     "usb_storage_unreadable": "No se puede leer",
     "usb_storage_used": "Usado",
     "usb_storage_why_fat32": "FAT32 no acepta archivos de más de 4 GB.",
-    "usb_storage_why_unreadable": "La consola no puede leer este dispositivo."
+    "usb_storage_why_unreadable": "La consola no puede leer este dispositivo.",
+    "gallery_pickbg_hint": "A: poner  ·  Y: ver",
+    "gallery_filter_pictures": "Imágenes",
+    "gallery_set": "Poner",
+    "pads_arrived": "conectado"
   },
   "news": {
     "empty_title": "Sin noticias",

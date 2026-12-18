@@ -66,7 +66,7 @@ static void finger(float x, float y, int phase) { nxui::Input i; i.x = x; i.y = 
 static std::string names() { LOCK; std::string s; for (auto& k : g_kept) s += ssidOf(k) + "|"; return s; }
 static void pass(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 static void idle(int ms) { pass(15); for (int i = 0; i < ms / 10; ++i) { pass(10); run(0.02f); } run(0.5f); }
-#define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s (saved %s; top: %s)\n", __LINE__, #c, names().c_str(), g_top.c_str()); std::_Exit(1); } } while (0)
+#define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s (saved %s; top: %s)\n", __LINE__, #c, names().c_str(), g_top.c_str()); std::fflush(stdout); std::_Exit(1); } } while (0)
 static std::string tr(const char* k) { return nxui::I18n::instance().tr(std::string("cards.wifi_") + k); }
 
 int main(int c, char** v) {

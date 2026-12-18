@@ -1,5 +1,6 @@
 // CardsHomeActivity: the Settings rows that open something of their own
-// (HomeNX E7, C-ST): the background picture, Bluetooth audio devices, the
+// (HomeNX E7, C-ST): the background picture (shown, the choice is in the
+// Gallery: CardsShare.cpp), the menu music, Bluetooth audio devices, the
 // controller test, the time zone and the manual date/time. Console settings
 // go through settings::system_prefs, the same calls Classic Settings uses.
 // Same class and thread (main) rules as CardsHomeSheets.cpp.
@@ -8,6 +9,7 @@
 #include "bluetooth/BluetoothManager.hpp"
 #include "core/DebugLog.hpp"
 #include "core/PrismaFolder.hpp"
+#include "core/SongInfo.hpp"
 #include "home/HomeCore.hpp"
 #include "settings/SystemPrefs.hpp"
 #include "widgets/OverlayDialog.hpp"
@@ -26,7 +28,6 @@ namespace cards {
 namespace {
 
 constexpr const char* kWallDir = "sdmc:/config/OmniLaunch/backgrounds";
-constexpr std::size_t kWallMax = 48;  // rows in the picker
 constexpr int kWallMaxSide = 1280;     // drawn full screen at 720p
 
 bool isPicture(const std::filesystem::path& p) {
@@ -49,10 +50,6 @@ std::vector<std::string> listWallpapers() {
     return out;
 }
 
-std::string fileName(const std::string& path) {
-    return std::filesystem::path(path).filename().string();
-}
-
 } // namespace
 
 // ── Sub-sheets opened from Settings ─────────────────────────────────────────
@@ -73,63 +70,11 @@ void CardsHomeActivity::openSubSheet(std::string title, std::vector<CardsSheet::
     m_sheet.open(std::move(title), std::move(sections));
 }
 
-// ── Background picture ──────────────────────────────────────────────────────
-void CardsHomeActivity::openWallpaperSheet() {
-    using Row = CardsSheet::Row;
-    auto& tr = nxui::I18n::instance();
-    CardsSheet::Section s{tr.tr("cards.set_wallpaper", "Background picture"), {}, "sun",
-                          nxui::Color(0.66f, 0.33f, 0.97f)};
-    auto choose = [this](const std::string& path) {
-        auto& c = m_core.config().cards;
-        c.wallpaper = path;
-        saveConfig("cards wallpaper");
-        startWallpaper(false);
-    };
-    Row none;
-    none.label = tr.tr("cards.wall_game_art", "Each game's art");
-    none.toggle = [this]() { return m_core.config().cards.wallpaper.empty(); };
-    none.onA = [choose]() { choose(std::string()); };
-    s.rows.push_back(std::move(none));
-    std::error_code ec;
-    std::vector<std::string> files = listWallpapers();
-    // And the pictures of Prisma HOME/Imagenes (OmniLaunch-Mod).
-    for (const char* dir : {prisma::kImages, prisma::kOldImages}) {
-        std::vector<std::string> own;
-        for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-            std::error_code e;
-            if (it->is_regular_file(e) && isPicture(it->path()))
-                own.push_back(it->path().string());
-        }
-        ec.clear();
-        std::sort(own.begin(), own.end());
-        files.insert(files.end(), own.begin(), own.end());
-    }
-    if (files.size() > kWallMax)
-        files.resize(kWallMax);
-    for (const auto& path : files) {
-        Row r;
-        r.label = fileName(path);
-        r.toggle = [this, path]() { return m_core.config().cards.wallpaper == path; };
-        r.onA = [choose, path]() { choose(path); };
-        s.rows.push_back(std::move(r));
-    }
-    if (files.empty()) {
-        Row hint;
-        hint.label = tr.tr("cards.wall_none", "No pictures yet");
-        hint.detail = tr.tr("cards.wall_none_desc", "Copy JPG or PNG files to Prisma HOME/Imagenes");
-        hint.enabled = false;
-        s.rows.push_back(std::move(hint));
-    }
-    std::vector<CardsSheet::Section> sections;
-    sections.push_back(std::move(s));
-    openSubSheet(tr.tr("cards.set_wallpaper", "Background picture"), std::move(sections));
-}
-
 // ── Background music of the menu (OmniLaunch-Mod) ───────────────────────────
 void CardsHomeActivity::openMenuMusicSheet() {
     using Row = CardsSheet::Row;
     auto& tr = nxui::I18n::instance();
-    CardsSheet::Section s{tr.tr("cards.set_menu_music", "Background music"), {}, "music",
+    CardsSheet::Section s{tr.tr("cards.set_menu_music", "Menu music"), {}, "music",
                           nxui::Color(0.95f, 0.35f, 0.6f)};
     // Applies now when the menu music is what plays; with the owner's own
     // song on, the new list waits for it to end.
@@ -157,6 +102,17 @@ void CardsHomeActivity::openMenuMusicSheet() {
         Row r;
         r.label = song.title;
         const std::string path = song.path;
+        // Ronda 75: its cover on the left and its length under the name.
+        r.pictureIcon = "music";
+        if (auto info = songRowInfo(path)) {
+            r.picture = [info]() -> const nxui::Texture* { return info->tex.get(); };
+            r.pictureK = [this, info]() { return std::clamp((m_time - info->at) / 0.25f, 0.f, 1.f); };
+            r.subline = [info]() {
+                return info->ready.load(std::memory_order_acquire) ? songinfo::label(info->seconds) : std::string();
+            };
+        } else {
+            r.picture = []() -> const nxui::Texture* { return nullptr; };
+        }
         r.toggle = [this, path]() {
             const auto& v = m_core.config().menuTracks;
             return std::find(v.begin(), v.end(), path) != v.end();
@@ -181,7 +137,72 @@ void CardsHomeActivity::openMenuMusicSheet() {
     }
     std::vector<CardsSheet::Section> sections;
     sections.push_back(std::move(s));
-    openSubSheet(tr.tr("cards.set_menu_music", "Background music"), std::move(sections));
+    openSubSheet(tr.tr("cards.set_menu_music", "Menu music"), std::move(sections));
+}
+
+// ── Cover and length of the menu songs (Ronda 75) ──────────────────────────
+namespace {
+constexpr std::size_t kSongInfoMax = 300; // songs remembered
+constexpr int kSongCoverSide = 96;        // drawn at 46 px
+} // namespace
+
+std::shared_ptr<CardsHomeActivity::SongRowInfo> CardsHomeActivity::songRowInfo(const std::string& path) {
+    const auto it = m_songInfo.find(path);
+    if (it != m_songInfo.end())
+        return it->second;
+    if (m_songInfo.size() >= kSongInfoMax)
+        return nullptr;
+    auto info = std::make_shared<SongRowInfo>();
+    m_songInfo.emplace(path, info);
+    m_songInfoQueue.emplace_back(path, info);
+    return info;
+}
+
+void CardsHomeActivity::pumpSongInfo() {
+    // Pictures that arrived: on the GPU, two a frame.
+    int uploads = 0;
+    for (auto& [path, info] : m_songInfo) {
+        if (uploads >= 2)
+            break;
+        if (info->uploaded || !info->ready.load(std::memory_order_acquire))
+            continue;
+        info->uploaded = true;
+        if (info->img && info->img->valid()) {
+            auto tex = std::make_unique<nxui::Texture>();
+            if (tex->loadFromDecoded(app().gpu(), app().renderer(), *info->img)) {
+                info->tex = std::move(tex);
+                info->at = m_time;
+            }
+            ++uploads;
+        }
+        info->img.reset();
+    }
+    if (m_songInfoJob.valid()) {
+        if (m_songInfoJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            return;
+        try { m_songInfoJob.get(); } catch (...) {}
+    }
+    if (m_songInfoQueue.empty())
+        return;
+    auto work = std::move(m_songInfoQueue);
+    m_songInfoQueue.clear();
+    try {
+        m_songInfoJob = m_core.threadPool().submit([work]() {
+            for (const auto& [path, info] : work) {
+                info->seconds = songinfo::seconds(path);
+                std::vector<std::uint8_t> bytes;
+                if (readSongCoverFile(path, bytes) && !bytes.empty()) {
+                    auto img = std::make_shared<nxui::DecodedImage>(
+                        nxui::Texture::decodeMemory(bytes.data(), bytes.size(), kSongCoverSide));
+                    if (img->valid())
+                        info->img = std::move(img);
+                }
+                info->ready.store(true, std::memory_order_release);
+            }
+        });
+    } catch (...) {
+        // Pool shutting down: nothing more to read.
+    }
 }
 
 void CardsHomeActivity::waitWallpaper() {

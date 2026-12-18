@@ -24,7 +24,10 @@ constexpr int kButtons = 2;      // search again (or turn on), Nintendo's screen
 constexpr float kNoteFor = 3.f;
 constexpr float kRowStep = 66.f, kRowTall = 58.f;
 const nxui::Rect kPanel{60.f, 44.f, 1160.f, 622.f};
-const nxui::Rect kList{92.f, 136.f, 1096.f, 6.f * kRowStep};
+// Ronda 75: a column as wide as a network needs, in the middle of the
+// window (the rows used to stretch to its full width).
+constexpr float kListW = 720.f;
+const nxui::Rect kList{640.f - kListW * 0.5f, 136.f, kListW, 6.f * kRowStep};
 const nxui::Rect kAsk{390.f, 190.f, 500.f, 300.f};
 
 nxui::Rect buttonRect(int i) {
@@ -439,14 +442,14 @@ void CardsHomeActivity::drawWifi(nxui::Renderer& ren) {
     drawGlassCard(ren, panel, 32.f, a);
 
     const bool searching = w.snap.busy == ::wifi::Busy::Searching;
-    m_chrome.textMid(ren, tf, "Wi-Fi", panel.x + 34.f, panel.y + 34.f, white.withAlpha(a));
+    m_chrome.textMid(ren, tf, "Wi-Fi", kList.x, panel.y + 34.f, white.withAlpha(a));
     const std::string line = m_time - w.noteAt < kNoteFor ? w.note
                            : searching ? t.tr("cards.wifi_searching", "Searching for networks...")
                                        : t.tr("cards.wifi_hint", "Select a network");
     if (!w.snap.radio && !searching && m_time - w.noteAt >= kNoteFor) {
         // the middle of the screen already says it
     } else {
-        m_chrome.textMarquee(ren, sf, line, panel.x + 34.f, panel.y + 68.f, 1090.f, nxui::Color(0.80f, 0.83f, 0.90f, 0.9f * a));
+        m_chrome.textMarquee(ren, sf, line, kList.x, panel.y + 68.f, kList.width, nxui::Color(0.80f, 0.83f, 0.90f, 0.9f * a));
     }
 
     const int n = w.count();

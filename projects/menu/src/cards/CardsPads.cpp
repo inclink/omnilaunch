@@ -472,6 +472,51 @@ struct CardsHomeActivity::Pads {
 
 bool CardsHomeActivity::padsOpen() const { return m_pads && m_pads->open; }
 
+// Ronda 75: "Pro Controller connected · P2" in the island when one connects
+// with the menu on screen. Read twice a second; the Controllers screen shows
+// its own arrivals, so not while it is open (nor locked: a press to wake can
+// connect one).
+struct CardsHomeActivity::PadWatch {
+    std::array<PadState, kSlots> pads{};
+    std::array<bool, kSlots> here{};
+    bool ready = false;
+    float nextAt = 0.f;
+};
+
+void CardsHomeActivity::watchPadArrivals() {
+    if (!m_padWatch) {
+        m_padWatch = std::make_shared<PadWatch>();
+        for (int i = 0; i < kSlots; ++i)
+            padInitialize(&m_padWatch->pads[static_cast<std::size_t>(i)], idOf(i));
+    }
+    PadWatch& w = *m_padWatch;
+    if (m_time < w.nextAt)
+        return;
+    w.nextAt = m_time + 0.5f;
+    int arrived = -1;
+    PadLook look;
+    for (int i = 0; i < kSlots; ++i) {
+        PadState& pad = w.pads[static_cast<std::size_t>(i)];
+        padUpdate(&pad);
+        const u32 style = padGetStyleSet(&pad);
+        const u32 attr = padGetAttributes(&pad);
+        const bool here = style != 0 && (attr & HidNpadAttribute_IsConnected) != 0;
+        if (here && !w.here[static_cast<std::size_t>(i)] && w.ready && arrived < 0) {
+            arrived = i;
+            look = readLook(idOf(i), style, attr);
+        }
+        w.here[static_cast<std::size_t>(i)] = here;
+    }
+    w.ready = true;
+    if (arrived < 0 || padsOpen() || m_lock.isLocked() || m_leaving || m_launching)
+        return;
+    auto& t = nxui::I18n::instance();
+    DebugLog::log("[pads] notice: P%d arrived (kind %d)", arrived + 1, static_cast<int>(look.kind));
+    showToast(padName(look.kind) + " " + t.tr("cards.pads_arrived", "connected") + "  ·  " + playerMark() +
+                  std::to_string(arrived + 1),
+              "pad");
+}
+
 void CardsHomeActivity::openPads(bool fromSettings, bool reorder) {
     if (padsOpen())
         return;

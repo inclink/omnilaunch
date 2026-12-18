@@ -2391,7 +2391,7 @@
     "set_notice_file": "Try the sound",
     "set_notice_file_desc": "Copy a WAV, OGG or MP3 (1 MB max.) to Prisma HOME/Sonidos",
     "notice_no_file": "No file",
-    "set_menu_music": "Background music",
+    "set_menu_music": "Menu music",
     "set_menu_music_desc": "The songs that play in the menu",
     "menu_music_default": "Default",
     "menu_music_count": "songs",
@@ -2717,7 +2717,11 @@
     "usb_storage_unreadable": "Cannot be read",
     "usb_storage_used": "Used",
     "usb_storage_why_fat32": "FAT32 does not take files over 4 GB.",
-    "usb_storage_why_unreadable": "The console cannot read this device."
+    "usb_storage_why_unreadable": "The console cannot read this device.",
+    "gallery_pickbg_hint": "A: set  ·  Y: view",
+    "gallery_filter_pictures": "Pictures",
+    "gallery_set": "Set",
+    "pads_arrived": "connected"
   },
   "news": {
     "empty_title": "No news",

@@ -28,6 +28,8 @@ constexpr int kVisibleRows = 7;
 // them were only reachable by walking down blind (no sign they existed).
 constexpr int kVisibleRowsTwoCols = 8;
 constexpr float kValueIconW = 32.f; // Row::valueIcon and its gap
+constexpr float kPictureSide = 46.f; // Row::picture (Ronda 75)
+constexpr float kPictureW = kPictureSide + 14.f; // and its gap before the label
 // A detail longer than its row wraps instead of ending in "...": each extra
 // line makes that row this much taller, up to kMaxDetailLines lines.
 constexpr float kDetailLineH = 21.f;
@@ -503,6 +505,20 @@ void drawSlider(nxui::Renderer& ren, float x, float cy, float v, bool focus, flo
     ren.drawCircle({track.x + track.width * v, cy}, focus ? 11.f : 9.f, nxui::Color(1.f, 1.f, 1.f, a), 28);
 }
 
+// Ronda 75: a row's picture (a song's cover), or its icon on a plain square.
+void drawPicture(nxui::Renderer& ren, CardsChrome& chrome, const CardsSheet::Row& row, const nxui::Rect& box, float a) {
+    const nxui::Texture* tex = row.picture ? row.picture() : nullptr;
+    const float k = tex ? std::clamp(row.pictureK ? row.pictureK() : 1.f, 0.f, 1.f) : 0.f;
+    if (k < 1.f) {
+        ren.drawRoundedRect(box, nxui::Color(1.f, 1.f, 1.f, 0.10f * a), 8.f);
+        if (!row.pictureIcon.empty())
+            chrome.icon(ren, row.pictureIcon.c_str(), box.x + box.width * 0.5f, box.y + box.height * 0.5f,
+                        box.width * 0.48f, nxui::Color(1.f, 1.f, 1.f, 0.55f * a * (1.f - k)));
+    }
+    if (tex && k > 0.f)
+        CardsChrome::drawCover(ren, tex, box, 8.f, CardsChrome::kWhite.withAlpha(a * k));
+}
+
 // HomeNX on/off switch: a pill with a knob, green when on.
 void drawToggle(nxui::Renderer& ren, float x, float cy, bool on, float a) {
     const nxui::Rect pill{x, cy - 16.f, 56.f, 32.f};
@@ -741,7 +757,8 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                 // the bar no longer jumps left at 100 (OmniLaunch-Mod).
                 const float vw = row.toggle ? 60.f
                                : row.slider ? std::max(valueW, sf.measure("100%").x) : valueW;
-                const float textW = contentR.width - 28.f - vw - 36.f - (row.slider ? kSliderW + 16.f : 0.f);
+                const float picW = row.picture ? kPictureW : 0.f;
+                const float textW = contentR.width - 28.f - vw - 36.f - (row.slider ? kSliderW + 16.f : 0.f) - picW;
                 const std::vector<std::string> detail = row.progress || row.detail.empty()
                     ? std::vector<std::string>{} : chrome.wrap(sf, row.detail, textW, kMaxDetailLines);
                 m_detailLines[static_cast<std::size_t>(i)] = std::max(1, static_cast<int>(detail.size()));
@@ -774,8 +791,11 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                 const nxui::Color valInk = info ? dim.withAlpha(0.75f * a) : on ? white : dim.withAlpha(0.5f * a);
                 const nxui::Color arrowInk = !on ? dim.withAlpha(0.4f * a)
                                            : focus ? CardsChrome::accent(a) : dim.withAlpha(0.7f * a);
-                const bool twoLines = !row.detail.empty() || static_cast<bool>(row.progress);
+                const std::string sub = row.subline && row.detail.empty() && !row.progress ? row.subline() : std::string();
+                const bool twoLines = !row.detail.empty() || static_cast<bool>(row.progress) || static_cast<bool>(row.subline);
                 const float labelY = twoLines ? r.y + 18.f : r.y + r.height * 0.5f;
+                if (row.picture)
+                    drawPicture(ren, chrome, row, {r.x + 20.f, r.y + (r.height - kPictureSide) * 0.5f, kPictureSide, kPictureSide}, a);
                 if (row.onMove) // a reorder handle, as on a phone
                     for (int k = -1; k <= 1; ++k)
                         ren.drawRoundedRect({r.right() - 118.f, r.y + r.height * 0.5f + 7.f * k - 1.5f, 22.f, 3.f},
@@ -783,7 +803,7 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                 if (row.toggle) drawToggle(ren, r.right() - 70.f, r.y + r.height * 0.5f, row.toggle(), on ? a : 0.4f * a);
                 if (row.slider) drawSlider(ren, r.right() - 14.f - vw - 16.f - kSliderW, r.y + r.height * 0.5f,
                                            row.slider(), focus && on, on ? a : 0.4f * a);
-                chrome.textMarquee(ren, lf, row.label, r.x + 20.f, labelY, textW, ink);
+                chrome.textMarquee(ren, lf, row.label, r.x + 20.f + picW, labelY, textW, ink);
                 if (!value.empty() || row.opens)
                     drawValue(ren, chrome, row, value, valueIcon, stepper, r.right() - 16.f, valueW, r.y + r.height * 0.5f,
                               valInk, arrowInk, (on ? 1.f : 0.75f) * a);
@@ -796,8 +816,10 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                                             (f >= 1.f ? CardsChrome::kGreen : CardsChrome::accent(1.f)).withAlpha(a), 3.f);
                 } else {
                     for (std::size_t l = 0; l < detail.size(); ++l)
-                        chrome.textMid(ren, sf, detail[l], r.x + 20.f,
+                        chrome.textMid(ren, sf, detail[l], r.x + 20.f + picW,
                                        r.y + 43.f + kDetailLineH * static_cast<float>(l), dim.withAlpha(0.75f * a));
+                    if (!sub.empty())
+                        chrome.textMid(ren, sf, sub, r.x + 20.f + picW, r.y + 43.f, dim.withAlpha(0.75f * a));
                 }
                 ry += rowHeight(i);
             }
@@ -850,7 +872,8 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                 // the bar no longer jumps left at 100 (OmniLaunch-Mod).
                 const float vw = row.toggle ? 60.f
                                : row.slider ? std::max(valueW, sf.measure("100%").x) : valueW;
-                const float textW = kW - 48.f - vw - 48.f - (row.slider ? kSliderW + 16.f : 0.f);
+                const float picW = row.picture ? kPictureW : 0.f;
+                const float textW = kW - 48.f - vw - 48.f - (row.slider ? kSliderW + 16.f : 0.f) - picW;
                 const std::vector<std::string> detail = row.progress || row.detail.empty()
                     ? std::vector<std::string>{} : chrome.wrap(sf, row.detail, textW, kMaxDetailLines);
                 m_detailLines[static_cast<std::size_t>(i)] = std::max(1, static_cast<int>(detail.size()));
@@ -868,12 +891,15 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                 }
                 const nxui::Color ink = on ? white : dim.withAlpha(0.5f * a);
                 const nxui::Color arrowInk = !on ? dim.withAlpha(0.4f * a) : focus ? CardsChrome::accent(a) : dim;
-                const bool twoLines = !row.detail.empty() || static_cast<bool>(row.progress);
+                const std::string sub = row.subline && row.detail.empty() && !row.progress ? row.subline() : std::string();
+                const bool twoLines = !row.detail.empty() || static_cast<bool>(row.progress) || static_cast<bool>(row.subline);
+                if (row.picture)
+                    drawPicture(ren, chrome, row, {r.x + 16.f, r.y + (r.height - kPictureSide) * 0.5f, kPictureSide, kPictureSide}, a);
                 const float labelY = twoLines ? r.y + 18.f : r.y + r.height * 0.5f;
                 if (row.toggle) drawToggle(ren, r.right() - 70.f, r.y + r.height * 0.5f, row.toggle(), on ? a : 0.4f * a);
                 if (row.slider) drawSlider(ren, r.right() - 16.f - vw - 16.f - kSliderW, r.y + r.height * 0.5f,
                                            row.slider(), focus && on, on ? a : 0.4f * a);
-                chrome.textMarquee(ren, lf, row.label, r.x + 16.f, labelY, textW, ink);
+                chrome.textMarquee(ren, lf, row.label, r.x + 16.f + picW, labelY, textW, ink);
                 if (!value.empty() || row.opens)
                     drawValue(ren, chrome, row, value, valueIcon, stepper, r.right() - 16.f, valueW, r.y + r.height * 0.5f,
                               ink, arrowInk, (on ? 1.f : 0.75f) * a);
@@ -886,8 +912,10 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
                                             (f >= 1.f ? CardsChrome::kGreen : CardsChrome::accent(1.f)).withAlpha(a), 3.f);
                 } else {
                     for (std::size_t l = 0; l < detail.size(); ++l)
-                        chrome.textMid(ren, sf, detail[l], r.x + 16.f,
+                        chrome.textMid(ren, sf, detail[l], r.x + 16.f + picW,
                                        r.y + 43.f + kDetailLineH * static_cast<float>(l), dim);
+                    if (!sub.empty())
+                        chrome.textMid(ren, sf, sub, r.x + 16.f + picW, r.y + 43.f, dim);
                 }
                 y += rowHeight(i);
             }

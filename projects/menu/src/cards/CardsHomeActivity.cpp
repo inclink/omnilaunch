@@ -1101,9 +1101,11 @@ void CardsHomeActivity::onUpdate(float dt) {
     if (m_padTest)
         m_padTest->update(dt);
     updatePads(dt);
+    watchPadArrivals();
     updateWifi(dt);
     updateScreen(dt);
     pumpWallpaper();
+    pumpSongInfo();
     pumpBluetoothAudioSheet();
     switchu::menu::frame_probe::mark("cards-overlays");
     if (m_pageIn < 1.f)

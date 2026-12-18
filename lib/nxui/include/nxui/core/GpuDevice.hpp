@@ -352,6 +352,10 @@ public:
     using FlushSink = void (*)();
     static DebugSink debugSink()            { return s_debugSink; }
     static void setDebugSink(DebugSink s)   { s_debugSink = s; }
+    // Prisma: a failure that used to go only to stdout/stderr (nobody reads
+    // those on the console), now in the menu log. Rate-limited per kind:
+    // occurrences 1-3, then 10, 100, 1000... so a stuck state stays readable.
+    static void diag(int kind, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
     static FlushSink flushSink()            { return s_flushSink; }
     static void setFlushSink(FlushSink s)   { s_flushSink = s; }
 

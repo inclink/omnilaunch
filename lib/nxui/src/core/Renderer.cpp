@@ -210,6 +210,8 @@ int Renderer::registerTexture(const dk::ImageView& view) {
     if (m_nextDescSlot >= GpuDevice::MAX_TEXTURES && m_freeDescSlots.empty()) {
         std::fprintf(stderr, "[Renderer] texture descriptor overflow: slot=%d max=%d\n",
                      m_nextDescSlot, GpuDevice::MAX_TEXTURES);
+        GpuDevice::diag(4, "[gpu-diag] no picture slots left: %d of %d, retired waiting %zu", m_nextDescSlot,
+                        GpuDevice::MAX_TEXTURES, m_retired.size());
         return -1;
     }
     int slot;

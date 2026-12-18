@@ -3,6 +3,7 @@
 #include <nxui/core/GpuReadbackLifetime.hpp>
 #include <nxui/core/UploadLayout.hpp>
 #include <nxui/core/AllocationTelemetryReport.hpp>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <array>
@@ -203,6 +204,28 @@ bool GpuDevice::confirmLastFrame() {
 }
 
 GpuDevice::DebugSink GpuDevice::s_debugSink = nullptr;
+
+void GpuDevice::diag(int kind, const char* fmt, ...) {
+    static unsigned s_count[8] = {};
+    if (kind < 0 || kind >= 8 || !s_debugSink)
+        return;
+    const unsigned n = ++s_count[kind];
+    bool show = n <= 3;
+    for (unsigned p = 10; p && p <= n && !show; p *= 10)
+        show = n == p;
+    if (!show)
+        return;
+    char body[200];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(body, sizeof(body), fmt, ap);
+    va_end(ap);
+    struct mallinfo mi = mallinfo();
+    char line[300];
+    std::snprintf(line, sizeof(line), "%s (time %u, pinned=%d, heap free %zu KB)", body, n,
+                  gpuMemoryPinned() ? 1 : 0, static_cast<size_t>(mi.fordblks) / 1024);
+    s_debugSink(line);
+}
 GpuDevice::FlushSink GpuDevice::s_flushSink = nullptr;
 
 bool GpuDevice::initialize() {
@@ -1058,6 +1081,7 @@ DkBackedBlock GpuDevice::allocOptionalImageMemory(uint64_t size, LoadStatus& sta
     }
     if (GpuDevice::resourcesPinned()) {
         status = LoadStatus::Pinned;
+        diag(3, "[gpu-diag] new picture refused: GPU memory pinned");
         return {};
     }
     uint32_t rounded = 0;
@@ -1067,6 +1091,8 @@ DkBackedBlock GpuDevice::allocOptionalImageMemory(uint64_t size, LoadStatus& sta
     }
     if (m_imageMemUsed + rounded > imageBudget()) {
         status = LoadStatus::BudgetRefused;
+        diag(2, "[gpu-diag] image budget full: %llu + %u > %llu KB", (unsigned long long)m_imageMemUsed / 1024,
+             rounded / 1024, (unsigned long long)imageBudget() / 1024);
         return {};
     }
 
@@ -1086,6 +1112,8 @@ DkBackedBlock GpuDevice::allocOptionalImageMemory(uint64_t size, LoadStatus& sta
         std::fprintf(stderr,
             "[GpuDevice] optional image backing refused (%u bytes) — heap arena=%zu used=%zu free=%zu chunks=%zu\n",
             rounded, mi.arena, mi.uordblks, mi.fordblks, mi.ordblks);
+        diag(1, "[gpu-diag] image memory refused by the heap: %u bytes, heap used %zu KB", rounded,
+             static_cast<size_t>(mi.uordblks) / 1024);
         return {};
     }
     m_imageMemUsed += rounded;

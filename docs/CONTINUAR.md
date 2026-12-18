@@ -292,6 +292,9 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   - Siguiente: pedirle `overlay.log` y el log del daemon tras actualizar a la 124 y reiniciar, y si hay `atmosphere/crash_reports` o `fatal_reports` con `010000000000100C`.
     Él copia archivos a `C:\Users\marti\Desktop\OmniLaunch-Mod` (carpeta ya conectada en esa sesión; pedir acceso de nuevo en un chat nuevo).
     Ojo: libnx reintenta sin fin si AM responde «ocupado» al abrir el proxy del overlay (`applet.c`, `AM_BUSY_ERROR`): si el log se queda en `[start] applet: asking`, es eso.
+  - **Resultado de la 125 (2026-12-18):** el overlay SÍ arranca (`applet rc=0x0`, hid/set/audctl/gpio = 1) y recibe **21 = mantener HOME** y **23 = mantener encendido** (confirmados; 55/56/57 también llegan).
+    El volumen lo cambia él. Falla solo la pantalla: `[layer] open rc=0x559` = libnx OutOfMemory. Causa: `__nx_nv_transfermem_size` por defecto 8 MB + 2 cuadros 1280×720 + copia lineal > 12 MB.
+    **Build 126:** `__nx_nv_transfermem_size = 0x40000` (como Tesla/Ultrahand) y el log dice el paso que falla y el heap usado. Siguiente: que pruebe si ya sale la barra y el menú de encendido encima del juego.
   - **Lo que eligió para el menú** (repartido): **81** = overlay funcionando + brillo, volumen, batería y hora, mandos (J1–J8 con batería, «Buscar» abre Mandos de Prisma).
     **81 parte 2** = modo avión, Wi-Fi (red actual, «Cambiar» abre el Wi-Fi de Prisma), Rendimiento, «Ir a Ajustes de Prisma». Música, después. Quiere agregarle más cosas más adelante.
 - **Ronda 82 — avisos encima de los juegos:** batería baja, captura o video guardado, mandos, descargas. Llegan al overlay por `ovln` (sin libnx): investigarlo primero.

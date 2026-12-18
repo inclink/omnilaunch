@@ -140,6 +140,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 72 | ver `git log` («Ronda 72») | Ajustes en 13 secciones con títulos de grupo; nombres más claros; la barra de secciones cabe entera (build 114) |
 | 73 | ver `git log` («Ronda 73») | Aspecto de Ajustes: usuario y consola arriba, sección con color, `‹ valor ›`, › en filas que abren pantalla, barra de botones por fila, ola apagada atenúa sus filas (build 115) |
 | 74 | ver `git log` («Ronda 74») | Pantallas propias de Almacenamiento externo, SteamGridDB y Actualizaciones (con notas de la versión) (build 116, compiló bien) |
+| 75 | ver `git log` («Ronda 75») | Fondos desde la Galería; «Música del menú» con portada y duración; Wi-Fi más angosto; aviso al conectar un mando; luz de HOME al ritmo de la isla (build 117) |
 
 ## Pendientes (en orden)
 
@@ -178,8 +179,30 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
     **Novedades:** pide `releases?per_page=6` y muestra las notas de las builds más nuevas que la instalada (o la instalada). Derecha entra a las notas; arriba/abajo, stick derecho o el dedo las mueven.
   - **Notas = mensaje del commit.** `switch.yml` ahora pone el mensaje completo sin las líneas `Co-Authored-By`/`Claude-Session`/`Signed-off-by` (la pantalla también las quita). **Escribir los commits como notas para el dueño**: primera línea «Ronda N: …» y puntos `- ` cortos en español.
   - Prueba en la PC: `bash tools/screens_test/test.sh <carpeta>` (las tres pantallas reales con un HOME falso; dibuja con DejaVu Sans).
-- **Ronda 75:** galería de fondos con miniaturas y lista de música con portadas (revisar antes si hay duración de las canciones).
-- **Ronda 76:** Bluetooth de audio, zona horaria con diferencia UTC (revisar si existe el dato) y fecha y hora; pulir Wi-Fi, Mandos y PIN (ya existen).
+- **Ronda 75 — hecha** (build 117; «sí» el 2026-12-17). **Sin probar en su consola.** Todo en el menú; el daemon no cambió.
+  - **Fondos en la Galería** (`openBackgroundGallery(1|2)` en `CardsShare.cpp`): Ajustes › Imagen de fondo (1) y Fondo predeterminado (2) cierran Ajustes y abren la Galería en modo elegir (`m_sharePickBg`).
+    Solo fotos (`pickable`); el álbum «Recibidas» se llama «Imágenes» y además lee `config/OmniLaunch/backgrounds` y la carpeta vieja de fondos. Abre en «Imágenes» (o «Todo» si está vacía), sobre la que está en uso (con la marca).
+    A o tocar pone el fondo y regresa a la misma fila de Ajustes; Y la ve en grande (ahí A la pone); X «Arte de cada juego» / «Azul (dibujado)»; B regresa a Ajustes. Se quitaron `openWallpaperSheet` y `openDefaultBgPicker` (las listas de nombres).
+  - **«Música de fondo» ahora es «Música del menú»** (solo el texto, `cards.set_menu_music`). La carpeta sigue siendo `Prisma HOME/Musica de fondo` (no se movió nada).
+    Cada canción con portada y duración: `core/SongInfo` (WAV y OGG/Opus exactos; MP3 con Xing/Info/VBRI exacto, si no por tamaño y bit rate) y `readSongCoverFile`. Se leen en segundo plano, una tarea a la vez (`pumpSongInfo`), y se recuerdan mientras el menú corre (hasta 300).
+    **Portada de OGG/Opus** (`songinfo::oggCover`, METADATA_BLOCK_PICTURE o COVERART): también la usan el reproductor y el mini reproductor.
+  - **Filas con imagen:** `CardsSheet::Row::picture` / `pictureK` / `pictureIcon` (cuadro de 46 px a la izquierda) y `Row::subline` (segunda línea leída en cada cuadro). Sirven para cualquier hoja.
+  - **Wi-Fi:** la lista y los botones van en una columna de 720 px al centro (`kListW`); título y línea de arriba alineados a ella.
+  - **Aviso de mando conectado** (`watchPadArrivals` en `CardsPads.cpp`): J1–J8 cada 0.5 s; «Mando Pro conectado · J2». No con Mandos abierto, bloqueado, al abrir o cerrar un juego. Log: `[pads] notice: P… arrived`.
+  - **Luz de HOME con la isla** (`homeled::Mode::NoticeIn/Hold/Out`, decidido en `updateHomeLed`): sube con rebote al abrirse la isla (0.42 s, y otra vez si rebota o cambia el texto), se queda encendida mientras está el aviso y se apaga en 0.75 s cuando se va. Vale para todo `showToast`. Recibir (pulsos rápidos) sigue teniendo prioridad.
+    **Por confirmar en su consola:** que la luz quede fija (patrón con duración 0, como dice `hidsys.h`) y no parpadee entre las tres partes.
+  - Pruebas en la PC: `tools/settings_test` (hoja «Música del menú» con portadas) y `tools/wifi_test` (la lista nueva); `pads_test` sigue bien.
+
+**Lista del dueño del 2026-12-17 (noche), repartida en rondas. Al final de todas, el menú de mantener HOME.**
+- **Ronda 76 — Ajustes:** sección nueva **Conexiones** (Wi-Fi, Bluetooth con audífonos y bocinas, NFC/amiibo y LocalSend, cada uno con su ventana; ya existe `openBluetoothAudioSheet`);
+  Mandos dentro de Ajustes directo (sin las filas que solo abren la misma pantalla); pulir TV: volver a poner el tamaño de la imagen y agrandarla con el control (ver qué opciones tenía Prisma TV);
+  zona horaria con diferencia UTC (revisar si existe el dato) y fecha y hora. «Nft» se entendió como NFC: confirmarlo.
+- **Ronda 77 — pestañas:** lo que está en una pestaña sigue sus reglas. Caso real: un port `.nro` movido de Homebrew a GameCube se cierra con HOME como homebrew; en una pestaña de juegos no debe cerrarse (revisar antes que un `.nro` pueda quedar suspendido sin problemas).
+  Fondo animado propio para la pestaña Homebrew, al estilo de The Homebrew Channel (solo el fondo; sin viñeta ni efecto de TV; dibujado desde cero, sin sus imágenes).
+- **Ronda 78:** la app de música con estilo de Apple Music de iOS.
+- **Ronda 79 — menú al mantener HOME** (revisarlo con él al final): hoy sale el de Nintendo. Lo dibuja el applet de overlay (`010000000000100C`), que también muestra volumen, batería baja, captura guardada y el menú de apagado.
+  Reemplazarlo es poner un programa propio en su lugar que haga todo eso; probar con una entrada aparte de Hekate antes de tocar el arranque normal.
+- Después, lo que ya estaba: Bluetooth de audio se junta con la 76; pulir Wi-Fi, Mandos y PIN.
 
 **Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. La 70 y la 71 quedaron completas; la Ronda H también. Falta que pruebe la build 113.**
 - **Ronda 71 — hecha** (build 113; «sí» el 2026-12-17). **Nada de esto está probado en su consola.**

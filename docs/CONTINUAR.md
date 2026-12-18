@@ -138,6 +138,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 70 (parte 2) | ver `git log` («Ronda 70, parte 2») | Wi-Fi con pantalla propia: buscar, contraseña y conectar; la de Nintendo queda de respaldo (build 112) |
 | 71 | ver `git log` («Ronda 71») | Wi-Fi y Mandos encima de Ajustes; Ronda H completa (certificado de LocalSend, recibir solo del aceptado, xmake fijo); la copia al disco se detiene antes de suspender (build 113) |
 | 72 | ver `git log` («Ronda 72») | Ajustes en 13 secciones con títulos de grupo; nombres más claros; la barra de secciones cabe entera (build 114) |
+| 73 | ver `git log` («Ronda 73») | Aspecto de Ajustes: usuario y consola arriba, sección con color, `‹ valor ›`, › en filas que abren pantalla, barra de botones por fila, ola apagada atenúa sus filas (build 115) |
 
 ## Pendientes (en orden)
 
@@ -152,9 +153,18 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
     queda a la vista al subir; un título solo al fondo espera a sus filas (`lastVisibleFrom`).
   - Claves nuevas `cards.grp_*`, `set_library`, `set_sound_notices`, `set_system`, `sysupd_check`, `bt_pads` (es y en). Cambiadas: `speed_test`, `bt_grip`, `set_controllers_bt`.
   - Prueba en la PC: `bash tools/settings_test/test.sh <carpeta>` (CardsSheet real, navegación con títulos e imágenes).
-- **Ronda 73 — aspecto:** encabezado compacto; usuario y consola arriba de las secciones; sección elegida con fondo de color; `< valor >` más claro, deslizador con %,
-  flecha › en filas que abren pantalla, filas de solo información más tenues; barra de botones según la pantalla; filas de la ola apagadas si la ola está apagada.
-  Íconos que faltan: Pantalla usa `moon` (no hay monitor), Mandos `pad`.
+- **Ronda 73 — hecha** (build 115, compiló bien). **Sin probar en su consola.** Solo aspecto; ninguna opción cambió lo que hace, salvo que las filas de la ola no cambian con la ola apagada.
+  - **Arriba:** «Ajustes» chico y una tarjeta con el usuario del icono de HOME (misma elección que `loadAvatar`) y el nombre de la consola (`setsysGetDeviceNickname`):
+    `settingsProfile()` en `CardsSettings.cpp`, puesta en `openSettingsAt` con `CardsSheet::setProfile`. Abrir la hoja con otro título la borra; refrescar la conserva.
+  - **Sección elegida** con el color de resaltado (90 % con el foco en ella, 28 % con el foco en las filas).
+  - **Valores:** `‹ valor ›` con flechas propias del tamaño de la etiqueta (acento en la fila enfocada); valor en blanco. Los deslizadores ya traían su %.
+  - **`Row::opens`:** dibuja › al final y la barra dice «Abrir». Puesto en las filas que abren pantalla (fondo, música de fondo, red, Mandos, fecha, zona horaria, etc.).
+    **Al agregar una fila que abre pantalla: `opens = true`.**
+  - **Filas de solo información** (sin A, sin izquierda/derecha, sin interruptor): etiqueta tenue y valor más tenue, aunque estén marcadas `enabled = false`.
+  - **`Row::active`:** función leída en cada cuadro; en falso la fila se ve apagada y A, izquierda/derecha y el toque no hacen nada. Usada en estilo, color, opacidad y altura de la ola.
+  - **Barra de botones** (`CardsSheet::drawHints`, todas las hojas): A Cambiar (interruptor), A Abrir / Seleccionar, cruceta Cambiar (valor o deslizador), Y Mover; sin A en filas de solo información o apagadas.
+  - Íconos: Pantalla usa `moon` y Mandos `pad` (ya estaban).
+  - Prueba en la PC: `bash tools/settings_test/test.sh <carpeta>`; ahora usa DejaVu Sans (la fuente real del menú) y revisa la barra de botones y la ola apagada.
 - **Ronda 74:** pantallas propias de Almacenamiento externo (espacio y barra; formatear con confirmación clara), SteamGridDB (nunca la clave completa) y Actualizaciones (notas de la versión).
 - **Ronda 75:** galería de fondos con miniaturas y lista de música con portadas (revisar antes si hay duración de las canciones).
 - **Ronda 76:** Bluetooth de audio, zona horaria con diferencia UTC (revisar si existe el dato) y fecha y hora; pulir Wi-Fi, Mandos y PIN (ya existen).

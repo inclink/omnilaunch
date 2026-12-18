@@ -279,6 +279,12 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   - **Capturas:** las toma el sistema (desde la 5.0 `caps:sc` ya no tiene la orden); solo el aviso era del overlay. **Por confirmar** que se sigan guardando.
   - **Log:** `config/OmniLaunch/overlay.log` (y `overlay-anterior.log`). Pedirle: `[overlay]`, `[layer]`, `[vol]`, `[msg]`, `[home]`, `[input]`.
   - Prueba en la PC: `bash tools/overlay_test/test.sh <carpeta> [imagen]` (dibuja los cuadros reales sobre una imagen y revisa teclas, táctil y que la capa quede limpia).
+- **Antes de la 81 (pedido el 2026-12-18, «tú decide»): textos e íconos que desaparecen al copiar o mover al disco USB.** Capturas del 2026-12-17: tarjetas sin nombre ni ícono, menú de encendido sin íconos ni textos,
+  filas de Ajustes vacías (los interruptores sí salen), reloj cortado. Lo ya cargado sigue; lo nuevo no se crea. Se arregla al reiniciar y una vez «solo» (¿al abrir un juego, que relanza el menú?).
+  - **Build 125 (diagnóstico):** `GpuDevice::diag` manda al `menu*.log` lo que antes solo iba a stdout/stderr: `[gpu-diag] image budget full`, `image memory refused by the heap`,
+    `new picture refused: GPU memory pinned`, `no picture slots left` (cada línea con veces, pinned y heap libre; 1–3, 10, 100, 1000…). Ya existía `[gpu-q] quiesce … NOT proven` (pin pegajoso: desde ahí todo se queda sin liberar → se acaban los lugares).
+  - Siguiente: que copie algo al disco hasta que pase y, **sin abrir juegos ni reiniciar**, copie los `menu*.log` de `config/OmniLaunch/` y `cart_install/log.txt`. Arreglar según la línea que salga.
+  - Le sugerí apagar el overlay (Ajustes › Sistema › Menús de Prisma) mientras tanto: con él puesto no tiene barra de volumen ni menú de encendido.
 - **Ronda 81 — menú al mantener HOME** (2026-12-18). **Primero: la build 123 no dibuja nada.** El dueño activó el overlay y reinició: no sale la barra de volumen (el volumen sí cambia) ni el menú de apagado;
   **no hay `overlay.log`**; sí están `atmosphere/contents/010000000000100C/exefs/main` y `main.npdm`. La barra de Nintendo tampoco sale: la consola sí intentó arrancar el nuestro.
   - **Build 124 (diagnóstico, nada visible cambia):** el overlay abre su log antes de `appletInitialize` y anota cada paso (`[start] …`); el daemon anota a los 10 s, 30 s y 2 min

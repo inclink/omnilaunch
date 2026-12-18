@@ -137,8 +137,27 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 70 (parte 1) | ver `git log` («Ronda 70») | Apagar y reiniciar sin corte seco: cierra el juego, retira el almacenamiento externo y funde a negro (build 109; la 108 se canceló) |
 | 70 (parte 2) | ver `git log` («Ronda 70, parte 2») | Wi-Fi con pantalla propia: buscar, contraseña y conectar; la de Nintendo queda de respaldo (build 112) |
 | 71 | ver `git log` («Ronda 71») | Wi-Fi y Mandos encima de Ajustes; Ronda H completa (certificado de LocalSend, recibir solo del aceptado, xmake fijo); la copia al disco se detiene antes de suspender (build 113) |
+| 72 | ver `git log` («Ronda 72») | Ajustes en 13 secciones con títulos de grupo; nombres más claros; la barra de secciones cabe entera (build 114) |
 
 ## Pendientes (en orden)
+
+**Rediseño de Ajustes (2026-12-17, «dale sin miedo»). Va antes que lo demás.** El dueño pidió a ChatGPT una propuesta (larga: categorías, aspecto, subpantallas);
+se aceptó con estas correcciones: «Cerrar homebrew» e «Icono de usuario» se quedan como están (ChatGPT los leyó mal); «Reducir música durante avisos» no es opción
+aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de Nintendo; HOME cierra Ajustes, no Prisma; **sin grupos avanzados plegables**.
+- **Ronda 72 — hecha** (build 114). **Sin probar en su consola.** Solo orden y nombres; ninguna opción cambió lo que hace.
+  - **Una tabla:** `kLayout` en `arrangeSettings` (`CardsSettings.cpp`) dice sección, grupos y filas (por sección de origen y etiqueta). Las `add*Settings` siguen
+    armando las filas como antes. Fila que la tabla no nombra: va al final de su sección (`kHome`) y deja `[settings] row not in the layout` en el log.
+    **Al agregar una fila nueva: ponerla en `kLayout`.** Renombrar una etiqueta en el código sin cambiar la tabla la manda al final.
+  - **Títulos de grupo:** `Row::header` (`CardsSheet`): 48 px, sin foco ni toque (`isHeader`, `standable`); cada grupo en su tarjeta; el título de arriba
+    queda a la vista al subir; un título solo al fondo espera a sus filas (`lastVisibleFrom`).
+  - Claves nuevas `cards.grp_*`, `set_library`, `set_sound_notices`, `set_system`, `sysupd_check`, `bt_pads` (es y en). Cambiadas: `speed_test`, `bt_grip`, `set_controllers_bt`.
+  - Prueba en la PC: `bash tools/settings_test/test.sh <carpeta>` (CardsSheet real, navegación con títulos e imágenes).
+- **Ronda 73 — aspecto:** encabezado compacto; usuario y consola arriba de las secciones; sección elegida con fondo de color; `< valor >` más claro, deslizador con %,
+  flecha › en filas que abren pantalla, filas de solo información más tenues; barra de botones según la pantalla; filas de la ola apagadas si la ola está apagada.
+  Íconos que faltan: Pantalla usa `moon` (no hay monitor), Mandos `pad`.
+- **Ronda 74:** pantallas propias de Almacenamiento externo (espacio y barra; formatear con confirmación clara), SteamGridDB (nunca la clave completa) y Actualizaciones (notas de la versión).
+- **Ronda 75:** galería de fondos con miniaturas y lista de música con portadas (revisar antes si hay duración de las canciones).
+- **Ronda 76:** Bluetooth de audio, zona horaria con diferencia UTC (revisar si existe el dato) y fecha y hora; pulir Wi-Fi, Mandos y PIN (ya existen).
 
 **Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. La 70 y la 71 quedaron completas; la Ronda H también. Falta que pruebe la build 113.**
 - **Ronda 71 — hecha** (build 113; «sí» el 2026-12-17). **Nada de esto está probado en su consola.**

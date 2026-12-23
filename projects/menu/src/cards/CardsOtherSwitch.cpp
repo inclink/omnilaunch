@@ -2,7 +2,8 @@
 // owner's two consoles with a 6-digit code and measures the Wi-Fi between
 // them. The network side is a system module of its own (projects/share); this
 // screen talks to it through small files in config/OmniLaunch/share, and the
-// daemon starts it. It runs only while this screen is open.
+// daemon starts it. It runs while this screen is open, with Receive on, and
+// while something is sent (CardsSendGame.cpp).
 
 #include "cards/CardsHomeActivity.hpp"
 #include "core/DebugLog.hpp"
@@ -66,8 +67,10 @@ void CardsHomeActivity::openOtherSwitchSheet() {
     auto& tr = nxui::I18n::instance();
     std::error_code ec;
     std::filesystem::create_directories(kDir, ec);
-    removeFile(kCommand);
-    removeFile(kStatus);
+    if (!transferActive()) {
+        removeFile(kCommand);
+        removeFile(kStatus);
+    }
     askStart();
     m_other = {};
     m_other.open = true;
@@ -152,6 +155,15 @@ void CardsHomeActivity::openOtherSwitchSheet() {
         showToast(nxui::I18n::instance().tr("cards.other_forgotten", "Console forgotten"), "wifi");
     };
     s.rows.push_back(std::move(forget));
+    if (transferActive()) { // also from the console that receives
+        Row stop;
+        stop.label = tr.tr("cards.send_stop_any", "Stop the transfer");
+        stop.value = [this]() { return transferActive() ? transferLabel() : std::string(); };
+        stop.onA = [this]() {
+            if (transferActive()) cancelTransfer();
+        };
+        s.rows.push_back(std::move(stop));
+    }
     std::vector<CardsSheet::Section> sections;
     sections.push_back(std::move(s));
     openSubSheet(tr.tr("cards.other_title", "My other Switch"), std::move(sections));
@@ -175,8 +187,11 @@ void CardsHomeActivity::pollOtherSwitch() {
         return;
     if (!m_sheet.isOpen() || m_sheet.title() != m_subSheetTitle ||
         m_subSheetTitle != nxui::I18n::instance().tr("cards.other_title", "My other Switch")) {
-        removeFile(kStart);
-        otherSwitchCommand("quit");
+        // With Receive on it goes on listening; and it never stops halfway.
+        if (!m_transferListening && !transferActive()) {
+            removeFile(kStart);
+            otherSwitchCommand("quit");
+        }
         m_other = {};
         return;
     }
@@ -235,7 +250,7 @@ void CardsHomeActivity::pollOtherSwitch() {
         else next.peer.clear(); // the module has not read it yet
     }
     m_other = std::move(next);
-    if (!ended || last == "forget")
+    if (!ended || last == "forget" || last == "send" || last == "receive") // CardsSendGame.cpp says those
         return;
     auto& t = nxui::I18n::instance();
     if (error.empty()) {

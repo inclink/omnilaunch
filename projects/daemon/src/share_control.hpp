@@ -6,7 +6,9 @@
 //
 // The menu asks for it with config/OmniLaunch/share/start; the module removes
 // that file once it runs, and leaves by itself when told to or left alone. It
-// never runs with a game in front, asleep or while powering off.
+// does not run with a game in front, asleep or while powering off, except when
+// it is sending or receiving something (the file "busy"): then it is told about
+// the game (game.txt) and waits by itself, and after sleeping it goes on.
 
 #include <switch.h>
 #include <switchu/file_log.hpp>
@@ -18,6 +20,8 @@ namespace switchu::daemon::share {
 
 inline constexpr u64 kProgramId = 0x0100000000001E01ULL;
 inline constexpr const char* kStart = "sdmc:/config/OmniLaunch/share/start";
+inline constexpr const char* kBusy = "sdmc:/config/OmniLaunch/share/busy";
+inline constexpr const char* kGame = "sdmc:/config/OmniLaunch/share/game.txt";
 inline constexpr const char* kStatus = "sdmc:/config/OmniLaunch/share/status.txt";
 
 namespace detail {
@@ -25,6 +29,8 @@ inline bool g_pmUp = false;
 inline bool g_running = false;
 inline int g_failures = 0;
 inline u64 g_nextCheck = 0;
+inline int g_saidFront = -1;
+inline u64 g_saidGame = 0;
 
 inline bool processAlive() {
     if (!g_pmUp) g_pmUp = R_SUCCEEDED(pmshellInitialize());
@@ -32,6 +38,24 @@ inline bool processAlive() {
     return g_pmUp && R_SUCCEEDED(pmshellGetProcessId(&pid, kProgramId)) && pid != 0;
 }
 } // namespace detail
+
+/// Sending or receiving. Only asked while it runs: one file name.
+inline bool busy() {
+    struct stat st{};
+    return detail::g_running && stat(kBusy, &st) == 0;
+}
+
+/// What the module needs to know of the games here, when it changes.
+inline void sayGame(bool front, u64 open) {
+    using namespace detail;
+    if (g_saidFront == (front ? 1 : 0) && g_saidGame == open) return;
+    if (std::FILE* f = std::fopen(kGame, "w")) {
+        std::fprintf(f, "%d %016llx\n", front ? 1 : 0, static_cast<unsigned long long>(open));
+        std::fclose(f);
+        g_saidFront = front ? 1 : 0;
+        g_saidGame = open;
+    }
+}
 
 /// Ends it if it runs, waiting up to 200 ms so its files are closed.
 inline void stop(const char* why) {
@@ -44,22 +68,33 @@ inline void stop(const char* why) {
         switchu::FileLog::log("[share] stop (%s) rc=0x%X", why, rc);
     }
     std::remove(kStatus); // the menu must not read an old state
+    std::remove(kBusy);
 }
 
 /// Main loop. Looks once a second; reads one file name from the card then.
-inline void reconcile(bool allowed) {
+/// `front`: a game or a program is in front of the HOME; `open`: the game that
+/// is open, also behind it. `off`: asleep or on its way to turn off.
+inline void reconcile(bool off, bool front, u64 open) {
     using namespace detail;
-    if (!allowed) {
-        stop("game, sleep or power");
+    const u64 now = armGetSystemTick();
+    if (off || front) {
+        if (!g_running) return;
+        if (now < g_nextCheck && g_saidFront == (front ? 1 : 0)) return;
+        g_nextCheck = now + armNsToTicks(1'000'000'000ULL);
+        if (busy())
+            sayGame(front, open);
+        else
+            stop("game, sleep or power");
         return;
     }
-    const u64 now = armGetSystemTick();
+    if (g_running) sayGame(false, open);
     if (now < g_nextCheck) return;
     g_nextCheck = now + armNsToTicks(1'000'000'000ULL);
     if (g_running) {
         if (processAlive()) return;
         g_running = false;
         std::remove(kStatus);
+        std::remove(kBusy);
         switchu::FileLog::log("[share] ended");
     }
     struct stat st{};
@@ -79,9 +114,11 @@ inline void reconcile(bool allowed) {
     u64 pid = 0;
     const Result rc = pmshellLaunchProgram(0, &loc, &pid);
     switchu::FileLog::log("[share] start rc=0x%X pid=%llu", rc, static_cast<unsigned long long>(pid));
-    if (R_SUCCEEDED(rc))
+    if (R_SUCCEEDED(rc)) {
         g_running = true;
-    else
+        g_saidFront = -1;
+    }
+    if (R_FAILED(rc))
         ++g_failures;
 }
 

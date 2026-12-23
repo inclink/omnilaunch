@@ -35,3 +35,10 @@ static inline const SocketInitConfig* socketGetDefaultInitConfig(){static Socket
 static inline Result socketInitialize(const SocketInitConfig*){return 0;}
 static inline void svcSleepThread(s64 n){timespec t{n/1000000000,n%1000000000};nanosleep(&t,0);}
 static inline Result fsdevCommitDevice(const char*){return 0;}
+// Ronda 84: what main.cpp asks for files (games are in tools/share_e2e/Games.hpp).
+#include <sys/statvfs.h>
+typedef uint8_t u8; typedef uint64_t u64;
+enum { NcmStorageId_BuiltInUser = 4, NcmStorageId_SdCard = 5 };
+struct FsFileSystem { int x; };
+static inline FsFileSystem* fsdevGetDeviceFileSystem(const char*) { static FsFileSystem f; return &f; }
+static inline Result fsFsGetFreeSpace(FsFileSystem*, const char*, s64* out) { struct statvfs v; statvfs(".", &v); *out = s64(v.f_bavail) * s64(v.f_frsize); return 0; }

@@ -12,9 +12,10 @@
 //    would not sleep with a game open.
 //  - The power menu (holding the button) and the volume bar: drawn here.
 //  - Screenshots are taken by the system itself; only its notice was
-//    Nintendo's, and it is not shown yet (next rounds).
+//    Nintendo's: here since Ronda 83, with a low battery and the controllers.
 // It must never stop: a failure leaves it running without drawing.
 #include "draw.hpp"
+#include "notice_logic.hpp"
 #include "ui.hpp"
 #include "volume_logic.hpp"
 
@@ -92,6 +93,7 @@ void openLog() {
 
 bool g_setReady = false, g_audctlReady = false, g_gpioReady = false, g_hidReady = false;
 bool g_lblReady = false, g_psmReady = false, g_timeReady = false; // the menu of holding HOME
+bool g_capsaReady = false;  // Ronda 83: the screenshots just taken
 bool g_setsysReady = false; // Ronda 81, parte 4: the Wi-Fi tile
 Result g_appletRc = 0;
 
@@ -158,12 +160,15 @@ extern "C" void __appInit(void) {
     g_lblReady = R_SUCCEEDED(lblInitialize());
     g_psmReady = R_SUCCEEDED(psmInitialize());
     g_timeReady = R_SUCCEEDED(timeInitialize());
+    g_capsaReady = R_SUCCEEDED(capsaInitialize());
+    logf("[start] capsa=%d", g_capsaReady ? 1 : 0);
     logf("[start] lbl=%d psm=%d time=%d", g_lblReady ? 1 : 0, g_psmReady ? 1 : 0, g_timeReady ? 1 : 0);
 }
 
 extern "C" void __appExit(void) {
     if (g_log)
         std::fclose(g_log);
+    if (g_capsaReady) capsaExit();
     if (g_timeReady) timeExit();
     if (g_psmReady) psmExit();
     if (g_lblReady) lblExit();
@@ -706,6 +711,119 @@ struct Clocks {
     }
 };
 
+// ── Notices (Ronda 83) ─────────────────────────────────────────────────────
+// What Nintendo's said above the games. The battery and the controllers are
+// looked at; for a screenshot the console keeps the last one it took with a
+// small picture of it (caps:a), and may also say so in a message (92, 93).
+struct NoticeWatch {
+    ovl::BatteryWatch battery;
+    ovl::PadWatch pads;
+    std::vector<ovl::PadInfo> list;
+    float batteryAt = 0.f, padsAt = 0.f, shotAt = 0.f, shotSoonUntil = -1.f, shotSaidAt = -100.f;
+    CapsAlbumFileId last[2] = {};  // a screenshot, a video
+    bool known[2] = {false, false}, reported[2] = {false, false};
+    std::vector<u8> picture;       // 96x54, RGBA8
+
+    // Asleep, or something held it for long: controllers that come back are not news.
+    void woke() { pads.forget(); }
+
+    static bool quiet() { return fileThere(kQuietPath); }
+
+    // The newest one, 0 a screenshot, 1 a video. True when it is a new one.
+    bool newest(int kind) {
+        if (picture.empty())
+            picture.resize(96 * 54 * 4);
+        CapsAlbumFileId id = {};
+        u64 size = 0;
+        const Result rc = kind == 0 ? capsaGetLastOverlayScreenShotThumbnail(&id, &size, picture.data(), picture.size())
+                                    : capsaGetLastOverlayMovieThumbnail(&id, &size, picture.data(), picture.size());
+        if (!reported[kind]) {
+            reported[kind] = true;
+            logf("[notice] last %s rc=0x%X", kind == 0 ? "screenshot" : "video", rc);
+        }
+        if (R_FAILED(rc))
+            return false;
+        // Only what names it: the rest of the structure changed with the firmware.
+        const bool same = last[kind].application_id == id.application_id &&
+                          std::memcmp(&last[kind].datetime, &id.datetime, sizeof(id.datetime)) == 0;
+        const bool fresh = known[kind] && !same;
+        last[kind] = id;
+        known[kind] = true;
+        return fresh;
+    }
+
+    void sayShot(ovl::NoticeIsland& island, const ovl::Texts& t, int kind, bool withPicture, float now) {
+        if (now - shotSaidAt < 2.5f)
+            return; // the message and the look are about the same one
+        shotSaidAt = now;
+        if (quiet())
+            return;
+        ovl::Notice n;
+        n.icon = ovl::Notice::Icon::Picture;
+        n.text = kind == 0 ? t.noticeShot : t.noticeVideo;
+        if (withPicture) {
+            n.picture.w = 96;
+            n.picture.h = 54;
+            n.picture.px = picture;
+            for (std::size_t i = 3; i < n.picture.px.size(); i += 4)
+                n.picture.px[i] = 255;
+        }
+        logf("[notice] %s, picture %d", kind == 0 ? "screenshot" : "video", withPicture ? 1 : 0);
+        island.push(std::move(n));
+    }
+
+    // The console said one was saved: with its picture if it is there already.
+    void shotMessage(ovl::NoticeIsland& island, const ovl::Texts& t, int kind, float now) {
+        const bool picture96 = g_capsaReady && newest(kind);
+        sayShot(island, t, kind, picture96, now);
+    }
+
+    void poll(ovl::NoticeIsland& island, const ovl::Texts& t, float now) {
+        if (g_psmReady && now - batteryAt >= 5.f) {
+            batteryAt = now;
+            u32 pct = 0;
+            PsmChargerType ct = PsmChargerType_Unconnected;
+            if (R_SUCCEEDED(psmGetBatteryChargePercentage(&pct)) && R_SUCCEEDED(psmGetChargerType(&ct))) {
+                const int say = battery.step(static_cast<int>(pct), ct != PsmChargerType_Unconnected);
+                if (say >= 0) { // also with No molestar: the console is about to turn off
+                    ovl::Notice n;
+                    n.icon = ovl::Notice::Icon::Battery;
+                    n.percent = say;
+                    n.text = t.noticeBattery + "  ·  " + std::to_string(say) + " %";
+                    logf("[notice] battery %d", say);
+                    island.push(std::move(n));
+                }
+            }
+        }
+        if (g_capsaReady && now - shotAt >= (now < shotSoonUntil ? 0.25f : 1.f)) {
+            shotAt = now;
+            for (int kind = 0; kind < 2; ++kind)
+                if (newest(kind))
+                    sayShot(island, t, kind, true, now);
+        }
+        if (g_hidReady && now - padsAt >= 0.5f) {
+            padsAt = now;
+            readPads(list);
+            const auto e = pads.step(now, list);
+            // In Prisma's HOME its own island says it (CardsPads.cpp).
+            using K = ovl::PadWatch::Event;
+            if (e.kind != K::None && readFront().game && !quiet()) {
+                ovl::Notice n;
+                n.icon = ovl::Notice::Icon::Pad;
+                n.pad = e.pad.kind;
+                n.body = e.pad.body;
+                n.bodyR = e.pad.bodyR;
+                const std::string player = "  ·  " + t.player + std::to_string(e.pad.slot + 1);
+                const std::string& name = t.padNames[static_cast<int>(e.pad.kind)];
+                n.text = e.kind == K::Low ? t.noticeBattery + "  ·  " + name + player
+                                          : name + " " + (e.kind == K::Arrived ? t.noticeArrived : t.noticeLeft) + player;
+                logf("[notice] controller %d: %d", e.pad.slot + 1, static_cast<int>(e.kind));
+                island.push(std::move(n));
+            }
+        }
+    }
+};
+
 // ── The layer ──────────────────────────────────────────────────────────────
 struct Layer {
     ViDisplay display = {};
@@ -800,6 +918,9 @@ int main(int, char**) {
     // the console's own sleep and dimming timers on.
     logf("[overlay] screenshots allowed rc=0x%X", appletSetScreenShotPermissionGlobally(true));
     logf("[overlay] auto sleep and dimming rc=0x%X", appletSetAutoSleepTimeAndDimmingTimeEnabled(true));
+    // Ronda 83: the console may then say when a screenshot was saved (92).
+    if (!hosversionBefore(7, 0, 0))
+        logf("[overlay] screenshot notices rc=0x%X", appletSetAlbumImageTakenNotificationEnabled(true));
     bool health = false;
     const Result hrc = appletIsHealthWarningRequired(&health);
     logf("[overlay] health warning required=%d rc=0x%X", health ? 1 : 0, hrc);
@@ -857,6 +978,8 @@ int main(int, char**) {
     VolumeWatch volume;
     volume.start();
     ovl::VolumeIsland island;
+    ovl::NoticeIsland notices; // Ronda 83
+    NoticeWatch watch;
     ovl::PowerMenu power;
     ovl::HomeMenu home;      // Ronda 81, parte 2: holding HOME
     ovl::HomeStatus homeStatus;
@@ -982,6 +1105,8 @@ int main(int, char**) {
         const float took = now - lastReal;
         anim += layerShown ? std::min(now - lastReal, 1.f / 15.f) : now - lastReal;
         lastReal = now;
+        if (took > 3.f)
+            watch.woke();
 
         u32 msg = 0;
         while (R_SUCCEEDED(appletGetMessage(&msg))) {
@@ -1011,6 +1136,13 @@ int main(int, char**) {
             case 24:
                 openPower(now);
                 break;
+            case 90: // the capture button: the picture comes in a moment
+                watch.shotSoonUntil = now + 3.f;
+                break;
+            case 92: // a screenshot was saved
+            case 93: // a video
+                watch.shotMessage(notices, assets.text, msg == 92 ? 0 : 1, now);
+                break;
             case 27: // too hot, battery empty, auto power down, TV standby:
             case 28: // passed on as Nintendo's does (the daemon ignores a
             case 29: // second one right after the first)
@@ -1028,8 +1160,16 @@ int main(int, char**) {
             break;
 
         // While a menu shows, it is where the island would be.
-        if (volume.poll(now) && canDraw && !power.visible(anim) && !home.visible(anim))
+        if (volume.poll(now) && canDraw && !power.visible(anim) && !home.visible(anim)) {
+            notices.hide(); // the volume takes its place at once
             island.changed(anim, volume.level, volume.max);
+        }
+        if (canDraw) {
+            watch.poll(notices, assets.text, now);
+            if (power.visible(anim) || home.visible(anim))
+                notices.hide();
+            notices.step(anim, assets, !power.visible(anim) && !home.visible(anim) && !island.visible(anim));
+        }
 
         // The menu of HOME: what it shows, read again twice a second (the
         // volume every frame: the buttons may move it while it is open).
@@ -1223,7 +1363,7 @@ int main(int, char**) {
         if (clocks.active() && now - clocks.checkAt >= 1.f)
             clocks.apply(now);
 
-        const bool wantShown = canDraw && (island.visible(anim) || power.visible(anim) || home.visible(anim));
+        const bool wantShown = canDraw && (island.visible(anim) || notices.visible(anim) || power.visible(anim) || home.visible(anim));
         // The menu of HOME standing still, nothing else moving: the layer
         // keeps the last picture (a whole frame costs a lot in software).
         const bool still = home.isOpen() && !home.animating(anim) && !power.visible(anim) && !island.visible(anim) &&
@@ -1254,7 +1394,7 @@ int main(int, char**) {
                 const u64 drawFrom = armGetSystemTick();
                 const int slot = std::clamp<int>(static_cast<int>(off / static_cast<ptrdiff_t>(layer.fb.fb_size)), 0, 1);
                 try {
-                    layerShown = ovl::renderFrame(linear.data(), 1280, *canvas, assets, island, power, home, anim, frame);
+                    layerShown = ovl::renderFrame(linear.data(), 1280, *canvas, assets, island, power, home, anim, frame, &notices);
                 } catch (...) {
                     // Out of memory while drawing (letters): clear and stop drawing.
                     std::fill(linear.begin(), linear.end(), 0);

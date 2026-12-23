@@ -157,6 +157,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 81 (parte 4) | ver `git log` («Ronda 81, parte 4») | Build 132: las 9 fichas ya hacen su función (hecha sin el dueño presente: «dale sí a todo»; ver Pendientes) |
 | 82 | ver `git log` («Prisma HOME 1.0») | **Versión 1.0**: volumen de un paso, menú de HOME distinto en juego y en HOME, Boost con 3 niveles y barras, oscurecido gradual, Actualizaciones estilo iOS |
 | 82 (parte 2) | ver `git log` («Prisma HOME 1.1») | **Versión 1.1**: menú lateral ordenado y mandos en tarjetas, Boost con CPU, GPU y RAM; Mandos y Actualizaciones (con homebrew) dentro de Ajustes, sin ventanas; Recibir sin pantalla |
+| 83 y 84 | ver `git log` («Prisma HOME 1.2») | **Versión 1.2**: enviar juegos, ROMs y homebrew a la otra Switch desde el menú +; avisos encima de los juegos (batería baja, capturas y videos, mandos) |
 
 ## Pendientes (en orden)
 
@@ -401,9 +402,29 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
     - **Actualizaciones** (`CardsSettingsUpdates.cpp`, nuevo): Prisma HOME y homebrew juntos; busca solo al quedarse 0.6 s en la sección, y otra vez a los 10 min. Se quitaron la ventana y la hoja de homebrew.
   - La ficha Mandos del HOME, la de Actualizaciones y las del menú lateral abren Ajustes en esa sección (`openSettingsSection`).
   - Pruebas en la PC: `overlay_test`, `pads_test`, `screens_test` (también Actualizaciones) y `settings_test`.
-- **Ronda 83 — avisos encima de los juegos** (era la 82): batería baja, captura o video guardado, mandos, descargas. Batería y mandos el overlay ya los puede leer (`psm`, `hid`); captura y descargas llegan por `ovln` (sin libnx): investigarlo primero.
-- **Ronda 84 — enviar a su otra Switch** (parte 2 de la Ronda E): ya tiene las dos consolas (2026-12-22) y buscaba la opción en el menú +; se le explicó que aún no existe.
-  Falta que pruebe Ajustes › Conexiones › Mi otra Switch y diga si emparejaron, los MB/s y el firmware de cada una.
+- **1.1 probada por el dueño (2026-12-23): «funcionaron bien».** No dijo por separado si emparejó las dos consolas: preguntarle.
+- **Ronda 83 — avisos encima de los juegos: hecha, menos descargas** (Prisma HOME 1.2, 2026-12-23). **Sin probar en su consola.** Solo overlay (necesita Menús de Prisma activado).
+  - `NoticeIsland` en `ui.cpp` (la misma isla del volumen, 2.6 s, uno a la vez; el volumen o un menú la quitan) y `notice_logic.hpp` (cuándo avisar, sin libnx). `NoticeWatch` en `main.cpp` lee la consola.
+  - **Batería:** a 15 % y a 5 %, una vez cada una hasta cargar. Sale también con No molestar.
+  - **Mandos:** conectado, desconectado y batería baja (25 % o menos). Solo con un juego o homebrew al frente (en HOME avisa el menú). Lo que cambia debe durar 1.5 s; mover de lugar no avisa; los Joy-Con de la consola tampoco.
+  - **Capturas y videos:** no se usó `ovln`. Cada segundo se pregunta a `caps:a` por la última (`capsaGetLastOverlayScreenShotThumbnail` / `…MovieThumbnail`), que trae su imagen chica; además se pide el mensaje 92/93 (`appletSetAlbumImageTakenNotificationEnabled`).
+    **Por confirmar** cuál de los dos funciona. Si no sale: pedir `overlay.log`, líneas `[notice]`, `[overlay] screenshot notices` y `[msg]` justo después de una captura.
+  - **Pendiente:** avisos de descargas (llegan por `ovln`, sin investigar).
+  - Prueba en la PC: `tools/overlay_test` (`notice0–4`, `noticein0–2`).
+- **Ronda 84 — enviar a su otra Switch (parte 2 de la Ronda E): hecha** (Prisma HOME 1.2, 2026-12-23; la pidió directo). **Sin probar en su consola.** Las **dos** consolas necesitan la 1.2 (`kVersion` 2).
+  - **Uso:** en la otra, activar **Recibir** (o abrir Mi otra Switch). En esta, + sobre un juego › «Enviar a mi otra Switch». La otra pregunta y elige micro SD o memoria (con «Aceptar solo», va a la de «Instalar cartuchos en», salvo que se reemplacen archivos).
+    Progreso en la isla de instalar. Se detiene desde el mismo menú + o en Mi otra Switch.
+  - **Qué se envía:** juegos de Switch **instalados**, con su actualización y DLC; ROMs (con lo que nombren su `.cue`, `.gdi` o `.m3u`); homebrew con su carpeta; `.nro` de 3DS. **No:** datos de guardado, PS Vita (Vista), juegos del disco USB.
+    **El cartucho puesto no se envía** (cambio respecto al diseño): se le dice que lo inserte en la otra o que lo instale primero.
+    Lo comprado en la eShop no se envía (ticket personal, `es` 10/12): si es el juego, se dice antes; si es la actualización o un DLC, va el resto y se avisa. Los tickets comunes sí van (`es` 22/23 y 1).
+  - **Módulo** (`projects/share`): `Transfer.cpp` (protocolo: quien recibe pide cada parte, así sabe seguir donde iba), `Games.cpp` (ncm, es, ns), `Files.cpp`, y el control en `main.cpp`. Ahora con permiso a todos los servicios y 4.5 MB de memoria.
+    Cada mensaje lleva su HMAC-SHA256: no hay una comprobación aparte al final. Si se corta (Wi-Fi, suspensión) sigue solo hasta 10 min. Lo incompleto se borra al cancelar o, tras un apagado, la siguiente vez que arranca el módulo (`parts.txt`).
+    Solo escribe en `roms/`, `switch/` (nunca `switch/OmniLaunch`) y `Nintendo 3DS/`; un archivo distinto con el mismo nombre se avisa antes de reemplazarlo.
+  - **Daemon** (`share_control.hpp`): con algo en curso (archivo `busy`) no apaga el módulo por un juego ni al dormir; le dice qué juego hay en `game.txt` y el módulo se pausa solo. El juego se registra cuando no está abierto.
+  - **Menú:** `CardsSendGame.cpp`. `usbBusy()` ahora incluye las transferencias: no se mezclan con copias, actualizaciones ni suspensión sola.
+  - **Por confirmar:** `es` 22/23 y la lista de tickets personales; que el juego recibido salga en HOME y abra; velocidad; que una transferencia siga tras suspender.
+    Si falla: `config/OmniLaunch/share/log.txt` de **las dos** consolas (dice el paso y el código).
+  - Pruebas en la PC: `bash tools/share_test.sh` (protocolo, cortes, pausas, cancelar) y `bash tools/share_e2e/test.sh` (el módulo entero dos veces, en dos redes; pide root). `Games.cpp` **no** se prueba en la PC.
 - Después, lo que ya estaba: Bluetooth de audio se junta con la 76; pulir Wi-Fi, Mandos y PIN.
 
 **Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. La 70 y la 71 quedaron completas; la Ronda H también. Falta que pruebe la build 113.**
@@ -706,7 +727,7 @@ El orden evita tocar dos veces el mismo código: primero lo que otras rondas usa
   - Menú y módulo hablan por archivos en `config/OmniLaunch/share/` (`start`, `command.txt`, `status.txt`). Ahí también están `pair.bin` (clave: no compartirla) y `log.txt`.
   - Puerto 53318 (TCP y UDP). Se encuentran solas, con aviso propio; no usa LocalSend.
   - Pruebas en la PC: `bash tools/share_test.sh` (protocolo). `tools/share_e2e/switch.h` sirve para compilar el módulo entero en Linux y correr dos, cada uno en su red virtual (`ip netns`).
-- **Parte 2 — pendiente:** «Enviar a mi otra Switch» en el menú +, en **todas las pestañas menos Sistema**.
+- **Parte 2 — hecha en la Ronda 84** (ver arriba; lo de abajo es el diseño original): «Enviar a mi otra Switch» en el menú +, en **todas las pestañas menos Sistema**.
   - Vale para el cartucho puesto **y para lo ya instalado en la consola** (pedido por el dueño al aprobar).
   - Switch: juego + actualización + DLC, directo a la instalación del otro lado (ncm), sin archivo temporal. El encabezado se corrige en la que envía (`gameCardHeader`), así la otra no necesita `prod.keys`; sí necesita sys-patch.
   - Lo comprado en la eShop no: su ticket es personal de la cuenta y la consola. Detectarlo y decirlo antes de enviar.
@@ -812,6 +833,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsSettingsScreens.cpp`: pantallas propias de Ajustes (almacenamiento, SteamGridDB, LocalSend, amiibo y tamaño de pantalla en la TV).
 - `CardsSettingsUpdates.cpp`: Ajustes › Actualizaciones (Prisma HOME y homebrew).
 - `CardsReceive.cpp`: Recibir (LocalSend, sin pantalla) y la luz del botón HOME.
+- `CardsSendGame.cpp`: enviar a mi otra Switch y recibir de ella (menú +). `CardsOtherSwitch.cpp`: emparejarlas.
 - `CardsShare.cpp`: Galería (álbumes, filtro por juego, borrar) y enviar capturas o canciones.
 - `CardsSystemUpdate.cpp`: actualizador. `CardsUsbModule.cpp`: instalar el módulo USB.
 - `CardsOverlay.cpp`: activar, quitar y actualizar el overlay propio (Ajustes › Sistema › Menús de Prisma).

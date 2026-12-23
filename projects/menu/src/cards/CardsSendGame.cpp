@@ -1,0 +1,516 @@
+// Sending a game, a ROM or a homebrew to the owner's other console (Ronda 84):
+// the + menu of a card. The module of "My other Switch" (projects/share) does
+// it; this side says what to send, asks when something arrives and shows how it
+// goes, in the same island as an installation. The other console listens while
+// Receive is on there (or its "My other Switch" screen is open).
+
+#include "cards/CardsHomeActivity.hpp"
+#include "core/DebugLog.hpp"
+#include "home/HomeCore.hpp"
+#include "widgets/OverlayDialog.hpp"
+#include <nxui/Application.hpp>
+#include <nxui/core/I18n.hpp>
+#ifdef SWITCHU_MENU
+#include <switchu/title_footprint.hpp>
+#endif
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <system_error>
+
+namespace cards {
+
+namespace fs = std::filesystem;
+
+namespace {
+constexpr const char* kDir = "sdmc:/config/OmniLaunch/share";
+constexpr const char* kStart = "sdmc:/config/OmniLaunch/share/start";
+constexpr const char* kStatus = "sdmc:/config/OmniLaunch/share/status.txt";
+constexpr const char* kJob = "sdmc:/config/OmniLaunch/share/job.txt";
+constexpr const char* kRoot = "sdmc:/";
+constexpr long long kSpare = 64ll << 20; // left free, as the module does
+constexpr std::size_t kMaxFiles = 4000;
+
+std::string sizeText(long long bytes) {
+    char b[32];
+    if (bytes >= 1ll << 30) std::snprintf(b, sizeof(b), "%.1f GB", static_cast<double>(bytes) / (1ll << 30));
+    else if (bytes >= 1ll << 20) std::snprintf(b, sizeof(b), "%.1f MB", static_cast<double>(bytes) / (1ll << 20));
+    else std::snprintf(b, sizeof(b), "%.0f KB", std::max(1.0, static_cast<double>(bytes) / 1024.0));
+    return b;
+}
+
+std::string lower(std::string s) {
+    for (char& c : s)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
+    return s;
+}
+
+std::string fromRoot(const std::string& path) {
+    return path.rfind(kRoot, 0) == 0 ? path.substr(std::strlen(kRoot)) : std::string();
+}
+
+// A disc is several files: the ones its .cue, .gdi or .m3u names go along.
+void addRom(const fs::path& rom, std::vector<std::string>& out, int depth = 0) {
+    std::error_code ec;
+    const std::string path = rom.generic_string();
+    if (depth > 2 || !fs::is_regular_file(rom, ec) || std::find(out.begin(), out.end(), path) != out.end())
+        return;
+    out.push_back(path);
+    const std::string ext = lower(rom.extension().string());
+    if (ext != ".cue" && ext != ".gdi" && ext != ".m3u")
+        return;
+    std::FILE* f = std::fopen(path.c_str(), "r");
+    if (!f)
+        return;
+    std::vector<std::string> names;
+    char line[512];
+    while (std::fgets(line, sizeof(line), f) && names.size() < 200) {
+        std::string s(line);
+        while (!s.empty() && static_cast<unsigned char>(s.back()) <= ' ') s.pop_back();
+        const auto q1 = s.find('"');
+        const auto q2 = q1 == std::string::npos ? q1 : s.find('"', q1 + 1);
+        if (ext == ".m3u") {
+            if (!s.empty() && s[0] != '#') names.push_back(s);
+        } else if (q2 != std::string::npos) {
+            names.push_back(s.substr(q1 + 1, q2 - q1 - 1));
+        } else if (ext == ".gdi") {
+            char name[256] = {};
+            if (std::sscanf(s.c_str(), "%*d %*d %*d %*d %255s", name) == 1) names.emplace_back(name);
+        } else {
+            char name[256] = {};
+            if (std::sscanf(s.c_str(), " FILE %255s", name) == 1) names.emplace_back(name);
+        }
+    }
+    std::fclose(f);
+    for (const auto& n : names)
+        if (n.find(':') == std::string::npos && n.find("..") == std::string::npos)
+            addRom(rom.parent_path() / n, out, depth + 1);
+}
+
+// A homebrew with a folder of its own goes with all of it.
+void addHomebrew(const fs::path& nro, std::vector<std::string>& out) {
+    std::error_code ec;
+    out.push_back(nro.generic_string());
+#ifdef SWITCHU_MENU
+    const fs::path folder = nro.parent_path();
+    if (folder.parent_path().generic_string() != "sdmc:/switch" ||
+        switchu::titles::isProtectedSwitchDir(folder.filename().string()))
+        return;
+    for (fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec), end;
+         !ec && it != end && out.size() <= kMaxFiles; it.increment(ec)) {
+        const std::string name = it->path().filename().string();
+        if (name.empty() || name[0] == '.' || name.back() == '.') { // of a computer, not of the program
+            if (it->is_directory(ec)) it.disable_recursion_pending();
+            continue;
+        }
+        if (it->is_regular_file(ec) && it->path() != nro)
+            out.push_back(it->path().generic_string());
+    }
+#endif
+}
+} // namespace
+
+#ifdef SWITCHU_MENU
+
+// In the + menu of every card that is a game, a ROM or a homebrew.
+bool CardsHomeActivity::canOfferSend(const CardEntry& card) const {
+    if (card.system || card.needsDownload)
+        return false;
+    if (card.isRom || card.isHomebrew)
+        return !fromRoot(card.isRom ? card.romPath : card.homebrewPath).empty();
+    return (card.app.titleId >> 56) == 0x01;
+}
+
+void CardsHomeActivity::askSendToOther(std::uint64_t titleId) {
+    auto& t = nxui::I18n::instance();
+    const int at = m_catalog.indexOf(titleId);
+    if (at < 0 || !m_userSelect)
+        return;
+    const CardEntry& card = m_catalog.at(at);
+    if (usbBusy()) {
+        showToast(t.tr("cards.send_busy", "Wait for the current copy to end"));
+        return;
+    }
+    auto say = [&](const std::string& body, std::vector<OverlayDialog::ButtonDef> buttons, int first) {
+        m_audio.playSfx(Sfx::ModalShow);
+        m_userSelect->show(t.tr("cards.send_opt", "Send to my other Switch"), body, std::move(buttons), first, {});
+        focusManager().setFocus(m_userSelect.get());
+    };
+    const std::string peer = otherSwitchName();
+    if (peer.empty()) {
+        say(t.tr("cards.send_pair", "Pair your two consoles first."),
+            {{t.tr("button.cancel", "Cancel"), []() {}, true},
+             {t.tr("cards.send_pair_go", "Pair"), [this]() {
+                  openSettingsSection("connections");
+                  openOtherSwitchSheet();
+              }, true}}, 1);
+        return;
+    }
+    const bool files = card.isRom || card.isHomebrew;
+    const bool onCard = !files && card.app.isGameCard();
+    if (onCard || (!files && (card.app.isUsbGame() || card.app.usbLoader))) {
+        say(onCard ? t.tr("cards.send_card", "Insert the game card in the other console, or install the game first.")
+                   : t.tr("cards.send_drive", "Copy the game to the console first."),
+            {{t.tr("button.ok", "OK"), []() {}, true}}, 0);
+        return;
+    }
+    const std::string title = card.app.title;
+    const std::string path = card.isRom ? card.romPath : card.homebrewPath;
+    const bool rom = card.isRom;
+    std::string body = title + "\n\n" + t.tr("cards.send_to", "To") + ": " + peer + "\n" +
+                       t.tr("cards.send_turn_on", "Turn on Receive on the other console.");
+    if (!files)
+        body += "\n" + t.tr("cards.send_no_saves", "Save data is not sent.");
+    say(body,
+        {{t.tr("button.cancel", "Cancel"), []() {}, true},
+         {t.tr("cards.send_go", "Send"), [this, titleId, title, path, rom, files]() {
+              startSend(titleId, title, files ? path : std::string(), rom);
+          }, true}}, 1);
+}
+
+void CardsHomeActivity::startSend(std::uint64_t titleId, const std::string& title, const std::string& path, bool rom) {
+    if (transferActive())
+        return;
+    const bool kept = m_transfer.synced; // the module runs and its count is known
+    const unsigned serial = m_transfer.serial;
+    m_transfer = {};
+    m_transfer.asked = true;
+    m_transfer.askedAt = m_time;
+    m_transfer.synced = true;
+    m_transfer.serial = kept ? serial : 0;
+    m_transfer.way = "send";
+    m_transfer.phase = "preparing";
+    m_transfer.title = titleId;
+    m_transfer.name = title;
+    m_audio.playSfx(Sfx::ConfirmPositive);
+    // Listing a big folder takes a while: not on this thread.
+    m_transferList = std::async(std::launch::async, [titleId, title, path, rom]() {
+        std::error_code ec;
+        fs::create_directories(kDir, ec);
+        std::vector<std::string> files;
+        if (!path.empty()) {
+            if (rom) addRom(path, files);
+            else addHomebrew(path, files);
+            if (files.empty() || files.size() > kMaxFiles)
+                return false;
+        }
+        std::FILE* f = std::fopen(kJob, "w");
+        if (!f)
+            return false;
+        std::string name = title;
+        for (char& c : name)
+            if (static_cast<unsigned char>(c) < 0x20) c = ' ';
+        if (path.empty()) std::fprintf(f, "game %016llx\n", static_cast<unsigned long long>(titleId));
+        else std::fprintf(f, "files\ntitle %016llx\n", static_cast<unsigned long long>(titleId));
+        std::fprintf(f, "name %.250s\n", name.c_str());
+        for (const auto& p : files)
+            std::fprintf(f, "file %s\n", fromRoot(p).c_str());
+        return std::fclose(f) == 0;
+    });
+    DebugLog::log("[send] asked %016llX", static_cast<unsigned long long>(titleId));
+}
+
+void CardsHomeActivity::cancelTransfer() {
+    if (m_transfer.asked) { // the module has not begun
+        if (m_transferList.valid())
+            return; // its files are still being listed: in a moment
+        std::error_code ec;
+        fs::remove(kJob, ec);
+        m_transfer.asked = false;
+        m_transfer.way.clear();
+        showToast(nxui::I18n::instance().tr("cards.send_cancelled", "Transfer canceled"));
+    }
+    otherSwitchCommand("cancel");
+    m_audio.playSfx(Sfx::ToggleOff);
+}
+
+std::string CardsHomeActivity::transferLabel() const {
+    auto& t = nxui::I18n::instance();
+    const std::string& p = m_transfer.phase;
+    if (p == "looking") return t.tr("cards.send_looking", "Looking for the console");
+    if (p == "waiting") return t.tr("cards.send_waiting", "Waiting for an answer");
+    if (p == "paused") return t.tr("cards.install_paused", "Paused");
+    if (p == "lost") return t.tr("cards.send_lost", "Reconnecting");
+    if (p == "finishing") return t.tr("cards.send_finishing", "Finishing");
+    if (p != "copying") return t.tr("cards.send_preparing", "Preparing");
+    return m_transfer.way == "receive" ? t.tr("cards.send_receiving", "Receiving") : t.tr("cards.send_sending", "Sending");
+}
+
+// Something arrives: whether to take it and, for a game, where it goes.
+void CardsHomeActivity::askTransfer() {
+    auto& t = nxui::I18n::instance();
+    auto& tr = m_transfer;
+    const bool sd = tr.room[0] >= tr.need[0] + kSpare;
+    const bool memory = !tr.files && tr.room[1] >= tr.need[1] + kSpare;
+    if (isRunningCard(tr.title) && !tr.files) {
+        // It cannot change while it is open; the module waits for it too.
+        showToast(t.tr("cards.usb_close_first", "Close the game first"));
+        otherSwitchCommand("reject");
+        tr.answered = true;
+        return;
+    }
+    if (m_core.config().receiveAutoAccept && tr.replaces == 0) {
+        const bool toMemory = !tr.files && memory && (m_core.config().cartInstallTarget == 4 || !sd);
+        otherSwitchCommand(tr.files ? "accept 0" : toMemory ? "accept 4" : "accept 5");
+        tr.answered = true;
+        m_audio.playSfx(Sfx::Activate);
+        notifyBuzz();
+        showToast(t.tr("cards.receive_receiving", "Receiving from") + " " + otherSwitchName(), "download");
+        return;
+    }
+    if (!m_userSelect || m_userSelect->isActive())
+        return; // after the one on screen
+    auto answer = [this](const char* what) {
+        m_transfer.asking = false;
+        otherSwitchCommand(what);
+    };
+    std::string body = otherSwitchName() + " " + t.tr("cards.receive_wants", "wants to send you") + ":\n" + tr.name +
+                       "  (" + sizeText(tr.total) + ")";
+    if (tr.replaces > 0)
+        body += "\n\n" + t.tr("cards.send_replaces", "Files that will be replaced") + ": " + std::to_string(tr.replaces);
+    std::vector<OverlayDialog::ButtonDef> buttons;
+    buttons.push_back({t.tr("cards.receive_reject", "Decline"), [answer]() { answer("reject"); }, true});
+    int first = 1;
+    if (tr.files) {
+        buttons.push_back({t.tr("cards.receive_accept", "Accept"), [answer]() { answer("accept 0"); }, true});
+    } else {
+        body += "\n\n" + t.tr("cards.send_where", "Where do you want to install it?");
+        if (sd)
+            buttons.push_back({t.tr("cards.install_sd", "micro SD card"), [answer]() { answer("accept 5"); }, true});
+        if (memory) {
+            if (sd && m_core.config().cartInstallTarget == 4) first = 2;
+            buttons.push_back({t.tr("cards.install_nand", "System memory"), [answer]() { answer("accept 4"); }, true});
+        }
+    }
+    tr.asking = tr.answered = true;
+    m_audio.playSfx(Sfx::ModalShow);
+    notifyBuzz();
+    m_userSelect->show(t.tr("cards.send_incoming", "From your other Switch"), body, std::move(buttons), first,
+                       [answer]() { answer("reject"); });
+    focusManager().setFocus(m_userSelect.get());
+}
+
+void CardsHomeActivity::sayTransferEnd(const std::string& way, const std::string& error) {
+    auto& t = nxui::I18n::instance();
+    const bool sent = way == "send";
+    const std::string name = m_transfer.name;
+    DebugLog::log("[send] %s ended: %s", way.c_str(), error.empty() ? "done" : error.c_str());
+    if (error.empty()) {
+        m_audio.playSfx(Sfx::ConfirmPositive);
+        notifyBuzz();
+        showToast((sent ? t.tr("cards.send_done", "Sent") : t.tr("cards.receive_done", "Received")) + ": " + name, "download");
+        if (!sent && m_transfer.files) {
+            m_catalog.refreshPageFiles(m_core.threadPool(), m_core.config());
+        } else if (!sent) {
+            m_catalog.dropIcon(m_transfer.title);
+            m_refreshQueued = true;
+            m_refreshDelayFrames = 3;
+        }
+        if (m_transfer.partial && m_userSelect && !m_userSelect->isActive()) {
+            m_userSelect->show(name, t.tr("cards.send_partial",
+                                          "The update or some DLC could not be sent. Download them from the eShop on the other console."),
+                               {{t.tr("button.ok", "OK"), []() {}, true}}, 0, {});
+            focusManager().setFocus(m_userSelect.get());
+        }
+        return;
+    }
+    m_audio.playSfx(Sfx::ToggleOff);
+    if (error == "cancel" || (!sent && (error == "rejected" || error == "noanswer" || error == "have"))) {
+        if (error == "cancel") showToast(t.tr("cards.send_cancelled", "Transfer canceled"));
+        return;
+    }
+    std::string why;
+    if (error == "offline" || error == "network")
+        why = error == "offline" ? t.tr("cards.send_e_offline", "The other console was not found. Turn on Receive there.")
+                                 : t.tr("cards.send_e_network", "The connection with the other console was lost.");
+    else if (error == "stopped") why = t.tr("cards.send_e_stopped", "The other console stopped the transfer.");
+    else if (error == "rejected") why = t.tr("cards.send_e_rejected", "The other console declined.");
+    else if (error == "noanswer") why = t.tr("cards.send_e_noanswer", "The other console did not answer.");
+    else if (error == "have") why = t.tr("cards.send_e_have", "The other console already has it.");
+    else if (error == "space") why = sent ? t.tr("cards.send_e_space", "The other console does not have enough free space.")
+                                          : t.tr("cards.install_no_space", "Not enough free space");
+    else if (error == "firmware") why = sent ? t.tr("cards.send_e_firmware", "The other console needs a system update to play it.")
+                                             : t.tr("cards.send_e_firmware_here", "This console needs a system update to play it.");
+    else if (error == "eshop") why = t.tr("cards.send_e_eshop", "Games bought in the eShop are linked to your account. Download it on the other console.");
+    else if (error == "usb") why = t.tr("cards.send_drive", "Copy the game to the console first.");
+    else if (error == "unpaired") why = t.tr("cards.other_e_unpaired", "Pair the consoles again");
+    else if (error == "version") why = t.tr("cards.other_e_version", "Both consoles need the same build");
+    else if (error == "path") why = t.tr("cards.send_e_path", "Only files in the roms and switch folders can be sent.");
+    else if (error == "fat32") why = t.tr("cards.send_e_fat32", "The micro SD card of the other console is FAT32: files over 4 GB do not fit.");
+    else if (error == "busy") why = t.tr("cards.send_e_busy", "The other console is busy. Try again.");
+    else why = t.tr("cards.send_e_failed", "The transfer could not be completed.") + " (" + error + ")";
+    if (m_userSelect && !m_userSelect->isActive()) {
+        m_audio.playSfx(Sfx::ModalShow);
+        m_userSelect->show(sent ? t.tr("cards.send_not_sent", "Not sent") : t.tr("cards.send_not_received", "Not received"),
+                           name + "\n\n" + why, {{t.tr("button.ok", "OK"), []() {}, true}}, 0, {});
+        focusManager().setFocus(m_userSelect.get());
+    } else {
+        showToast(why);
+    }
+}
+
+// After pollCartInstall: both use the same island, one at a time.
+void CardsHomeActivity::pollTransfer() {
+    auto& tr = m_transfer;
+    if (m_transferList.valid() && m_transferList.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        if (m_transferList.get()) {
+            otherSwitchCommand("send");
+            if (std::FILE* f = std::fopen(kStart, "w")) std::fclose(f);
+        } else {
+            tr.asked = false;
+            tr.way.clear();
+            sayTransferEnd("send", "read");
+        }
+        tr.askedAt = m_time;
+    }
+    if (tr.pairAt < 0.f || m_time - tr.pairAt > 5.f) { // one small file, now and then
+        tr.pairAt = m_time;
+        m_transferPaired = !otherSwitchName().empty();
+    }
+    // With Receive on, the module listens for the other console too.
+    const bool listen = m_transferPaired && m_receiver && m_status.receiveListening;
+    if (listen && m_time - m_transferTouchedAt > (m_transferSeen ? 90.f : 6.f)) {
+        m_transferTouchedAt = m_time;
+        std::error_code ec;
+        fs::create_directories(kDir, ec);
+        if (std::FILE* f = std::fopen(kStart, "w")) std::fclose(f);
+    }
+    if (m_transferListening && !listen && !m_other.open && !transferActive()) {
+        std::error_code ec;
+        fs::remove(kStart, ec);
+        otherSwitchCommand("quit");
+    }
+    m_transferListening = listen;
+    if (m_time - tr.polledAt >= 0.5f && (m_transferPaired || tr.asked)) {
+        tr.polledAt = m_time;
+        readTransfer();
+    }
+    if (transferActive() && !cartInstallActive()) {
+        m_status.installProgress = tr.total > 0 ? std::clamp(static_cast<float>(static_cast<double>(tr.done) / tr.total), 0.f, 1.f) : 0.f;
+        m_status.installLabel = transferLabel();
+        m_status.installSpeed.clear();
+        if (tr.phase == "copying" && tr.speed > 0.05f) {
+            char b[32];
+            std::snprintf(b, sizeof(b), "  \u00B7  %.1f MB/s", static_cast<double>(tr.speed));
+            m_status.installSpeed = b;
+        }
+        m_status.installFrom = CopyPlace::Console;
+        m_status.installTo = tr.way == "receive" && tr.files ? CopyPlace::MicroSd : CopyPlace::Console;
+        m_status.installPaused = tr.phase != "copying" && tr.phase != "finishing";
+        m_status.installExpanded = m_time - tr.askedAt < 6.f || tr.phase == "looking" || tr.phase == "waiting";
+    }
+}
+
+void CardsHomeActivity::readTransfer() {
+    auto& tr = m_transfer;
+    std::FILE* f = std::fopen(kStatus, "r");
+    m_transferSeen = f != nullptr;
+    if (!f) {
+        if (tr.asking && m_userSelect) m_userSelect->hide();
+        tr.asking = false;
+        const bool lost = !tr.asked && !tr.way.empty(); // it was under way and the module is gone
+        if (tr.asked && !m_transferList.valid() && m_time - tr.askedAt > 20.f) {
+            tr.asked = false;
+            tr.way.clear();
+            showToast(nxui::I18n::instance().tr("cards.other_failed", "Could not start. Restart the console"));
+        }
+        if (lost) {
+            const std::string way = tr.way;
+            tr.way.clear();
+            sayTransferEnd(way, "network");
+        }
+        if (!tr.asked) tr.synced = false;
+        return;
+    }
+    std::string way, phase, error, last, name;
+    unsigned serial = tr.serial;
+    unsigned long long title = 0, done = 0, total = 0;
+    long long need[2] = {}, room[2] = {};
+    unsigned replaces = 0;
+    bool files = false, partial = false;
+    char line[400];
+    while (std::fgets(line, sizeof(line), f)) {
+        line[std::strcspn(line, "\r\n")] = 0;
+        char* eq = std::strchr(line, '=');
+        if (!eq) continue;
+        *eq = 0;
+        const std::string key = line;
+        const char* v = eq + 1;
+        if (key == "job") way = v;
+        else if (key == "phase") phase = v;
+        else if (key == "error") error = v;
+        else if (key == "last") last = v;
+        else if (key == "name") name = v;
+        else if (key == "serial") serial = static_cast<unsigned>(std::strtoul(v, nullptr, 10));
+        else if (key == "title") title = std::strtoull(v, nullptr, 16);
+        else if (key == "done") done = std::strtoull(v, nullptr, 10);
+        else if (key == "total") total = std::strtoull(v, nullptr, 10);
+        else if (key == "need") std::sscanf(v, "%lld %lld", &need[0], &need[1]);
+        else if (key == "room") std::sscanf(v, "%lld %lld", &room[0], &room[1]);
+        else if (key == "replaces") replaces = static_cast<unsigned>(std::strtoul(v, nullptr, 10));
+        else if (key == "files") files = *v == '1';
+        else if (key == "partial") partial = *v == '1';
+    }
+    std::fclose(f);
+    const bool ended = tr.synced && serial != tr.serial && (last == "send" || last == "receive");
+    const bool gone = tr.asking && phase != "asking"; // answered there, or it gave up
+    if (gone) {
+        tr.asking = false;
+        if (m_userSelect && m_userSelect->isActive()) m_userSelect->hide();
+    }
+    const bool fresh = !way.empty() && way != tr.way;
+    if (way.empty() && !ended) {
+        tr.synced = true;
+        tr.serial = serial;
+        if (!tr.asked) tr.way.clear();
+        // Asked for and never taken: the module was busy with something else.
+        else if (!m_transferList.valid() && m_time - tr.askedAt > 40.f) {
+            tr.asked = false;
+            tr.way.clear();
+            sayTransferEnd("send", "busy");
+        }
+        return;
+    }
+    if (fresh) {
+        tr.answered = false;
+        tr.askedAt = m_time;
+    }
+    tr.name = name;
+    tr.title = title;
+    tr.files = files;
+    tr.partial = partial;
+    tr.replaces = replaces;
+    for (int i = 0; i < 2; ++i) { tr.need[i] = need[i]; tr.room[i] = room[i]; }
+    tr.total = static_cast<long long>(total);
+    tr.done = static_cast<long long>(done);
+    tr.synced = true;
+    tr.serial = serial;
+    if (phase != "copying" || tr.speedAt < 0.f || tr.done < tr.speedFrom) {
+        tr.speedFrom = tr.done;
+        tr.speedAt = m_time;
+        if (phase != "copying") tr.speed = 0.f;
+    } else if (m_time - tr.speedAt >= 2.f) {
+        tr.speed = static_cast<float>(static_cast<double>(tr.done - tr.speedFrom) / 1048576.0) / (m_time - tr.speedAt);
+        tr.speedFrom = tr.done;
+        tr.speedAt = m_time;
+    }
+    if (ended && way.empty()) {
+        tr.asked = false;
+        tr.way.clear();
+        tr.phase.clear();
+        sayTransferEnd(last, error);
+        return;
+    }
+    tr.asked = false;
+    tr.way = way;
+    tr.phase = phase;
+    if (phase == "asking" && !tr.answered)
+        askTransfer();
+}
+
+#endif
+
+} // namespace cards

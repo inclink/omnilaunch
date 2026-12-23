@@ -202,7 +202,7 @@ private:
     };
     static UsbDrive usbDrive();
     static constexpr std::uint64_t kUsbFilesId = 0xF11E5; // "a game" for a copy of captures
-    bool usbBusy() const { return cartInstallActive() || m_formatAskedAt >= 0.f; }
+    bool usbBusy() const { return cartInstallActive() || m_formatAskedAt >= 0.f || transferActive(); }
     void copyShotsToUsb();
     void askRemoveFiles();
     void askFormatUsb();
@@ -319,6 +319,33 @@ private:
     void otherSwitchCommand(const std::string& line);
     std::string otherSwitchStateText() const;
     static std::string otherSwitchName();
+    // Sending to it from the + menu, and receiving (Ronda 84, CardsSendGame.cpp).
+    struct Transfer {
+        std::string way, phase, name;       // "send" or "receive"; the module's words
+        std::uint64_t title = 0;
+        long long done = 0, total = 0, need[2] = {}, room[2] = {}; // micro SD, memory
+        unsigned replaces = 0, serial = 0;
+        bool files = false, partial = false;
+        bool asked = false;                 // A was pressed, the module has not begun
+        bool synced = false, asking = false, answered = false;
+        float askedAt = -100.f, polledAt = 0.f, pairAt = -1.f;
+        float speed = 0.f, speedAt = -1.f;  // MB/s
+        long long speedFrom = 0;
+    };
+    Transfer m_transfer;
+    std::future<bool> m_transferList;       // what to send, being listed
+    bool m_transferPaired = false, m_transferListening = false, m_transferSeen = false;
+    float m_transferTouchedAt = -100.f;
+    bool transferActive() const { return m_transfer.asked || !m_transfer.way.empty(); }
+    bool canOfferSend(const CardEntry& card) const;
+    void askSendToOther(std::uint64_t titleId);
+    void startSend(std::uint64_t titleId, const std::string& title, const std::string& path, bool rom);
+    void cancelTransfer();
+    void askTransfer();
+    void sayTransferEnd(const std::string& way, const std::string& error);
+    std::string transferLabel() const;
+    void pollTransfer();
+    void readTransfer();
     bool cartInstallActive() const { return m_cartInstall.pending || m_cartInstall.state == 1; }
     float cartInstallFraction() const {
         return m_cartInstall.total > 0 ? static_cast<float>(static_cast<double>(m_cartInstall.done) / m_cartInstall.total) : 0.f;

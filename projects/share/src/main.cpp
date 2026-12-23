@@ -1,37 +1,54 @@
 // "My other Switch" (OmniLaunch-Mod, Ronda E): the system module that links
 // the owner's two consoles. The daemon starts it when the menu asks
-// (share_control.hpp). This build pairs them and measures the Wi-Fi between
-// them; sending games comes on top of the same link.
+// (share_control.hpp). It pairs them, measures the Wi-Fi between them and
+// sends games, ROMs and homebrew from one to the other (Ronda 84).
 //
 // Files in sdmc:/config/OmniLaunch/share/:
 //   start        asks the daemon to run this module; removed once it runs
-//   command.txt  from the menu: show | hide | join <code> | speed | forget | quit
+//   command.txt  from the menu: show | hide | join <code> | speed | forget |
+//                quit | send (what job.txt says) | accept <storage: 5 micro SD,
+//                4 memory, 0 files> | reject | cancel
+//   job.txt      what to send: "game <title id>" or "files", "title <its card's
+//                id>", "name <text>" and
+//                one "file <path from the card's root>" for each
+//   game.txt     from the daemon while something is sent: "<1 a game is in
+//                front> <the game that is open, 0 none>"
+//   busy         here while something is sent or received: the daemon does not
+//                stop the module then, for a game or to sleep
+//   parts.txt    what is half received, to delete it after a cut
 //   status.txt   to the menu: one "key=value" per line, rewritten on a change
 //   id.bin       this console's random id
 //   pair.bin     the other console and the key shared with it
 //   log.txt      what happened, never a code or a key
+#include "Files.hpp"
+#include "Games.hpp"
 #include "Link.hpp"
+#include "Transfer.hpp"
 
 #include <switch.h>
 
+#include <algorithm>
 #include <arpa/inet.h>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <memory>
 #include <netinet/in.h>
 #include <poll.h>
+#include <string>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <vector>
 
 extern "C" {
 u32 __nx_applet_type = AppletType_None;
 u32 __nx_fs_num_sessions = 1;
 
 // Sockets take about 2.3 MB of it.
-constexpr size_t kHeapSize = 0x380000;
+constexpr size_t kHeapSize = 0x480000;
 alignas(0x1000) static char g_heap[kHeapSize];
 
 void __libnx_initheap(void) {
@@ -74,6 +91,11 @@ constexpr const char* kStatus = SHARE_DIR "/status.txt";
 constexpr const char* kIdFile = SHARE_DIR "/id.bin";
 constexpr const char* kPairFile = SHARE_DIR "/pair.bin";
 constexpr const char* kLog = SHARE_DIR "/log.txt";
+constexpr const char* kJob = SHARE_DIR "/job.txt";
+constexpr const char* kGame = SHARE_DIR "/game.txt";
+constexpr const char* kBusy = SHARE_DIR "/busy";
+constexpr const char* kParts = SHARE_DIR "/parts.txt";
+constexpr const char* kRoot = "sdmc:/";
 constexpr char kPairMagic[4] = {'P', 'R', 'M', '1'};
 
 constexpr std::uint64_t kIdleExitMs = 10 * 60 * 1000;
@@ -97,6 +119,26 @@ bool g_showing = false;
 std::uint64_t g_codeSince = 0;
 std::uint64_t g_bps = 0;
 unsigned g_serial = 0;         // one more on each action that ended
+
+// What is being sent or received, for the menu (the rest of status.txt).
+struct Job {
+    const char* way = "";     // "send" or "receive", empty: nothing
+    const char* phase = "";   // preparing looking waiting asking copying paused lost finishing
+    std::string name;
+    std::uint64_t title = 0, done = 0, total = 0;
+    std::uint64_t need[2] = {}, room[2] = {}; // micro SD, memory (receiving)
+    unsigned replaces = 0;
+    bool files = false, partial = false;
+    bool active() const { return way[0] != 0; }
+};
+Job g_job;
+char g_why[24] = "";           // why the last one ended, when not well
+bool g_cancel = false;         // the menu said so
+int g_answer = 0;              // the owner's: 1 yes, -1 no
+int g_storage = 0;             // and where
+bool g_sendAsked = false;
+bool g_gameFront = false;
+std::uint64_t g_gameOpen = 0;
 
 struct Seen {
     std::uint8_t id[kIdSize];
@@ -146,14 +188,21 @@ const Seen* peerOnline() {
 }
 
 void writeStatus() {
-    static char last[512];
-    char now[512], code[8] = "";
+    static char last[1024];
+    char now[1024], code[8] = "";
     if (g_showing) std::snprintf(code, sizeof(code), "%06u", static_cast<unsigned>(g_code));
     const int n = std::snprintf(now, sizeof(now),
-                                "state=%s\ncode=%s\npeer=%s\nonline=%d\nkbps=%llu\nerror=%s\nlast=%s\nserial=%u\n", g_state, code,
+                                "state=%s\ncode=%s\npeer=%s\nonline=%d\nkbps=%llu\nerror=%s\nlast=%s\nserial=%u\n"
+                                "job=%s\nphase=%s\ntitle=%016llx\nname=%s\ndone=%llu\ntotal=%llu\nneed=%llu %llu\n"
+                                "room=%llu %llu\nreplaces=%u\nfiles=%d\npartial=%d\n", g_state, code,
                                 g_pair.valid ? g_pair.peer.name : "", peerOnline() ? 1 : 0,
-                                static_cast<unsigned long long>(g_bps / 1000), g_error, g_last, g_serial);
-    if (n <= 0 || (!g_rewrite && std::strcmp(now, last) == 0)) return;
+                                static_cast<unsigned long long>(g_bps / 1000), g_error, g_last, g_serial, g_job.way,
+                                g_job.phase, static_cast<unsigned long long>(g_job.title), g_job.name.c_str(),
+                                static_cast<unsigned long long>(g_job.done), static_cast<unsigned long long>(g_job.total),
+                                static_cast<unsigned long long>(g_job.need[0]), static_cast<unsigned long long>(g_job.need[1]),
+                                static_cast<unsigned long long>(g_job.room[0]), static_cast<unsigned long long>(g_job.room[1]),
+                                g_job.replaces, g_job.files ? 1 : 0, g_job.partial ? 1 : 0);
+    if (n <= 0 || n >= static_cast<int>(sizeof(now)) || (!g_rewrite && std::strcmp(now, last) == 0)) return;
     if (writeFile(kStatus, now, std::strlen(now))) {
         std::memcpy(last, now, std::strlen(now) + 1);
         g_rewrite = false;
@@ -333,6 +382,433 @@ bool listenFor(int ms) {
     return (p[1].revents & POLLIN) != 0;
 }
 
+bool command();
+
+void showCode(bool on);
+
+// ── Sending and receiving (Transfer.hpp) ────────────────────────────────────
+std::uint8_t g_ended[16] = {}; // the last one received whole: its sender may not know yet
+constexpr std::uint64_t kLostForMs = 10 * 60 * 1000;
+
+class PartsFile : public Journal {
+public:
+    void note(const std::string& line) override {
+        if (std::FILE* f = std::fopen(kParts, "a")) {
+            std::fprintf(f, "%s\n", line.c_str());
+            std::fclose(f);
+        }
+    }
+};
+PartsFile g_parts;
+
+// What a cut or a restart left half received.
+void cleanParts() {
+    std::FILE* f = std::fopen(kParts, "r");
+    if (!f) return;
+    char line[600];
+    int n = 0;
+    while (std::fgets(line, sizeof(line), f)) {
+        line[std::strcspn(line, "\r\n")] = 0;
+        const std::size_t len = std::strlen(line);
+        if (len > 10 && std::strncmp(line, "F ", 2) == 0 && std::strcmp(line + len - 7, ".prisma") == 0) {
+            if (std::remove(line + 2) == 0) ++n;
+        } else if (line[0] == 'P') {
+            int storage = 0;
+            char hex[33] = {};
+            std::uint8_t id[16] = {};
+            if (std::sscanf(line, "P %d %32s", &storage, hex) != 2 || std::strlen(hex) != 32) continue;
+            for (int i = 0; i < 16; ++i) {
+                unsigned v = 0;
+                std::sscanf(hex + i * 2, "%2x", &v);
+                id[i] = static_cast<std::uint8_t>(v);
+            }
+            dropPlaceholder(storage, id);
+            ++n;
+        }
+    }
+    std::fclose(f);
+    std::remove(kParts);
+    logLine("cleaned %d parts of an unfinished transfer", n);
+}
+
+void readGame() {
+    static std::uint64_t next = 0;
+    if (plat::nowMs() < next) return;
+    next = plat::nowMs() + 500;
+    int front = 0;
+    unsigned long long open = 0;
+    if (std::FILE* f = std::fopen(kGame, "r")) {
+        if (std::fscanf(f, "%d %llx", &front, &open) != 2) front = 0, open = 0;
+        std::fclose(f);
+    }
+    if (g_gameFront != (front != 0)) logLine("a game in front: %d", front);
+    g_gameFront = front != 0;
+    g_gameOpen = open;
+}
+
+void listenNow() {
+    if (g_udp < 0) return;
+    pollfd p{g_udp, POLLIN, 0};
+    for (int i = 0; i < 16 && ::poll(&p, 1, 0) == 1; ++i) {
+        if (p.revents & (POLLERR | POLLNVAL)) { // gone with the network
+            closeNet();
+            return;
+        }
+        hear();
+    }
+}
+
+class ModuleEnv : public Env {
+public:
+    void tick() override {
+        const std::uint64_t now = plat::nowMs();
+        if (now < m_next) return;
+        m_next = now + 250;
+        checkNet();
+        announce();
+        listenNow();
+        command();
+        readGame();
+        // Not on every step: it goes to the card that is being read.
+        if (g_job.phase != m_said || now - m_saidAt >= 700) {
+            m_said = g_job.phase;
+            m_saidAt = now;
+            writeStatus();
+        }
+    }
+    bool cancelled() override { return g_cancel; }
+    bool paused() override {
+        show();
+        return g_gameFront;
+    }
+    void peerPaused(bool on) override {
+        m_peer = on;
+        show();
+    }
+    void progress(std::uint64_t done) override { g_job.done = done; }
+    void reset() { m_peer = false; }
+
+private:
+    void show() { g_job.phase = g_gameFront || m_peer ? "paused" : "copying"; }
+    std::uint64_t m_next = 0, m_saidAt = 0;
+    const char* m_said = nullptr;
+    bool m_peer = false;
+};
+ModuleEnv g_env;
+
+void startJob(const char* way, const char* phase) {
+    g_job = {};
+    g_job.way = way;
+    g_job.phase = phase;
+    g_cancel = false;
+    g_answer = 0;
+    g_why[0] = 0;
+    g_env.reset();
+    showCode(false);
+    if (std::FILE* f = std::fopen(kBusy, "w")) std::fclose(f);
+}
+
+void endJob(const char* why) {
+    const char* way = g_job.way;
+    std::snprintf(g_why, sizeof(g_why), "%s", why ? why : "");
+    logLine("%s '%s' ended: %s (%llu of %llu)", way, g_job.name.c_str(), why ? why : "done",
+            static_cast<unsigned long long>(g_job.done), static_cast<unsigned long long>(g_job.total));
+    // The name, the title and the rest stay for the menu to say what ended.
+    g_job.way = g_job.phase = "";
+    g_last = way;
+    g_error = g_why;
+    ++g_serial;
+    std::remove(kBusy);
+    fsdevCommitDevice("sdmc");
+    setState("ready");
+}
+
+// Time spent looking for the other one again. Asleep does not count.
+struct Lost {
+    std::uint64_t spent = 0, last = plat::nowMs();
+    bool tooLong() {
+        const std::uint64_t now = plat::nowMs();
+        spent += std::min<std::uint64_t>(now - last, 10'000);
+        last = now;
+        return spent > kLostForMs;
+    }
+};
+
+// A session with the other console, looking for it for `ms` (0: once).
+Outcome reach(Socket& s, std::uint64_t ms) {
+    const std::uint64_t until = plat::nowMs() + ms;
+    Outcome o = Outcome::Network;
+    do {
+        g_env.tick();
+        if (g_cancel) return Outcome::Network;
+        const Seen* to = peerOnline();
+        if (to && s.connect(to->ip, kPort, 4000)) {
+            o = sessionOpen(s, g_me, g_pair);
+            if (o != Outcome::Network) return o;
+        }
+        plat::sleepMs(200);
+    } while (plat::nowMs() < until);
+    return o;
+}
+
+const char* readJob(std::uint64_t& title, std::vector<std::string>& files) {
+    std::FILE* f = std::fopen(kJob, "r");
+    if (!f) return "read";
+    char line[600];
+    bool known = false;
+    while (std::fgets(line, sizeof(line), f)) {
+        line[std::strcspn(line, "\r\n")] = 0;
+        if (std::strncmp(line, "game ", 5) == 0) {
+            title = std::strtoull(line + 5, nullptr, 16);
+            known = title != 0;
+        } else if (std::strcmp(line, "files") == 0) {
+            known = g_job.files = true;
+        } else if (std::strncmp(line, "title ", 6) == 0) {
+            title = std::strtoull(line + 6, nullptr, 16); // of its card, for the menu here
+        } else if (std::strncmp(line, "name ", 5) == 0) {
+            g_job.name = line + 5;
+        } else if (std::strncmp(line, "file ", 5) == 0) {
+            files.emplace_back(line + 5);
+        }
+    }
+    std::fclose(f);
+    std::remove(kJob);
+    return known ? nullptr : "read";
+}
+
+const char* sendAll() {
+    std::uint64_t title = 0;
+    std::vector<std::string> files;
+    if (const char* why = readJob(title, files)) return why;
+    g_job.title = title;
+    if (!g_pair.valid) return "unpaired";
+    writeStatus();
+    static char said[24];
+    Manifest m;
+    std::unique_ptr<Source> from;
+    if (g_job.files) {
+        auto src = std::make_unique<FileSource>(kRoot);
+        if (const char* why = src->build(files, g_block, m)) return why;
+        from = std::move(src);
+    } else {
+        auto src = std::make_unique<GameSource>();
+        const char* why = src->build(title, m);
+        if (why) {
+            logLine("game %016llx: %s rc=0x%X", static_cast<unsigned long long>(title), why, src->rc);
+            return why;
+        }
+        from = std::move(src);
+    }
+    m.title = title;
+    m.name = g_job.name;
+    plat::random(m.job, sizeof(m.job));
+    g_job.total = m.bytes();
+    g_job.partial = m.partial;
+    logLine("send '%s': %u pieces, %llu bytes, %u tickets%s", m.name.c_str(), static_cast<unsigned>(m.streams.size()),
+            static_cast<unsigned long long>(g_job.total), static_cast<unsigned>(m.tickets.size()), m.partial ? ", not all of it" : "");
+    g_job.phase = "looking";
+    Socket s;
+    const Outcome o = reach(s, 25'000);
+    if (g_cancel) return "cancel";
+    if (o != Outcome::Ok) return o == Outcome::Network ? "offline" : outcomeName(o);
+    s.timeoutMs = 15'000;
+    if (!sendOffer(s, m, g_block)) return "network";
+    g_job.phase = "waiting";
+    Said reply;
+    End end = waitAnswer(s, g_env, reply);
+    if (end == End::Lost) return "network";
+    if (end == End::Done) {
+        g_job.phase = "copying";
+        const std::uint64_t started = plat::nowMs();
+        while (true) {
+            end = serve(s, g_env, *from, m, g_block, reply);
+            if (end != End::Lost) break;
+            // Asleep, out of reach or without Wi-Fi for a while.
+            logLine("lost at %llu", static_cast<unsigned long long>(g_job.done));
+            s.close();
+            g_job.phase = "lost";
+            for (Lost lost;;) {
+                if (g_cancel) return "cancel";
+                if (lost.tooLong()) return "network";
+                if (reach(s, 2000) == Outcome::Ok && s.sendSecure(Resume, m.job, sizeof(m.job))) {
+                    s.timeoutMs = 15'000;
+                    end = waitAnswer(s, g_env, reply);
+                    if (end != End::Lost) break;
+                }
+                s.close();
+            }
+            if (end == End::Stopped && std::strcmp(reply.text, "finished") == 0) end = End::Done;
+            else if (end == End::Done) { g_job.phase = "copying"; continue; }
+            break;
+        }
+        const std::uint64_t ms = plat::nowMs() - started;
+        if (end == End::Done && ms > 0) logLine("sent at %llu KB/s", static_cast<unsigned long long>(g_job.total / ms));
+    }
+    if (end == End::Done) {
+        g_job.done = g_job.total;
+        return nullptr;
+    }
+    if (end == End::Cancelled) return "cancel";
+    // "cancel" of the other owner is not one of this one.
+    std::snprintf(said, sizeof(said), "%s", std::strcmp(reply.text, "cancel") == 0 ? "stopped" : reply.text);
+    return said;
+}
+
+const char* receiveAll(Socket& s, Manifest& m) {
+    g_job.name = m.name;
+    for (char& c : g_job.name)
+        if (c == '\n' || c == '\r') c = ' ';
+    g_job.title = m.title;
+    g_job.files = m.type == JobType::Files;
+    g_job.partial = m.partial;
+    static Said reply;
+    reply = {};
+    GameSink game(g_parts);
+    FileSink files(kRoot, g_parts);
+    const char* why = nullptr;
+    if (g_job.files) {
+        files.look(m, g_block, g_job.need[0], g_job.replaces);
+        FsFileSystem* card = fsdevGetDeviceFileSystem("sdmc");
+        s64 room = 0;
+        if (card && R_SUCCEEDED(fsFsGetFreeSpace(card, "/", &room)) && room > 0) g_job.room[0] = static_cast<std::uint64_t>(room);
+        if (g_job.need[0] == 0) why = "have";
+    } else {
+        why = game.look(m, g_job.need, g_job.room);
+        g_job.need[1] = std::max<std::uint64_t>(g_job.need[1], 1);
+    }
+    constexpr std::uint64_t kSpare = 64ull << 20;
+    const auto fits = [&](int i) { return g_job.room[i] >= g_job.need[i] + kSpare; };
+    if (!why && !fits(0) && (g_job.files || !fits(1))) why = "space";
+    if (why) {
+        logLine("not taken: %s rc=0x%X", why, game.rc);
+        sendAnswer(s, why);
+        return why;
+    }
+    g_job.total = m.bytes();
+    // The owner answers in the menu. A game in front: it waits for HOME.
+    const std::uint64_t since = plat::nowMs();
+    std::uint64_t beat = 0;
+    while (g_answer == 0) {
+        g_env.tick();
+        if (g_cancel) g_answer = -1;
+        if (plat::nowMs() - beat > 2000) {
+            beat = plat::nowMs();
+            if (!sendIdle(s, false)) return "network";
+        }
+        if (!stillThere(s, reply)) return reply.text[0] ? "stopped" : "network";
+        if (plat::nowMs() - since > 2 * 60 * 1000) {
+            sendAnswer(s, "noanswer");
+            return "noanswer";
+        }
+        plat::sleepMs(100);
+    }
+    const int at = g_storage == NcmStorageId_BuiltInUser ? 1 : 0;
+    if (g_answer > 0 && !g_job.files && !fits(at)) {
+        sendAnswer(s, "space");
+        return "space";
+    }
+    if (g_answer < 0) {
+        sendAnswer(s, "rejected");
+        return "rejected";
+    }
+    if (!g_job.files) game.begin(at ? NcmStorageId_BuiltInUser : NcmStorageId_SdCard);
+    if (!sendAnswer(s, nullptr)) return "network";
+    logLine("receive '%s' (%s), %llu bytes, %llu missing", m.name.c_str(), g_job.files ? "files" : at ? "memory" : "micro SD",
+            static_cast<unsigned long long>(g_job.total), static_cast<unsigned long long>(g_job.need[at]));
+
+    g_job.phase = "copying";
+    Sink& to = g_job.files ? static_cast<Sink&>(files) : static_cast<Sink&>(game);
+    Place place;
+    Socket again;
+    Socket* link = &s;
+    link->timeoutMs = 15'000;
+    End end;
+    while ((end = receive(*link, g_env, to, m, place, g_block, reply)) == End::Lost) {
+        logLine("lost at %llu", static_cast<unsigned long long>(place.done));
+        link->close();
+        g_job.phase = "lost";
+        bool back = false;
+        for (Lost lost; !back;) {
+            g_env.tick();
+            if (g_cancel) return "cancel";
+            if (lost.tooLong()) return "network";
+            if (!listenFor(200)) continue;
+            again.take(::accept(g_listen, nullptr, nullptr));
+            if (!again.ok()) continue;
+            again.timeoutMs = 4000;
+            First first;
+            Msg what{};
+            std::size_t n = 0;
+            if (!acceptFirst(again, first)) continue;
+            if (first.type != Session) {
+                refuse(again, Outcome::Refused);
+                continue;
+            }
+            if (sessionAccept(again, first, g_me, g_pair) != Outcome::Ok || !again.recvSecure(what, g_block, kMaxBlock, n)) continue;
+            back = what == Resume && n == sizeof(m.job) && std::memcmp(g_block, m.job, n) == 0 && sendAnswer(again, nullptr);
+            if (back) continue;
+            sendAnswer(again, "busy");
+            if (what == OfferPart) return "stopped"; // it gave this one up and starts another
+        }
+        again.timeoutMs = 15'000;
+        link = &again;
+        g_env.reset();
+        g_job.phase = "copying";
+    }
+    if (end == End::Cancelled) return "cancel";
+    if (end == End::Stopped) {
+        logLine("stopped: %s rc=0x%X", reply.text, game.rc);
+        return std::strcmp(reply.text, "cancel") == 0 ? "stopped" : reply.text;
+    }
+    // The console's record of a game does not change while that game is open.
+    while (!g_job.files && (g_gameFront || (g_gameOpen != 0 && g_gameOpen == m.title))) {
+        g_job.phase = "paused";
+        g_env.tick();
+        if (g_cancel) {
+            sendStop(*link, "cancel");
+            return "cancel";
+        }
+        if (link->ok() && plat::nowMs() - beat > 2000) {
+            beat = plat::nowMs();
+            sendIdle(*link, true);
+            stillThere(*link, reply);
+        }
+        plat::sleepMs(100);
+    }
+    g_job.phase = "finishing";
+    writeStatus();
+    why = g_job.files ? files.finish() : game.finish();
+    if (why) {
+        logLine("could not finish: %s rc=0x%X", why, game.rc);
+        sendStop(*link, why);
+        return why;
+    }
+    std::memcpy(g_ended, m.job, sizeof(g_ended));
+    fsdevCommitDevice("sdmc");
+    sendFinished(*link);
+    g_job.done = g_job.total;
+    return nullptr;
+}
+
+void offered(Socket& s, std::size_t firstPart) {
+    Manifest m;
+    s.timeoutMs = 15'000;
+    if (!readOffer(s, g_block, firstPart, m)) {
+        logLine("an offer that could not be read");
+        sendAnswer(s, "invalid");
+        return;
+    }
+    startJob("receive", "asking");
+    endJob(receiveAll(s, m));
+    std::remove(kParts); // the sinks have cleaned up by now
+}
+
+void send() {
+    g_sendAsked = false;
+    startJob("send", "preparing");
+    endJob(sendAll());
+}
+
 // ── Actions ─────────────────────────────────────────────────────────────────
 void showCode(bool on) {
     g_showing = on;
@@ -371,6 +847,19 @@ void incoming() {
         logLine("session refused: %s", outcomeName(o));
         return;
     }
+    Msg what{};
+    std::size_t n = 0;
+    if (!s.recvSecure(what, g_block, kMaxBlock, n)) return;
+    if (what == OfferPart) {
+        offered(s, n);
+        return;
+    }
+    if (what == Resume) { // of one that ended here, or before a restart
+        const bool ended = n == sizeof(g_ended) && std::memcmp(g_block, g_ended, n) == 0;
+        sendAnswer(s, ended ? "finished" : "gone");
+        return;
+    }
+    if (what != SpeedStart) return;
     g_bps = 0;
     setState("speed");
     std::uint64_t bps = 0;
@@ -451,8 +940,22 @@ bool command() {
     lastAsked = plat::nowMs();
     if (n < 1) return true;
     const auto is = [&](const char* v) { return std::strcmp(verb, v) == 0; };
+    if (g_job.active()) { // nothing else is listened to until it ends
+        if (is("cancel")) g_cancel = true;
+        if (is("reject")) g_answer = -1;
+        if (is("accept")) {
+            g_storage = std::atoi(arg);
+            g_answer = 1;
+        }
+        return true;
+    }
+    if (is("cancel") || is("accept") || is("reject")) return true; // it ended meanwhile
     g_error = "";
     if (is("quit")) return false;
+    if (is("send")) {
+        g_sendAsked = true;
+        return true;
+    }
     if (is("show") || is("hide")) {
         showCode(is("show"));
         setState(g_listen < 0 ? "nonet" : g_showing ? "showing" : "ready");
@@ -480,6 +983,7 @@ int main(int, char**) {
     struct stat st{};
     if (stat(kLog, &st) == 0 && st.st_size > 64 * 1024) std::remove(kLog);
     std::remove(kStart);
+    std::remove(kBusy);
 
     const Result nifmRc = nifmInitialize(NifmServiceType_User);
     SocketInitConfig cfg = *socketGetDefaultInitConfig();
@@ -496,7 +1000,9 @@ int main(int, char**) {
     if (R_SUCCEEDED(sockRc)) {
         loadIdentity();
         loadPair();
+        cleanParts();
         while (command()) {
+            if (g_sendAsked) send();
             checkNet();
             announce();
             if (g_showing && plat::nowMs() - g_codeSince > kCodeLifeMs) showCode(true);

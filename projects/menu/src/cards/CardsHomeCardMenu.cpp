@@ -207,6 +207,25 @@ void CardsHomeActivity::openCardOptions(bool full) {
     }
 #endif
 
+#ifdef SWITCHU_MENU
+    // To the owner's other console (Ronda 84), or stop that.
+    if (transferActive() && m_transfer.title == titleId) {
+        add(i18n.tr("cards.send_stop", "Stop sending"), "power", [this]() {
+            m_cardOptReturn.valid = false;
+            closeCardOptions();
+            cancelTransfer();
+        }, true);
+        m_cardOptItems.back().essential = true;
+    } else if (canOfferSend(card)) {
+        add(i18n.tr("cards.send_opt", "Send to my other Switch"), "wifi", [this, titleId]() {
+            m_cardOptReturn.valid = false;
+            closeCardOptions();
+            askSendToOther(titleId);
+        });
+        m_cardOptItems.back().essential = true;
+    }
+#endif
+
     // HomeNX order. Homebrew: Move, Rename, Panel button, Move to Games,
     // Move to Media, New pictures, Card image, Background image, Show as
     // card image, Delete. Games: Move, Rename, Move to Games/Homebrew (or

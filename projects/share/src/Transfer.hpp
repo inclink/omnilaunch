@@ -1,0 +1,127 @@
+#pragma once
+// Sending something to the other console (Ronda 84), on top of the paired link
+// (Link.hpp). Nothing of the console here: tools/share_test.sh runs both ends
+// on a PC.
+//
+// The sender opens the session, says what it has (the manifest) and waits for
+// the owner's answer on the other console. From there on the receiver asks for
+// each piece (Want) and the sender only answers: so the receiver alone knows
+// how far it got, and after the Wi-Fi drops the sender comes back (Resume) and
+// the receiver asks from where it was. Every message carries a MAC and a
+// running number (Socket::sendSecure): nothing altered or repeated is written.
+#include "Link.hpp"
+
+#include <vector>
+
+namespace share {
+
+enum class JobType : std::uint8_t { Game = 1, Files = 2 };
+
+struct Stream {
+    std::uint64_t size = 0;
+    std::uint8_t id[16] = {};     // of a game's content
+    std::string path;             // of a file: "roms/snes/x.sfc", from the card's root
+    std::uint8_t print[32] = {};  // of a file: filePrint()
+};
+// A game, its update or one DLC: the console's own record of it.
+struct MetaItem {
+    std::uint8_t key[16] = {};
+    std::vector<std::uint8_t> blob;
+    std::vector<std::uint32_t> streams;
+};
+struct TicketItem {
+    std::uint8_t rights[16] = {};
+    std::vector<std::uint8_t> ticket, cert;
+};
+struct Manifest {
+    JobType type = JobType::Files;
+    std::uint8_t job[16] = {};
+    std::uint64_t title = 0;
+    std::string name;
+    std::uint32_t system = 0;     // the firmware it needs
+    bool partial = false;         // something of it cannot be sent (bought in the eShop)
+    std::vector<Stream> streams;
+    std::vector<MetaItem> metas;
+    std::vector<TicketItem> tickets;
+    std::uint64_t bytes() const {
+        std::uint64_t n = 0;
+        for (const auto& s : streams) n += s.size;
+        return n;
+    }
+};
+constexpr std::size_t kMaxManifest = 512 * 1024;
+bool pack(const Manifest& m, std::vector<std::uint8_t>& out);
+/// False on anything out of bounds.
+bool unpack(const std::uint8_t* p, std::size_t n, Manifest& out);
+
+/// A path the other console may write: inside the folders of ROMs and
+/// homebrew, with nothing odd in it, and never Prisma itself.
+bool safePath(const std::string& path);
+
+/// Why a job ended or was not taken: goes to the other console and the menu.
+/// Short words: "space", "firmware", "have", "rejected", "cancel", "card"...
+using Reason = const char*;
+
+/// What both ends ask of whoever runs them.
+class Env {
+public:
+    virtual ~Env() = default;
+    virtual void tick() = 0;                  // several times a second
+    virtual bool cancelled() = 0;
+    virtual bool paused() = 0;                // a game is in front here
+    virtual void peerPaused(bool on) = 0;
+    virtual void progress(std::uint64_t done) = 0;
+};
+class Source {
+public:
+    virtual ~Source() = default;
+    virtual Reason read(std::uint32_t stream, std::uint64_t off, std::uint8_t* buf, std::size_t n) = 0;
+};
+class Sink {
+public:
+    virtual ~Sink() = default;
+    virtual Reason open(std::uint32_t stream, bool& skip) = 0; // skip: already here
+    virtual Reason write(std::uint32_t stream, std::uint64_t off, const std::uint8_t* buf, std::size_t n) = 0;
+    virtual Reason close(std::uint32_t stream) = 0;
+};
+
+enum class End {
+    Done,
+    Lost,      // the connection: it can be resumed
+    Cancelled, // here
+    Stopped,   // by the other console, or an error here (see the reason)
+};
+
+/// Where the receiver is; kept while the connection is lost.
+struct Place {
+    std::uint32_t stream = 0;
+    std::uint64_t off = 0, done = 0;
+    bool open = false;
+};
+
+struct Said { char text[24] = {}; };
+
+bool sendOffer(Socket& s, const Manifest& m, std::uint8_t* buf);
+/// `firstPart`: the bytes of the OfferPart already read into `buf`.
+bool readOffer(Socket& s, std::uint8_t* buf, std::size_t firstPart, Manifest& m);
+/// The sender, until the owner answers there. Done = accepted.
+End waitAnswer(Socket& s, Env& env, Said& said);
+/// Answers an offer or a Resume: null = yes.
+bool sendAnswer(Socket& s, Reason why);
+bool sendIdle(Socket& s, bool paused);
+bool sendStop(Socket& s, Reason why);
+bool sendFinished(Socket& s);
+/// While the receiver waits (its owner, a game that closes): reads what came.
+/// False when the sender left or stopped.
+bool stillThere(Socket& s, Said& said);
+
+/// `buf` is kMaxBlock bytes in both.
+End serve(Socket& s, Env& env, Source& from, const Manifest& m, std::uint8_t* buf, Said& said);
+/// Done = everything arrived; the caller installs it and says sendFinished().
+End receive(Socket& s, Env& env, Sink& to, const Manifest& m, Place& at, std::uint8_t* buf, Said& said);
+
+/// Tells two files of the same size apart: its size and its two ends.
+/// `buf` is kMaxBlock bytes.
+bool filePrint(const char* path, std::uint64_t size, std::uint8_t* buf, std::uint8_t* out);
+
+} // namespace share

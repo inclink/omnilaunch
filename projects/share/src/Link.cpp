@@ -111,6 +111,12 @@ const char* outcomeName(Outcome o) {
 // ── Socket ──────────────────────────────────────────────────────────────────
 Socket::Socket(int fd) : m_fd(fd) { prepare(); }
 
+void Socket::take(int fd) {
+    close();
+    m_fd = fd;
+    prepare();
+}
+
 void Socket::prepare() {
     if (m_fd < 0) return;
     ::fcntl(m_fd, F_SETFL, ::fcntl(m_fd, F_GETFL, 0) | O_NONBLOCK);
@@ -142,6 +148,12 @@ bool Socket::connect(std::uint32_t ip, std::uint16_t port, int waitMs) {
     }
     close();
     return false;
+}
+
+bool Socket::readable(int ms) {
+    if (m_fd < 0) return false;
+    pollfd p{m_fd, POLLIN, 0};
+    return ::poll(&p, 1, ms) == 1;
 }
 
 bool Socket::sendAll(const void* data, std::size_t n) {
@@ -394,6 +406,7 @@ Outcome sessionAccept(Socket& s, const First& first, const Identity& me, const P
 std::uint64_t speedSend(Socket& s, std::uint8_t* buf, int durationMs, void (*tick)(std::uint64_t)) {
     plat::random(buf, 4096);
     for (std::size_t at = 4096; at < kMaxBlock; at += 4096) std::memcpy(buf + at, buf, 4096);
+    if (!s.sendSecure(SpeedStart, nullptr, 0)) return 0;
     const std::uint64_t start = plat::nowMs();
     std::uint64_t sent = 0, shown = start, now = start;
     while (now - start < static_cast<std::uint64_t>(durationMs)) {

@@ -32,7 +32,7 @@ int main(){
   auto r=pair(123456,123456);assert(r.first==Outcome::Ok&&r.second==Outcome::Ok&&!memcmp(P.key,Q.key,32)&&!strcmp(Q.peer.name,"Sala")&&!strcmp(P.peer.name,"Cuarto"));
   for(auto c:{123457u,0u,999999u,123456u^(1u<<19)}){r=pair(123456,c);assert(r.first==Outcome::BadCode&&r.second==Outcome::BadCode);}
   for(int i=0;i<200;i++){auto c=newCode();assert(c<1000000);}
-  auto sess=[&](Pairing pc,Pairing ps,bool speed){Outcome oh=Outcome::Network;std::uint64_t rb=0;bool ok=false;std::thread t([&]{Socket c(acc());First f;if(!acceptFirst(c,f))return;oh=sessionAccept(c,f,A,ps);if(oh==Outcome::Ok&&speed)ok=speedReceive(c,bb,nullptr,rb);});
+  auto sess=[&](Pairing pc,Pairing ps,bool speed){Outcome oh=Outcome::Network;std::uint64_t rb=0;bool ok=false;std::thread t([&]{Socket c(acc());First f;if(!acceptFirst(c,f))return;oh=sessionAccept(c,f,A,ps);if(oh==Outcome::Ok&&speed){Msg ty;size_t n;assert(c.recvSecure(ty,bb,kMaxBlock,n)&&ty==SpeedStart);ok=speedReceive(c,bb,nullptr,rb);}});
     Socket c;assert(c.connect(ip,port,2000));auto o=sessionOpen(c,B,pc);std::uint64_t v=0;if(o==Outcome::Ok&&speed)v=speedSend(c,ba,1000,nullptr);c.close();t.join();printf("session srv=%s cli=%s send=%.0fMB/s ok=%d\n",outcomeName(oh),outcomeName(o),v/1e6,ok);return std::tuple(oh,o,v);};
   auto x=sess(Q,P,true);assert(std::get<2>(x)>0);
   Pairing bad=Q;bad.key[3]^=1;x=sess(bad,P,false);assert(std::get<1>(x)==Outcome::Unpaired&&std::get<0>(x)!=Outcome::Ok);

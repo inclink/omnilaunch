@@ -16,7 +16,7 @@ namespace share {
 
 constexpr std::uint16_t kPort = 53318;         // next to LocalSend's 53317
 constexpr const char* kGroup = "224.0.0.167";  // LocalSend's group: known to cross his router
-constexpr std::uint8_t kVersion = 1;
+constexpr std::uint8_t kVersion = 2;          // 2: also sends games and files (Transfer.hpp)
 constexpr std::size_t kIdSize = 16, kKeySize = 32, kMacSize = 32, kNameSize = 32;
 constexpr std::size_t kMaxBlock = 256 * 1024;
 
@@ -36,7 +36,10 @@ const char* outcomeName(Outcome o);
 enum Msg : std::uint8_t {
     Hello = 1, Commit, Open, Confirm, Refuse,
     Session = 10, Auth,
-    SpeedData = 20, SpeedEnd, SpeedResult,
+    SpeedData = 20, SpeedEnd, SpeedResult, SpeedStart,
+    // Sending something (Transfer.hpp). The first message of a session says
+    // what it is for: SpeedStart, OfferPart or Resume.
+    OfferPart = 30, OfferEnd, Answer, Want, Data, Idle, Stop, Finished, Resume,
 };
 
 /// One TCP connection. Never blocks longer than its timeout.
@@ -48,8 +51,12 @@ public:
     Socket(const Socket&) = delete;
     Socket& operator=(const Socket&) = delete;
     bool connect(std::uint32_t ip, std::uint16_t port, int timeoutMs);
+    /// Takes over a connection just accepted, instead of the one it had.
+    void take(int fd);
     void close();
     bool ok() const { return m_fd >= 0; }
+    /// Something to read (or the other side closed) within `ms`.
+    bool readable(int ms);
     bool sendAll(const void* p, std::size_t n);
     bool recvAll(void* p, std::size_t n);
 

@@ -534,8 +534,9 @@ static void mainLoop() {
                                 daemon::app::hasForeground() && !daemon::menu_la::isActive() &&
                                 !g_foregroundAppletActive);
     // The link with the other console: only while the menu asked for it.
-    daemon::share::reconcile(!g_powerSequenceStarted.load() && !g_asleep &&
-                             !daemon::app::hasForeground());
+    if (!g_powerSequenceStarted.load())
+        daemon::share::reconcile(g_asleep, daemon::app::hasForeground(),
+                                 daemon::app::isRunning() ? daemon::app::suspendedTitleId() : 0);
 
     guardPoll();
     guardTestTick();

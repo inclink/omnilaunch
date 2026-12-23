@@ -965,6 +965,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     pollShare(); // after: a transfer's progress is shown in the same island
     if (!poweringOut()) { // it has the drive and its files to itself
         pollCartInstall();
+        pollTransfer();
         pollEjectUsb();
         pollFormatUsb();
         watchUsbDrive();

@@ -494,6 +494,7 @@ target("omnilaunch-share")
     set_languages("c++20")
     add_rules("switch")
     add_files("projects/share/src/*.cpp")
+    add_includedirs("projects/common/include", {public = false})
     add_syslinks("nx")
     add_cxxflags("-fno-rtti", {force = true})
     if is_mode("release") then

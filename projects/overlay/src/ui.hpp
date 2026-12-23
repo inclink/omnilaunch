@@ -23,6 +23,8 @@ struct Texts {
     // Ronda 82: the levels of Boost and its own page.
     std::string boostLevel[5], boostNext, boostAdjust, boostTurnOn, boostTurnOff, boostIsOff, boostAuto;
     std::string boostBattery, boostCharger, boostDocked, boostAbout;
+    // Ronda 83: the notices above a game.
+    std::string noticeBattery, noticeShot, noticeVideo, noticeArrived, noticeLeft, padNames[9]; // by PadKind
     std::string days[7], months[12];
     bool spanish = true;
     // "¿Apagar?" / "Turn off?"
@@ -64,6 +66,41 @@ private:
     float m_from = 0.f, m_changedAt = -100.f; // the bar slides to the new level
     int m_level = 0, m_max = 15;
 };
+
+enum class PadKind { Pro, Pair, Left, Right, Nes, Snes, N64, Genesis, Other };
+
+// ── Notices (Ronda 83) ─────────────────────────────────────────────────────
+// The same island, with a drawing and one line: a low battery, a screenshot, a
+// controller that came or went. One at a time; the rest wait.
+struct Notice {
+    enum class Icon { Battery, Pad, Picture } icon = Icon::Pad;
+    std::string text;
+    int percent = 0;                 // Battery
+    PadKind pad = PadKind::Pro;      // Pad
+    Color body, bodyR;
+    Image picture;                   // the screenshot, small
+};
+class NoticeIsland {
+public:
+    static constexpr float kHold = 2.6f;
+    void push(Notice n);
+    // Shows the next one if there is one and `free` (nothing else in its place).
+    void step(float now, const Assets& a, bool free);
+    bool visible(float now) const;
+    Region region() const;
+    void draw(Canvas& c, const Assets& a, float now) const;
+    // The volume or a menu takes its place: this one is over.
+    void hide() { m_at = -100.f; }
+    void drop() { hide(); m_next.clear(); }
+
+private:
+    std::vector<Notice> m_next;
+    Notice m_now;
+    float m_at = -100.f, m_width = 0.f;
+};
+// The controller's drawing, in its colour (also in the HOME panel).
+void drawPadArt(Canvas& c, const Assets& as, PadKind kind, Color body, Color bodyR, float cx, float cy, float alpha,
+                float scale = 1.f);
 
 // ── Power menu ─────────────────────────────────────────────────────────────
 enum class PowerAction { None, Sleep, Reboot, Off, Close };
@@ -118,7 +155,6 @@ private:
 
 // ── The menu of holding HOME (Ronda 81, parte 2) ──────────────────────────
 // What it shows, read by main.cpp (here no libnx).
-enum class PadKind { Pro, Pair, Left, Right, Nes, Snes, N64, Genesis, Other };
 
 enum PadArt { ArtPro, ArtLeft, ArtRight, ArtNes, ArtSnes, ArtN64, ArtGenesis };
 constexpr const char* kPadArt[7] = {"pro", "joy_left", "joy_right", "nes", "snes", "n64", "genesis"};
@@ -315,7 +351,8 @@ struct FrameState {
 // that shows. Returns whether anything is on screen.
 // Parts bigger than the canvas are drawn in strips.
 bool renderFrame(std::uint16_t* fb, int stride, Canvas& canvas, const Assets& assets, const VolumeIsland& volume,
-                 const PowerMenu& power, const HomeMenu& home, float now, FrameState& state);
+                 const PowerMenu& power, const HomeMenu& home, float now, FrameState& state,
+                 const NoticeIsland* notice = nullptr);
 
 namespace ease {
 float outCubic(float t);

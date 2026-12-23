@@ -129,6 +129,14 @@ Texts textsFor(bool spanish) {
         t.boostDocked = "En la base, la consola administra la GPU y la RAM.";
         t.boostAbout = "Boost aumenta el consumo de batería y la temperatura. Se desactiva al reiniciar la consola.";
         t.tilePads = "Mandos";
+        t.noticeBattery = "Batería baja";
+        t.noticeShot = "Captura guardada";
+        t.noticeVideo = "Video guardado";
+        t.noticeArrived = "conectado";
+        t.noticeLeft = "desconectado";
+        const char* pn[9] = {"Mando Pro", "Joy-Con", "Joy-Con (izquierdo)", "Joy-Con (derecho)", "Mando NES",
+                             "Mando SNES", "Mando N64", "Mando Mega Drive", "Mando"};
+        for (int i = 0; i < 9; ++i) t.padNames[i] = pn[i];
         const char* d[7] = {"domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"};
         const char* m[12] = {"enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
                              "agosto", "septiembre", "octubre", "noviembre", "diciembre"};
@@ -178,6 +186,14 @@ Texts textsFor(bool spanish) {
         t.boostDocked = "In the dock, the console manages the GPU and the RAM.";
         t.boostAbout = "Boost increases battery use and temperature. It turns off when the console restarts.";
         t.tilePads = "Controllers";
+        t.noticeBattery = "Low battery";
+        t.noticeShot = "Screenshot saved";
+        t.noticeVideo = "Video saved";
+        t.noticeArrived = "connected";
+        t.noticeLeft = "disconnected";
+        const char* pn[9] = {"Pro Controller", "Joy-Con", "Joy-Con (left)", "Joy-Con (right)", "NES controller",
+                             "SNES controller", "N64 controller", "Genesis controller", "Controller"};
+        for (int i = 0; i < 9; ++i) t.padNames[i] = pn[i];
         const char* d[7] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
         const char* m[12] = {"January", "February", "March", "April", "May", "June", "July",
                              "August", "September", "October", "November", "December"};
@@ -834,24 +850,7 @@ void HomeMenu::drawPads(Canvas& c, const Assets& as) const {
         }
         const PadInfo& p = m_st.pads[static_cast<std::size_t>(i)];
         c.text(as.font, p.slot == 8 ? t.onConsole : t.player + std::to_string(p.slot + 1), 14.f, r.x + 12.f, r.y + 16.f, as.accent);
-        auto art = [&](int which, float x, const Color& body) {
-            const float size = static_cast<float>(padArtSize(which));
-            c.image(as.padBody[which], x, r.y + 45.f, size, body);
-            c.image(as.padTop[which], x, r.y + 45.f, size, kWhite);
-        };
-        switch (p.kind) {
-        case PadKind::Pair:
-            art(ArtLeft, mid - 12.f, p.body);
-            art(ArtRight, mid + 12.f, p.bodyR);
-            break;
-        case PadKind::Left: art(ArtLeft, mid, p.body); break;
-        case PadKind::Right: art(ArtRight, mid, p.body); break;
-        case PadKind::Nes: art(ArtNes, mid, p.body); break;
-        case PadKind::Snes: art(ArtSnes, mid, p.body); break;
-        case PadKind::N64: art(ArtN64, mid, p.body); break;
-        case PadKind::Genesis: art(ArtGenesis, mid, p.body); break;
-        default: art(ArtPro, mid, p.body); break;
-        }
+        drawPadArt(c, as, p.kind, p.body, p.bodyR, mid, r.y + 45.f, 1.f);
         const std::string text = p.wired && p.slot != 8 ? t.wired : std::to_string(std::clamp(p.bars, 0, 4) * 25) + " %";
         const float by = r.y + r.h - 15.f, bolt = p.charging ? 15.f : 0.f;
         const float w = as.font.measure(text, 14.f) + bolt;
@@ -1283,8 +1282,102 @@ HomeAction HomeMenu::input(const PadInput& in, float now) {
 }
 
 // ── A frame ────────────────────────────────────────────────────────────────
+// ── Notices (Ronda 83) ─────────────────────────────────────────────────────
+void drawPadArt(Canvas& c, const Assets& as, PadKind kind, Color body, Color bodyR, float cx, float cy, float alpha,
+                float scale) {
+    auto art = [&](int which, float x, const Color& color) {
+        const float size = static_cast<float>(padArtSize(which)) * scale;
+        c.image(as.padBody[which], x, cy, size, color.withAlpha(color.a * alpha));
+        c.image(as.padTop[which], x, cy, size, kWhite.withAlpha(alpha));
+    };
+    switch (kind) {
+    case PadKind::Pair:
+        art(ArtLeft, cx - 12.f * scale, body);
+        art(ArtRight, cx + 12.f * scale, bodyR);
+        break;
+    case PadKind::Left: art(ArtLeft, cx, body); break;
+    case PadKind::Right: art(ArtRight, cx, body); break;
+    case PadKind::Nes: art(ArtNes, cx, body); break;
+    case PadKind::Snes: art(ArtSnes, cx, body); break;
+    case PadKind::N64: art(ArtN64, cx, body); break;
+    case PadKind::Genesis: art(ArtGenesis, cx, body); break;
+    default: art(ArtPro, cx, body); break;
+    }
+}
+
+namespace {
+constexpr float kNoticeText = 20.f, kNoticeMaxW = 560.f, kNoticePicture = 78.f;
+float noticeIcon(const Notice& n) { return n.icon == Notice::Icon::Picture && n.picture.valid() ? kNoticePicture : 46.f; }
+} // namespace
+
+void NoticeIsland::push(Notice n) {
+    if (m_next.size() < 4)
+        m_next.push_back(std::move(n));
+}
+
+void NoticeIsland::step(float now, const Assets& as, bool free) {
+    if (m_next.empty() || !free || visible(now))
+        return;
+    m_now = std::move(m_next.front());
+    m_next.erase(m_next.begin());
+    const float room = kNoticeMaxW - noticeIcon(m_now) - 58.f;
+    m_now.text = fit(as.font, m_now.text, kNoticeText, room);
+    m_width = std::round(noticeIcon(m_now) + 58.f + as.font.measure(m_now.text, kNoticeText));
+    m_at = now;
+}
+
+bool NoticeIsland::visible(float now) const { return now >= m_at && now <= m_at + kIn + kHold + kOut; }
+
+Region NoticeIsland::region() const {
+    const int w = static_cast<int>(m_width) + 80;
+    return {640 - w / 2, 0, w, 96};
+}
+
+void NoticeIsland::draw(Canvas& c, const Assets& as, float now) const {
+    if (!visible(now))
+        return;
+    // The way in and out of the volume's island.
+    const float tin = std::clamp((now - m_at) / kIn, 0.f, 1.f);
+    const float tout = std::clamp((now - m_at - kIn - kHold) / kOut, 0.f, 1.f);
+    const float drop = ease::outCubic(std::min(1.f, tin * 1.6f)) *
+                       (1.f - ease::inCubic(std::clamp(tout * 1.6f - 0.6f, 0.f, 1.f)));
+    const float open = ease::outBack(std::clamp(tin * 1.4f - 0.3f, 0.f, 1.f)) *
+                       (1.f - ease::outCubic(std::min(1.f, tout * 1.6f)));
+    const float w = kPillW + (m_width - kPillW) * open;
+    const float h = kPillH + (kIslandH - kPillH) * std::clamp(open, 0.f, 1.f);
+    const Rect box{640.f - w * 0.5f, -h - 8.f + (h + 8.f + 12.f) * drop, w, h};
+    if (box.bottom() <= 0.f)
+        return;
+    const float rad = std::min(h, 46.f) * 0.5f;
+    c.clip({box.x - 2.f, box.bottom() - rad, box.w + 4.f, rad + 8.f});
+    c.fillRoundRect({box.x, box.y + 6.f, box.w, box.h}, rad, {0.f, 0.f, 0.f, 0.30f});
+    c.unclip();
+    c.fillRoundRect(box, rad, {0.f, 0.f, 0.f, 1.f});
+    const float ta = std::clamp((open - 0.6f) / 0.4f, 0.f, 1.f);
+    if (ta <= 0.f)
+        return;
+    const float cy = box.y + h * 0.5f, left = 640.f - m_width * 0.5f + 22.f, iw = noticeIcon(m_now);
+    c.clip({box.x + 6.f, box.y, box.w - 12.f, box.h});
+    if (m_now.icon == Notice::Icon::Picture && m_now.picture.valid()) {
+        c.image(m_now.picture, left + iw * 0.5f, cy, iw - 6.f, kWhite.withAlpha(ta));
+    } else if (m_now.icon == Notice::Icon::Picture) {
+        // A camera: the picture could not be read.
+        const float x = left + iw * 0.5f;
+        c.fillRoundRect({x - 7.f, cy - 12.f, 14.f, 8.f}, 3.f, kWhite.withAlpha(ta));
+        c.fillRoundRect({x - 15.f, cy - 8.f, 30.f, 20.f}, 5.f, kWhite.withAlpha(ta));
+        c.fillCircle(x, cy + 2.f, 6.f, {0.f, 0.f, 0.f, ta});
+    } else if (m_now.icon == Notice::Icon::Battery) {
+        drawBattery(c, left + (iw - 36.f) * 0.5f, cy, m_now.percent, false, ta);
+    } else {
+        drawPadArt(c, as, m_now.pad, m_now.body, m_now.bodyR, left + iw * 0.5f, cy, ta, 0.8f);
+    }
+    c.text(as.font, m_now.text, kNoticeText, left + iw + 12.f, cy, kWhite.withAlpha(ta));
+    c.unclip();
+}
+
 bool renderFrame(std::uint16_t* fb, int stride, Canvas& canvas, const Assets& assets, const VolumeIsland& volume,
-                 const PowerMenu& power, const HomeMenu& home, float now, FrameState& state) {
+                 const PowerMenu& power, const HomeMenu& home, float now, FrameState& state,
+                 const NoticeIsland* notice) {
     state.dirty.clear();
     // The darkening on the layer's own 16 steps: no dithered texture over the
     // game, and the whole picture is filled again only when it moves a step.
@@ -1382,6 +1475,8 @@ bool renderFrame(std::uint16_t* fb, int stride, Canvas& canvas, const Assets& as
     std::vector<Region> regions = power.regions(now);
     if (volume.visible(now))
         regions.push_back(volume.region());
+    if (notice && notice->visible(now))
+        regions.push_back(notice->region());
     state.drawn = regions;
     for (const Region& r : regions) {
         // Each part is drawn whole and clipped to its own region; one bigger
@@ -1396,6 +1491,8 @@ bool renderFrame(std::uint16_t* fb, int stride, Canvas& canvas, const Assets& as
                 continue;
             power.draw(canvas, assets, now);
             volume.draw(canvas, assets, now);
+            if (notice)
+                notice->draw(canvas, assets, now);
             copyTo4444(canvas, fb, stride, 1280, 720);
         }
         state.dirty.push_back({x, y, w, h});

@@ -9,6 +9,7 @@
 #else
 #include <openssl/hmac.h>
 #include <openssl/rand.h>
+#include <openssl/sha.h>
 #include <time.h>
 #endif
 
@@ -23,7 +24,9 @@ public:
 private:
     HmacSha256Context m_ctx;
 };
+inline void sha256(std::uint8_t* out, const void* p, std::size_t n) { sha256CalculateHash(out, p, n); }
 inline void random(void* p, std::size_t n) { randomGet(p, n); }
+inline void sleepMs(unsigned ms) { svcSleepThread(static_cast<s64>(ms) * 1'000'000); }
 inline std::uint64_t nowMs() { return armTicksToNs(armGetSystemTick()) / 1'000'000ULL; }
 #else
 class Hmac {
@@ -39,7 +42,12 @@ public:
 private:
     HMAC_CTX* m_ctx;
 };
+inline void sha256(std::uint8_t* out, const void* p, std::size_t n) { SHA256(static_cast<const unsigned char*>(p), n, out); }
 inline void random(void* p, std::size_t n) { RAND_bytes(static_cast<unsigned char*>(p), static_cast<int>(n)); }
+inline void sleepMs(unsigned ms) {
+    const timespec t{static_cast<time_t>(ms / 1000), static_cast<long>(ms % 1000) * 1'000'000};
+    nanosleep(&t, nullptr);
+}
 inline std::uint64_t nowMs() {
     timespec t{};
     clock_gettime(CLOCK_MONOTONIC, &t);

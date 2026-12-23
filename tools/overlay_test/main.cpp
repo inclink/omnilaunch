@@ -1,6 +1,7 @@
 // Draws the overlay's real frames on the PC (Ronda 80): the volume island and
 // the power menu at chosen moments, into the same 16-bit framebuffer the
 // console gets. test.sh puts them over a picture and saves PNGs.
+#include "notice_logic.hpp"
 #include "ui.hpp"
 #include "volume_logic.hpp"
 
@@ -94,6 +95,68 @@ int main(int argc, char** argv) {
         if (play(1, 0, true, 15, 500, &bounces) != 15 || bounces != 1) {
             std::puts("FAIL: volume, at the top the island bounces once");
             ++failures;
+        }
+    }
+
+    // Ronda 83: when a notice comes.
+    {
+        BatteryWatch b;
+        int said = 0;
+        for (int p = 40; p >= 1; --p) said += b.step(p, false) >= 0 ? 1 : 0;
+        const bool twice = b.step(1, false) >= 0;
+        b.step(2, true);
+        const int again = b.step(14, false);
+        if (said != 2 || twice || again != 14) { std::puts("FAIL: battery notices"); ++failures; }
+        auto pad = [](int slot, PadKind k, int bars = 4) { PadInfo p; p.slot = slot; p.kind = k; p.bars = bars; return p; };
+        using E = PadWatch::Event;
+        PadWatch w;
+        float t = 0.f;
+        std::vector<int> got;
+        auto play = [&](const std::vector<PadInfo>& l, float secs) {
+            for (float end = t + secs; t < end; t += 0.5f)
+                if (const auto e = w.step(t, l); e.kind != E::None) got.push_back(static_cast<int>(e.kind) * 10 + e.pad.slot);
+        };
+        const auto pro = pad(0, PadKind::Pro), joy = pad(1, PadKind::Pair);
+        play({pro}, 5.f);                               // there from the start
+        play({}, 1.f); play({pro}, 5.f);                // gone for a moment
+        play({pad(2, PadKind::Pro)}, 5.f); play({pro}, 5.f); // the game moved it
+        const bool silent = got.empty();
+        play({pro, joy}, 5.f); play({pro}, 5.f);        // came, left
+        play({pad(0, PadKind::Pro, 1)}, 5.f);           // low, once
+        play({pad(0, PadKind::Pro, 0)}, 5.f);
+        play({pro, pad(8, PadKind::Pair)}, 5.f); play({pro}, 5.f); // on the console
+        const bool right = got == std::vector<int>{E::Arrived * 10 + 1, E::Left * 10 + 1, E::Low * 10 + 0};
+        got.clear();
+        w.forget(); play({}, 1.f); play({pro, joy}, 5.f); // woke up: not news
+        if (!silent || !right || !got.empty()) { std::puts("FAIL: controller notices"); ++failures; }
+    }
+    // And how they look.
+    {
+        VolumeIsland v; PowerMenu p; HomeMenu h; FrameState st; NoticeIsland n;
+        Notice a; a.icon = Notice::Icon::Battery; a.percent = 15; a.text = as.text.noticeBattery + "  ·  15 %";
+        Notice b; b.icon = Notice::Icon::Picture; b.text = as.text.noticeShot; b.picture.w = 96; b.picture.h = 54;
+        for (int i = 0; i < 96 * 54; ++i) { const std::uint8_t c[4] = {std::uint8_t(i % 96 * 2), std::uint8_t(i / 96 * 4), 160, 255}; b.picture.px.insert(b.picture.px.end(), c, c + 4); }
+        Notice c = b; c.picture = {}; c.text = as.text.noticeVideo;
+        Notice d; d.pad = PadKind::Pair; d.body = {0.f, 0.7f, 0.9f, 1.f}; d.bodyR = {1.f, 0.3f, 0.3f, 1.f};
+        d.text = as.text.padNames[1] + " " + as.text.noticeArrived + "  ·  J2";
+        Notice e; e.text = "Un texto demasiado largo para caber en la isla de los avisos de una sola vez  ·  J1";
+        int k = 0;
+        float t = 1.f;
+        for (auto* x : {&a, &b, &c, &d, &e}) {
+            n.push(*x);
+            n.step(t, as, false);
+            if (n.visible(t)) { std::puts("FAIL: a notice over something else"); ++failures; }
+            n.step(t, as, true);
+            if (k == 1)
+                for (int i = 0; i < 3; ++i) {
+                    renderFrame(fb.data(), 1280, canvas, as, v, p, h, t + 0.1f + i * 0.12f, st, &n);
+                    save(fb, out + "/noticein" + std::to_string(i) + ".raw");
+                }
+            renderFrame(fb.data(), 1280, canvas, as, v, p, h, t + 1.f, st, &n);
+            save(fb, out + "/notice" + std::to_string(k++) + ".raw");
+            t += 4.f;
+            const bool shown = renderFrame(fb.data(), 1280, canvas, as, v, p, h, t, st, &n);
+            if (shown || std::any_of(fb.begin(), fb.end(), [](auto px) { return px != 0; })) { std::puts("FAIL: a notice stays"); ++failures; }
         }
     }
 

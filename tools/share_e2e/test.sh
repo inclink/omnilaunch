@@ -1,0 +1,46 @@
+#!/bin/bash
+# The whole module twice on this PC, each in a network of its own (needs root):
+# pairs them and sends a game and a ROM with the link cut, a game in front, a
+# refusal and a cancellation. Only ncm is not the console's (Games.hpp here).
+set -e
+cd "$(dirname "$0")/../.."
+W=$(mktemp -d); SRC=$W/src; mkdir -p "$SRC" "$W/a" "$W/b"
+cp projects/share/src/* "$SRC"; rm "$SRC/Games.cpp"; cp tools/share_e2e/Games.hpp tools/share_e2e/switch.h "$SRC"
+echo "extern \"C\" { char *fake_heap_start, *fake_heap_end; }" > "$SRC/heap.cpp"
+g++ -std=gnu++20 -g -O1 -w -fsanitize=address,undefined -I"$SRC" "$SRC"/*.cpp -lcrypto -o "$W/share"
+NA=prisma-a NB=prisma-b
+clean() { kill $(jobs -p) 2>/dev/null || true; ip netns del $NA 2>/dev/null || true; ip netns del $NB 2>/dev/null || true; rm -rf "$W"; }
+trap clean EXIT
+ip netns add $NA; ip netns add $NB
+ip link add va netns $NA type veth peer name vb netns $NB
+for x in "$NA va 10.9.0.1" "$NB vb 10.9.0.2"; do set -- $x
+  ip -n $1 addr add $3/24 brd + dev $2; ip -n $1 link set $2 up; ip -n $1 link set lo up; ip -n $1 route add default dev $2; done
+D=sdmc:/config/OmniLaunch/share
+run() { (cd "$W/$1"; mkdir -p $D; exec ip netns exec $2 env NICK=$3 IP=$4 "$W/share") & }
+run a $NA Sala 10.9.0.1; run b $NB Cuarto 10.9.0.2
+val() { grep -m1 "^$2=" "$W/$1/$D/status.txt" 2>/dev/null | cut -d= -f2-; }
+cmd() { echo "$2" > "$W/$1/$D/c"; mv "$W/$1/$D/c" "$W/$1/$D/command.txt"; }
+wait_for() { for i in $(seq 1 ${4:-150}); do [[ "$(val $1 $2)" == $3 ]] && return 0; sleep 0.2; done; echo "FAILED: $1 $2=$(val $1 $2), wanted $3"; cat "$W"/{a,b}/$D/{status,log}.txt; exit 1; }
+job() { printf "$1" > "$W/a/$D/job.txt"; cmd a send; }
+wait_for a state ready; wait_for b state ready
+cmd a show; wait_for a code '??????'; cmd b "join $(val a code)"; wait_for b peer Sala; wait_for a peer Cuarto; echo "paired"
+head -c 400000000 /dev/urandom > "$W/a/game0"; head -c 5000000 /dev/urandom > "$W/a/game1"
+s=$(val a serial)
+job 'game 0100abcd00010000\nname Un juego\n'
+wait_for b phase asking; [ "$(val b name)" = "Un juego" ]; wait_for a phase waiting
+cmd b "accept 5"; wait_for b phase copying
+sleep 0.4; ip -n $NA link set va down; echo "cut"; wait_for b phase lost 250; ip -n $NA link set va up; ip -n $NA route add default dev va 2>/dev/null || true
+wait_for b phase copying; echo "back"
+echo "1 0100000000000001" > "$W/b/$D/game.txt"; wait_for a phase paused; echo "waits for the game"; sleep 3
+echo "0 0" > "$W/b/$D/game.txt"
+wait_for a serial $((s+1)) 400; wait_for b job ''; [ -z "$(val a error)" ]; cmp "$W/a/game0" "$W/b/game0"; cmp "$W/a/game1" "$W/b/game1"; echo "game sent"
+mkdir -p "$W/a/sdmc:/roms/snes"; head -c 3000000 /dev/urandom > "$W/a/sdmc:/roms/snes/Uno.sfc"
+job 'files\ntitle 00000000000000aa\nname Uno\nfile roms/snes/Uno.sfc\n'; wait_for b phase asking; cmd b "accept 0"; wait_for a serial $((s+2)); cmp "$W"/{a,b}/sdmc:/roms/snes/Uno.sfc; [ -z "$(val a error)" ]; echo "rom sent"
+job 'files\ntitle 00000000000000aa\nname Uno\nfile roms/snes/Uno.sfc\n'; wait_for a error have; echo "already there"
+echo otro > "$W/a/sdmc:/roms/snes/Uno.sfc"
+job 'files\ntitle 00000000000000aa\nname Uno\nfile roms/snes/Uno.sfc\n'; wait_for b phase asking; [ "$(val b replaces)" = 1 ]; cmd b reject; wait_for a error rejected; echo "refused"
+job 'game 0100abcd00010000\nname Un juego\n'; wait_for b phase asking; cmd b "accept 5"; wait_for b phase copying; cmd a cancel; wait_for a error cancel; wait_for b error stopped; echo "cancelled"
+job 'files\nname Malo\nfile atmosphere/package3\n'; wait_for a error path; echo "not that folder"
+[ ! -e "$W/b/$D/busy" ]; [ ! -e "$W/a/$D/busy" ]; [ ! -e "$W/b/$D/parts.txt" ]
+cmd a speed; wait_for a last speed; [ -z "$(val a error)" ]; echo "speed"
+cat "$W/a/$D/log.txt" | tail -25; echo "E2E OK"

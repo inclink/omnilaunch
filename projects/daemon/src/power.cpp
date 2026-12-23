@@ -185,7 +185,8 @@ void startSleepSequence(const char* source) {
     daemon::cart_install::letGoForSleep();
     // The in-game notifier holds sockets and may be writing a toast.
     daemon::notifier::stop("sleep");
-    daemon::share::stop("sleep");
+    if (!daemon::share::busy()) // it waits asleep and goes on afterwards
+        daemon::share::stop("sleep");
     // Time asleep is not time the menu failed to start.
     g_menuReadyWatchTick = 0;
     g_menuReadyWatchSerial = 0;

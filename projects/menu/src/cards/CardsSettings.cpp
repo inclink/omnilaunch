@@ -243,15 +243,6 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
                 {"internet", nullptr, "LocalSend"}}},
             {"cards.grp_devices", "Devices", {
                 {"internet", "cards.other_title", "My other Switch"}}}}},
-        // Ronda 76: the controllers themselves, then what can be done.
-        {"pads", "cards.tile_controllers", "Controllers", "pad", {
-            {"cards.grp_connected", "Connected", {{"padlist", "*", ""}}},
-            {"cards.grp_pad_options", "Options", {
-                {"pads", "cards.pads_search", "Find controllers"},
-                {"pads", "cards.pads_order", "Order controllers"},
-                {"pads", "cards.pads_remap", "Change button mapping"},
-                {"console", "settings.controllers.test", "Test Input Devices"},
-                {"console", "settings.controllers.vibration", "Vibration"}}}}},
         {"console", "cards.set_system", "System", "gear", {
             {"cards.grp_storage", "Storage", {
                 {"console", "cards.usb_storage", "External storage"},
@@ -272,21 +263,14 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
                 {"console", "cards.set_sleep_tv", "Sleep on TV"}}},
             {"cards.grp_overlay", "Over games", {
                 {"console", "cards.ovl", "Prisma menus"}}}}},
-        {"updates", "cards.set_updates", "Updates", "arrows", {
-            {nullptr, "Prisma HOME", {
-                {"updates", "cards.sysupd_check", "Check for updates"},
-                {"updates", "cards.sysupd_auto", "Look for updates at start"}}},
-            {nullptr, "Homebrew", {
-                {"updates", "cards.hb_title", "Homebrew updates"}}}}},
         {"about", "cards.set_about", "About", "dots", {
             {"", "", {{"about", "*", ""}}}}},
     };
     // Where a row the table does not name goes: its section's new home.
     static const std::map<std::string, std::string> kHome = {
         {"tabs", "library"}, {"home", "home"}, {"look", "look"}, {"lock", "lock"}, {"sound", "sound"},
-        {"images", "images"}, {"internet", "connections"}, {"bluetooth", "connections"}, {"padlist", "pads"},
-        {"pads", "pads"}, {"console", "console"},
-        {"updates", "updates"}, {"about", "about"}};
+        {"images", "images"}, {"internet", "connections"}, {"bluetooth", "connections"}, {"console", "console"},
+        {"about", "about"}};
 
     // Shortcuts to Internet and Controllers in Console repeated whole sections.
     auto dropRow = [&](const char* from, const std::string& label) {
@@ -296,7 +280,6 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
         rows.erase(std::remove_if(rows.begin(), rows.end(), [&](const Row& r) { return r.label == label; }), rows.end());
     };
     dropRow("console", i18n.tr("cards.tile_internet", "Internet"));
-    dropRow("console", i18n.tr("cards.tile_controllers", "Controllers"));
 
     // Each row once: taken out of `all` as it is placed.
     std::map<std::string, std::vector<std::optional<Row>>> pool;
@@ -347,6 +330,16 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
         for (const auto& r : it->second.rows) any = any || !r.header;
         it = any ? std::next(it) : all.erase(it);
     }
+    // Two sections with their own content (version 1.1).
+    CardsSheet::Section pads{i18n.tr("cards.tile_controllers", "Controllers"), {}, "pad", nxui::Color(0.5f, 0.5f, 0.5f)};
+    pads.panel.draw = [this](nxui::Renderer& r, const nxui::Rect& area, float a, bool focus) { drawPads(r, area, a, focus); };
+    pads.panel.input = [this](nxui::Input& in) { return handlePadsInput(in); };
+    pads.panel.busy = [this]() { return padsBusy(); };
+    all["pads"] = std::move(pads);
+    CardsSheet::Section updates{i18n.tr("cards.set_updates", "Updates"), {}, "arrows", nxui::Color(0.5f, 0.5f, 0.5f)};
+    updates.panel.draw = [this](nxui::Renderer& r, const nxui::Rect& area, float a, bool focus) { drawUpdates(r, area, a, focus); };
+    updates.panel.input = [this](nxui::Input& in) { return handleUpdatesInput(in); };
+    all["updates"] = std::move(updates);
 }
 
 std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
@@ -360,7 +353,6 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
     addInternetSettings(all);
     addBluetoothSettings(all);
     addImagesSettings(all);
-    addUpdatesSettings(all);
     arrangeSettings(all);
     // One fixed, tidy order (OmniLaunch-Mod), as a phone's settings.
     static const char* kKeys[] = {"home", "library", "look", "display", "lock", "music", "sound", "images", "connections",
@@ -373,7 +365,7 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
     order = fixed;
     std::vector<CardsSheet::Section> out;
     for (const auto& k : fixed)
-        out.push_back(std::move(all[k]));
+        out.push_back(std::move(all[k])), out.back().key = k;
     return out;
 }
 
@@ -415,6 +407,15 @@ CardsSheet::Profile CardsHomeActivity::settingsProfile() {
     if (p.console.empty())
         p.console = "Nintendo Switch";
     return p;
+}
+
+void CardsHomeActivity::openSettingsSection(const char* key) {
+    openSettingsAt(0, 0); // it also fills the order
+    const auto& order = m_core.config().cards.settingsOrder;
+    const auto it = std::find(order.begin(), order.end(), std::string(key));
+    if (it != order.end())
+        openSettingsAt(static_cast<int>(it - order.begin()), 0);
+    m_sheet.enterContent();
 }
 
 void CardsHomeActivity::openSettingsSheet() {

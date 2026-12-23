@@ -62,11 +62,24 @@ public:
         std::string console;
         std::function<const nxui::Texture*()> avatar;
     };
+    // A section with its own content instead of rows (version 1.1:
+    // Controllers and Updates used to open a window over this one).
+    struct Panel {
+        // Draws in `area`; `focus`: the controller is in it, not in the
+        // sections. It also draws the button bar while it has the focus.
+        std::function<void(nxui::Renderer&, const nxui::Rect& area, float a, bool focus)> draw;
+        // One frame's input. False: not for it (B, or left at its edge).
+        std::function<bool(nxui::Input&)> input;
+        // True: every button is for it (a question, an order half done).
+        std::function<bool()> busy;
+    };
     struct Section {
         std::string title;
         std::vector<Row> rows;
         std::string icon;                         // CardsChrome icon name (two-column settings)
         nxui::Color iconColor{1.f, 1.f, 1.f, 1.f};
+        std::string key;                          // which one it is, for the owner
+        Panel panel;                              // `draw` set: used instead of `rows`
     };
 
     /// Opens (or replaces) the sheet. `section`/`row` choose the start focus.
@@ -86,6 +99,13 @@ public:
     void onToggle(std::function<void(bool)> cb) { m_toggled = std::move(cb); }
     void onStep(std::function<void(int)> cb) { m_stepped = std::move(cb); }
 
+    /// Straight into the content of the section it opened on: B closes the
+    /// sheet from there instead of going to the list of sections.
+    void enterContent() { m_focusInContent = true; m_direct = true; }
+    /// The key of the section on screen (empty if the sheet is closed).
+    std::string sectionKey() const {
+        return m_open && !m_sections.empty() ? m_sections[static_cast<std::size_t>(m_section)].key : std::string();
+    }
     int section() const { return m_section; }
     int row() const { return m_row; }
     const std::string& title() const { return m_title; }
@@ -121,6 +141,10 @@ private:
     int m_scroll = 0;
     bool m_open = false;
     bool m_focusInContent = false;
+    bool m_direct = false;     // opened on its content (enterContent)
+    bool m_panelTouch = false; // a finger that began in a section's own content
+    bool handlePanel(nxui::Input& in);
+    static nxui::Rect panelArea();
     float m_in = 0.f;          // 0 -> 1 open animation
     mutable int m_secShown = -1;  // the section whose content is easing in
     mutable float m_secK = 1.f;

@@ -102,12 +102,8 @@ private:
     void drawLibrary(nxui::Renderer& ren);
     bool libraryCellRect(int index, nxui::Rect& out) const;
     // Receive files (LocalSend), CardsReceive.cpp.
-    void openReceive();
-    void closeReceive();
     void pollReceive();
     void startBackgroundReceive();
-    void handleReceiveInput();
-    void drawReceive(nxui::Renderer& ren);
     // Charger connected (OmniLaunch-Mod): light from the USB-C port, around
     // the frame, and a battery pill; also over the lock screen.
     void drawChargeAnim(nxui::Renderer& ren);
@@ -524,13 +520,13 @@ private:
     std::shared_ptr<PadWatch> m_padWatch;
     void watchPadArrivals();
     bool padsOpen() const;
-    /// menuFor: a slot whose options open at once (a controller chosen in
-    /// Settings); search: start looking for new ones at once (Ronda 76).
-    void openPads(bool fromSettings, bool reorder = false, int menuFor = -1, bool search = false);
+    void openPads();   ///< Settings on Controllers
+    void startPads();  ///< that section came on screen
+    void endPads();    ///< and left it
     // Ronda 81, parte 2: "Buscar" in the overlay's HOME menu leaves
     // config/OmniLaunch/overlay_ask.txt and presses HOME for it. Parte 4:
     // also its tiles Recibir, Música and Ajustes.
-    enum class OverlayAsk { None, Pads, Receive, Music, Settings };
+    enum class OverlayAsk { None, Pads, ReceiveOn, ReceiveOff, Music, Settings };
     OverlayAsk takeOverlayAsk();
     void pumpOverlayAsk();
     OverlayAsk m_overlayAsk = OverlayAsk::None;
@@ -540,14 +536,10 @@ private:
     bool m_quiet = false;
     float m_quietReadAt = -100.f;
     bool m_overlayAskChecked = false; ///< looked once, right after starting
-    /// The controllers connected now, for the rows of Settings › Controllers (Ronda 76).
-    struct PadRow { int slot; std::string label, battery; };
-    std::vector<PadRow> padRows();
-    unsigned m_padSignature = 0; ///< who is connected, as last listed in Settings
-    void closePads(bool back = false); ///< back: to Settings, if it came from there
     void updatePads(float dt);
-    void handlePadsInput(nxui::Input& in);
-    void drawPads(nxui::Renderer& ren);
+    bool padsBusy() const;
+    bool handlePadsInput(nxui::Input& in);
+    void drawPads(nxui::Renderer& ren, const nxui::Rect& area, float a, bool inIt);
     void startPadSearch();
     void stopPadSearch();
     void openPadMenu(int slot);
@@ -560,7 +552,7 @@ private:
     // external storage, SteamGridDB and updates.
     // Ronda 76: LocalSend and NFC (Settings › Connections), and the screen
     // size on the TV (Settings › Screen), drawn over the whole screen.
-    enum class SubScreenKind { Storage, SteamGridDb, Updates, LocalSend, Nfc, TvSize };
+    enum class SubScreenKind { Storage, SteamGridDb, LocalSend, Nfc, TvSize };
     struct SubScreen;
     struct ScreenItem;
     std::shared_ptr<SubScreen> m_screen;
@@ -577,6 +569,21 @@ private:
     void startNfcRead();
     void drawTvSize(nxui::Renderer& ren, float a);
     void handleTvSizeInput(nxui::Input& in);
+    // Settings › Updates (CardsSettingsUpdates.cpp, version 1.1): Prisma HOME
+    // and the homebrew in one place, inside the section.
+    struct Updates;
+    std::shared_ptr<Updates> m_updates;
+    bool updatesShown() const;
+    void updateUpdates(float dt);
+    void loadReleaseNotes();
+    void pressUpdatesItem(int item);
+    void pressHomebrewEntry(int entry);
+    int homebrewEntries() const;   ///< rows of the homebrew list
+    bool handleUpdatesInput(nxui::Input& in);
+    void drawUpdates(nxui::Renderer& ren, const nxui::Rect& area, float a, bool inIt);
+    void openUpdates(bool homebrew); ///< Settings on Updates
+    /// Settings on the section with that key, the controller already in it.
+    void openSettingsSection(const char* key);
     // Wi-Fi (CardsWifi.cpp): networks around, password, connecting.
     struct Wifi;
     std::shared_ptr<Wifi> m_wifi;
@@ -656,7 +663,6 @@ private:
     void addInternetSettings(SettingsMap& all);
     void addBluetoothSettings(SettingsMap& all);
     void addImagesSettings(SettingsMap& all);
-    void addUpdatesSettings(SettingsMap& all);
     void arrangeSettings(SettingsMap& all);
     void reopenSettings();
     // Settings rows shared with Classic Settings layout.
@@ -932,9 +938,6 @@ private:
     bool m_batteryKnown = false;
     float m_chargeAnimAt = -100.f;
     float m_unlockEnterAt = -100.f; // the HOME row rises in after an unlock
-    bool m_receiveOpen = false;
-    float m_receiveIn = 0.f;
-    float m_receiveK = 0.f; // motion::step
     unsigned m_receiveSerial = 0;
     int m_receivePhase = -1;
     std::unique_ptr<localsend::Server> m_receiver;
@@ -1116,10 +1119,17 @@ private:
     std::future<void> m_hbFuture;
     std::shared_ptr<const hbupdate::State> m_hbState; ///< last loaded or checked state (main thread)
     bool m_hbCheckedThisRun = false;
-    bool m_hbSheetWanted = false; ///< reopen the updates sheet when the job lands
+    bool m_hbAsked = false; ///< the owner asked for this check: no notice about it
     bool m_hbReturnActivation = false; ///< this activation is a return from a game/applet
-    void checkHomebrewUpdates(bool force, bool openSheet);
-    void openHomebrewUpdates();
+    /// What the homebrew job is doing, for Settings › Updates.
+    struct HbStatus {
+        enum class Phase { Idle, Checking, Installing } phase = Phase::Idle;
+        int done = 0, total = 0;
+        float progress = 0.f;  ///< installing, 0..1 of everything
+        bool known = false;    ///< there is a list (checked before)
+    };
+    HbStatus homebrewStatus() const;
+    void checkHomebrewUpdates(bool force, bool asked);
     void installHomebrewUpdates(std::vector<std::string> paths);
     void pollHomebrewUpdates();
     void stopHomebrewUpdates(); ///< cancel and wait (onDestroy, quiesce)

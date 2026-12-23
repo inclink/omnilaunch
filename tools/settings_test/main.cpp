@@ -132,5 +132,24 @@ int main(int argc, char** argv) {
         picture("musica-del-menu");
         assert(sheet.row() == 1);
     }
+    // Version 1.1: a section with its own content instead of rows.
+    {
+        static int got = 0; static bool busy = false, stays = true; static bool inIt = false;
+        auto with = secs;
+        with[9].rows.clear(); with[9].key = "pads";
+        with[9].panel.draw = [](nxui::Renderer& r, const nxui::Rect& a, float k, bool focus) { inIt = focus; r.drawRoundedRect(a, {1, 1, 1, 0.1f * k}, 24); };
+        with[9].panel.input = [](nxui::Input&) { ++got; return stays; };
+        with[9].panel.busy = [] { return busy; };
+        sheet.open("Ajustes", with, 9, 0);
+        assert(sheet.sectionKey() == "pads");
+        press(nxui::Button::DUp); assert(got == 0 && sheet.section() == 8); press(nxui::Button::DDown); // the sections first
+        press(nxui::Button::A); got = 0; press(nxui::Button::DDown); picture("seccion-propia"); assert(got > 0 && inIt);
+        stays = false; press(nxui::Button::DLeft); picture("seccion-propia-fuera"); assert(!inIt && sheet.section() == 9);
+        press(nxui::Button::DRight); press(nxui::Button::B); picture("seccion-propia-b"); assert(!inIt && sheet.isOpen() && !sheet.isClosing());
+        press(nxui::Button::A); busy = true; press(nxui::Button::L); press(nxui::Button::B); assert(sheet.section() == 9); busy = false; // an order half done
+        press(nxui::Button::L); assert(sheet.section() == 8);
+        sheet.open("otra", {{"x", {row("a", 4)}}}); sheet.open("Ajustes", with, 9, 0); sheet.enterContent(); picture("directo"); assert(inIt);
+        press(nxui::Button::B); assert(sheet.isClosing()); // opened straight on it: B goes out
+    }
     std::printf("OK\n");
 }

@@ -182,12 +182,6 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             m_overlayLatch = true;
             break;
         }
-        if (padsOpen()) {
-            closePads();
-            m_sheet.close(); // HOME goes home, also past the Settings behind
-            m_waitRelease = true;
-            break;
-        }
         if (wifiOpen()) {
             closeWifi();
             m_sheet.close();
@@ -232,13 +226,12 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             break;
         }
         // OmniLaunch-Mod: HOME inside the menu goes back to the last game,
-        // the first card of the Games row (closing the library, Receive
-        // files, the power menu or a card's menu). Pressed again there with a
+        // the first card of the Games row (closing the library,
+        // the power menu or a card's menu). Pressed again there with a
         // game open, it goes back into that game.
         if (m_cardOptOpen) { closeCardOptions(); m_waitRelease = true; }
         if (m_powerOpen) { closePowerMenu(); m_waitRelease = true; }
         if (m_dotsOpen) { m_dotsOpen = false; m_waitRelease = true; }
-        if (m_receiveOpen) closeReceive();
         if (!atLastGame()) {
             goToLastGame();
             break;

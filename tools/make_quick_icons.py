@@ -2,7 +2,6 @@
 """Icons for the tiles of the menu of holding HOME (Ronda 81, parte 3), drawn
 with cairo at 96 px, white (tinted when drawn):
   gauge.png     Boost (a speedometer, needle to the top end)
-  vibration.png, screen_on.png  Vibración and Sin suspender (Ronda 82)
   prisma.png    Prisma HOME itself, in Actualizaciones (Ronda 82)
   bell_off.png  No molestar (the bell, crossed out)"""
 import cairocffi as cairo, math, os, sys
@@ -73,38 +72,6 @@ def bell_off():
     surf.write_to_png(os.path.join(out, "bell_off.png"))
 
 
-def vibration():
-    surf, ctx = surface()
-    rrect(ctx, 30, 14, 36, 68, 12)
-    ctx.set_line_width(8)
-    ctx.stroke()
-    ctx.arc(48, 34, 6, 0, 2 * math.pi)
-    ctx.fill()
-    for side in (-1, 1):
-        for d, h in ((29, 17), (41, 9)):
-            ctx.move_to(48 + side * d, 48 - h)
-            ctx.line_to(48 + side * d, 48 + h)
-            ctx.set_line_width(7)
-            ctx.stroke()
-    surf.write_to_png(os.path.join(out, "vibration.png"))
-
-
-def screen_on():
-    surf, ctx = surface()
-    rrect(ctx, 8, 20, 80, 56, 11)
-    ctx.set_line_width(8)
-    ctx.stroke()
-    ctx.arc(48, 48, 8, 0, 2 * math.pi)
-    ctx.fill()
-    ctx.set_line_width(5)
-    for i in range(8):
-        a = i * math.pi / 4
-        ctx.move_to(48 + math.cos(a) * 13.5, 48 + math.sin(a) * 13.5)
-        ctx.line_to(48 + math.cos(a) * 17.5, 48 + math.sin(a) * 17.5)
-        ctx.stroke()
-    surf.write_to_png(os.path.join(out, "screen_on.png"))
-
-
 def prisma():
     """The tile of Prisma HOME in Actualizaciones: a cut gem on a violet to
     blue square (in color, 192 px)."""
@@ -130,6 +97,4 @@ def prisma():
 
 gauge()
 bell_off()
-vibration()
-screen_on()
 prisma()

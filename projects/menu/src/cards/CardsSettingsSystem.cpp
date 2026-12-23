@@ -39,29 +39,7 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     net.opens = true; // Ronda 73: drawn with ›
     net.onA = [this]() { openWifi(true); }; // over Settings, which stays behind
     s.rows.push_back(std::move(net));
-    Row pads;
-    pads.label = i18n.tr("cards.tile_controllers", "Controllers");
-    pads.opens = true; // Ronda 73: drawn with ›
-    pads.onA = [this]() { openPads(true); };
-    s.rows.push_back(std::move(pads));
-    Row padTest;
-    padTest.label = i18n.tr("settings.controllers.test", "Test Input Devices");
-    padTest.detail = i18n.tr("settings.controllers.test_desc", "Test joysticks, buttons, and the touch screen.");
-    padTest.opens = true; // Ronda 73: drawn with ›
-    padTest.onA = [this]() { openPadTest(); };
-    s.rows.push_back(std::move(padTest));
 #ifdef SWITCHU_MENU
-    Row vibration;
-    vibration.label = i18n.tr("settings.controllers.vibration", "Vibration");
-    vibration.value = []() {
-        return std::to_string(static_cast<int>(std::lround(settings::system_prefs::vibrationVolume() * 100.f))) + "%";
-    };
-    vibration.progress = []() { return settings::system_prefs::vibrationVolume(); };
-    vibration.onChange = [](int d) {
-        const bool ok = settings::system_prefs::setVibrationVolume(settings::system_prefs::vibrationVolume() + 0.1f * static_cast<float>(d));
-        DebugLog::log("[settings] vibration -> %.2f ok=%d", settings::system_prefs::vibrationVolume(), ok ? 1 : 0);
-    };
-    s.rows.push_back(std::move(vibration));
     Row tvRes;
     tvRes.label = i18n.tr("settings.audio.tv_resolution", "TV Resolution");
     tvRes.detail = i18n.tr("settings.audio.tv_resolution_desc", "Adjust HDMI resolution. Auto uses recommended value.");
@@ -595,92 +573,6 @@ void CardsHomeActivity::addBluetoothSettings(SettingsMap& all) {
     s.rows.push_back(std::move(btAudio));
 #endif
     all["bluetooth"] = std::move(s);
-
-    // The controllers, as they are now (watchPadArrivals builds Settings
-    // again when one comes or goes).
-    CardsSheet::Section list{i18n.tr("cards.tile_controllers", "Controllers"), {}, "pad", nxui::Color(0.9f, 0.3f, 0.3f)};
-    const auto pads = padRows();
-    unsigned signature = 0;
-    for (const auto& pad : pads) {
-        if (pad.slot < 8)
-            signature |= 1u << pad.slot;
-        Row row;
-        row.label = pad.label;
-        row.value = [v = pad.battery]() { return v; };
-        row.picture = []() -> const nxui::Texture* { return nullptr; };
-        row.pictureIcon = "pad";
-        row.opens = true;
-        row.onA = [this, slot = pad.slot]() { openPads(true, false, slot); };
-        list.rows.push_back(std::move(row));
-    }
-    m_padSignature = signature;
-    if (pads.empty()) {
-        Row none;
-        none.label = i18n.tr("cards.pads_nobody", "No controllers connected");
-        none.enabled = false;
-        list.rows.push_back(std::move(none));
-    }
-    all["padlist"] = std::move(list);
-    CardsSheet::Section opts{i18n.tr("cards.tile_controllers", "Controllers"), {}, "pad", nxui::Color(0.9f, 0.3f, 0.3f)};
-    Row find;
-    find.label = i18n.tr("cards.pads_search", "Find controllers");
-    find.opens = true;
-    find.onA = [this]() { openPads(true, false, -1, true); };
-    opts.rows.push_back(std::move(find));
-    Row order;
-    order.label = i18n.tr("cards.pads_order", "Order controllers");
-    order.opens = true;
-    order.active = [this]() { return __builtin_popcount(m_padSignature) > 1; }; // two wireless or more
-    order.onA = [this]() { openPads(true, true); };
-    opts.rows.push_back(std::move(order));
-#ifdef SWITCHU_MENU
-    Row remap;
-    remap.label = i18n.tr("cards.pads_remap", "Change button mapping");
-    remap.opens = true; // Ronda 73: drawn with ›
-    remap.onA = [this]() { m_sheet.close(); m_core.launcher().launchControllerRemapping(); };
-    opts.rows.push_back(std::move(remap));
-#endif
-    all["pads"] = std::move(opts);
-}
-
-void CardsHomeActivity::addUpdatesSettings(SettingsMap& all) {
-    auto& i18n = nxui::I18n::instance();
-    using Row = CardsSheet::Row;
-    CardsSheet::Section s{i18n.tr("cards.set_updates", "Updates"), {}, "arrows", nxui::Color(0.98f, 0.45f, 0.09f)};
-    {
-        // Prisma HOME itself (OmniLaunch-Mod): check, download, restart.
-        Row sys;
-        sys.label = i18n.tr("cards.sysupd_check", "Check for updates");
-        sys.value = [this]() { return sysUpdateStatusText(); }; // live: checking, 45 %, ...
-        {
-            const std::string v = localVersion();
-            if (!v.empty())
-                sys.detail = i18n.tr("cards.sysupd_version", "Version") + " " + v;
-        }
-        sys.opens = true; // Ronda 74: its own screen, which checks
-        sys.onA = [this]() { openScreen(SubScreenKind::Updates, true); };
-        s.rows.push_back(std::move(sys));
-        Row autoChk;
-        autoChk.label = i18n.tr("cards.sysupd_auto", "Look for updates at start");
-        autoChk.toggle = [this]() { return m_core.config().cards.autoUpdateCheck; };
-        autoChk.onChange = [this](int) {
-            auto& c = m_core.config().cards;
-            c.autoUpdateCheck = !c.autoUpdateCheck;
-            saveConfig("cards auto update");
-        };
-        s.rows.push_back(std::move(autoChk));
-    }
-    Row hb;
-    hb.label = i18n.tr("cards.hb_title", "Homebrew updates");
-    hb.value = [this]() {
-        const int n = homebrewUpdateCount();
-        return n > 0 ? std::to_string(n) : std::string();
-    };
-    hb.detail = i18n.tr("cards.hb_sources", "Homebrew App Store and GitHub releases");
-    hb.opens = true; // Ronda 73: drawn with ›
-    hb.onA = [this]() { openHomebrewUpdates(); };
-    s.rows.push_back(std::move(hb));
-    all["updates"] = std::move(s);
 }
 
 } // namespace cards

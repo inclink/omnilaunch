@@ -557,7 +557,6 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
             drawHintChips(ren, pageLabel);
         drawPanel(ren);
     }
-    drawReceive(ren);
     drawLaunch(ren);
 
     drawMoveHint(ren);
@@ -567,7 +566,6 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     drawInstallDialog(ren);
     m_sheet.render(ren, m_chrome);
     // Opened from Settings they sit on top of it; Settings stays behind.
-    drawPads(ren);
     drawWifi(ren);
     drawScreen(ren);
     m_musicSheet.render(ren, m_chrome, m_core.audioServices());

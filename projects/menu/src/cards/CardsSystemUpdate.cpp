@@ -370,9 +370,9 @@ void CardsHomeActivity::pollSystemUpdate() {
     const SysUpdateState st = sysUpdateState();
     if (st == m_sysUpdSeen)
         return;
-    // Ronda 74: its own screen already shows what came out of a check. Ready
-    // still restarts: the screen gets out of the way for it.
-    if (screenShows(SubScreenKind::Updates)) {
+    // Its own section already shows what came out of a check. Ready
+    // still restarts: Settings gets out of the way for it.
+    if (updatesShown()) {
         if (st != SysUpdateState::Ready) {
             m_sysUpdSeen = st;
             if (st == SysUpdateState::Failed)
@@ -381,7 +381,6 @@ void CardsHomeActivity::pollSystemUpdate() {
                 DebugLog::log("[sysupd] build %d is the latest (running %d)", sysUpdateLatest(), localBuild());
             return;
         }
-        closeScreen();
         m_sheet.close();
     }
     // Wait for a calm moment to speak (not over a dialog or a sheet).

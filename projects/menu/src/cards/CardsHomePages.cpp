@@ -285,7 +285,7 @@ void CardsHomeActivity::openDotsMenu() {
     tile(homebrewUpdateCount() > 0
              ? i18n.tr("cards.menu_updates", "Updates") + " (" + std::to_string(homebrewUpdateCount()) + ")"
              : i18n.tr("cards.menu_updates", "Updates"),
-         "arrows", nxui::Color(0.25f, 0.8f, 0.5f, 1.f), [this]() { openHomebrewUpdates(); });
+         "arrows", nxui::Color(0.25f, 0.8f, 0.5f, 1.f), [this]() { openUpdates(true); });
     tile(i18n.tr("sidebar.settings", "Settings"), "gear", nxui::Color(0.55f, 0.6f, 0.68f, 1.f), [this]() { openSettingsSheet(); });
     tile(i18n.tr("power.title", "Power"), "power", nxui::Color(1.f, 0.36f, 0.36f, 1.f), [this]() {
         openPowerMenu();

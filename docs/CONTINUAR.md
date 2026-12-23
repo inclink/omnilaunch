@@ -156,6 +156,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 81 (parte 3) | ver `git log` («Ronda 81, parte 3») | Menú de HOME como panel a la derecha (build 130, probado bien); build 131: 9 fichas (avión, Wi-Fi, Suspender, Boost, Base en mano, Recibir, Música, No molestar, Ajustes), solo aspecto |
 | 81 (parte 4) | ver `git log` («Ronda 81, parte 4») | Build 132: las 9 fichas ya hacen su función (hecha sin el dueño presente: «dale sí a todo»; ver Pendientes) |
 | 82 | ver `git log` («Prisma HOME 1.0») | **Versión 1.0**: volumen de un paso, menú de HOME distinto en juego y en HOME, Boost con 3 niveles y barras, oscurecido gradual, Actualizaciones estilo iOS |
+| 82 (parte 2) | ver `git log` («Prisma HOME 1.1») | **Versión 1.1**: menú lateral ordenado y mandos en tarjetas, Boost con CPU, GPU y RAM; Mandos y Actualizaciones (con homebrew) dentro de Ajustes, sin ventanas; Recibir sin pantalla |
 
 ## Pendientes (en orden)
 
@@ -388,6 +389,18 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
     Prioridad 44 solo mientras se mueve (52 el resto) y el log espera (`holdLog`). Log: `[frame] menu moved: N frames, slowest X ms, drawing Y ms`: **pedirle `overlay.log` después de abrirlo en el juego donde iba lento.**
   - **Actualizaciones:** ícono (`prisma.png`), versión, tamaño, «Descargar e instalar», y Novedades por grupos (`noteGroup`). Sin builds ni errores técnicos (quedan en el log). `versionOfTitle` lee la versión del título del release. «Acerca de» muestra la versión de Prisma y abajo la de OmniLaunch.
   - Pruebas en la PC: `tools/overlay_test` (volumen, fichas en juego, topes de Boost, oscurecido paso a paso) y `tools/screens_test`.
+- **Ronda 82, parte 2 — hecha** (Prisma HOME 1.1; lista directa del dueño, 2026-12-23, tras probar la 1.0). **Sin probar en su consola.** Donde contradiga a la 1.0, vale esto.
+  - **Textos (regla del dueño): formales y cortos, como los de iOS.** Nada de «a tu gusto», «para no forzarla» ni frases de asistente. CPU, GPU y RAM con esas siglas. Niveles de Boost: Bajo, Medio, Alto, Manual.
+  - **Menú lateral:** fichas de 4 por fila (`kTilesAcross`). Fila 1 **igual en juego y en HOME**: Modo avión, Boost, No molestar, Suspender. Fila 2 solo en HOME: Recibir, Música, Mandos, Ajustes.
+    Quitadas: Wi-Fi (al quitar el modo avión vuelve solo), Vibración y Sin suspender (no les vio sentido). Al arrancar, el overlay deja la vibración encendida **una vez** si la 1.0 la dejó apagada (`vibration_reset.txt`).
+    Mandos en tarjetas con su dibujo y color reales (`drawPads`, `kPadArt`), ya no en lista.
+  - **Boost:** tercera barra, RAM (1331 / 1600 MHz); en la base GPU y RAM las lleva la consola. El botón de su página apaga y **vuelve a encender** lo que había (`switchBoost`, `m_boostLast`).
+  - **Recibir sin pantalla:** se quitó `openReceive` y todo su dibujo. La ficha pide `receive_on` / `receive_off` y el panel se queda abierto; el menú deja `config/OmniLaunch/receiving.txt` mientras está encendido (`updateHomeLed`). Lo que llega se pregunta con el diálogo de siempre.
+  - **Secciones de Ajustes con contenido propio** (`CardsSheet::Panel`: `draw`, `input`, `busy`; `Section::key`; `enterContent` = B sale directo). Se ponen al final de `arrangeSettings`.
+    - **Mandos** (`CardsPads.cpp`): ya no es ventana; `startPads`/`endPads` según `sectionKey()`. La búsqueda ocupa el lugar de los mandos. Se quitaron la lista y las filas de esa sección, y la vibración de la consola; «Probar botones» está en el menú de cada mando.
+    - **Actualizaciones** (`CardsSettingsUpdates.cpp`, nuevo): Prisma HOME y homebrew juntos; busca solo al quedarse 0.6 s en la sección, y otra vez a los 10 min. Se quitaron la ventana y la hoja de homebrew.
+  - La ficha Mandos del HOME, la de Actualizaciones y las del menú lateral abren Ajustes en esa sección (`openSettingsSection`).
+  - Pruebas en la PC: `overlay_test`, `pads_test`, `screens_test` (también Actualizaciones) y `settings_test`.
 - **Ronda 83 — avisos encima de los juegos** (era la 82): batería baja, captura o video guardado, mandos, descargas. Batería y mandos el overlay ya los puede leer (`psm`, `hid`); captura y descargas llegan por `ovln` (sin libnx): investigarlo primero.
 - **Ronda 84 — enviar a su otra Switch** (parte 2 de la Ronda E): ya tiene las dos consolas (2026-12-22) y buscaba la opción en el menú +; se le explicó que aún no existe.
   Falta que pruebe Ajustes › Conexiones › Mi otra Switch y diga si emparejaron, los MB/s y el firmware de cada una.
@@ -796,8 +809,9 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsInstall.cpp`: instalar cartuchos (diálogo y progreso).
 - `CardsPads.cpp`: Mandos (buscar, orden, batería y opciones de cada uno).
 - `CardsWifi.cpp`: Wi-Fi (redes, contraseña, conectar); la lógica en `core/WifiControl`.
-- `CardsSettingsScreens.cpp`: pantallas propias de Ajustes (almacenamiento, SteamGridDB, actualizaciones, LocalSend, amiibo y tamaño de pantalla en la TV).
-- `CardsReceive.cpp`: Recibir (LocalSend) y la luz del botón HOME.
+- `CardsSettingsScreens.cpp`: pantallas propias de Ajustes (almacenamiento, SteamGridDB, LocalSend, amiibo y tamaño de pantalla en la TV).
+- `CardsSettingsUpdates.cpp`: Ajustes › Actualizaciones (Prisma HOME y homebrew).
+- `CardsReceive.cpp`: Recibir (LocalSend, sin pantalla) y la luz del botón HOME.
 - `CardsShare.cpp`: Galería (álbumes, filtro por juego, borrar) y enviar capturas o canciones.
 - `CardsSystemUpdate.cpp`: actualizador. `CardsUsbModule.cpp`: instalar el módulo USB.
 - `CardsOverlay.cpp`: activar, quitar y actualizar el overlay propio (Ajustes › Sistema › Menús de Prisma).

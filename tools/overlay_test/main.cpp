@@ -42,15 +42,17 @@ int main(int argc, char** argv) {
     icon("bolt", 20, as.bolt);
     icon("pad", 24, as.pad);
     icon("airplane", 30, as.airplane);
-    icon("wifi", 34, as.wifi);
     icon("gauge", 30, as.gauge);
-    icon("vibration", 32, as.vibration);
-    icon("screen_on", 32, as.screenOn);
     icon("download", 28, as.download);
     icon("music", 28, as.music);
     icon("bell_off", 30, as.bellOff);
     icon("gear", 28, as.gear);
     icon("moon", 28, as.moonTile);
+    icon("pad", 32, as.padTile);
+    for (int i = 0; i < 7; ++i) {
+        icon((std::string("pads/") + kPadArt[i] + "_body").c_str(), padArtSize(i), as.padBody[i]);
+        icon((std::string("pads/") + kPadArt[i] + "_top").c_str(), padArtSize(i), as.padTop[i]);
+    }
     Canvas canvas(512 * 340);
     std::vector<std::uint16_t> fb(1280 * 720);
     int failures = 0;
@@ -223,9 +225,10 @@ int main(int argc, char** argv) {
         s.battery = 87; s.charging = true;
         s.brightnessKnown = true; s.brightness = 0.6f; s.autoBrightness = true;
         s.volumeKnown = true; s.volume = 9; s.volumeMax = 15;
-        s.pads = {{0, PadKind::Pro, 3, false, false}, {1, PadKind::Pair, 2, true, false},
-                  {2, PadKind::Snes, 4, false, true}, {8, PadKind::Pair, 4, false, false},
-                  {3, PadKind::Left, 1, false, false}};
+        const Color black{0.18f, 0.18f, 0.18f, 1.f}, blue{0.04f, 0.71f, 0.90f, 1.f}, red{1.f, 0.24f, 0.16f, 1.f}, grey{0.78f, 0.78f, 0.78f, 1.f};
+        s.pads = {{0, PadKind::Pro, 3, false, false, black, black}, {1, PadKind::Pair, 2, true, false, blue, red},
+                  {2, PadKind::Snes, 4, false, true, grey, grey}, {8, PadKind::Pair, 4, false, false, black, black},
+                  {3, PadKind::Left, 1, false, false, blue, blue}};
         h.open(1.f, s);
         const float steps[] = {1.03f, 1.08f, 1.15f, 1.4f};
         for (int i = 0; i < 4; ++i) {
@@ -292,20 +295,20 @@ int main(int argc, char** argv) {
             std::puts("FAIL: A on the airplane tile");
             ++failures;
         }
-        // Ronda 81, parte 4: main.cpp puts back what the console says.
+        // main.cpp puts back what the console says.
         h.setTileOn(HomeTile::Airplane, false);
         h.setTileOn(HomeTile::Airplane, true);
-        if (!h.tileOn(HomeTile::Airplane) || homeTileSwitch(HomeTile::Receive)) {
-            std::puts("FAIL: setTileOn, or Recibir is still a switch");
+        if (!h.tileOn(HomeTile::Airplane) || !homeTileSwitch(HomeTile::Receive)) {
+            std::puts("FAIL: setTileOn, or Recibir is not a switch");
             ++failures;
         }
         h.input(right, 2.34f);
-        h.input(down, 2.36f); // second column, second row = Vibración
-        if (h.selected() != HomeMenu::kTile0 + 4) {
-            std::printf("FAIL: right then down is tile %d\n", h.selected() - HomeMenu::kTile0);
+        h.input(down, 2.36f); // second column, second row = Música
+        h.input(PadInput{.left = true}, 2.37f);
+        if (h.selectedTile() != HomeTile::Receive || h.input(a0, 2.38f) != HomeAction::Tile || !h.tileOn(HomeTile::Receive) || !h.isOpen()) {
+            std::puts("FAIL: Recibir turns on and the panel stays");
             ++failures;
         }
-        h.input(a0, 2.38f);
         renderFrame(fb.data(), 1280, canvas, as, v, p, h, 2.4f, st);
         save(fb, out + "/home6.raw"); // tiles, two on, focus on Vibración
         {
@@ -324,38 +327,16 @@ int main(int argc, char** argv) {
             }
         }
         h.input(down, 2.5f);
-        h.input(down, 2.52f);
-        if (h.selected() != HomeMenu::kFind) {
-            std::puts("FAIL: down from the last row of tiles is not Find");
+        if (h.selected() != HomeMenu::kTile0 + 4) {
+            std::puts("FAIL: down from the last row moves");
             ++failures;
         }
-        renderFrame(fb.data(), 1280, canvas, as, v, p, h, 3.f, st);
-        save(fb, out + "/home4.raw"); // on Find
-        h.input(PadInput{}, 3.02f);
-        {
-            PadInput up;
-            up.up = true;
-            HomeMenu back;
-            back.open(0.f, s);
-            back.input(down, 1.f);
-            back.input(down, 1.01f);
-            back.input(right, 1.02f);
-            back.input(right, 1.03f);
-            back.input(down, 1.04f);
-            back.input(down, 1.05f);
-            back.input(down, 1.06f);
-            back.input(up, 1.07f);
-            if (back.selected() != HomeMenu::kTile0 + 8) {
-                std::printf("FAIL: up from Find is tile %d, not the same column\n", back.selected() - HomeMenu::kTile0);
+        // The first row is the same in a game and in the HOME.
+        for (int i = 0; i < kTilesAcross; ++i)
+            if (homeTiles(true)[static_cast<std::size_t>(i)] != homeTiles(false)[static_cast<std::size_t>(i)]) {
+                std::puts("FAIL: the first row differs in a game");
                 ++failures;
             }
-        }
-        PadInput a;
-        a.a = true;
-        if (h.input(a, 3.1f) != HomeAction::FindPads) {
-            std::puts("FAIL: Find");
-            ++failures;
-        }
         // Touch: the brightness bar follows the finger.
         PadInput t;
         t.touchDown = t.touching = true;
@@ -386,13 +367,13 @@ int main(int argc, char** argv) {
             std::puts("FAIL: the brightness read later is not shown");
             ++failures;
         }
-        // Touching a tile: Sleep (first row, third column) is not a switch.
+        // Touching a tile: Sleep (first row, last column) is not a switch.
         {
             HomeMenu tm;
             tm.open(0.f, s);
             PadInput tt;
             tt.touchDown = tt.touching = true;
-            tt.tx = 1280.f - 16.f - 40.f;
+            tt.tx = 1280.f - 16.f - 40.f; // the fourth
             tt.ty = 106.f + 2.f * 54.f + 10.f + 30.f;
             if (tm.input(tt, 1.f) != HomeAction::Tile || tm.lastTile() != HomeTile::Sleep || tm.tileOn(HomeTile::Sleep)) {
                 std::puts("FAIL: touching the Sleep tile");
@@ -415,7 +396,7 @@ int main(int argc, char** argv) {
         h2.open(1.f, none);
         renderFrame(fb2.data(), 1280, canvas, en, v, p, h2, 2.f, st2);
         save(fb2, out + "/home5.raw");
-        // Seven controllers: four rows and "+3".
+        // Seven controllers in the HOME: five and "+2".
         {
             HomeStatus many = s;
             many.pads = {{0, PadKind::Pro, 3, false, false}, {1, PadKind::Pair, 2, true, false}, {2, PadKind::Snes, 4, false, true},
@@ -431,7 +412,7 @@ int main(int argc, char** argv) {
         // Ronda 82: over a game nothing leaves it, and Boost has its page.
         {
             for (HomeTile k : homeTiles(true))
-                if (k == HomeTile::Receive || k == HomeTile::Music || k == HomeTile::Settings || k == HomeTile::Quiet) {
+                if (k == HomeTile::Receive || k == HomeTile::Music || k == HomeTile::Settings || k == HomeTile::Pads) {
                     std::puts("FAIL: a tile that leaves the game");
                     ++failures;
                 }
@@ -448,8 +429,8 @@ int main(int argc, char** argv) {
             x.x = true;
             float at = 2.f;
             auto press = [&](const PadInput& in) { at += 0.1f; return g.input(in, at); };
-            press(down); press(down); press(right); press(right);
-            if (g.selectedTile() != HomeTile::Boost) { std::puts("FAIL: Boost is not third"); ++failures; }
+            press(down); press(down); press(right);
+            if (g.selectedTile() != HomeTile::Boost) { std::puts("FAIL: Boost is not second"); ++failures; }
             const std::uint32_t cpu[5] = {1224000000u, 1581000000u, 1785000000u, 1020000000u, 1224000000u};
             const std::uint32_t gpu[5] = {460800000u, 537600000u, 614400000u, 307200000u, 460800000u};
             for (int i = 0; i < 5; ++i) {
@@ -461,11 +442,6 @@ int main(int argc, char** argv) {
                     save(fg, out + "/game1.raw");
                 }
             }
-            press(down); press(down);
-            if (g.selected() == HomeMenu::kFind) { std::puts("FAIL: Find over a game"); ++failures; }
-            PadInput up;
-            up.up = true;
-            press(up);
             // Its page: from Suave, the graphics up to the limit and no more.
             press(x);
             if (!g.boostPage()) { std::puts("FAIL: X on Boost"); ++failures; }
@@ -477,6 +453,17 @@ int main(int argc, char** argv) {
             }
             renderFrame(fg.data(), 1280, canvas, as, v, p, g, at + 1.f, sg);
             save(fg, out + "/boost0.raw");
+            // RAM, and the button: off, then back to what it was.
+            press(down); press(right); press(PadInput{.left = true});
+            if (kMemHz[boostMemStep(g.boost())] != 1331200000u) { std::puts("FAIL: RAM"); ++failures; }
+            press(right);
+            const BoostState had = g.boost();
+            press(down);
+            if (press(a0) != HomeAction::Boost || g.boost().on()) { std::puts("FAIL: Boost off from its page"); ++failures; }
+            renderFrame(fg.data(), 1280, canvas, as, v, p, g, at + 1.f, sg);
+            save(fg, out + "/boost2.raw");
+            if (press(a0) != HomeAction::Boost || !(g.boost() == had)) { std::puts("FAIL: Boost does not come back"); ++failures; }
+            press(PadInput{.up = true}); press(PadInput{.up = true});
             // The first model, on battery: never over 460, whatever was chosen.
             for (int level = 1; level <= 4; ++level) {
                 BoostState old;
@@ -498,7 +485,7 @@ int main(int argc, char** argv) {
             // A finger: a tap is the next level, holding opens the page.
             PadInput f;
             f.touchDown = f.touching = true;
-            f.tx = 1200.f; f.ty = 250.f;
+            f.tx = 1020.f; f.ty = 250.f;
             press(f);
             if (press(no) != HomeAction::Boost || g.boost().level != 0) { std::puts("FAIL: tapping Boost"); ++failures; }
             press(f);

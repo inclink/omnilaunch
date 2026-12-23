@@ -47,18 +47,21 @@ using Kind = CardsHomeActivity::SubScreenKind;
 using St = CardsHomeActivity::SysUpdateState;
 static CardsHomeActivity h;
 static std::string out;
-static void frame() { h.m_time += 1 / 60.f; h.updateScreen(1 / 60.f); nxui::Renderer r; r.c = scratch(); h.drawScreen(r); }
+static const nxui::Rect kArea{368, 96, 876, 548};
+static void draw(nxui::Renderer& r) { if (h.updatesShown()) h.drawUpdates(r, kArea, 1.f, true); h.drawScreen(r); }
+static void frame() { h.m_time += 1 / 60.f; h.updateScreen(1 / 60.f); h.updateUpdates(1 / 60.f); nxui::Renderer r; r.c = scratch(); draw(r); }
 static void run(float s) { for (int i = 0; i < static_cast<int>(s * 60); ++i) { frame(); h.m_waitRelease = false; } }
 static void pass(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 static void idle(int ms = 300) { for (int i = 0; i < ms / 10; ++i) { pass(10); run(0.02f); } run(0.3f); }
 static void shot(const char* n) {
     cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1280, 720); nxui::Renderer r; r.c = cairo_create(s);
-    cairo_set_source_rgb(r.c, 0.2, 0.22, 0.32); cairo_paint(r.c); h.drawScreen(r);
+    cairo_set_source_rgb(r.c, 0.2, 0.22, 0.32); cairo_paint(r.c); draw(r);
     // the hint bar, as text, bottom right
     std::string hints; for (auto& x : ui::glyph::lastHints()) hints += x.b + " " + x.t + "   ";
     font(r.c, 16); cairo_set_source_rgba(r.c, 1, 1, 1, 0.8); cairo_text_extents_t e; cairo_text_extents(r.c, hints.c_str(), &e); cairo_move_to(r.c, 1240 - e.x_advance, 700); cairo_show_text(r.c, hints.c_str());
     cairo_surface_write_to_png(s, (out + "/" + n + ".png").c_str()); cairo_destroy(r.c); cairo_surface_destroy(s); }
 static void press(nxui::Button b) { nxui::Input i; i.down = static_cast<uint64_t>(b); h.m_waitRelease = false; h.handleScreenInput(i); run(0.05f); }
+static bool upd(nxui::Button b) { nxui::Input i; i.down = static_cast<uint64_t>(b); const bool k = h.handleUpdatesInput(i); run(0.05f); return k; }
 static void tap(float x, float y) { nxui::Input i; i.x = x; i.y = y; i.pressed = true; i.touching = true; h.handleScreenInput(i); i.pressed = false; i.touching = false; i.up = true; h.m_waitRelease = false; h.handleScreenInput(i); run(0.05f); }
 static bool askedFor(const std::string& s) { for (auto& a : h.asked) if (a == s) return true; return false; }
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s (top: %s)\n", __LINE__, #c, g_top.c_str()); std::_Exit(1); } } while (0)
@@ -108,7 +111,7 @@ int main(int, char** v) {
     h.m_userSelect->press(1); run(0.1f); CHECK(h.m_core.c.steamGridDbApiKey.empty());
     press(B::B); CHECK(!h.screenOpen() && h.settings == 1); run(0.5f);
 
-    std::printf("12. updates: checks on opening; notes of the builds after this one\n");
+    std::printf("12. updates: checks by itself once it is really shown; notes of the versions after this one\n");
     h.m_core.n.answer = [](const net::Request& r) {
         pass(100);
         net::Response res; res.status = 200;
@@ -118,27 +121,36 @@ int main(int, char** v) {
         if (g_two) j.push_back({{"tag_name", "b116"}, {"published_at", "2026-12-18T01:00:00Z"}, {"name", "Prisma HOME build 116"}, {"body", "Arreglo pequeño"}});
         j.push_back({{"tag_name", "b115"}, {"published_at", "2026-12-18T00:39:08Z"}, {"name", "Prisma HOME 1.0"}, {"body", "Ronda 73: aspecto de Ajustes\n- Un punto."}});
         res.body = j.dump(); (void)r; return res; };
-    h.openScreen(Kind::Updates, true); CHECK(askedFor("check")); run(0.1f); shot("12-updates-checking"); idle(300);
+    h.m_sheet.key = "updates"; run(0.3f); CHECK(!askedFor("check")); shot("12-updates-waiting"); run(0.6f); CHECK(askedFor("check")); shot("12b-updates-checking"); idle(300);
     h.upd = St::Checked; h.latest = 117; run(0.2f); shot("13-updates-new");
-    press(B::A); CHECK(askedFor("download")); h.progress = 0.45f; run(0.2f); shot("14-updates-downloading");
-    press(B::DRight); CHECK(true); for (int i = 0; i < 4; ++i) press(B::DDown); shot("15-updates-notes-scrolled"); press(B::DLeft);
-    press(B::DDown); press(B::A); CHECK(!h.m_core.c.cards.autoUpdateCheck); press(B::DDown); press(B::A); CHECK(askedFor("homebrew") && !h.screenOpen()); run(0.5f);
-    std::printf("13. up to date: the notes of this build; offline: says so\n");
-    h.upd = St::Checked; h.latest = 117; h.build = 117; h.openScreen(Kind::Updates, true); h.upd = St::Checked; idle(300); shot("16-updates-current"); h.closeScreen(); run(0.5f);
-    g_two = true; h.build = 115; h.openScreen(Kind::Updates, true); h.upd = St::Checked; idle(300); shot("16b-updates-two"); h.closeScreen(); run(0.5f); h.build = 117;
-    h.m_core.n.answer = [](const net::Request&) { net::Response r; r.status = 0; r.error = "offline"; return r; };
-    h.upd = St::Failed; h.latest = 0; h.updError = "no internet"; h.openScreen(Kind::Updates, true); h.upd = St::Failed; idle(300); shot("17-updates-offline");
+    upd(B::A); CHECK(askedFor("download")); h.progress = 0.45f; run(0.2f); shot("14-updates-downloading"); h.upd = St::Checked;
+    CHECK(!upd(B::B) && !upd(B::DLeft)); // back to the sections
+    std::printf("13. homebrew in the same place: the list, one, all, again\n");
+    h.known = true; h.m_hbPending = {{{"a.nro", "Sphaira", "1.0.0"}, {"1.1.0", "GitHub"}}, {{"b.nro", "NX-Shell", "4.0"}, {"4.1", "HB"}}, {{"c.nro", "DBI", ""}, {"810", "HB"}}};
+    upd(B::DDown); shot("15-homebrew"); upd(B::DRight); shot("15b-homebrew-in"); upd(B::DDown); upd(B::DDown); upd(B::A); CHECK(h.installed == std::vector<std::string>{"b.nro"});
+    upd(B::DUp); upd(B::DUp); upd(B::A); CHECK(h.installed.size() == 3); for (int i = 0; i < 9; ++i) upd(B::DDown); upd(B::A); CHECK(askedFor("hbcheck"));
+    h.hb.phase = CardsHomeActivity::HbStatus::Phase::Installing; h.hb.done = 2; h.hb.total = 3; h.hb.progress = 0.5f; run(0.2f); shot("15c-homebrew-installing"); h.hb = {};
+    CHECK(upd(B::B)); h.m_hbPending.clear(); run(0.2f); shot("15d-homebrew-none");
+    for (int i = 0; i < 14; ++i) h.m_hbPending.push_back({{"x" + std::to_string(i), "Aplicación " + std::to_string(i), "1"}, {"2", "HB"}});
+    upd(B::DRight); for (int i = 0; i < 12; ++i) upd(B::DDown); run(0.5f); shot("15e-homebrew-many"); upd(B::B); h.m_hbPending.clear();
+    upd(B::DDown); upd(B::A); CHECK(!h.m_core.c.cards.autoUpdateCheck);
+    std::printf("14. up to date; two versions behind; offline\n");
+    h.upd = St::Checked; h.latest = 117; h.build = 117; upd(B::DUp); upd(B::DUp); upd(B::A); idle(300); h.upd = St::Checked; run(0.2f); shot("16-updates-current");
+    g_two = true; h.build = 115; h.upd = St::Failed; upd(B::A); idle(300); h.upd = St::Checked; run(0.2f); shot("16b-updates-two"); upd(B::DRight); upd(B::DDown); upd(B::DDown); run(0.5f); shot("16c-updates-scrolled"); upd(B::B);
+    h.m_updates.reset(); h.m_core.n.answer = [](const net::Request&) { net::Response r; r.status = 0; r.error = "offline"; return r; };
+    run(1.f); idle(300); h.upd = St::Failed; h.latest = 0; run(0.2f); shot("17-updates-offline");
     { using cards::versionOfTitle; CHECK(versionOfTitle("Prisma HOME 1.0") == "1.0" && versionOfTitle("Prisma HOME build 132").empty() && versionOfTitle("1.0.1") == "1.0.1" && versionOfTitle("").empty() && versionOfTitle("x 1.").empty()); }
+    h.m_sheet.key.clear(); run(0.2f); h.openScreen(Kind::LocalSend, true); run(0.5f);
     std::printf("14. a finger: out of the window closes\n");
     tap(30, 30); CHECK(!h.screenOpen()); run(0.5f);
 
     std::printf("15. LocalSend: on in the background, for how long, the light; its screen\n");
     h.openScreen(Kind::LocalSend, true); idle(); shot("18-localsend-off");
-    press(B::DDown); press(B::A); CHECK(askedFor("toggleReceive") && h.m_core.c.receiveInBackground);
+    press(B::A); CHECK(askedFor("toggleReceive") && h.m_core.c.receiveInBackground);
     press(B::DDown); press(B::DRight); CHECK(h.m_core.c.receiveBgMinutes == 5); press(B::DLeft); press(B::DLeft); CHECK(h.m_core.c.receiveBgMinutes == 30);
     press(B::DDown); press(B::A); CHECK(h.m_core.c.receiveAutoAccept); press(B::DDown); press(B::A); CHECK(!h.m_core.c.receiveLed);
     run(0.2f); shot("19-localsend-on");
-    press(B::DUp); press(B::DUp); press(B::DUp); press(B::DUp); press(B::A); CHECK(askedFor("openReceive") && !h.screenOpen()); run(0.5f);
+    h.closeScreen(); run(0.5f);
 
     std::printf("16. amiibo: it waits, reads, says who it belongs to\n");
     h.openScreen(Kind::Nfc, true); run(0.1f); shot("20-nfc-waiting"); idle(400); run(0.2f); shot("21-nfc-read");

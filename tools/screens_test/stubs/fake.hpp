@@ -73,7 +73,7 @@ enum class Sfx { Navigate, Activate, ModalShow, ModalHide, ToggleOff, ConfirmPos
 namespace net {
 struct Request { std::string url; std::vector<std::string> headers; std::size_t maxBytes = 0; int waitOnlineMs = 0; };
 struct Response { int status = 0; std::string body, error; bool ok() const { return status == 200; } };
-struct NetService { std::function<Response(const Request&)> answer; Response request(const Request& r) { return answer(r); } };
+struct NetService { bool online() const { return true; } std::function<Response(const Request&)> answer; Response request(const Request& r) { return answer(r); } };
 }
 struct SteamGridDbManager {
     enum class KeyCheck { Good, Bad, Offline };
@@ -120,7 +120,7 @@ struct CardsHomeActivity {
     static UsbDrive usbDrive() { return s_drive; }
     static bool usb3Enabled() { return s_usb3; }
     enum class SysUpdateState { Idle, Checking, Checked, Downloading, Ready, Failed };
-    enum class SubScreenKind { Storage, SteamGridDb, Updates, LocalSend, Nfc, TvSize };
+    enum class SubScreenKind { Storage, SteamGridDb, LocalSend, Nfc, TvSize };
     struct SubScreen; struct ScreenItem; std::shared_ptr<SubScreen> m_screen;
     bool screenOpen() const; bool screenShows(SubScreenKind) const; void openScreen(SubScreenKind, bool); void closeScreen(bool = false);
     void updateScreen(float); void handleScreenInput(nxui::Input&); void drawScreen(nxui::Renderer&);
@@ -129,7 +129,6 @@ struct CardsHomeActivity {
     struct Receiver { bool on = false; bool running() const { return on; } };
     std::unique_ptr<Receiver> m_receiver = std::make_unique<Receiver>();
     void toggleReceive() { asked.push_back("toggleReceive"); m_core.c.receiveInBackground = !m_core.c.receiveInBackground; m_receiver->on = m_core.c.receiveInBackground; }
-    void openReceive() { asked.push_back("openReceive"); }
 
     float m_time = 0; bool m_waitRelease = false, m_popupBackdropValid = true;
     struct { Sfx last{}; void playSfx(Sfx s) { last = s; } } m_audio;
@@ -137,7 +136,7 @@ struct CardsHomeActivity {
     CardsChrome m_chrome; nxui::Font m_fontIcons{20};
     std::unique_ptr<FakeText> m_text = std::make_unique<FakeText>();
     std::unique_ptr<OverlayDialog> m_userSelect = std::make_unique<OverlayDialog>();
-    struct { int closed = 0; void close() { ++closed; } } m_sheet;
+    struct { int closed = 0; std::string key; bool isClosing() const { return false; } std::string sectionKey() const { return key; } void close() { ++closed; } } m_sheet;
     struct { void setFocus(void*) {} } fm; decltype(fm)& focusManager() { return fm; }
     std::vector<std::uint64_t> m_usbGames;
     float m_ejectAskedAt = -1, m_formatAskedAt = -1;
@@ -166,8 +165,16 @@ struct CardsHomeActivity {
     std::uint64_t sysUpdateSize() const { return 30312448; }
     void checkSystemUpdate(bool) { asked.push_back("check"); upd = SysUpdateState::Checking; }
     void startSystemUpdate() { asked.push_back("download"); upd = SysUpdateState::Downloading; }
-    int homebrewUpdateCount() const { return 2; }
-    void openHomebrewUpdates() { asked.push_back("homebrew"); }
+    struct HbApp { std::string path, name, version; }; struct HbOffer { std::string latest, source; };
+    struct HbPending { HbApp app; HbOffer offer; }; std::vector<HbPending> m_hbPending;
+    struct HbStatus { enum class Phase { Idle, Checking, Installing } phase = Phase::Idle; int done = 0, total = 0; float progress = 0; bool known = false; };
+    HbStatus hb; bool known = false; HbStatus homebrewStatus() const { HbStatus s = hb; s.known = known; return s; }
+    int homebrewUpdateCount() const { return static_cast<int>(m_hbPending.size()); }
+    void checkHomebrewUpdates(bool, bool) { asked.push_back("hbcheck"); }
+    std::vector<std::string> installed; void installHomebrewUpdates(std::vector<std::string> p) { installed = std::move(p); }
+    void showToast(const std::string& t) { std::printf("    toast: %s\n", t.c_str()); } void openSettingsSection(const char* k) { m_sheet.key = k; }
+    struct Updates; std::shared_ptr<Updates> m_updates; bool updatesShown() const; void updateUpdates(float); void loadReleaseNotes(); void pressUpdatesItem(int);
+    void pressHomebrewEntry(int); int homebrewEntries() const; bool handleUpdatesInput(nxui::Input&); void drawUpdates(nxui::Renderer&, const nxui::Rect&, float, bool); void openUpdates(bool);
     void saveConfig(const char* w) { asked.push_back(std::string("saveConfig:") + w); }
     int settings = 0; void reopenSettings() { ++settings; }
     void drawGlassCard(nxui::Renderer& r, const nxui::Rect& b, float rad, float a) { r.drawRoundedRect(b, {0.12f, 0.13f, 0.19f, 0.95f * a}, rad); }

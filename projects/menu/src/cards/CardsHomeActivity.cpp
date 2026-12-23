@@ -259,7 +259,7 @@ bool CardsHomeActivity::onCreate() {
             m_picker->hide();
         if (m_padTest && m_padTest->isActive())
             m_padTest->hide();
-        closePads();
+        endPads();
         closeWifi();
         closeScreen();
         if (m_moving)
@@ -575,12 +575,12 @@ void CardsHomeActivity::onDestroy() {
     m_quick.reset();
     m_text.reset();
     m_padTest.reset();
-    closePads();
-    m_pads.reset();
+    endPads();
     closeWifi();
     m_wifi.reset();
     closeScreen();
     m_screen.reset();
+    m_updates.reset();
     m_profiles.reset();
     // Frontend-owned GPU resources (audit §6.1 rule 3).
     m_chrome.release();
@@ -1106,6 +1106,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     pumpOverlayAsk();
     updateWifi(dt);
     updateScreen(dt);
+    updateUpdates(dt);
     pumpWallpaper();
     pumpSongInfo();
     pumpBluetoothAudioSheet();
@@ -1209,7 +1210,7 @@ void CardsHomeActivity::onUpdate(float dt) {
                                     m_core.audioServices().queue != home::HomeAudio::Queue::Home;
             const bool calm = !m_framing && !m_mini && !m_powerOpen && !m_dotsOpen && !m_installDlgOpen &&
                               !m_cardOptOpen && !m_sheet.isOpen() && !m_musicSheet.isOpen() &&
-                              !m_newsSheet.isOpen() && !m_receiveOpen && !m_shareOpen && !m_moving && !m_libraryOpen &&
+                              !m_newsSheet.isOpen() && !m_shareOpen && !m_moving && !m_libraryOpen &&
                               !overlayActive() && !m_launching && !m_leaving && m_switchFade < 0.f;
             if (m_musicIdle) {
                 if (anyIn || !playerSong || !calm) {
@@ -1260,8 +1261,6 @@ void CardsHomeActivity::onUpdate(float dt) {
             handlePowerInput(app().input());
         } else if (m_dotsOpen) {
             handleDotsInput(app().input());
-        } else if (padsOpen()) {
-            handlePadsInput(app().input());
         } else if (wifiOpen()) {
             handleWifiInput(app().input());
         } else if (screenOpen()) {
@@ -1306,8 +1305,6 @@ void CardsHomeActivity::onUpdate(float dt) {
                 m_musicSheet.handleInput(app().input(), m_core.audioServices(), m_core.config());
             } else if (m_newsSheet.isOpen()) {
                 m_newsSheet.handleInput(app().input(), dt, m_chrome, m_audio);
-            } else if (m_receiveOpen) {
-                handleReceiveInput();
             } else if (m_moving) {
                 handleMoveInput(); // also inside the Game library
             } else if (m_libraryOpen) {
@@ -2059,8 +2056,6 @@ void CardsHomeActivity::focusInsertedGameCard() {
         return;
     const std::uint64_t id = m_gameCardFocus;
     m_gameCardFocus = 0;
-    if (m_receiveOpen)
-        closeReceive();
     if (m_libraryOpen)
         closeLibrary();
     if (m_page != AppConfig::CardsPrefs::kGames)

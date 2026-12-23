@@ -344,6 +344,14 @@ struct VolumeWatch {
 // ── The menu of holding HOME (Ronda 81, parte 2) ──────────────────────────
 // The controllers as the menu's Mandos reads them (CardsPads.cpp, readLook):
 // J1 to J8, then the Joy-Con on the console.
+// Zero means the controller does not say its colour.
+ovl::Color padColor(Result rc, const HidNpadControllerColor& c) {
+    if (R_FAILED(rc) || c.main == 0)
+        return {0.36f, 0.38f, 0.44f, 1.f};
+    return {static_cast<float>(c.main & 0xFF) / 255.f, static_cast<float>((c.main >> 8) & 0xFF) / 255.f,
+            static_cast<float>((c.main >> 16) & 0xFF) / 255.f, 1.f};
+}
+
 void readPads(std::vector<ovl::PadInfo>& out) {
     out.clear();
     if (!g_hidReady)
@@ -365,6 +373,10 @@ void readPads(std::vector<ovl::PadInfo>& out) {
             const bool r = (attr & HidNpadAttribute_IsRightConnected) != 0;
             p.kind = l && !r ? ovl::PadKind::Left : r && !l ? ovl::PadKind::Right : ovl::PadKind::Pair;
             hidGetNpadPowerInfoSplit(id, &pl, &pr);
+            HidNpadControllerColor cl{}, cr{};
+            const Result rc = hidGetNpadControllerColorSplit(id, &cl, &cr);
+            p.body = padColor(rc, p.kind == ovl::PadKind::Right ? cr : cl);
+            p.bodyR = padColor(rc, cr);
             if (p.kind == ovl::PadKind::Right)
                 pl = pr;
             else if (p.kind == ovl::PadKind::Pair) {
@@ -385,6 +397,9 @@ void readPads(std::vector<ovl::PadInfo>& out) {
             else if (device & HidDeviceTypeBits_FullKey) p.kind = ovl::PadKind::Pro;
             else p.kind = ovl::PadKind::Other;
             hidGetNpadPowerInfoSingle(id, &pl);
+            HidNpadControllerColor cs{};
+            const Result rc = hidGetNpadControllerColorSingle(id, &cs);
+            p.body = padColor(rc, cs);
             p.wired = (attr & HidNpadAttribute_IsWired) != 0;
         }
         p.bars = std::min<int>(static_cast<int>(pl.battery_level), 4);
@@ -441,7 +456,8 @@ bool sameStatus(const ovl::HomeStatus& a, const ovl::HomeStatus& b) {
         return false;
     for (std::size_t i = 0; i < a.pads.size(); ++i) {
         const ovl::PadInfo &p = a.pads[i], &q = b.pads[i];
-        if (p.slot != q.slot || p.kind != q.kind || p.bars != q.bars || p.charging != q.charging || p.wired != q.wired)
+        if (p.slot != q.slot || p.kind != q.kind || p.bars != q.bars || p.charging != q.charging || p.wired != q.wired ||
+            p.body.r != q.body.r || p.body.g != q.body.g || p.body.b != q.body.b)
             return false;
     }
     return true;
@@ -450,8 +466,8 @@ bool sameStatus(const ovl::HomeStatus& a, const ovl::HomeStatus& b) {
 // "Buscar": Prisma's Mandos, searching. The menu reads this when the HOME it
 // is asked for arrives (CardsHomeSystem.cpp, takeOverlayAsk), and only if it
 // is recent (the tick is the console's, the same in every process).
-// Ronda 81, parte 4: the tiles Recibir ("receive"), Música ("music") and
-// Ajustes ("settings") ask the same way.
+// Música ("music"), Mandos ("pads") and Ajustes ("settings") open their screen;
+// Recibir ("receive_on", "receive_off") only turns it on or off.
 void askMenu(const char* what) {
     std::FILE* f = std::fopen("sdmc:/config/OmniLaunch/overlay_ask.txt", "w");
     if (f) {
@@ -511,15 +527,17 @@ Result setWireless(bool on) {
 
 // "No molestar": a file the menu looks at (CardsHomeNotices.cpp, quietNow).
 constexpr const char* kQuietPath = "sdmc:/config/OmniLaunch/quiet.txt";
-bool quietOn() {
-    std::FILE* f = std::fopen(kQuietPath, "rb");
+// Prisma leaves this one while it receives files (CardsReceive.cpp).
+constexpr const char* kReceivingPath = "sdmc:/config/OmniLaunch/receiving.txt";
+bool fileThere(const char* path) {
+    std::FILE* f = std::fopen(path, "rb");
     if (f)
         std::fclose(f);
     return f != nullptr;
 }
 bool setQuiet(bool on) {
     if (!on)
-        return std::remove(kQuietPath) == 0 || !quietOn();
+        return std::remove(kQuietPath) == 0 || !fileThere(kQuietPath);
     std::FILE* f = std::fopen(kQuietPath, "w");
     if (f) {
         std::fputs("Prisma: No molestar (menu de HOME)\n", f);
@@ -548,41 +566,6 @@ Front readFront() {
     return out;
 }
 
-// "Sin suspender": the console does not dim or sleep by itself while the
-// game it was turned on for is in front. In the HOME, as always.
-struct Awake {
-    bool on = false, applied = false;
-    u64 title = 0;
-    float checkAt = -100.f;
-
-    void apply(bool want) {
-        if (want == applied)
-            return;
-        const Result rc = appletSetAutoSleepTimeAndDimmingTimeEnabled(!want);
-        logf("[awake] %d rc=0x%X", want ? 1 : 0, rc);
-        if (R_SUCCEEDED(rc))
-            applied = want;
-    }
-    void set(bool want, const Front& front) {
-        title = front.title;
-        apply(want);
-        on = want && applied;
-    }
-    // Every few seconds, only while it is on.
-    void look(float now) {
-        if (!on || now - checkAt < 5.f)
-            return;
-        checkAt = now;
-        const Front front = readFront();
-        if (front.game && front.title != title) {
-            on = false; // another game: it has to be asked for again
-            apply(false);
-        } else {
-            apply(front.game);
-        }
-    }
-};
-
 // Boost (Ronda 82): clock speeds from the console's own table, never beyond
 // it (as sys-clk does, through pcv/clkrst). Three levels or chosen by hand
 // (ui.hpp, BoostState); "Base en mano" is now part of it. On battery the
@@ -598,7 +581,6 @@ struct Clocks {
     float checkAt = -100.f;
     int raised = 0; // log lines, so a console that keeps undoing it does not fill the log
 
-    static constexpr u32 kMem = 1600000000u;
     static constexpr u32 kSafeGpu = 460800000u; // the console's own top in handheld
 
     bool start() {
@@ -679,7 +661,9 @@ struct Clocks {
             const u32 want = ovl::kGpuHz[gpu];
             if (gpu > 0)
                 setRate(PcvModuleId_GPU, want, "GPU", std::max(want, kSafeGpu), "boost");
-            setRate(PcvModuleId_EMC, kMem, "MEM", kAny, "boost");
+            const int mem = ovl::boostMemStep(boost);
+            if (mem > 0)
+                setRate(PcvModuleId_EMC, ovl::kMemHz[mem], "MEM", kAny, "boost");
         }
     }
 
@@ -771,15 +755,17 @@ void loadAssets(ovl::Assets& as) {
     icon("bolt", 20, as.bolt);
     icon("pad", 24, as.pad);
     icon("airplane", 30, as.airplane);
-    icon("wifi", 34, as.wifi);
     icon("gauge", 30, as.gauge);
-    icon("vibration", 32, as.vibration);
-    icon("screen_on", 32, as.screenOn);
     icon("download", 28, as.download);
     icon("music", 28, as.music);
     icon("bell_off", 30, as.bellOff);
     icon("gear", 28, as.gear);
     icon("moon", 28, as.moonTile);
+    icon("pad", 32, as.padTile);
+    for (int i = 0; i < 7; ++i) {
+        icon((std::string("pads/") + ovl::kPadArt[i] + "_body").c_str(), ovl::padArtSize(i), as.padBody[i]);
+        icon((std::string("pads/") + ovl::kPadArt[i] + "_top").c_str(), ovl::padArtSize(i), as.padTop[i]);
+    }
     logf("[assets] font=%d icons=%d%d%d%d", font ? 1 : 0, as.speaker.valid() ? 1 : 0, as.moon.valid() ? 1 : 0,
          as.restart.valid() ? 1 : 0, as.power.valid() ? 1 : 0);
 }
@@ -858,6 +844,16 @@ int main(int, char**) {
         hidInitializeTouchScreen();
     }
 
+    // Version 1.0 had a switch for the console's vibration in the panel; it is
+    // gone, so it does not stay off with nowhere to turn it back on. Once.
+    if (g_hidReady && !fileThere("sdmc:/config/OmniLaunch/vibration_reset.txt")) {
+        bool allowed = true;
+        const Result rc = hidIsVibrationPermitted(&allowed);
+        if (R_SUCCEEDED(rc) && !allowed)
+            logf("[overlay] vibration was off: on again rc=0x%X", hidPermitVibration(true));
+        if (std::FILE* f = std::fopen("sdmc:/config/OmniLaunch/vibration_reset.txt", "w"))
+            std::fclose(f);
+    }
     VolumeWatch volume;
     volume.start();
     ovl::VolumeIsland island;
@@ -883,7 +879,6 @@ int main(int, char**) {
     // Holding a direction repeats it (the sliders of the HOME menu).
     float repeatAt[4] = {0.f, 0.f, 0.f, 0.f};
     Front front;                 // what was in front when the panel opened
-    Awake awake;
     // How a menu's way in or out went, for the log: frames and the slowest.
     struct { bool on = false; int frames = 0; float slowest = 0.f, draw = 0.f; } moving;
 
@@ -948,21 +943,17 @@ int main(int, char**) {
     Clocks clocks; // Boost
     clocks.readModel();
     // What the switches really are now, put on the tiles.
-    auto readTiles = [&]() {
+    float receiveAt = -100.f; // Recibir was pressed
+    auto readTiles = [&](float now) {
         bool wireless = true, lan = true;
         if (readRadios(wireless, lan)) {
             home.setTileOn(ovl::HomeTile::Airplane, !wireless);
-            home.setTileOn(ovl::HomeTile::Wifi, wireless && lan);
         }
         clocks.readPower();
         home.setBoost(clocks.boost);
-        bool vibrate = true;
-        if (R_SUCCEEDED(hidIsVibrationPermitted(&vibrate)))
-            home.setTileOn(ovl::HomeTile::Vibration, vibrate);
-        if (home.inGame())
-            home.setTileOn(ovl::HomeTile::Awake, awake.on);
-        else
-            home.setTileOn(ovl::HomeTile::Quiet, quietOn());
+        home.setTileOn(ovl::HomeTile::Quiet, fileThere(kQuietPath));
+        if (!home.inGame() && now - receiveAt > 1.5f) // the menu takes a moment to answer
+            home.setTileOn(ovl::HomeTile::Receive, fileThere(kReceivingPath));
     };
     auto openHome = [&](float now) {
         if (!canDraw) {
@@ -976,7 +967,7 @@ int main(int, char**) {
         readStatus(now);
         island.hide();
         home.open(anim, homeStatus, front.game);
-        readTiles();
+        readTiles(now);
         homeChangedAt = anim;
         brightnessMoved = false;
         logf("[home] menu (%s): battery=%d brightness=%d auto=%d volume=%d pads=%d", front.game ? "game" : "home", homeStatus.battery,
@@ -1047,6 +1038,13 @@ int main(int, char**) {
             ovl::HomeStatus st = homeStatus;
             if (now - statusReadAt > 0.5f) {
                 readStatus(now);
+                if (!home.inGame() && now - receiveAt > 1.5f) {
+                    const bool receiving = fileThere(kReceivingPath);
+                    if (receiving != home.tileOn(ovl::HomeTile::Receive)) {
+                        home.setTileOn(ovl::HomeTile::Receive, receiving);
+                        homeChangedAt = anim;
+                    }
+                }
                 if (clocks.readPower()) { // the charger or the dock came or went
                     home.setBoost(clocks.boost);
                     homeChangedAt = anim;
@@ -1152,11 +1150,6 @@ int main(int, char**) {
                         logf("[home] volume rc=0x%X", rc);
                 }
                 break;
-            case ovl::HomeAction::FindPads:
-                closeHome();
-                stopWatching(); // the HOME needs the buttons back first
-                askMenu("pads");
-                break;
             case ovl::HomeAction::Tile: {
                 // Ronda 81, parte 4: what each tile does. A switch has already
                 // turned over in the panel; readTiles puts back the truth.
@@ -1164,20 +1157,12 @@ int main(int, char**) {
                 const bool on = home.tileOn(k);
                 switch (k) {
                 case ovl::HomeTile::Airplane: {
+                    // Off, the Wi-Fi comes back too (it has no tile of its own).
+                    Result flag = 0;
+                    if (!on && g_setsysReady)
+                        flag = setsysSetWirelessLanEnableFlag(true);
                     const Result rc = setWireless(!on);
-                    logf("[home] airplane mode %d rc=0x%X", on ? 1 : 0, rc);
-                    break;
-                }
-                case ovl::HomeTile::Wifi: {
-                    Result flag = 0, rc = 0;
-                    if (g_setsysReady)
-                        flag = setsysSetWirelessLanEnableFlag(on);
-                    if (on)
-                        rc = setWireless(true); // out of airplane mode too
-                    bool wireless = false, lan = false;
-                    readRadios(wireless, lan);
-                    logf("[home] wifi %d flag=0x%X wireless=0x%X now wireless=%d lan=%d", on ? 1 : 0, flag, rc,
-                         wireless ? 1 : 0, lan ? 1 : 0);
+                    logf("[home] airplane mode %d rc=0x%X flag=0x%X", on ? 1 : 0, rc, flag);
                     break;
                 }
                 case ovl::HomeTile::Sleep:
@@ -1188,33 +1173,33 @@ int main(int, char**) {
                     break;
                 case ovl::HomeTile::Boost:
                     break; // HomeAction::Boost
-                case ovl::HomeTile::Vibration:
-                    logf("[home] vibration %d rc=0x%X", on ? 1 : 0, hidPermitVibration(on));
-                    break;
-                case ovl::HomeTile::Awake:
-                    awake.set(on, front);
-                    break;
                 case ovl::HomeTile::Quiet:
                     logf("[home] do not disturb %d ok=%d", on ? 1 : 0, setQuiet(on) ? 1 : 0);
                     break;
                 case ovl::HomeTile::Receive:
+                    // Prisma turns it on or off by itself: the panel stays.
+                    receiveAt = now;
+                    askMenu(on ? "receive_on" : "receive_off");
+                    break;
                 case ovl::HomeTile::Music:
+                case ovl::HomeTile::Pads:
                 case ovl::HomeTile::Settings:
                     closeHome();
                     stopWatching(); // the HOME needs the buttons back first
-                    askMenu(k == ovl::HomeTile::Receive ? "receive" : k == ovl::HomeTile::Music ? "music" : "settings");
+                    askMenu(k == ovl::HomeTile::Pads ? "pads" : k == ovl::HomeTile::Music ? "music" : "settings");
                     break;
                 }
                 if (home.isOpen())
-                    readTiles();
+                    readTiles(now);
                 break;
             }
             case ovl::HomeAction::Boost: {
                 const bool was = clocks.active();
                 clocks.boost = home.boost();
-                logf("[home] boost level %d: CPU %u, GPU %u (docked=%d charging=%d)", clocks.boost.level,
+                logf("[home] boost level %d: CPU %u, GPU %u, RAM %u (docked=%d charging=%d)", clocks.boost.level,
                      ovl::kCpuHz[ovl::boostCpuStep(clocks.boost)] / 1000000u,
-                     ovl::kGpuHz[ovl::boostGpuStep(clocks.boost)] / 1000000u, clocks.boost.docked ? 1 : 0,
+                     ovl::kGpuHz[ovl::boostGpuStep(clocks.boost)] / 1000000u,
+                     ovl::kMemHz[ovl::boostMemStep(clocks.boost)] / 1000000u, clocks.boost.docked ? 1 : 0,
                      clocks.boost.charging ? 1 : 0);
                 // The console's own first, so a lower level also comes down.
                 if (was)
@@ -1233,7 +1218,6 @@ int main(int, char**) {
                 stopWatching();
         }
 
-        awake.look(now);
         // Boost: the console puts its own speeds back now
         // and then; looked at once a second while one is on.
         if (clocks.active() && now - clocks.checkAt >= 1.f)

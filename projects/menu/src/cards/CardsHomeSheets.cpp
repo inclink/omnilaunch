@@ -38,7 +38,7 @@ bool CardsHomeActivity::overlayActive(bool ignoreFetch) const {
            (m_profiles && m_profiles->isActive()) ||
            (m_quick && m_quick->isActive()) || (m_deleteProgress && m_deleteProgress->isActive()) ||
            (!ignoreFetch && m_fetchProgress && m_fetchProgress->isActive()) ||
-           (m_picker && m_picker->isActive()) || (m_padTest && m_padTest->isActive()) || m_installDlgOpen || padsOpen() ||
+           (m_picker && m_picker->isActive()) || (m_padTest && m_padTest->isActive()) || m_installDlgOpen ||
            wifiOpen() || screenOpen();
 }
 
@@ -220,10 +220,10 @@ void CardsHomeActivity::openSystemTile(std::uint64_t id, bool nintendo) {
     if (tile == T::Library) { openLibrary(); return; }
     if (tile == T::Album) { openShare(true); return; }
     if (tile == T::Music) { openMusicSheet(); return; }
-    if (tile == T::Updates) { openHomebrewUpdates(); return; }
+    if (tile == T::Updates) { openUpdates(true); return; }
     if (tile == T::QuickSettings) { openQuickSettings(); return; }
     if (tile == T::Receive) { toggleReceive(); return; } // OmniLaunch-Mod: no screen, just on / off
-    if (tile == T::Controllers) { openPads(false); return; }
+    if (tile == T::Controllers) { openPads(); return; }
     if (tile == T::Internet && !nintendo) { openWifi(false); return; }
     if (tile == T::LiveTv) { openLiveTv(); return; }
     if (tile == T::Users) {

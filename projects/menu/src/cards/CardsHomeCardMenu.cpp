@@ -367,9 +367,19 @@ void CardsHomeActivity::toggleReceive() {
     saveConfig("cards receive");
     if (cfg.receiveInBackground) {
         startBackgroundReceive();
+        if (!m_receiver || !m_receiver->running()) {
+            // It has no screen to say why: here, and it stays off.
+            const bool noWifi = m_receiver && m_receiver->snapshot().error == "wifi";
+            cfg.receiveInBackground = false;
+            cfg.receiveBgUntil = 0;
+            saveConfig("cards receive failed");
+            m_audio.playSfx(Sfx::ToggleOff);
+            showToast(noWifi ? t.tr("cards.receive_no_wifi", "Connect to Wi-Fi to receive files")
+                             : t.tr("cards.receive_failed", "Receive could not be turned on"), "download");
+            return;
+        }
         m_audio.playSfx(Sfx::ThemeToggle);
-        showToast(t.tr("cards.receive_on", "Receive on: send from LocalSend to \"") +
-                      t.tr("cards.receive_alias", "Nintendo Switch") + "\"", "download");
+        showToast(t.tr("cards.receive_on", "Receive is on"), "download");
     } else {
         if (m_receiver) {
             m_receiver->reject();

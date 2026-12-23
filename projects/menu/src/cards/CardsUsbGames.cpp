@@ -171,8 +171,6 @@ void CardsHomeActivity::startUsbArrival() {
     if (overlayActive() || m_sheet.isOpen() || m_musicSheet.isOpen() || m_newsSheet.isOpen() || m_moving)
         return;
     const bool wasHere = m_page == AppConfig::CardsPrefs::kGames && !m_libraryOpen; // the row was on screen
-    if (m_receiveOpen)
-        closeReceive();
     if (m_libraryOpen)
         closeLibrary();
     if (m_page != AppConfig::CardsPrefs::kGames)

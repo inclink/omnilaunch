@@ -37,10 +37,15 @@ Result hidMergeSingleJoyAsDualJoy(HidNpadIdType a, HidNpadIdType b) { Fake& x = 
 
 
 static cards::CardsHomeActivity h;
+static const nxui::Rect kArea{368, 96, 876, 548}; // CardsSheet::panelArea
+static bool g_kept = true; // the last press was for the controllers
+static void show() { h.openPads(); h.updatePads(1 / 60.f); }
+static void leave() { h.m_sheet.key.clear(); h.updatePads(1 / 60.f); }
+static void choose(int button) { nxui::Input i; i.up = true; i.x = kArea.x + (button + 0.5f) * kArea.width / 3; i.y = kArea.bottom() - 30; h.handlePadsInput(i); h.m_waitRelease = false; }
 static std::string out;
-static void run(float sec) { h.m_waitRelease = false; for (int i = 0; i < static_cast<int>(sec * 60); ++i) { h.m_time += 1 / 60.f; h.updatePads(1 / 60.f); nxui::Renderer r; r.c = scratch(); h.drawPads(r); } }
-static void shot(const char* name) { cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1280, 720); nxui::Renderer r; r.c = cairo_create(s); cairo_set_source_rgb(r.c, 0.2, 0.22, 0.32); cairo_paint(r.c); h.drawPads(r); cairo_surface_write_to_png(s, (out + "/" + name + ".png").c_str()); }
-static void press(nxui::Button b) { nxui::Input i; i.down = static_cast<uint64_t>(b); h.handlePadsInput(i); h.m_time += 1 / 60.f; h.m_waitRelease = false; h.updatePads(1 / 60.f); }
+static void run(float sec) { h.m_waitRelease = false; for (int i = 0; i < static_cast<int>(sec * 60); ++i) { h.m_time += 1 / 60.f; h.updatePads(1 / 60.f); nxui::Renderer r; r.c = scratch(); h.drawPads(r, kArea, 1.f, true); } }
+static void shot(const char* name) { cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1280, 720); nxui::Renderer r; r.c = cairo_create(s); cairo_set_source_rgb(r.c, 0.2, 0.22, 0.32); cairo_paint(r.c); h.drawPads(r, kArea, 1.f, true); cairo_surface_write_to_png(s, (out + "/" + name + ".png").c_str()); }
+static void press(nxui::Button b) { nxui::Input i; i.down = static_cast<uint64_t>(b); g_kept = h.handlePadsInput(i); h.m_time += 1 / 60.f; h.m_waitRelease = false; h.updatePads(1 / 60.f); }
 static void tap(float x, float y) { nxui::Input i; i.up = true; i.x = x; i.y = y; h.handlePadsInput(i); h.m_waitRelease = false; run(0.05f); }
 static std::string who() { std::string s; for (int i = 0; i < 8; ++i) s += g[i].style ? static_cast<char>('0' + g[i].bars) : '-'; return s; }
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s (pads %s)\n", __LINE__, #c, who().c_str()); std::exit(1); } } while (0)
@@ -54,35 +59,35 @@ int main(int, char** v) {
     out = v[1];
     std::printf("1. gaps close when it opens (J4 and J8 only)\n");
     g[3] = pro(4, 0xFF2D2D2D); g[7] = pair(3);
-    h.openPads(false); run(1.2f); CHECK(who() == "43------"); shot("1-two");
+    show(); run(1.2f); CHECK(who() == "43------"); shot("1-two");
     std::printf("2. swap them\n");
     press(B::A); run(0.4f); shot("2-menu"); press(B::A); run(0.3f); press(B::DRight); run(0.2f); shot("3-move"); press(B::A); run(0.1f); shot("4-crossing"); run(1.2f); CHECK(who() == "34------");
     std::printf("3. buzz: J1, all the way, and the session ends\n");
     press(B::DLeft); press(B::A); run(0.3f); press(B::DDown); press(B::A); run(0.2f); CHECK(g[0].level > 0.6f && g_sessions == 1); shot("5-buzz"); run(1.f); CHECK(g[0].level == 0.f && g_sessions == 0 && g[0].sends > 30);
-    press(B::B); run(0.5f);
+    press(B::B); CHECK(g_kept); run(0.5f); press(B::B); CHECK(!g_kept);
     std::printf("4. console arrives; it buzzes and has no place to change\n");
     g[8] = {HidNpadStyleTag_NpadHandheld, HidNpadAttribute_IsConnected | HidNpadAttribute_IsLeftConnected | HidNpadAttribute_IsRightConnected, 0, 0xFF2D2D2D, 0xFF2D2D2D, 0, 4};
-    run(0.8f); press(B::DLeft); run(0.2f); press(B::A); run(0.4f); shot("6-console"); press(B::A); run(0.2f); CHECK(g[8].level > 0.6f); h.closePads(true); CHECK(g[8].level == 0.f && g_sessions == 0); run(0.5f); CHECK(!h.m_pads);
+    run(0.8f); press(B::DLeft); run(0.2f); press(B::A); run(0.4f); shot("6-console"); press(B::A); run(0.2f); CHECK(g[8].level > 0.6f); leave(); CHECK(g[8].level == 0.f && g_sessions == 0); run(0.5f); CHECK(!h.m_pads);
     std::printf("5. J1 disconnects: the rest move up\n");
-    h.openPads(false); run(0.5f); g[2] = pro(2, 0xFFFFFFFF); run(1.f); CHECK(who() == "342-----"); g[0] = {}; run(1.5f); CHECK(who() == "42------");
-    press(B::A); run(0.3f); for (int i = 0; i < 2; ++i) press(B::DDown); press(B::A); run(1.5f); CHECK(who() == "2-------" || who() == "4-------");
-    h.closePads(); run(0.5f);
+    show(); run(0.5f); g[2] = pro(2, 0xFFFFFFFF); run(1.f); CHECK(who() == "342-----"); g[0] = {}; run(1.5f); CHECK(who() == "42------");
+    press(B::A); run(0.3f); for (int i = 0; i < 3; ++i) press(B::DDown); press(B::A); run(1.5f); CHECK(who() == "2-------" || who() == "4-------");
+    leave(); run(0.5f);
     std::printf("6. eight and the console\n");
     g[0] = pro(4, 0xFF2D2D2D); g[1] = pair(3); g[2] = kind(HidDeviceTypeBits_Lucia, 0xFFC8C8C8, 2); g[3] = kind(HidDeviceTypeBits_Lagon, 0xFFB4B4B4, 1); g[4] = kind(HidDeviceTypeBits_Lager, 0xFF202020, 4);
     g[5] = kind(HidDeviceTypeBits_LarkHvcLeft, 0xFFD0D0D0, 3); g[6] = {HidNpadStyleTag_NpadJoyLeft, 1, 0, 0xFF37E600, 0, 0, 2}; g[7] = {HidNpadStyleTag_NpadJoyRight, 1, 0, 0xFF0A55FF, 0, 0, 3};
-    h.openPads(false); run(1.f); shot("7-all"); press(B::DDown); press(B::DDown); press(B::A); run(0.3f); shot("8-after-down"); press(B::B); run(0.5f);
+    show(); run(1.f); shot("7-all"); press(B::DDown); press(B::DDown); press(B::A); run(0.3f); shot("8-after-down"); press(B::B); run(0.5f);
     std::printf("7. a new order: the last one first\n");
-    h.closePads(); run(0.5f); h.openPads(true, true); run(0.4f); g[7].buttons = HidNpadButton_RightSL | HidNpadButton_RightSR; run(0.3f); g[7].buttons = 0; g[1].buttons = HidNpadButton_L | HidNpadButton_R; run(0.4f); g[1].buttons = 0; shot("9-order"); press(B::Plus); run(1.5f); CHECK(g[0].style == HidNpadStyleTag_NpadJoyRight && g[1].style == HidNpadStyleTag_NpadJoyDual && g_sessions == 0);
-    h.closePads(); run(0.5f);
+    leave(); run(0.5f); show(); choose(1); run(0.4f); g[7].buttons = HidNpadButton_RightSL | HidNpadButton_RightSR; run(0.3f); g[7].buttons = 0; g[1].buttons = HidNpadButton_L | HidNpadButton_R; run(0.4f); g[1].buttons = 0; shot("9-order"); press(B::Plus); run(1.5f); CHECK(g[0].style == HidNpadStyleTag_NpadJoyRight && g[1].style == HidNpadStyleTag_NpadJoyDual && g_sessions == 0);
+    leave(); run(0.5f);
     std::printf("8. nobody; search; one arrives\n");
-    for (auto& f : g) f = {}; h.openPads(false); run(0.5f); shot("10-nobody"); press(B::A); run(12.3f); shot("11-search"); g[0] = pair(4); run(0.4f); shot("12-found"); run(1.f); CHECK(who() == "4-------");
+    for (auto& f : g) f = {}; show(); run(0.5f); shot("10-nobody"); press(B::A); run(12.3f); shot("11-search"); g[0] = pair(4); run(0.4f); shot("12-found"); run(1.f); CHECK(who() == "4-------");
     std::printf("9. apart and together\n");
-    press(B::A); run(0.3f); press(B::DDown); press(B::A); run(1.f); shot("13-apart"); CHECK(g[1].style == HidNpadStyleTag_NpadJoyRight);
-    press(B::A); run(0.3f); for (int i = 0; i < 2; ++i) press(B::DDown); press(B::A); run(1.5f); CHECK(g[0].style == HidNpadStyleTag_NpadJoyDual && !g[1].style);
-    tap(5, 5); run(0.5f); CHECK(!h.m_pads);
+    press(B::A); run(0.3f); press(B::DDown); press(B::DDown); press(B::A); run(1.f); shot("13-apart"); CHECK(g[1].style == HidNpadStyleTag_NpadJoyRight);
+    press(B::A); run(0.3f); for (int i = 0; i < 3; ++i) press(B::DDown); press(B::A); run(1.5f); CHECK(g[0].style == HidNpadStyleTag_NpadJoyDual && !g[1].style);
+    press(B::DLeft); CHECK(!g_kept); leave(); CHECK(!h.m_pads);
     std::printf("10. the line at the top goes back to the usual one\n");
     const auto top = [] { return g_top; };
-    for (auto& f : g) f = {}; g[0] = pro(4, 0xFF2D2D2D); h.openPads(false); run(0.5f); const std::string usual = top();
+    for (auto& f : g) f = {}; g[0] = pro(4, 0xFF2D2D2D); show(); run(0.5f); const std::string usual = top();
     press(B::DDown); press(B::A); run(0.5f); CHECK(top() != usual); shot("14-note"); run(3.f); CHECK(top() == usual);
     press(B::A); run(0.4f); CHECK(top() != usual); press(B::DLeft); run(0.4f); CHECK(top() == usual);
     g[1] = pro(3, 0xFF2D2D2D); run(4.f); press(B::DRight); press(B::A); run(0.5f); const std::string order = top(); CHECK(order != usual);
@@ -93,12 +98,10 @@ int main(int, char** v) {
     std::printf("12. held, the menu stops at its end\n");
     press(B::DUp); press(B::A); run(0.2f); nxui::Input hold; hold.held = true; hold.down = static_cast<uint64_t>(B::DDown);
     for (int i = 0; i < 9; ++i) h.handlePadsInput(hold);
-    shot("18-held"); h.closePads(); run(0.5f);
-    std::printf("13. Settings lists them; A on one opens Mandos with its options (Ronda 76)\n");
-    for (auto& f : g) f = {}; g[2] = pro(3, 0xFF2D2D2D); g[5] = pair(2);
-    { const auto rows = h.padRows(); CHECK(rows.size() == 2 && rows[0].slot == 2 && rows[1].slot == 5);
-      for (const auto& r : rows) std::printf("    %s | %s\n", r.label.c_str(), r.battery.c_str()); }
-    h.openPads(true, false, 5); run(0.5f); CHECK(who() == "32------"); shot("19-from-settings"); h.closePads(); run(0.5f);
-    h.openPads(true, false, -1, true); run(0.5f); shot("20-search-from-settings"); h.closePads(); run(0.5f);
+    shot("18-held"); leave(); run(0.5f);
+    std::printf("13. leaving the section stops the search and the buzz; its buttons can be tried\n");
+    for (auto& f : g) f = {}; g[0] = pro(3, 0xFF2D2D2D); show(); run(0.5f); press(B::A); run(0.2f); press(B::A); run(0.1f); CHECK(g_sessions == 1); leave(); CHECK(g_sessions == 0 && !h.m_pads);
+    show(); run(0.5f); press(B::A); run(0.2f); press(B::DDown); press(B::A); CHECK(h.tests == 1); run(0.3f);
+    choose(0); run(0.2f); CHECK(h.padsBusy()); h.m_sheet.closing = true; h.updatePads(1 / 60.f); CHECK(!h.padsBusy()); h.m_sheet.closing = false; leave();
     std::printf("ALL OK\n");
 }

@@ -1,4 +1,5 @@
 #pragma once
+inline unsigned long long armGetSystemTick() { return 0; } inline unsigned long long armTicksToNs(unsigned long long t) { return t; }
 // PC stand-ins for what CardsPads.cpp uses: a console with fake controllers,
 // and a Renderer that draws with cairo.
 #include <switch.h>
@@ -79,17 +80,20 @@ struct CardsHomeActivity {
     float m_time = 0; bool m_waitRelease = false, m_popupBackdropValid = true;
     struct { void playSfx(Sfx) {} } m_audio;
     struct L { void launchControllerRemapping() { std::printf("    -> remapping\n"); } };
-    struct Core { nxui::ThreadPool p; L l; void startBluetooth() {} nxui::ThreadPool& threadPool() { return p; } L& launcher() { return l; } } m_core;
+    struct Cfg { bool receiveInBackground = false; }; struct Core { nxui::ThreadPool p; L l; Cfg c; Cfg& config() { return c; } void startBluetooth() {} nxui::ThreadPool& threadPool() { return p; } L& launcher() { return l; } } m_core;
     CardsChrome m_chrome; nxui::Font m_fontIcons{20};
     void reopenSettings() {} void drawGlassCard(nxui::Renderer& r, const nxui::Rect& b, float rad, float a) { r.drawRoundedRect(b, {0.12f, 0.13f, 0.19f, 0.95f * a}, rad); }
     struct PadWatch; std::shared_ptr<PadWatch> m_padWatch; void watchPadArrivals();
-    struct PadRow { int slot; std::string label, battery; }; std::vector<PadRow> padRows(); unsigned m_padSignature = 0;
-    struct { bool isOpen() const { return false; } bool isClosing() const { return false; } std::string title() const { return {}; } } m_sheet;
+    
+    struct { std::string key; bool closing = false; bool isOpen() const { return !key.empty(); } bool isClosing() const { return closing; } std::string sectionKey() const { return key; } void close() { key.clear(); } } m_sheet;
+    void openSettingsSection(const char* k) { m_sheet.key = k; } int tests = 0; void openPadTest() { ++tests; }
     std::string m_subSheetTitle; bool m_btAudioSheet = false, m_leaving = false, m_launching = false;
     struct { bool isLocked() const { return false; } } m_lock;
+    enum class OverlayAsk { None, Pads, ReceiveOn, ReceiveOff, Music, Settings }; OverlayAsk takeOverlayAsk(); void pumpOverlayAsk(); OverlayAsk m_overlayAsk = OverlayAsk::None; bool m_overlayAskChecked = false;
+    struct { bool isOpen() const { return false; } } m_musicSheet; void openMusicSheet() {} void openSettingsSheet() {} struct { bool receiveListening = true; } m_status; void toggleReceive() { m_core.c.receiveInBackground = !m_core.c.receiveInBackground; }
     void showToast(const std::string& s, const char* = nullptr) { std::printf("    toast: %s\n", s.c_str()); }
-    bool padsOpen() const; void openPads(bool, bool = false, int = -1, bool = false); void closePads(bool = false); void updatePads(float); void handlePadsInput(nxui::Input&);
-    void drawPads(nxui::Renderer&); void startPadSearch(); void stopPadSearch(); void openPadMenu(int); void runPadMenu(int); void runPadButton(int);
+    bool padsOpen() const; void openPads(); void startPads(); void endPads(); void updatePads(float); bool padsBusy() const; bool handlePadsInput(nxui::Input&);
+    void drawPads(nxui::Renderer&, const nxui::Rect&, float, bool); void startPadSearch(); void stopPadSearch(); void openPadMenu(int); void runPadMenu(int); void runPadButton(int);
     bool swapPads(int, int); void compactPads(); void finishPadOrder();
 };
 }

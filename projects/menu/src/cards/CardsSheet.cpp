@@ -92,6 +92,8 @@ void CardsSheet::open(std::string title, std::vector<Section> sections, int sect
     if (!refreshing) {
         m_grab = false;
         m_focusInContent = m_sections.size() == 1 || m_sections.front().icon.empty();
+        m_direct = false;
+        m_panelTouch = false;
         m_in = 0.f;
         m_backdropCacheValid = false;
     }
@@ -182,6 +184,45 @@ void CardsSheet::moveRow(int dir) {
     }
 }
 
+nxui::Rect CardsSheet::panelArea() {
+    return {kContentX, kContentTop, 1280.f - kContentX - 36.f, 720.f - kContentTop - kContentBottomPad};
+}
+
+// A section with its own content: true if the frame's input was for it.
+bool CardsSheet::handlePanel(nxui::Input& in) {
+    const Panel panel = m_sections[static_cast<std::size_t>(m_section)].panel; // a copy: it may open another sheet
+    if (!panel.draw || !panel.input)
+        return false;
+    if (panel.busy && panel.busy()) {
+        m_focusInContent = true;
+        panel.input(in);
+        return true;
+    }
+    if (in.touchDown())
+        m_panelTouch = panelArea().contains(in.touchX(), in.touchY());
+    if (m_panelTouch) {
+        m_focusInContent = true;
+        if (!in.isTouching())
+            m_panelTouch = false; // this frame, the finger went up
+        panel.input(in);
+        return true;
+    }
+    if (!m_focusInContent || in.isTouching() || in.touchUp() || m_touching)
+        return false;
+    using B = nxui::Button;
+    if (in.isDown(B::L) || in.isDown(B::R) || in.isDown(B::ZL) || in.isDown(B::ZR))
+        return false; // another section
+    if (panel.input(in))
+        return true;
+    if (in.isStep(B::DLeft) || in.isStep(B::LStickL)) {
+        m_focusInContent = false;
+        m_direct = false;
+        if (m_nav) m_nav();
+        return true;
+    }
+    return !in.isDown(B::B); // B: back to the sections, or out
+}
+
 bool CardsSheet::handleInput(nxui::Input& in, float dt) {
     if (!m_open)
         return false;
@@ -193,6 +234,8 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
         return true; // carrying a row: nothing else
     if (m_grab)
         goto carry;
+    if (handlePanel(in))
+        return true;
 
     if (m_sections.size() > 1) {
         if (m_reorderSection && !m_focusInContent && (in.isDown(B::X) || in.isDown(B::Y))) {
@@ -220,7 +263,7 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
             return true;
         }
         if (in.isDown(B::B)) {
-            if (m_focusInContent && !m_sections.front().icon.empty()) {
+            if (m_focusInContent && !m_direct && !m_sections.front().icon.empty()) {
                 m_focusInContent = false;
                 m_repeatDir = 0;
                 if (m_nav) m_nav();
@@ -712,6 +755,8 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
             chrome.textMid(ren, lf, sec.title, contentR.x + 4.f, contentR.y - 26.f, white);
         }
 
+        if (const auto& panel = m_sections[static_cast<std::size_t>(m_section)].panel; panel.draw)
+            panel.draw(ren, contentR, a, m_focusInContent);
         const auto& rows = m_sections[static_cast<std::size_t>(m_section)].rows;
         if (!rows.empty()) {
             m_detailLines.resize(rows.size(), 1);
@@ -847,7 +892,8 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
         } // the section's content
         (void)soft;
 
-        drawHints(ren, chrome, p.right() - 36.f, p.bottom() - 20.f, a);
+        if (!m_focusInContent || !m_sections[static_cast<std::size_t>(m_section)].panel.draw)
+            drawHints(ren, chrome, p.right() - 36.f, p.bottom() - 20.f, a);
 
     } else {
         // Single-column sheet

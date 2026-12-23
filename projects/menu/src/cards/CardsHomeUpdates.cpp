@@ -1,6 +1,6 @@
 // CardsHomeActivity: homebrew updates (HomeNX G5, requirements C-NET-6,
-// C-UI-13): the check, the badge on homebrew cards, the "Homebrew updates"
-// sheet and the installer. Same class and thread rules as the other
+// C-UI-13): the check, the badge on homebrew cards and the installer; the
+// list is in Settings › Updates (CardsSettingsUpdates.cpp). Same class and thread rules as the other
 // CardsHomeActivity files; the work itself runs on the HomeCore pool.
 // Behaviour follows upstream/homenx @ 0448cd4 projects/cards/src/
 // CardsActivity.cpp (checkHomebrewUpdates, updateNro, openHomebrewUpdates).
@@ -58,13 +58,13 @@ int CardsHomeActivity::homebrewUpdateCount() const {
     return static_cast<int>(m_hbPending.size());
 }
 
-void CardsHomeActivity::checkHomebrewUpdates(bool force, bool openSheet) {
+void CardsHomeActivity::checkHomebrewUpdates(bool force, bool asked) {
     // Back from a game the saved list is enough; the sources are asked on a
     // console start, a frontend switch or "Check again".
-    const bool mayFetch = force || openSheet || !m_hbReturnActivation;
-    auto& tr = nxui::I18n::instance();
+    const bool mayFetch = force || asked || !m_hbReturnActivation;
     if (m_hbFuture.valid()) {
-        if (openSheet)
+        auto& tr = nxui::I18n::instance();
+        if (asked)
             showToast(tr.tr("cards.hb_busy", "Homebrew updates are still working..."));
         return;
     }
@@ -73,7 +73,7 @@ void CardsHomeActivity::checkHomebrewUpdates(bool force, bool openSheet) {
     auto job = std::make_shared<HbJob>();
     job->kind = HbJob::Kind::Check;
     m_hbJob = job;
-    m_hbSheetWanted = openSheet;
+    m_hbAsked = asked;
     net::NetService* service = &m_core.net();
     try {
         m_hbFuture = m_core.threadPool().submit([job, service, force, mayFetch]() {
@@ -92,9 +92,6 @@ void CardsHomeActivity::checkHomebrewUpdates(bool force, bool openSheet) {
         m_hbJob.reset();
         return;
     }
-    if (openSheet)
-        showToast(force ? tr.tr("cards.hb_checking", "Checking for homebrew updates...")
-                        : tr.tr("cards.hb_loading", "Loading homebrew updates..."));
 }
 
 void CardsHomeActivity::installHomebrewUpdates(std::vector<std::string> paths) {
@@ -112,7 +109,7 @@ void CardsHomeActivity::installHomebrewUpdates(std::vector<std::string> paths) {
     job->state = *m_hbState;
     job->install.count = static_cast<int>(paths.size());
     m_hbJob = job;
-    m_hbSheetWanted = true;
+    m_hbAsked = true;
     net::NetService* service = &m_core.net();
     std::string skip;
 #ifdef SWITCHU_MENU
@@ -135,7 +132,6 @@ void CardsHomeActivity::installHomebrewUpdates(std::vector<std::string> paths) {
         m_hbJob.reset();
         return;
     }
-    openHomebrewUpdates(); // shows the progress row
 }
 
 void CardsHomeActivity::pollHomebrewUpdates() {
@@ -154,7 +150,6 @@ void CardsHomeActivity::pollHomebrewUpdates() {
     }
     std::shared_ptr<HbJob> job = std::move(m_hbJob);
     auto& tr = nxui::I18n::instance();
-    const bool sheetWasOurs = m_sheet.isOpen() && m_sheet.title() == tr.tr("cards.hb_title", "Homebrew updates");
     if (job->stop.load())
         return; // cancelled (frontend leaving): nothing to show
     const int before = static_cast<int>(m_hbPending.size());
@@ -172,15 +167,13 @@ void CardsHomeActivity::pollHomebrewUpdates() {
             showToast(text);
         if (!r.updated.empty())
             m_catalog.refreshPageFiles(m_core.threadPool(), m_core.config()); // rescan off the render thread
-    } else if (!m_hbSheetWanted && !m_hbPending.empty() && static_cast<int>(m_hbPending.size()) != before) {
+    } else if (!m_hbAsked && !updatesShown() && !m_hbPending.empty() && static_cast<int>(m_hbPending.size()) != before) {
         // HomeNX's toast: once per change, not on every visit.
         showToast(replaceAll(tr.tr("cards.hb_available", "{n} homebrew apps have an update (Menu > Updates)."),
                              "{n}", std::to_string(m_hbPending.size())));
         notifyBuzz(); // a soft tap on the controller (OmniLaunch-Mod)
     }
-    if (m_hbSheetWanted && (sheetWasOurs || !m_sheet.isOpen()))
-        openHomebrewUpdates();
-    m_hbSheetWanted = false;
+    m_hbAsked = false;
 }
 
 void CardsHomeActivity::stopHomebrewUpdates() {
@@ -193,85 +186,23 @@ void CardsHomeActivity::stopHomebrewUpdates() {
     m_hbJob.reset();
 }
 
-void CardsHomeActivity::openHomebrewUpdates() {
-    auto& tr = nxui::I18n::instance();
-    if (!m_hbState && !m_hbJob) {
-        checkHomebrewUpdates(false, true); // first open: load (or fetch) and come back here
-        if (!m_hbJob)
-            return;
+CardsHomeActivity::HbStatus CardsHomeActivity::homebrewStatus() const {
+    HbStatus st;
+    st.known = m_hbState && m_hbState->checkedAt > 0;
+    if (!m_hbJob)
+        return st;
+    if (m_hbJob->kind == HbJob::Kind::Install) {
+        st.phase = HbStatus::Phase::Installing;
+        st.total = std::max(1, m_hbJob->install.count.load());
+        st.done = std::min(m_hbJob->install.index.load() + 1, st.total);
+        st.progress = std::clamp((static_cast<float>(m_hbJob->install.index.load()) + m_hbJob->install.fraction.load()) /
+                                     static_cast<float>(st.total), 0.f, 1.f);
+    } else {
+        st.phase = HbStatus::Phase::Checking;
+        st.done = m_hbJob->check.done.load();
+        st.total = m_hbJob->check.total.load();
     }
-    using Row = CardsSheet::Row;
-    std::vector<Row> rows;
-    if (m_hbJob && m_hbJob->kind == HbJob::Kind::Install) {
-        auto job = m_hbJob;
-        Row r;
-        r.label = tr.tr("cards.hb_installing", "Updating...");
-        r.enabled = false;
-        r.value = [job]() {
-            return std::to_string(std::min(job->install.index.load() + 1, job->install.count.load())) + "/" +
-                   std::to_string(job->install.count.load());
-        };
-        r.progress = [job]() {
-            const int n = std::max(1, job->install.count.load());
-            return (static_cast<float>(job->install.index.load()) + job->install.fraction.load()) / static_cast<float>(n);
-        };
-        rows.push_back(std::move(r));
-    } else if (m_hbJob) {
-        auto job = m_hbJob;
-        Row r;
-        r.label = tr.tr("cards.hb_checking", "Checking for homebrew updates...");
-        r.enabled = false;
-        r.value = [job]() {
-            return std::to_string(job->check.done.load()) + "/" + std::to_string(job->check.total.load());
-        };
-        rows.push_back(std::move(r));
-    }
-
-    std::vector<std::string> paths;
-    if (m_hbState && !m_hbJob) {
-        for (const HbPending& p : m_hbPending) {
-            const hbupdate::Installed& app = p.app;
-            const hbupdate::Offer* o = &p.offer;
-            paths.push_back(app.path);
-            Row r;
-            r.label = app.name.empty() ? app.path : app.name;
-            const std::string from = app.version.empty() ? "?" : app.version;
-            const std::string to = o->latest;
-            r.value = [from, to]() { return from + "  >  " + to; };
-            r.detail = o->source;
-            const std::string path = app.path;
-            r.onA = [this, path]() { installHomebrewUpdates({path}); };
-            rows.push_back(std::move(r));
-        }
-        if (paths.empty()) {
-            Row r;
-            r.label = tr.tr("cards.hb_none", "Everything is up to date");
-            r.enabled = false;
-            rows.push_back(std::move(r));
-        } else {
-            Row all;
-            all.label = replaceAll(tr.tr("cards.hb_update_all", "Update all ({n})"), "{n}", std::to_string(paths.size()));
-            all.onA = [this, paths]() { installHomebrewUpdates(paths); };
-            rows.insert(rows.begin(), std::move(all));
-        }
-    }
-    if (!m_hbJob) {
-        Row again;
-        again.label = tr.tr("cards.hb_check_again", "Check again");
-        again.detail = m_hbState && m_hbState->checkedAt > 0
-                           ? tr.tr("cards.hb_sources", "Homebrew App Store and GitHub releases")
-                           : tr.tr("cards.hb_never", "Not checked yet");
-        again.onA = [this]() {
-            if (!m_core.net().online()) {
-                showToast(nxui::I18n::instance().tr("cards.hb_offline", "Connect to the internet to check."));
-                return;
-            }
-            checkHomebrewUpdates(true, true);
-            openHomebrewUpdates();
-        };
-        rows.push_back(std::move(again));
-    }
-    m_sheet.open(tr.tr("cards.hb_title", "Homebrew updates"), {{std::string(), std::move(rows)}});
+    return st;
 }
 
 } // namespace cards

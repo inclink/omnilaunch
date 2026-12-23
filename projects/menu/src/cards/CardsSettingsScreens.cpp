@@ -37,31 +37,12 @@ namespace {
 constexpr float kNoteFor = 3.f;
 constexpr float kRowStep = 66.f, kRowTall = 58.f;
 constexpr float kRefreshEvery = 2.f; // the drive, while its screen is open
-constexpr float kNoteLine = 30.f, kNotesView = 364.f; // the notes: a line, and how much of them shows
 const nxui::Rect kPanel{60.f, 44.f, 1160.f, 622.f};
 const nxui::Rect kItems{92.f, 136.f, 500.f, 450.f};
 const nxui::Rect kCard{620.f, 136.f, 568.f, 450.f};
-constexpr const char* kReleasesUrl = "https://api.github.com/repos/inclink/omnilaunch/releases?per_page=6";
 
-// Updates: what there is to install goes first, over the rows (Ronda 82).
-const nxui::Rect kUpdateHead{92.f, 136.f, 500.f, 128.f};
-
-nxui::Rect itemRect(int i, bool underHead) {
-    const float top = underHead ? kUpdateHead.bottom() + 16.f : kItems.y;
-    return {kItems.x, top + static_cast<float>(i) * kRowStep, kItems.width, kRowTall};
-}
-
-std::string mbText(std::uint64_t bytes) {
-    char text[32];
-    std::snprintf(text, sizeof(text), "%.1f MB", static_cast<double>(bytes) / 1e6);
-    return text;
-}
-
-// The groups of a version's notes, as the commit writes them: 0 new, 1
-// better, 2 fixed, -1 any other line.
-int noteGroup(std::string l) {
-    if (!l.empty() && l.back() == ':') l.pop_back();
-    return l == "Nuevo" || l == "New" ? 0 : l == "Mejorado" || l == "Improved" ? 1 : l == "Corregido" || l == "Fixed" ? 2 : -1;
+nxui::Rect itemRect(int i) {
+    return {kItems.x, kItems.y + static_cast<float>(i) * kRowStep, kItems.width, kRowTall};
 }
 
 double gigabytes(long long bytes) {
@@ -80,20 +61,6 @@ std::string driveSize(unsigned long long size) {
     const double gb = static_cast<double>(size) / 1e9;
     std::snprintf(text, sizeof(text), gb >= 1000.0 ? "%.1f TB" : "%.0f GB", gb >= 1000.0 ? gb / 1000.0 : gb);
     return text;
-}
-
-int buildOfTag(const std::string& tag) {
-    int n = 0;
-    bool any = false;
-    for (char c : tag) {
-        if (c >= '0' && c <= '9') {
-            n = std::min(100000000, n * 10 + (c - '0'));
-            any = true;
-        } else if (any) {
-            break;
-        }
-    }
-    return any ? n : 0;
 }
 
 // The key is never shown whole: its last four characters, after dots.
@@ -213,10 +180,8 @@ struct CardsHomeActivity::SubScreen {
         ActEject, ActFormat, ActUsb3, ActModule,
         // SteamGridDB
         ActType, ActFromSd, ActTest, ActLanguage, ActRemove,
-        // updates
-        ActUpdate, ActAuto, ActHomebrew,
         // LocalSend (Ronda 76)
-        ActLsOpen, ActLsOn, ActLsFor, ActLsAuto, ActLsLed,
+        ActLsOn, ActLsFor, ActLsAuto, ActLsLed,
         // NFC (Ronda 76)
         ActNfcRead, ActNfcStop,
     };
@@ -231,11 +196,6 @@ struct CardsHomeActivity::SubScreen {
         // SteamGridDB
         std::atomic<bool> keyBusy{false};
         int keyResult = -1; // a SteamGridDbManager::KeyCheck, -1 none yet
-        // updates
-        std::atomic<bool> notesBusy{false};
-        bool notesDone = false, notesFailed = false;
-        struct Release { int build; std::string date, body, version; };
-        std::vector<Release> releases;
         // LocalSend: the console's address, read once
         std::string ip;
         // NFC: a worker waits for an amiibo and reads it
@@ -256,7 +216,6 @@ struct CardsHomeActivity::SubScreen {
     bool open = false, back = false;
     float in = 0.f;
     int focus = 0;
-    bool inCard = false;          // updates: the notes have the controller
     bool held = false;            // a dialog or the keyboard has the controller
     std::string note;
     float noteAt = -100.f;
@@ -264,13 +223,6 @@ struct CardsHomeActivity::SubScreen {
     // SteamGridDB: the test answers for the key it was asked about.
     std::string keyTested;
     enum class Key { Untested, Testing, Good, Bad, Offline } key = Key::Untested;
-    // Updates: the notes, laid out once for the card's width.
-    struct Line { std::string text; int style; }; // 0 heading, 1 text, 2 a point, 3 its next lines, 10-12 a group
-    std::vector<Line> lines;
-    bool laidOut = false;
-    float scroll = 0.f, scrollTo = 0.f;
-    bool touching = false, dragging = false;
-    float touchY = 0.f, touchScroll = 0.f;
     // TV size: what it was when opened (B puts it back) and what it is now.
     int tvStart = 0, tvNow = 0;
     int focusCountNfc = -1;       // NFC: the reader's phase last seen
@@ -321,67 +273,6 @@ void CardsHomeActivity::openScreen(SubScreenKind kind, bool fromSettings) {
     case SubScreenKind::TvSize:
         s.tvStart = s.tvNow = tvUnderscan();
         break;
-    case SubScreenKind::Updates: {
-        const SysUpdateState st = sysUpdateState();
-        if (st != SysUpdateState::Downloading && st != SysUpdateState::Ready && st != SysUpdateState::Checking)
-            checkSystemUpdate(true);
-        // The notes of the last builds (the workflow writes them from the commit).
-        if (!m_core.threadPool().acceptingTasks()) {
-            shared->notesDone = shared->notesFailed = true;
-            break;
-        }
-        net::NetService* service = &m_core.net();
-        shared->notesBusy = true;
-        try {
-            (void)m_core.threadPool().submit([shared, service]() {
-                std::vector<SubScreen::Shared::Release> got;
-                bool failed = true;
-                try {
-                    net::Request req;
-                    req.url = kReleasesUrl;
-                    req.headers = {"Accept: application/vnd.github+json", "X-GitHub-Api-Version: 2022-11-28",
-                                   "User-Agent: Prisma-HOME"};
-                    req.maxBytes = 1u << 20;
-                    req.waitOnlineMs = 8000;
-                    const net::Response res = service->request(req);
-                    if (res.ok()) {
-                        const auto json = nlohmann::json::parse(res.body);
-                        if (json.is_array()) {
-                            for (const auto& r : json) {
-                                if (!r.is_object()) continue;
-                                const int build = buildOfTag(r.value("tag_name", ""));
-                                if (build <= 0) continue;
-                                const std::string when = r.value("published_at", "");
-                                std::string date;
-                                if (when.size() >= 10) // 2026-12-18 -> 18/12
-                                    date = when.substr(8, 2) + "/" + when.substr(5, 2);
-                                const auto text = [&r](const char* key) {
-                                    return r.contains(key) && r[key].is_string() ? r[key].get<std::string>() : std::string();
-                                };
-                                got.push_back({build, date, text("body"), versionOfTitle(text("name"))});
-                            }
-                            failed = false;
-                        }
-                    } else {
-                        DebugLog::log("[screen] release notes: HTTP %d %s", res.status, res.error.c_str());
-                    }
-                } catch (const std::exception& e) {
-                    DebugLog::log("[screen] release notes: %s", e.what());
-                } catch (...) {
-                }
-                std::sort(got.begin(), got.end(), [](const auto& a, const auto& b) { return a.build > b.build; });
-                std::lock_guard<std::mutex> lock(shared->mutex);
-                shared->releases = std::move(got);
-                shared->notesFailed = failed;
-                shared->notesDone = true;
-                shared->notesBusy = false;
-            });
-        } catch (...) {
-            shared->notesBusy = false;
-            shared->notesDone = shared->notesFailed = true;
-        }
-        break;
-    }
     }
 }
 
@@ -427,7 +318,7 @@ void CardsHomeActivity::testSgdbKey() {
     }
 }
 
-void CardsHomeActivity::updateScreen(float dt) {
+void CardsHomeActivity::updateScreen(float /*dt*/) {
     if (!m_screen)
         return;
     SubScreen& s = *m_screen;
@@ -489,10 +380,6 @@ void CardsHomeActivity::updateScreen(float dt) {
         }
         break;
     }
-    case SubScreenKind::Updates:
-        if (!s.dragging)
-            s.scroll += (s.scrollTo - s.scroll) * (1.f - std::exp(-dt * 16.f));
-        break;
     case SubScreenKind::Nfc: {
         // The reader's end, said once.
         using N = SubScreen::Shared::Nfc;
@@ -704,53 +591,10 @@ void CardsHomeActivity::screenItems(std::vector<ScreenItem>& out) {
         add(remove);
         break;
     }
-    case SubScreenKind::Updates: {
-        const SysUpdateState st = sysUpdateState();
-        const int latest = sysUpdateLatest();
-        ScreenItem update;
-        update.act = Act::ActUpdate;
-        if (st == SysUpdateState::Checking) {
-            update.label = t.tr("cards.sysupd_checking", "Checking...");
-            update.enabled = false;
-            update.why = update.label;
-        } else if (st == SysUpdateState::Downloading) {
-            update.label = t.tr("cards.sysupd_downloading", "Downloading update...");
-            update.enabled = false;
-            update.why = t.tr("cards.sysupd_downloading", "Downloading update...");
-        } else if (st == SysUpdateState::Ready) {
-            update.label = t.tr("cards.sysupd_ready", "Ready: restarting");
-            update.enabled = false;
-            update.why = update.label;
-        } else if (st == SysUpdateState::Checked && latest > localBuild()) {
-            update.label = t.tr("cards.sysupd_install", "Download and install");
-        } else {
-            update.label = t.tr("cards.sysupd_check", "Check for updates");
-        }
-        add(update);
-        ScreenItem autoChk;
-        autoChk.label = t.tr("cards.sysupd_auto", "Look for updates at start");
-        autoChk.type = Type::Switch;
-        autoChk.on = m_core.config().cards.autoUpdateCheck;
-        autoChk.act = Act::ActAuto;
-        add(autoChk);
-        ScreenItem hb;
-        hb.label = t.tr("cards.hb_title", "Homebrew updates");
-        const int n = homebrewUpdateCount();
-        hb.value = n > 0 ? std::to_string(n) : std::string();
-        hb.opens = true;
-        hb.act = Act::ActHomebrew;
-        add(hb);
-        break;
-    }
     case SubScreenKind::LocalSend: {
         const auto& c = m_core.config();
-        ScreenItem open;
-        open.label = t.tr("cards.ls_open", "Receive files now");
-        open.act = Act::ActLsOpen;
-        open.opens = true;
-        add(open);
         ScreenItem on;
-        on.label = t.tr("cards.ls_background", "Receive in the background");
+        on.label = t.tr("cards.receive_title", "Receive");
         on.type = Type::Switch;
         on.on = c.receiveInBackground;
         on.act = Act::ActLsOn;
@@ -870,34 +714,6 @@ void CardsHomeActivity::runScreenItem(int index, int dir) {
                             {t.tr("cards.sgdb_remove_go", "Remove"), [this]() { saveSgdbKey(""); }, true}},
                            0, {});
         focusManager().setFocus(m_userSelect.get());
-        break;
-    case Act::ActUpdate: {
-        const SysUpdateState st = sysUpdateState();
-        if (st == SysUpdateState::Checked && sysUpdateLatest() > localBuild()) {
-            m_audio.playSfx(Sfx::Activate);
-            startSystemUpdate();
-        } else {
-            m_audio.playSfx(Sfx::Activate);
-            checkSystemUpdate(true);
-        }
-        break;
-    }
-    case Act::ActAuto: {
-        auto& c = m_core.config().cards;
-        c.autoUpdateCheck = !c.autoUpdateCheck;
-        saveConfig("cards auto update");
-        m_audio.playSfx(c.autoUpdateCheck ? Sfx::Activate : Sfx::ToggleOff);
-        break;
-    }
-    case Act::ActHomebrew:
-        closeScreen();
-        openHomebrewUpdates();
-        break;
-    case Act::ActLsOpen:
-        // Its screen opens over the HOME, as from its tile.
-        closeScreen();
-        m_sheet.close();
-        openReceive();
         break;
     case Act::ActLsOn:
         toggleReceive(); // says it at the top, as from the tile
@@ -1050,33 +866,13 @@ void CardsHomeActivity::handleScreenInput(nxui::Input& in) {
     const bool left = in.isStep(B::DLeft) || in.isStep(B::LStickL), right = in.isStep(B::DRight) || in.isStep(B::LStickR);
     const bool tap = in.touchUp();
     const float tx = in.touchX(), ty = in.touchY();
-    const bool notes = s.kind == SubScreenKind::Updates;
-    const float maxScroll = std::max(0.f, static_cast<float>(s.lines.size()) * kNoteLine - kNotesView);
-
-    // A finger: a row, the notes dragged, or out of the window.
-    if (in.touchDown()) {
-        s.touching = notes && kCard.contains(tx, ty);
-        s.dragging = false;
-        s.touchY = ty;
-        s.touchScroll = s.scroll;
-    } else if (s.touching && in.isTouching()) {
-        if (std::abs(ty - s.touchY) > 12.f)
-            s.dragging = true;
-        if (s.dragging)
-            s.scroll = s.scrollTo = std::clamp(s.touchScroll + s.touchY - ty, 0.f, maxScroll);
-    }
     if (tap) {
-        const bool dragged = s.dragging;
-        s.touching = s.dragging = false;
-        if (dragged)
-            return;
         for (int i = 0; i < n; ++i)
-            if (itemRect(i, s.kind == SubScreenKind::Updates).contains(tx, ty)) {
+            if (itemRect(i).contains(tx, ty)) {
                 s.focus = i;
-                s.inCard = false;
                 const ScreenItem& it = items[static_cast<std::size_t>(i)];
                 // A stepper's two halves step back and forth.
-                const int dir = it.type == ScreenItem::Type::Stepper && tx < itemRect(i, s.kind == SubScreenKind::Updates).x + itemRect(i, s.kind == SubScreenKind::Updates).width * 0.5f ? -1 : 1;
+                const int dir = it.type == ScreenItem::Type::Stepper && tx < itemRect(i).x + itemRect(i).width * 0.5f ? -1 : 1;
                 runScreenItem(i, dir);
                 return;
             }
@@ -1085,17 +881,6 @@ void CardsHomeActivity::handleScreenInput(nxui::Input& in) {
         return;
     }
 
-    if (s.inCard) {
-        if (up)
-            s.scrollTo = std::max(0.f, s.scrollTo - 60.f);
-        else if (down)
-            s.scrollTo = std::min(maxScroll, s.scrollTo + 60.f);
-        if (left || in.isDown(B::B) || in.isDown(B::A)) {
-            s.inCard = false;
-            m_audio.playSfx(Sfx::Navigate);
-        }
-        return;
-    }
     if (n > 0)
         s.focus = std::clamp(s.focus, 0, n - 1);
     int to = s.focus;
@@ -1111,14 +896,6 @@ void CardsHomeActivity::handleScreenInput(nxui::Input& in) {
         runScreenItem(s.focus, left ? -1 : 1);
         return;
     }
-    if (notes && right && !s.lines.empty()) {
-        s.inCard = true; // the notes, to read them
-        m_audio.playSfx(Sfx::Navigate);
-        return;
-    }
-    // The right stick reads the notes from anywhere.
-    if (notes && std::abs(in.rightStickY()) > 0.3f)
-        s.scrollTo = std::clamp(s.scrollTo - in.rightStickY() * 14.f, 0.f, maxScroll);
     if (in.isDown(B::B))
         closeScreen(true);
     else if (in.isDown(B::A) && it)
@@ -1161,7 +938,7 @@ void CardsHomeActivity::drawScreen(nxui::Renderer& ren) {
     case SubScreenKind::SteamGridDb: titleText = "SteamGridDB"; break;
     case SubScreenKind::LocalSend: titleText = "LocalSend"; break;
     case SubScreenKind::Nfc: titleText = t.tr("cards.nfc_title", "amiibo (NFC)"); break;
-    default: titleText = t.tr("cards.set_updates", "Updates"); break;
+    default: break;
     }
     m_chrome.textMid(ren, tf, titleText, panel.x + 34.f, panel.y + 34.f, white.withAlpha(a));
     std::string line;
@@ -1180,8 +957,8 @@ void CardsHomeActivity::drawScreen(nxui::Renderer& ren) {
     const int n = static_cast<int>(items.size());
     for (int i = 0; i < n; ++i) {
         const ScreenItem& it = items[static_cast<std::size_t>(i)];
-        const nxui::Rect r = lowered(itemRect(i, s.kind == SubScreenKind::Updates));
-        const bool sel = s.focus == i && !s.inCard;
+        const nxui::Rect r = lowered(itemRect(i));
+        const bool sel = s.focus == i;
         const float ia = a * (it.enabled ? 1.f : 0.42f);
         ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (sel ? 0.18f : 0.07f) * a}, 18.f);
         if (sel)
@@ -1220,8 +997,6 @@ void CardsHomeActivity::drawScreen(nxui::Renderer& ren) {
     // Right: what is true now.
     const nxui::Rect card = lowered(kCard);
     ren.drawRoundedRect(card, {1.f, 1.f, 1.f, 0.06f * a}, 24.f);
-    if (s.inCard)
-        ren.drawRoundedRectOutline(card.expanded(2.f), CardsChrome::accent(pulse * a), 26.f, 2.5f);
     const float x0 = card.x + 28.f, x1 = card.right() - 28.f;
     // A fact: its name on the left, the value on the right.
     auto fact = [&](const std::string& name, const std::string& value, float cy, const nxui::Color& vc) {
@@ -1349,167 +1124,6 @@ void CardsHomeActivity::drawScreen(nxui::Renderer& ren) {
         paragraph(t.tr("cards.sgdb_file", "From the micro SD card: config/OmniLaunch/steamgriddb.txt"), y, soft.withAlpha(0.7f), 2);
         break;
     }
-    case SubScreenKind::Updates: {
-        const int installed = localBuild();
-        const SysUpdateState st = sysUpdateState();
-        const bool newer = sysUpdateLatest() > installed;
-        // On the left, over the rows: what is installed, or what there is to
-        // install, how big it is and how it goes (Ronda 82).
-        {
-            const nxui::Rect hd = lowered(kUpdateHead);
-            ren.drawRoundedRect(hd, {1.f, 1.f, 1.f, 0.07f * a}, 24.f);
-            m_chrome.icon(ren, "prisma", hd.x + 64.f, hd.y + 64.f, 84.f, white.withAlpha(a));
-            const float hx = hd.x + 124.f, hw = hd.right() - 22.f - hx;
-            const bool offer = newer && st != SysUpdateState::Checking;
-            m_chrome.textMid(ren, lf, m_chrome.fit(lf, prismaName(offer ? sysUpdateVersion() : localVersion()), hw), hx,
-                             hd.y + 42.f, white.withAlpha(a));
-            std::string sub;
-            nxui::Color sc = soft;
-            if (st == SysUpdateState::Checking) {
-                sub = t.tr("cards.sysupd_checking", "Checking...");
-            } else if (st == SysUpdateState::Downloading) {
-                sub = t.tr("cards.sysupd_dl", "Downloading") + "  \u00B7  " +
-                      std::to_string(static_cast<int>(sysUpdateProgress() * 100.f)) + " %";
-            } else if (st == SysUpdateState::Ready) {
-                sub = t.tr("cards.sysupd_ready", "Ready: restarting");
-                sc = CardsChrome::kGreen;
-            } else if (st == SysUpdateState::Failed) {
-                sub = newer ? t.tr("cards.sysupd_failed_short", "The download did not finish")
-                            : t.tr("cards.sysupd_unknown", "Could not be checked");
-                sc = kWarn;
-            } else if (newer) {
-                sub = sysUpdateSize() > 0 ? mbText(sysUpdateSize()) : t.tr("cards.sysupd_available", "Update available");
-            } else if (st == SysUpdateState::Checked) {
-                sub = t.tr("cards.sysupd_up_to_date", "Up to date");
-                sc = CardsChrome::kGreen;
-            }
-            m_chrome.textMid(ren, sf, m_chrome.fit(sf, sub, hw), hx, hd.y + 72.f, sc.withAlpha(0.9f * a));
-            if (st == SysUpdateState::Downloading) {
-                const nxui::Rect bar{hx, hd.y + 94.f, hw, 8.f};
-                ren.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.14f * a}, 4.f);
-                ren.drawRoundedRect({bar.x, bar.y, std::max(8.f, bar.width * sysUpdateProgress()), bar.height},
-                                    CardsChrome::accent(a), 4.f);
-            } else if (st == SysUpdateState::Failed) {
-                m_chrome.textMid(ren, sf, m_chrome.fit(sf, t.tr("cards.sysupd_try_net", "Check the Wi-Fi and try again"), hw), hx,
-                                 hd.y + 99.f, soft.withAlpha(0.7f * a));
-            } else if (newer && st == SysUpdateState::Checked && !localVersion().empty()) {
-                m_chrome.textMid(ren, sf, m_chrome.fit(sf, t.tr("cards.sysupd_you_have", "You have version") + " " + localVersion(), hw),
-                                 hx, hd.y + 99.f, soft.withAlpha(0.7f * a));
-            }
-        }
-        m_chrome.textMid(ren, lf, t.tr("cards.sysupd_read_notes", "What's new"), x0, card.y + 36.f, white.withAlpha(a));
-        const float y = card.y + 62.f;
-        ren.drawRect({x0, y, x1 - x0, 1.f}, {1.f, 1.f, 1.f, 0.10f * a});
-        // The notes: of the builds after the one installed, or of this one.
-        bool done, failed;
-        std::vector<SubScreen::Shared::Release> releases;
-        {
-            std::lock_guard<std::mutex> lock(s.shared->mutex);
-            done = s.shared->notesDone;
-            failed = s.shared->notesFailed;
-            if (done && !s.laidOut)
-                releases = s.shared->releases;
-        }
-        const nxui::Rect area{x0, y + 6.f, x1 - x0, card.bottom() - y - 18.f};
-        if (!done) {
-            centred(sf, t.tr("cards.sysupd_notes_loading", "Loading what's new..."), area.x + area.width * 0.5f,
-                    area.y + area.height * 0.5f, white.withAlpha((0.4f + 0.3f * pulse) * a));
-            break;
-        }
-        if (!s.laidOut) {
-            s.laidOut = true;
-            std::vector<const SubScreen::Shared::Release*> shown;
-            for (const auto& r : releases)
-                if (r.build > installed) shown.push_back(&r);
-            if (shown.empty())
-                for (const auto& r : releases)
-                    if (r.build == installed) shown.push_back(&r);
-            if (shown.empty() && !releases.empty())
-                shown.push_back(&releases.front());
-            const float width = area.width - 14.f;
-            for (const auto* r : shown) {
-                // Which version each part is of, only when there are several.
-                if (shown.size() > 1) {
-                    std::string head = r->version.empty() ? t.tr("cards.sysupd_earlier", "Earlier version")
-                                                          : t.tr("cards.sysupd_version", "Version") + " " + r->version;
-                    if (!r->date.empty()) head += "  \u00B7  " + r->date;
-                    if (!s.lines.empty()) s.lines.push_back({std::string(), 1});
-                    s.lines.push_back({head, 0});
-                }
-                // The first line only names the version: with points under it, it is not news.
-                bool title = r->body.find("\n- ") != std::string::npos;
-                std::size_t at = 0;
-                const std::string& body = r->body;
-                while (at <= body.size()) {
-                    std::size_t end = body.find('\n', at);
-                    if (end == std::string::npos) end = body.size();
-                    std::string l = body.substr(at, end - at);
-                    at = end + 1;
-                    while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
-                    std::size_t lead = 0;
-                    while (lead < l.size() && l[lead] == ' ') ++lead;
-                    l.erase(0, lead);
-                    if (l.empty())
-                        continue;
-                    if (std::exchange(title, false) && l.rfind("- ", 0) != 0 && noteGroup(l) < 0)
-                        continue;
-                    if (const int group = noteGroup(l); group >= 0) {
-                        if (!s.lines.empty() && s.lines.back().style != 0) s.lines.push_back({std::string(), 1});
-                        s.lines.push_back({group == 0 ? t.tr("cards.sysupd_new_things", "New")
-                                           : group == 1 ? t.tr("cards.sysupd_better", "Improved")
-                                                        : t.tr("cards.sysupd_fixed", "Fixed"), 10 + group});
-                        continue;
-                    }
-                    // The commit's attribution lines are not news (older builds still carry them).
-                    if (l.rfind("Co-Authored-By:", 0) == 0 || l.rfind("Claude-Session:", 0) == 0 ||
-                        l.rfind("Signed-off-by:", 0) == 0)
-                        continue;
-                    const bool point = l.rfind("- ", 0) == 0 || l.rfind("* ", 0) == 0;
-                    if (point) l.erase(0, 2);
-                    const auto parts = m_chrome.wrap(sf, l, point ? width - 22.f : width, 12);
-                    for (std::size_t p = 0; p < parts.size(); ++p)
-                        s.lines.push_back({parts[p], point ? (p == 0 ? 2 : 3) : 1});
-                }
-            }
-        }
-        if (s.lines.empty()) {
-            centred(sf, failed ? t.tr("cards.sysupd_notes_failed", "What's new could not be loaded")
-                               : t.tr("cards.sysupd_notes_none", "No notes for this build"),
-                    area.x + area.width * 0.5f, area.y + area.height * 0.5f, white.withAlpha(0.55f * a));
-            break;
-        }
-        ren.pushClipRect({area.x - 4.f, area.y, area.width + 8.f, area.height});
-        float ly = area.y + 16.f - s.scroll;
-        for (const auto& l : s.lines) {
-            if (ly > area.y - 30.f && ly < area.bottom() + 30.f && !l.text.empty()) {
-                if (l.style == 0) {
-                    m_chrome.textMid(ren, sf, l.text, area.x, ly, CardsChrome::accent(a));
-                } else if (l.style >= 10) {
-                    // Nuevo, Mejorado, Corregido: a pill in its own color.
-                    const nxui::Color c = l.style == 10 ? CardsChrome::kGreen : l.style == 11 ? nxui::Color(0.36f, 0.68f, 1.f, 1.f)
-                                                                                              : nxui::Color(1.f, 0.63f, 0.26f, 1.f);
-                    const float w = sf.measure(l.text).x + 26.f;
-                    ren.drawRoundedRect({area.x, ly - 13.f, w, 26.f}, c.withAlpha(0.20f * a), 13.f);
-                    m_chrome.textMid(ren, sf, l.text, area.x + 13.f, ly, c.withAlpha(a));
-                } else {
-                    const float ix = l.style >= 2 ? area.x + 22.f : area.x;
-                    if (l.style == 2)
-                        ren.drawCircle({area.x + 7.f, ly}, 3.5f, white.withAlpha(0.7f * a), 12);
-                    m_chrome.textMid(ren, sf, l.text, ix, ly, white.withAlpha(0.88f * a));
-                }
-            }
-            ly += kNoteLine;
-        }
-        ren.popClipRect();
-        const float content = static_cast<float>(s.lines.size()) * kNoteLine;
-        if (content > area.height) { // how far down
-            const float tall = std::max(30.f, area.height * area.height / content);
-            const float maxScroll = std::max(1.f, content - kNotesView);
-            const float sy = area.y + (area.height - tall) * std::clamp(s.scroll / maxScroll, 0.f, 1.f);
-            ren.drawRoundedRect({card.right() - 12.f, sy, 4.f, tall}, {1.f, 1.f, 1.f, 0.30f * a}, 2.f);
-        }
-        break;
-    }
     case SubScreenKind::LocalSend: {
         const auto& c = m_core.config();
         const bool listening = m_receiver && m_receiver->running();
@@ -1627,9 +1241,7 @@ void CardsHomeActivity::drawScreen(nxui::Renderer& ren) {
     }
 
     std::vector<ui::glyph::ActionHint> hints;
-    if (s.inCard) {
-        hints.push_back({ui::glyph::dpad(), t.tr("hint.scroll", "Scroll")});
-    } else if (n > 0) {
+    if (n > 0) {
         const ScreenItem& it = items[static_cast<std::size_t>(std::clamp(s.focus, 0, n - 1))];
         if (it.type == ScreenItem::Type::Stepper)
             hints.push_back({ui::glyph::dpad(), t.tr("hint.change", "Change")});
@@ -1637,8 +1249,6 @@ void CardsHomeActivity::drawScreen(nxui::Renderer& ren) {
             hints.push_back({ui::glyph::button(nxui::Button::A),
                              it.type == ScreenItem::Type::Switch ? t.tr("hint.change", "Change")
                              : it.opens ? t.tr("hint.open", "Open") : t.tr("hint.select", "Select")});
-        if (s.kind == SubScreenKind::Updates && !s.lines.empty())
-            hints.push_back({ui::glyph::dpad(), t.tr("cards.sysupd_read_notes", "What's new")});
     }
     hints.push_back({ui::glyph::button(nxui::Button::B), t.tr("hint.back", "Back")});
     ui::glyph::drawHintBar(ren, m_fontIcons, sf, hints, 1240.f, 696.f, a);

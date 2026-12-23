@@ -43,13 +43,15 @@ struct Manifest {
     std::vector<Stream> streams;
     std::vector<MetaItem> metas;
     std::vector<TicketItem> tickets;
+    std::vector<std::uint8_t> icon; // of a game, a JPEG: for its card while it arrives
     std::uint64_t bytes() const {
         std::uint64_t n = 0;
         for (const auto& s : streams) n += s.size;
         return n;
     }
 };
-constexpr std::size_t kMaxManifest = 512 * 1024;
+constexpr std::size_t kMaxIcon = 128 * 1024;
+constexpr std::size_t kMaxManifest = 512 * 1024 + kMaxIcon;
 bool pack(const Manifest& m, std::vector<std::uint8_t>& out);
 /// False on anything out of bounds.
 bool unpack(const std::uint8_t* p, std::size_t n, Manifest& out);

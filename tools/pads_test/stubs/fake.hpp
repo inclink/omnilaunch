@@ -30,6 +30,7 @@ struct I18n {
         return n->get<std::string>();
     }
 };
+struct Texture { cairo_surface_t* s = nullptr; bool valid() const { return s != nullptr; } };
 struct Font { float size; Vec2 measure(const std::string& s); };
 struct Renderer {
     cairo_t* c = nullptr;
@@ -40,6 +41,11 @@ struct Renderer {
     void drawRoundedRect(const Rect& r, const Color& k, float rad) { rr(r, rad); ink(k); cairo_fill(c); }
     void drawRoundedRectOutline(const Rect& r, const Color& k, float rad, float t = 1.f) { rr(r, rad); ink(k); cairo_set_line_width(c, t); cairo_stroke(c); }
     void pushClipRect(const Rect& r) { cairo_save(c); cairo_rectangle(c, r.x, r.y, r.width, r.height); cairo_clip(c); } void popClipRect() { cairo_restore(c); }
+    void drawRect(const Rect& r, const Color& k) { cairo_rectangle(c, r.x, r.y, r.width, r.height); ink(k); cairo_fill(c); }
+    void drawTriangle(const Vec2& a, const Vec2& b, const Vec2& d, const Color& k) { cairo_new_path(c); cairo_move_to(c, a.x, a.y); cairo_line_to(c, b.x, b.y); cairo_line_to(c, d.x, d.y); cairo_close_path(c); ink(k); cairo_fill(c); }
+    void drawGradientRect(const Rect& r, const Color& a, const Color& b) { auto* p = cairo_pattern_create_linear(0, r.y, 0, r.bottom()); cairo_pattern_add_color_stop_rgba(p, 0, a.r, a.g, a.b, a.a); cairo_pattern_add_color_stop_rgba(p, 1, b.r, b.g, b.b, b.a); cairo_rectangle(c, r.x, r.y, r.width, r.height); cairo_set_source(c, p); cairo_fill(c); cairo_pattern_destroy(p); }
+    void drawTextureRounded(const Texture* t, const Rect& r, float rad, const Color& k) { cairo_save(c); rr(r, rad); cairo_clip(c); cairo_translate(c, r.x, r.y); cairo_scale(c, r.width / cairo_image_surface_get_width(t->s), r.height / cairo_image_surface_get_height(t->s)); cairo_set_source_surface(c, t->s, 0, 0); cairo_paint_with_alpha(c, k.a); cairo_restore(c); }
+    void drawText(const std::string&, const Vec2&, Font*, const Color&, float = 1.f) {}
     void drawCircle(const Vec2& p, float rad, const Color& k, int = 32) { cairo_new_path(c); cairo_arc(c, p.x, p.y, rad, 0, 2 * M_PI); ink(k); cairo_fill(c); }
 };
 enum class Button : uint64_t { A = HidNpadButton_A, B = HidNpadButton_B, X = HidNpadButton_X, Y = HidNpadButton_Y, Plus = HidNpadButton_Plus, Minus = HidNpadButton_Minus,
@@ -49,6 +55,7 @@ struct Input { uint64_t down = 0; bool up = false; float x = 0, y = 0;
     bool isDown(Button b) const { return down & static_cast<uint64_t>(b); }
     bool held = false; // a repeat, not a press
     bool isStep(Button b) const { return isDown(b); } bool isRepeating() const { return held; }
+    bool isHeld(Button) const { return false; }
     bool pressed = false, touching = false; bool touchDown() const { return pressed; } bool isTouching() const { return touching; }
     bool touchUp() const { return up; } float touchX() const { return x; } float touchY() const { return y; } };
 struct ThreadPool { bool acceptingTasks() const { return false; } std::future<void> submit(std::function<void()>) { return {}; } };

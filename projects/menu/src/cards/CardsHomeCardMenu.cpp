@@ -60,6 +60,20 @@ void CardsHomeActivity::openHomebrewOptions() {
 void CardsHomeActivity::openCardOptions(bool full) {
     if (m_selected < 0 || m_selected >= m_catalog.count())
         return;
+#ifdef SWITCHU_MENU
+    if (m_catalog.incoming() != 0 && m_catalog.at(m_selected).app.titleId == m_catalog.incoming()) {
+        // It is not a game of this console yet: only stopping it.
+        if (transferActive() && m_userSelect) {
+            auto& t = nxui::I18n::instance();
+            m_audio.playSfx(Sfx::ModalShow);
+            m_userSelect->show(m_transfer.name, t.tr("cards.receive_receiving", "Receiving from") + " " + m_transfer.with,
+                               {{t.tr("cards.receive_go_on", "Continue"), []() {}, true},
+                                {t.tr("cards.send_stop_any", "Stop the transfer"), [this]() { cancelTransfer(); }, true}}, 0, {});
+            focusManager().setFocus(m_userSelect.get());
+        }
+        return;
+    }
+#endif
     m_cardOptFull = full;
     m_cardOptFromQuick = false;
     auto& i18n = nxui::I18n::instance();

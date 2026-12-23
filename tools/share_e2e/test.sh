@@ -23,14 +23,17 @@ run a $NA Sala 10.9.0.1; run b $NB Cuarto 10.9.0.2
 val() { grep -m1 "^$2=" "$W/$1/$D/status.txt" 2>/dev/null | cut -d= -f2-; }
 cmd() { echo "$2" > "$W/$1/$D/c"; mv "$W/$1/$D/c" "$W/$1/$D/command.txt"; }
 wait_for() { for i in $(seq 1 ${4:-150}); do [[ "$(val $1 $2)" == $3 ]] && return 0; sleep 0.2; done; echo "FAILED: $1 $2=$(val $1 $2), wanted $3"; cat "$W"/{a,b}/$D/{status,log}.txt; exit 1; }
-job() { printf "$1" > "$W/a/$D/job.txt"; cmd a send; }
+raw() { printf "$1" > "$W/a/$D/job.txt"; cmd a send; }
+near() { grep "^near=.* $1\$" "$W/a/$D/status.txt" 2>/dev/null | cut -d= -f2 | cut -d' ' -f1; }
+pick() { for i in $(seq 1 60); do [ -n "$(near $1)" ] && break; sleep 0.2; done; [ -n "$(near $1)" ] || { echo "FAILED: $1 not listed"; exit 1; }; cmd a "to $(near $1)"; }
+job() { raw "$1"; wait_for a phase choosing; pick ${TO:-Cuarto}; } # listed, then chosen
 wait_for a state ready; wait_for b state ready
 R=sdmc:/config/OmniLaunch
 mkdir -p "$W/a/sdmc:/roms/gb"
 rom() { head -c 200000 /dev/urandom > "$W/a/sdmc:/roms/gb/$1.gb"; job "files\nname $1\nfile roms/gb/$1.gb\n"; }
 same() { cmp "$W/a/sdmc:/roms/gb/$2.gb" "$W/$1/sdmc:/roms/gb/$2.gb"; }
 echo "-- without pairing"
-rom nadie; wait_for a error offline 200; echo "nobody receives: nothing is sent"
+TO= ; head -c 9 /dev/zero > "$W/a/sdmc:/roms/gb/nadie.gb"; raw "files\nname nadie\nfile roms/gb/nadie.gb\n"; wait_for a phase choosing; sleep 2; ! grep -q ^near= "$W/a/$D/status.txt"; cmd a cancel; wait_for a error cancel; echo "nobody receives: nobody listed"
 touch "$W/b/$R/receiving.txt"; sleep 2
 s=$(val a serial); rom uno; wait_for b phase asking; [ "$(val b known)" = 0 ]; [ "$(val b with)" = Sala ]; wait_for a with Cuarto
 [ ! -e "$W/a/$D/pair.bin" ]; [ ! -e "$W/b/$D/pair.bin" ]
@@ -41,14 +44,14 @@ rom tres; wait_for b phase asking; [ "$(val b known)" = 1 ]; cmd b "accept 0"; w
 rm "$W/b/$D/pair.bin"; cmd b forget; wait_for b peer ''
 rom cuatro; wait_for b phase asking; [ "$(val b known)" = 0 ]; cmd b "accept 0"; wait_for a serial $((s+4)); [ -z "$(val a error)" ]; same b cuatro; echo "the other one forgot: asked again"
 run c $NC Estudio 10.9.0.3; wait_for c state ready; touch "$W/c/$R/receiving.txt"; sleep 3
-rom cinco; wait_for a phase choosing; [ "$(grep -c '^near=' "$W/a/$D/status.txt")" = 2 ]
-cmd a "to $(grep '^near=.* Estudio$' "$W/a/$D/status.txt" | cut -d= -f2 | cut -d' ' -f1)"
+TO=Estudio; rom cinco; TO=
 wait_for c phase asking; [ "$(val b job)" = "" ]; cmd c "accept 0"; wait_for a serial $((s+5)); [ -z "$(val a error)" ]; same c cinco; echo "two receive: the chosen one"
-rom seis; wait_for a phase choosing; cmd a cancel; wait_for a error cancel; echo "none chosen"
+raw "files\nname seis\nfile roms/gb/cinco.gb\n"; wait_for a phase choosing; sleep 2; [ "$(grep -c '^near=' "$W/a/$D/status.txt")" = 2 ]; cmd a cancel; wait_for a error cancel; echo "none chosen"
 rm "$W/b/$R/receiving.txt" "$W/c/$R/receiving.txt"; cmd c quit; for x in a b; do cmd $x forget; wait_for $x peer ''; done; sleep 6
 echo "-- paired with a code"
 cmd a show; wait_for a code '??????'; cmd b "join $(val a code)"; wait_for b peer Sala; wait_for a peer Cuarto; echo "paired"
 head -c 400000000 /dev/urandom > "$W/a/game0"; head -c 5000000 /dev/urandom > "$W/a/game1"
+mkdir -p "$W/a/sdmc:/config/OmniLaunch/control_cache"; { printf "\xff\xd8"; head -c 60000 /dev/urandom; } > "$W/a/sdmc:/config/OmniLaunch/control_cache/0100ABCD00010000.jpg"
 s=$(val a serial)
 job 'game 0100abcd00010000\nname Un juego\n'
 wait_for b phase asking; [ "$(val b name)" = "Un juego" ]; wait_for a phase waiting
@@ -57,14 +60,17 @@ sleep 0.4; ip -n $NA link set va down; echo "cut"; wait_for b phase lost 250; ip
 wait_for b phase copying; echo "back"
 echo "1 0100000000000001" > "$W/b/$D/game.txt"; wait_for a phase paused; echo "waits for the game"; sleep 3
 echo "0 0" > "$W/b/$D/game.txt"
-wait_for a serial $((s+1)) 400; wait_for b job ''; [ -z "$(val a error)" ]; cmp "$W/a/game0" "$W/b/game0"; cmp "$W/a/game1" "$W/b/game1"; echo "game sent"
+wait_for a serial $((s+1)) 400; wait_for b job ''; [ -z "$(val a error)" ]; cmp "$W/a/game0" "$W/b/game0"; cmp "$W/a/game1" "$W/b/game1"; cmp "$W/a/sdmc:/config/OmniLaunch/control_cache/0100ABCD00010000.jpg" "$W/b/$D/icon.jpg"; echo "game sent, with its picture"
 mkdir -p "$W/a/sdmc:/roms/snes"; head -c 3000000 /dev/urandom > "$W/a/sdmc:/roms/snes/Uno.sfc"
 job 'files\ntitle 00000000000000aa\nname Uno\nfile roms/snes/Uno.sfc\n'; wait_for b phase asking; cmd b "accept 0"; wait_for a serial $((s+2)); cmp "$W"/{a,b}/sdmc:/roms/snes/Uno.sfc; [ -z "$(val a error)" ]; echo "rom sent"
 job 'files\ntitle 00000000000000aa\nname Uno\nfile roms/snes/Uno.sfc\n'; wait_for a error have; echo "already there"
 echo otro > "$W/a/sdmc:/roms/snes/Uno.sfc"
 job 'files\ntitle 00000000000000aa\nname Uno\nfile roms/snes/Uno.sfc\n'; wait_for b phase asking; [ "$(val b replaces)" = 1 ]; cmd b reject; wait_for a error rejected; echo "refused"
 job 'game 0100abcd00010000\nname Un juego\n'; wait_for b phase asking; cmd b "accept 5"; wait_for b phase copying; cmd a cancel; wait_for a error cancel; wait_for b error stopped; echo "cancelled"
-job 'files\nname Malo\nfile atmosphere/package3\n'; wait_for a error path; echo "not that folder"
+raw 'files\nname Malo\nfile atmosphere/package3\n'; wait_for a error path; echo "not that folder"
 [ ! -e "$W/b/$D/busy" ]; [ ! -e "$W/a/$D/busy" ]; [ ! -e "$W/b/$D/parts.txt" ]
 cmd a speed; wait_for a last speed; [ -z "$(val a error)" ]; echo "speed"
-cat "$W/a/$D/log.txt" | tail -25; echo "E2E OK"
+# The files of one console copied to another: it is another one.
+mkdir -p "$W/d/$D"; cp "$W/a/$D/id2.bin" "$W/a/$D/pair.bin" "$W/d/$D/"; (cd "$W/d"; timeout 3 env NICK=Copia IP=127.0.0.1 "$W/share" || true); ! cmp -s "$W/a/$D/id2.bin" "$W/d/$D/id2.bin"; [ ! -e "$W/d/$D/pair.bin" ]
+cp "$W/d/$D/id2.bin" "$W/d/same"; (cd "$W/d"; timeout 3 env NICK=Copia IP=127.0.0.1 "$W/share" || true); cmp "$W/d/same" "$W/d/$D/id2.bin"; echo "copied files: an identity of its own"
+cat "$W/a/$D/log.txt" | tail -12; echo "E2E OK"

@@ -2785,8 +2785,18 @@
     "send_e_failed": "No se pudo completar la transferencia.",
     "send_not_sent": "No se envió",
     "send_not_received": "No se recibió",
-    "send_which": "Elige la consola.",
-    "send_accept_on": "Acepta el envío en"
+    "send_which": "Elige la consola",
+    "send_searching": "Buscando consolas",
+    "send_connecting": "Conectando",
+    "send_this": "Esta consola",
+    "send_accept_there": "Acepta en la otra consola",
+    "send_sending_to": "Enviando a",
+    "receive_wait": "El juego todavía se está recibiendo",
+    "receive_go_on": "Continuar",
+    "send_e_start": "No se pudo iniciar el envío.",
+    "send_e_ended": "El envío se detuvo de forma inesperada.",
+    "send_code": "Código",
+    "receive_unseen": "Otras consolas no pueden encontrar esta"
   },
   "news": {
     "empty_title": "Sin noticias",

@@ -2805,8 +2805,18 @@
     "send_e_failed": "The transfer could not be completed.",
     "send_not_sent": "Not sent",
     "send_not_received": "Not received",
-    "send_which": "Choose the console.",
-    "send_accept_on": "Accept on"
+    "send_which": "Choose the console",
+    "send_searching": "Searching for consoles",
+    "send_connecting": "Connecting",
+    "send_this": "This console",
+    "send_accept_there": "Accept on the other console",
+    "send_sending_to": "Sending to",
+    "receive_wait": "The game is still arriving",
+    "receive_go_on": "Continue",
+    "send_e_start": "The transfer could not start.",
+    "send_e_ended": "The transfer stopped unexpectedly.",
+    "send_code": "Code",
+    "receive_unseen": "Other consoles cannot find this one"
   },
   "news": {
     "empty_title": "No news",

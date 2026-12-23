@@ -105,6 +105,14 @@ public:
             list.erase(std::remove_if(list.begin(), list.end(), [&](const retro::Rom& r) { return r.path == path; }),
                        list.end());
     }
+    /// A game that is still arriving from another console: first in the row,
+    /// with the picture that came with it, until the console lists it. 0 = none.
+    void setIncoming(std::uint64_t titleId, std::string title, std::string icon) {
+        m_incoming = titleId;
+        m_incomingTitle = std::move(title);
+        m_incomingIcon = std::move(icon);
+    }
+    std::uint64_t incoming() const { return m_incoming; }
     /// Where the Nintendo page finds its tile icons.
     void setAssetsRoot(std::string root) { m_assetsRoot = std::move(root); }
     /// Move mode (HomeNX E2): swaps cards i and j on the current page.
@@ -157,6 +165,8 @@ private:
     };
     void releaseIcons();
 
+    std::uint64_t m_incoming = 0;
+    std::string m_incomingTitle, m_incomingIcon;
     bool m_libraryMode = false;
     int m_libraryTotal = 0;
     std::unordered_set<std::uint64_t> m_onlyInLibrary;

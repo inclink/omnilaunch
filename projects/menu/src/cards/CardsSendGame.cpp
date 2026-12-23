@@ -32,6 +32,7 @@ constexpr const char* kDir = "sdmc:/config/OmniLaunch/share";
 constexpr const char* kStart = "sdmc:/config/OmniLaunch/share/start";
 constexpr const char* kStatus = "sdmc:/config/OmniLaunch/share/status.txt";
 constexpr const char* kJob = "sdmc:/config/OmniLaunch/share/job.txt";
+constexpr const char* kStartError = "sdmc:/config/OmniLaunch/share/start_error.txt";
 constexpr const char* kRoot = "sdmc:/";
 constexpr long long kSpare = 64ll << 20; // left free, as the module does
 constexpr std::size_t kMaxFiles = 4000;
@@ -149,12 +150,11 @@ void CardsHomeActivity::askSendToOther(std::uint64_t titleId) {
             {{t.tr("button.ok", "OK"), []() {}, true}}, 0);
         return;
     }
-    // At once: the other console asks, and this can be stopped in the + menu.
     const std::string title = card.app.title;
     const std::string path = card.isRom ? card.romPath : files ? card.homebrewPath : std::string();
     const bool rom = card.isRom;
     startSend(titleId, title, path, rom);
-    showToast(t.tr("cards.send_turn_on", "Turn on Receive on the other console"), "wifi");
+    openSendPanel(titleId, title);
 }
 
 void CardsHomeActivity::startSend(std::uint64_t titleId, const std::string& title, const std::string& path, bool rom) {
@@ -162,6 +162,7 @@ void CardsHomeActivity::startSend(std::uint64_t titleId, const std::string& titl
         return;
     const bool kept = m_transfer.synced; // the module runs and its count is known
     const unsigned serial = m_transfer.serial;
+    (void)transferStartError(); // an old one
     m_transfer = {};
     m_transfer.asked = true;
     m_transfer.askedAt = m_time;
@@ -201,8 +202,10 @@ void CardsHomeActivity::startSend(std::uint64_t titleId, const std::string& titl
 
 void CardsHomeActivity::cancelTransfer() {
     if (m_transfer.asked) { // the module has not begun
-        if (m_transferList.valid())
-            return; // its files are still being listed: in a moment
+        if (m_transferList.valid()) { // its files are still being listed: in a moment
+            m_transfer.dropped = true;
+            return;
+        }
         std::error_code ec;
         fs::remove(kJob, ec);
         m_transfer.asked = false;
@@ -225,31 +228,24 @@ std::string CardsHomeActivity::transferLabel() const {
     return m_transfer.way == "receive" ? t.tr("cards.send_receiving", "Receiving") : t.tr("cards.send_sending", "Sending");
 }
 
-// Several consoles have Receive on: which one.
-void CardsHomeActivity::askWhichConsole() {
-    if (!m_userSelect || m_userSelect->isActive() || m_transfer.near.empty())
-        return; // after the one on screen
-    auto& t = nxui::I18n::instance();
-    std::vector<OverlayDialog::ButtonDef> buttons;
-    buttons.push_back({t.tr("button.cancel", "Cancel"), [this]() {
-                           m_transfer.asking = false;
-                           cancelTransfer();
-                       }, true});
-    for (const auto& [id, name] : m_transfer.near)
-        buttons.push_back({name, [this, id = id]() {
-                               m_transfer.asking = false;
-                               otherSwitchCommand("to " + id);
-                               m_audio.playSfx(Sfx::ConfirmPositive);
-                           }, true});
-    m_transfer.asking = m_transfer.answered = true;
-    m_audio.playSfx(Sfx::ModalShow);
-    m_userSelect->show(t.tr("cards.send_opt", "Send to another Switch"),
-                       m_transfer.name + "\n\n" + t.tr("cards.send_which", "Choose the console."), std::move(buttons), 1,
-                       [this]() {
-                           m_transfer.asking = false;
-                           cancelTransfer();
-                       });
-    focusManager().setFocus(m_userSelect.get());
+// Why the module could not start or stopped, as a code of the console; empty
+// when it did not say. Read once.
+std::string CardsHomeActivity::transferStartError() {
+    char what[16] = {};
+    unsigned rc = 0;
+    std::FILE* f = std::fopen(kStartError, "r");
+    if (!f)
+        return {};
+    const int n = std::fscanf(f, "%15s %x", what, &rc);
+    std::fclose(f);
+    std::error_code ec;
+    fs::remove(kStartError, ec);
+    if (n < 1)
+        return {};
+    DebugLog::log("[send] the module: %s 0x%X", what, rc);
+    char code[48];
+    std::snprintf(code, sizeof(code), "%s %04u-%04u", what, 2000 + (rc & 0x1FF), (rc >> 9) & 0x1FFF);
+    return code;
 }
 
 // Something arrives: whether to take it and, for a game, where it goes.
@@ -313,6 +309,11 @@ void CardsHomeActivity::sayTransferEnd(const std::string& way, const std::string
     const bool sent = way == "send";
     const std::string name = m_transfer.name;
     DebugLog::log("[send] %s ended: %s", way.c_str(), error.empty() ? "done" : error.c_str());
+    closeSendPanel(false);
+    if (!sent && !m_transfer.files) {
+        if (error.empty()) m_incomingEndedAt = m_time; // until the console lists it
+        else dropIncomingCard();
+    }
     if (error.empty()) {
         m_audio.playSfx(Sfx::ConfirmPositive);
         notifyBuzz();
@@ -341,6 +342,12 @@ void CardsHomeActivity::sayTransferEnd(const std::string& way, const std::string
     if (error == "offline" || error == "network")
         why = error == "offline" ? t.tr("cards.send_e_offline", "No console was found. Turn on Receive on the other one, on the same Wi-Fi network.")
                                  : t.tr("cards.send_e_network", "The connection with the other console was lost.");
+    else if (error == "start" || error == "ended") {
+        const std::string code = transferStartError();
+        why = error == "start" ? t.tr("cards.send_e_start", "The transfer could not start.")
+                               : t.tr("cards.send_e_ended", "The transfer stopped unexpectedly.");
+        if (!code.empty()) why += "\n" + t.tr("cards.send_code", "Code") + ": " + code;
+    }
     else if (error == "nonet") why = t.tr("cards.other_no_wifi", "Connect to a Wi-Fi network");
     else if (error == "stopped") why = t.tr("cards.send_e_stopped", "The other console stopped the transfer.");
     else if (error == "rejected") why = t.tr("cards.send_e_rejected", "The other console declined.");
@@ -372,7 +379,14 @@ void CardsHomeActivity::sayTransferEnd(const std::string& way, const std::string
 void CardsHomeActivity::pollTransfer() {
     auto& tr = m_transfer;
     if (m_transferList.valid() && m_transferList.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        if (m_transferList.get()) {
+        const bool listed = m_transferList.get();
+        if (tr.dropped) {
+            std::error_code ec;
+            fs::remove(kJob, ec);
+            tr.asked = tr.dropped = false;
+            tr.way.clear();
+            showToast(nxui::I18n::instance().tr("cards.send_cancelled", "Transfer canceled"));
+        } else if (listed) {
             otherSwitchCommand("send");
             if (std::FILE* f = std::fopen(kStart, "w")) std::fclose(f);
         } else {
@@ -400,11 +414,26 @@ void CardsHomeActivity::pollTransfer() {
         otherSwitchCommand("quit");
     }
     m_transferListening = listen;
+    // Receive is on and the module does not come up: other consoles do not see
+    // this one. Said once, with why.
+    if (static bool said = false; !said && listen && !m_transferSeen && !tr.asked && m_time - m_transferTouchedAt > 4.f) {
+        if (const std::string code = transferStartError(); !code.empty()) {
+            said = true;
+            showToast(nxui::I18n::instance().tr("cards.receive_unseen", "Other consoles cannot find this one") + "  \u00B7  " + code, "wifi");
+        }
+    }
     if (m_time - tr.polledAt >= 0.5f && (m_transferPaired || listen || transferActive())) {
         tr.polledAt = m_time;
         readTransfer();
     }
-    if (transferActive() && !cartInstallActive()) {
+    showIncomingCard();
+    if (m_incomingEndedAt >= 0.f && (!m_catalog.incoming() || m_time - m_incomingEndedAt > 30.f)) {
+        m_incomingEndedAt = -1.f;
+        dropIncomingCard(); // the console never listed it
+    }
+    // Not while its window is still looking or asking: that says it already.
+    if (transferActive() && !tr.asked && !cartInstallActive() &&
+        (tr.phase == "copying" || tr.phase == "paused" || tr.phase == "lost" || tr.phase == "finishing")) {
         m_status.installProgress = tr.total > 0 ? std::clamp(static_cast<float>(static_cast<double>(tr.done) / tr.total), 0.f, 1.f) : 0.f;
         m_status.installLabel = transferLabel();
         m_status.installSpeed.clear();
@@ -416,7 +445,7 @@ void CardsHomeActivity::pollTransfer() {
         m_status.installFrom = CopyPlace::Console;
         m_status.installTo = tr.way == "receive" && tr.files ? CopyPlace::MicroSd : CopyPlace::Console;
         m_status.installPaused = tr.phase != "copying" && tr.phase != "finishing";
-        m_status.installExpanded = m_time - tr.askedAt < 6.f || tr.phase == "looking" || tr.phase == "waiting";
+        m_status.installExpanded = true;
     }
 }
 
@@ -431,12 +460,12 @@ void CardsHomeActivity::readTransfer() {
         if (tr.asked && !m_transferList.valid() && m_time - tr.askedAt > 20.f) {
             tr.asked = false;
             tr.way.clear();
-            showToast(nxui::I18n::instance().tr("cards.other_failed", "Could not start. Restart the console"));
+            sayTransferEnd("send", "start");
         }
         if (lost) {
             const std::string way = tr.way;
             tr.way.clear();
-            sayTransferEnd(way, "network");
+            sayTransferEnd(way, "ended");
         }
         if (!tr.asked) tr.synced = false;
         return;
@@ -446,7 +475,7 @@ void CardsHomeActivity::readTransfer() {
     unsigned long long title = 0, done = 0, total = 0;
     long long need[2] = {}, room[2] = {};
     unsigned replaces = 0;
-    bool files = false, partial = false, known = true;
+    bool files = false, partial = false, known = true, net = true;
     std::string with;
     std::vector<std::pair<std::string, std::string>> near;
     char line[400];
@@ -471,13 +500,14 @@ void CardsHomeActivity::readTransfer() {
         else if (key == "replaces") replaces = static_cast<unsigned>(std::strtoul(v, nullptr, 10));
         else if (key == "files") files = *v == '1';
         else if (key == "partial") partial = *v == '1';
+        else if (key == "state") net = std::strcmp(v, "nonet") != 0;
         else if (key == "with") with = v;
         else if (key == "known") known = *v == '1';
         else if (key == "near" && std::strlen(v) > 33) near.emplace_back(std::string(v, 32), v + 33);
     }
     std::fclose(f);
     const bool ended = tr.synced && serial != tr.serial && (last == "send" || last == "receive");
-    const bool gone = tr.asking && phase != "asking" && phase != "choosing"; // answered there, or it gave up
+    const bool gone = tr.asking && phase != "asking"; // answered there, or it gave up
     if (gone) {
         tr.asking = false;
         if (m_userSelect && m_userSelect->isActive()) m_userSelect->hide();
@@ -497,6 +527,8 @@ void CardsHomeActivity::readTransfer() {
     }
     if (fresh) {
         tr.answered = false;
+        tr.cardShown = false;
+        tr.shown = 0.f;
         tr.askedAt = m_time;
     }
     tr.name = name;
@@ -505,6 +537,7 @@ void CardsHomeActivity::readTransfer() {
     tr.partial = partial;
     tr.known = known;
     tr.with = with;
+    tr.net = net;
     tr.near = std::move(near);
     tr.replaces = replaces;
     for (int i = 0; i < 2; ++i) { tr.need[i] = need[i]; tr.room[i] = room[i]; }
@@ -530,11 +563,11 @@ void CardsHomeActivity::readTransfer() {
     }
     tr.asked = false;
     tr.way = way;
-    if (phase == "waiting" && tr.phase != phase && !with.empty())
-        showToast(nxui::I18n::instance().tr("cards.send_accept_on", "Accept on") + " " + with, "wifi");
     tr.phase = phase;
-    if (phase == "choosing" && !tr.answered)
-        askWhichConsole();
+    if (phase == "choosing" && !m_send.open && !overlayActive()) // the menu was closed meanwhile
+        openSendPanel(title, name);
+    else if (m_send.open && (phase == "copying" || phase == "paused"))
+        closeSendPanel(false); // accepted: now its card says it
     if (phase == "asking" && !tr.answered)
         askTransfer();
 }

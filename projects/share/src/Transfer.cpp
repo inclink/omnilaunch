@@ -104,6 +104,8 @@ bool pack(const Manifest& m, std::vector<std::uint8_t>& out) {
         w.bytes(t.ticket.data(), t.ticket.size());
         w.bytes(t.cert.data(), t.cert.size());
     }
+    const bool picture = m.icon.size() <= kMaxIcon && out.size() + 4 + m.icon.size() <= kMaxManifest;
+    w.bytes(m.icon.data(), picture ? m.icon.size() : 0);
     return out.size() <= kMaxManifest;
 }
 
@@ -145,6 +147,7 @@ bool unpack(const std::uint8_t* p, std::size_t n, Manifest& m) {
         r.bytes(t.ticket, 0x4000);
         r.bytes(t.cert, 0x4000);
     }
+    r.bytes(m.icon, kMaxIcon);
     return r.ok && r.left == 0 && !m.streams.empty() && total <= (std::uint64_t{1} << 41) &&
            (m.type == JobType::Game) == !m.metas.empty();
 }

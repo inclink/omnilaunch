@@ -182,6 +182,10 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             m_overlayLatch = true;
             break;
         }
+        if (m_send.open) {
+            closeSendPanel(true);
+            break;
+        }
         if (wifiOpen()) {
             closeWifi();
             m_sheet.close();

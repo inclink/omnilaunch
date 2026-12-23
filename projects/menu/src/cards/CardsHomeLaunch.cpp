@@ -247,6 +247,12 @@ void CardsHomeActivity::launchTitle(const CardEntry& card) {
         launchRom(card);
         return;
     }
+#ifdef SWITCHU_MENU
+    if ((transferOnCard(card.app.titleId) && m_transfer.way == "receive") || m_catalog.incoming() == card.app.titleId) {
+        showToast(nxui::I18n::instance().tr("cards.receive_wait", "The game is still arriving"), "download");
+        return;
+    }
+#endif
     if (cartInstallActive() && m_cartInstall.id == card.app.titleId) {
         // Not while it is being copied from the game card (OmniLaunch-Mod):
         // both would read the card at once, and the game's record changes

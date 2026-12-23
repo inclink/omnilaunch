@@ -214,7 +214,16 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
         ren.drawRect({c.x - 1.5f, c.y - 4.f, 3.f, 8.f}, CardsChrome::kWhite);
         ren.drawRect({c.x - 4.f, c.y - 4.f, 8.f, 2.f}, CardsChrome::kWhite);
     }
-    if (cartInstallActive() && m_cartInstall.id == id) {
+#ifdef SWITCHU_MENU
+    const bool moving = transferOnCard(id);
+    if (moving)
+        drawTransferCard(ren, entry, card, chosen);
+#else
+    const bool moving = false;
+#endif
+    if (moving) {
+        // above
+    } else if (cartInstallActive() && m_cartInstall.id == id) {
         // Installing from the game card: a real progress bar in the install
         // colour, with what is happening under it.
         const float bh = 6.f;
@@ -564,6 +573,9 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     drawPower(ren);
     drawCardOptions(ren);
     drawInstallDialog(ren);
+#ifdef SWITCHU_MENU
+    drawSendPanel(ren);
+#endif
     m_sheet.render(ren, m_chrome);
     // Opened from Settings they sit on top of it; Settings stays behind.
     drawWifi(ren);

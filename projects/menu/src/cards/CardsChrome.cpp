@@ -419,45 +419,58 @@ void CardsChrome::drawCopyRoute(nxui::Renderer& r, const StatusSnapshot& st, con
     const float toX = box.x + box.width * 0.5f + (box.width * 0.5f - 10.f - half(st.installTo)) * both;
     const float x0 = (fromX + half(st.installFrom)) * both + (box.x - 4.f) * (1.f - both);
     const float x1 = toX - half(st.installTo) * 0.55f;
-    // The way between them: three faint dots, two bars while it waits.
-    const float gapMid = (fromX + half(st.installFrom) + toX - half(st.installTo)) * 0.5f;
+    // The way between them: a line of faint dots, two bars while it waits.
+    const float g0 = fromX + half(st.installFrom) + 7.f, g1 = toX - half(st.installTo) - 7.f;
+    const float gapMid = (g0 + g1) * 0.5f;
     if (st.installPaused) {
         for (int i = -1; i <= 1; i += 2)
             r.drawRoundedRect({gapMid + i * 3.5f - 1.5f, cy - 5.f, 3.f, 10.f}, kWhite.withAlpha(0.8f * a * both), 1.5f);
     } else {
-        for (int i = -1; i <= 1; ++i)
-            r.drawCircle({gapMid + i * 6.f, cy}, 1.3f, kWhite.withAlpha(0.28f * a * both), 10);
+        const int dots = std::clamp(static_cast<int>((g1 - g0) / 8.f) + 1, 3, 7);
+        for (int i = 0; i < dots; ++i)
+            r.drawCircle({g0 + (g1 - g0) * static_cast<float>(i) / static_cast<float>(dots - 1), cy}, 1.3f,
+                         kWhite.withAlpha(0.24f * a * both), 10);
     }
+    const float dim = st.installPaused ? 0.6f : 1.f;
+    // What is on the way, evenly apart; the origin dips a little as each one
+    // leaves and the destination swells as it gets in.
+    constexpr float kCycle = 2.1f, kTravel = 0.72f;
+    const bool photos = st.installFrom == CopyPlace::Captures;
+    const int pieces = photos || g1 - g0 < 40.f ? 2 : 3;
+    float left = 0.f, landed = 0.f;
+    const auto pieceAt = [&](int i) { return std::fmod(time / kCycle + static_cast<float>(i) / static_cast<float>(pieces), 1.f); };
+    if (!st.installPaused)
+        for (int i = 0; i < pieces; ++i) {
+            const float t = pieceAt(i);
+            if (t < 0.18f) left = std::max(left, std::sin(t / 0.18f * 3.14159f));
+            if (t > kTravel - 0.10f && t < kTravel + 0.16f)
+                landed = std::max(landed, std::sin((t - kTravel + 0.10f) / 0.26f * 3.14159f));
+        }
     if (both > 0.01f)
-        drawCopyPlace(r, st.installFrom, fromX, cy, 1.f, 0.f, a * both * (st.installPaused ? 0.6f : 1.f));
-    // Two pieces on the way, half a cycle apart; the destination swells a
-    // little as each one gets in.
-    constexpr float kCycle = 1.7f;
-    float landed = 0.f;
-    float pieceAt[2];
-    for (int i = 0; i < 2; ++i) {
-        pieceAt[i] = std::fmod(time / kCycle + 0.5f * i, 1.f);
-        if (!st.installPaused && pieceAt[i] > 0.62f && pieceAt[i] < 0.92f)
-            landed = std::max(landed, std::sin((pieceAt[i] - 0.62f) / 0.30f * 3.14159f));
-    }
-    const float swell = (1.f + 0.07f * landed) * (1.f + 0.25f * (1.f - both));
-    drawCopyPlace(r, st.installTo, toX, cy, swell, std::clamp(st.installProgress, 0.f, 1.f),
-                  a * (st.installPaused ? 0.6f : 1.f));
+        drawCopyPlace(r, st.installFrom, fromX, cy, 1.f - 0.05f * left, 0.f, a * both * dim);
+    const float swell = (1.f + 0.08f * landed) * (1.f + 0.25f * (1.f - both));
+    drawCopyPlace(r, st.installTo, toX, cy, swell, std::clamp(st.installProgress, 0.f, 1.f), a * dim);
     if (st.installPaused)
         return;
-    for (float t01 : pieceAt) {
-        const float t = std::clamp(t01 / 0.70f, 0.f, 1.f);
+    for (int i = 0; i < pieces; ++i) {
+        const float t = pieceAt(i) / kTravel;
         if (t >= 1.f)
             continue;
-        const float e = t * t * (3.f - 2.f * t);
-        const float fa = a * std::clamp(t / 0.18f, 0.f, 1.f) * std::clamp((1.f - t) / 0.18f, 0.f, 1.f);
-        const float px = x0 + (x1 - x0) * e, py = cy - 6.f * std::sin(e * 3.14159f);
-        const float s = 1.f - 0.35f * e;
-        if (st.installFrom == CopyPlace::Captures) {
-            drawCopyPlace(r, CopyPlace::Captures, px, py, 0.46f * s, 0.f, fa);
-        } else {
-            const float d = 8.f * s;
-            r.drawRoundedRect({px - d * 0.5f, py - d * 0.5f, d, d}, kInstallInk.withAlpha(fa), 2.2f * s);
+        const auto place = [&](float k) {
+            const float e = k * k * (3.f - 2.f * k);
+            return nxui::Vec2{x0 + (x1 - x0) * e, cy - 7.f * std::sin(e * 3.14159f)};
+        };
+        const float fa = a * std::clamp(t / 0.16f, 0.f, 1.f) * std::clamp((1.f - t) / 0.16f, 0.f, 1.f);
+        if (photos) {
+            const nxui::Vec2 at = place(t);
+            drawCopyPlace(r, CopyPlace::Captures, at.x, at.y, 0.46f * (1.f - 0.35f * t), 0.f, fa);
+            continue;
+        }
+        for (int k = 2; k >= 0; --k) { // its trail, then itself
+            const nxui::Vec2 at = place(std::max(0.f, t - 0.055f * static_cast<float>(k)));
+            const float d = 7.5f - 1.7f * static_cast<float>(k);
+            r.drawRoundedRect({at.x - d * 0.5f, at.y - d * 0.5f, d, d},
+                              kInstallInk.withAlpha(fa * (k == 0 ? 1.f : 0.40f / static_cast<float>(k))), d * 0.3f);
         }
     }
 }
@@ -611,7 +624,10 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
     constexpr float kBadge = 40.f, kGap = 10.f;
     // The install badge keeps room for where the copy comes from and where it
     // goes; with no room left for both, only for where it goes.
-    constexpr float kInstallBadge = 104.f, kInstallSmall = 60.f;
+    // Two consoles are the widest drawings: more room, or they touch.
+    const bool consoles = st.installFrom == CopyPlace::Console && st.installTo == CopyPlace::Console;
+    const float kInstallBadge = consoles ? 156.f : 116.f;
+    constexpr float kInstallSmall = 60.f;
     auto minW = [&](int i) { return i == kInstall ? kInstallBadge : kBadge; };
     // Right to left from the clock: USB (small, fixed), a game card being
     // installed, the transfer, then the song, which gives up width first (its
@@ -621,7 +637,7 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
     // Wide (percentage and bar) only for a while after a page change; the
     // rest of the time a small badge with the console filling up.
     const float installFull = st.installProgress < 0.f ? 0.f
-        : st.installExpanded ? std::clamp(m_pill.measure(st.installLabel + " 100%" + st.installSpeed).x * 0.8f + kInstallBadge + 24.f, 224.f, 384.f)
+        : st.installExpanded ? std::clamp(m_pill.measure(st.installLabel + " 100%" + st.installSpeed).x * 0.8f + kInstallBadge + 24.f, 224.f, 440.f)
                              : kInstallBadge; // compact: origin and destination
     // USB: just wide enough for its trident and "PC" (OmniLaunch-Mod).
     const float usbFull = 40.f + m_pill.measure("PC").x + 18.f;

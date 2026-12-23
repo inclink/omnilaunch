@@ -24,6 +24,8 @@ inline constexpr const char* kBusy = "sdmc:/config/OmniLaunch/share/busy";
 inline constexpr const char* kGame = "sdmc:/config/OmniLaunch/share/game.txt";
 inline constexpr const char* kStatus = "sdmc:/config/OmniLaunch/share/status.txt";
 
+inline constexpr const char* kStartError = "sdmc:/config/OmniLaunch/share/start_error.txt";
+
 namespace detail {
 inline bool g_pmUp = false;
 inline bool g_running = false;
@@ -31,6 +33,15 @@ inline int g_failures = 0;
 inline u64 g_nextCheck = 0;
 inline int g_saidFront = -1;
 inline u64 g_saidGame = 0;
+inline u64 g_startedAt = 0;
+
+// For the menu, which says it with its code.
+inline void sayError(const char* what, Result rc) {
+    if (std::FILE* f = std::fopen(kStartError, "w")) {
+        std::fprintf(f, "%s 0x%X\n", what, rc);
+        std::fclose(f);
+    }
+}
 
 inline bool processAlive() {
     if (!g_pmUp) g_pmUp = R_SUCCEEDED(pmshellInitialize());
@@ -93,9 +104,15 @@ inline void reconcile(bool off, bool front, u64 open) {
     if (g_running) {
         if (processAlive()) return;
         g_running = false;
+        // Halfway, or as soon as it began: it stopped, it did not end. What
+        // it said by itself is kept.
+        struct stat had{};
+        const bool halfway = stat(kBusy, &had) == 0;
+        const bool atOnce = armTicksToNs(now - g_startedAt) < 4'000'000'000ULL;
+        if ((halfway || atOnce) && stat(kStartError, &had) != 0) sayError("ended", 0);
         std::remove(kStatus);
         std::remove(kBusy);
-        switchu::FileLog::log("[share] ended");
+        switchu::FileLog::log("[share] ended%s", halfway ? " halfway" : atOnce ? " at once" : "");
     }
     struct stat st{};
     if (stat(kStart, &st) != 0) {
@@ -117,9 +134,11 @@ inline void reconcile(bool off, bool front, u64 open) {
     if (R_SUCCEEDED(rc)) {
         g_running = true;
         g_saidFront = -1;
-    }
-    if (R_FAILED(rc))
+        g_startedAt = now;
+    } else {
         ++g_failures;
+        sayError("launch", rc);
+    }
 }
 
 } // namespace switchu::daemon::share

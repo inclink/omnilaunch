@@ -159,6 +159,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 82 (parte 2) | ver `git log` («Prisma HOME 1.1») | **Versión 1.1**: menú lateral ordenado y mandos en tarjetas, Boost con CPU, GPU y RAM; Mandos y Actualizaciones (con homebrew) dentro de Ajustes, sin ventanas; Recibir sin pantalla |
 | 83 y 84 | ver `git log` («Prisma HOME 1.2») | **Versión 1.2**: enviar juegos, ROMs y homebrew a la otra Switch desde el menú +; avisos encima de los juegos (batería baja, capturas y videos, mandos) |
 | 85 | ver `git log` («Prisma HOME 1.3») | **Versión 1.3**: enviar sin emparejar (Recibir en una, + en la otra); aviso de descarga completa |
+| 86 | ver `git log` («Prisma HOME 1.4») | **Versión 1.4**: ventana con las consolas cercanas, tarjeta del juego que se llena con su %, animación de la isla nueva, y el envío que no arrancaba |
 
 ## Pendientes (en orden)
 
@@ -435,6 +436,16 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   - **Descarga completa** (`DownloadWatch` en `notice_logic.hpp`, `pollDownloads` en el `main.cpp` del overlay): lee el estado de los juegos (`nsGetApplicationView`, bit 5 = descargando), 16 por segundo y nunca con algo en pantalla. No usa el evento de `ns`: es el que espera el daemon.
     Encima de un juego avisa siempre que termine; en HOME solo si iba al 90 % o más (ahí se puede cancelar). **Por confirmar** en su consola: líneas `[notice] download` de `overlay.log`, y los ms de `[notice] downloads: … looked at`.
   - Pruebas en la PC: `tools/share_test.sh`, `tools/share_e2e/test.sh` (ahora tres consolas; necesita `iproute2`) y `tools/overlay_test` (`notice5`).
+- **Ronda 86 — enviar, rediseño y arreglo: hecha** (Prisma HOME 1.4; la pidió directo el 2026-12-23 tras probar la 1.3). **Sin probar en su consola.** Las **dos** necesitan la 1.4 (`kVersion` 4). Donde contradiga a la 84 o la 85, vale esto.
+  - **Lo que falló en la 1.3:** en la que envía salía «Error al iniciar. Reinicia la consola» = el módulo `0100000000001E01` no dio señales en 20 s. **Causa sin confirmar** (no hay registro de ese intento). El 2026-12-16 sí arrancó (`share/log.txt` viejo, `network rc=0x0`), con 3.5 MB; la 1.2 lo subió a 4.5 MB
+    y `system free` es de 7–8 MB. Ahora usa 3 MB (`kHeapSize`, `sb_efficiency` 2).
+    - **Si vuelve a fallar, sale un código:** `share/start_error.txt` = `launch` (no arrancó, con el resultado de `pm`), `network` (sin sockets) o `ended` (se cerró solo: buscar `atmosphere/crash_reports/*0100000000001e01*`). El daemon también lo anota en `[share]`.
+  - **Copiar la SD de una consola a otra** duplicaba `id.bin` y las dos se ignoraban. Ahora `id2.bin` lleva una marca de la consola (SHA-256 de su número de serie); si no coincide, identidad nueva y se olvida la pareja. Al pasar a la 1.4 todas estrenan identidad: el primer envío pregunta otra vez.
+  - **Ventana** (`CardsSendPanel.cpp`, `SendPanel`): lista en vivo (fase `choosing`, hasta 5), se elige con A o tocando, «Esperando respuesta», y se cierra sola al aceptar. Ya no se elige sola aunque haya una. B o HOME cancelan. Se quitó `askWhichConsole`.
+  - **Tarjeta** (`drawTransferCard`): la que envía, con flecha, luz y %; la que recibe, oscura y llenándose desde abajo. En la que recibe el juego entra primero en Juegos al aceptar (`CardsCatalog::setIncoming`, `showIncomingCard`), con la imagen que viaja en la oferta (`Manifest::icon`, máx. 128 KB → `share/icon.jpg`).
+    A avisa que todavía llega; + solo ofrece detener. ROMs y homebrew: solo la isla (en la que recibe).
+  - **Isla** (`drawCopyRoute`): las consolas estaban a 8 px; ahora 156 de ancho entre consolas y 116 en lo demás, tres piezas con estela. Vale para todas las copias.
+  - Pruebas en la PC: `bash tools/send_test/test.sh <carpeta>` (ventana, tarjetas e isla reales), `tools/share_test.sh`, `tools/share_e2e/test.sh`.
 - Después, lo que ya estaba: Bluetooth de audio se junta con la 76; pulir Wi-Fi, Mandos y PIN.
 
 **Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. La 70 y la 71 quedaron completas; la Ronda H también. Falta que pruebe la build 113.**
@@ -843,7 +854,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsSettingsScreens.cpp`: pantallas propias de Ajustes (almacenamiento, SteamGridDB, LocalSend, amiibo y tamaño de pantalla en la TV).
 - `CardsSettingsUpdates.cpp`: Ajustes › Actualizaciones (Prisma HOME y homebrew).
 - `CardsReceive.cpp`: Recibir (LocalSend, sin pantalla) y la luz del botón HOME.
-- `CardsSendGame.cpp`: enviar a mi otra Switch y recibir de ella (menú +). `CardsOtherSwitch.cpp`: emparejarlas.
+- `CardsSendGame.cpp`: enviar a otra Switch y recibir de ella (menú +); `CardsSendPanel.cpp`: su ventana y sus tarjetas. `CardsOtherSwitch.cpp`: emparejarlas.
 - `CardsShare.cpp`: Galería (álbumes, filtro por juego, borrar) y enviar capturas o canciones.
 - `CardsSystemUpdate.cpp`: actualizador. `CardsUsbModule.cpp`: instalar el módulo USB.
 - `CardsOverlay.cpp`: activar, quitar y actualizar el overlay propio (Ajustes › Sistema › Menús de Prisma).

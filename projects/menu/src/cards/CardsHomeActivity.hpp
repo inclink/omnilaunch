@@ -328,6 +328,10 @@ private:
         bool files = false, partial = false, known = true;
         std::string with;                   // the other console
         std::vector<std::pair<std::string, std::string>> near; // to choose from: id, name
+        bool net = true;                    // the module has a network
+        bool cardShown = false;             // the game that arrives is in the row
+        bool dropped = false;               // canceled while its files were being listed
+        float shown = 0.f, shownAt = 0.f;   // the percentage as drawn on its card
         bool asked = false;                 // A was pressed, the module has not begun
         bool synced = false, asking = false, answered = false;
         float askedAt = -100.f, polledAt = 0.f, pairAt = -1.f;
@@ -344,7 +348,28 @@ private:
     void startSend(std::uint64_t titleId, const std::string& title, const std::string& path, bool rom);
     void cancelTransfer();
     void askTransfer();
-    void askWhichConsole();
+    // What is seen of it (CardsSendPanel.cpp).
+    struct SendPanel {
+        bool open = false;
+        float in = 0.f, at = 0.f, pickedAt = 0.f;
+        std::uint64_t id = 0;
+        std::string title, picked, selId;
+        int sel = 0;
+        std::vector<std::pair<std::string, float>> seen; // when each console came
+        std::vector<nxui::Rect> rows;
+        nxui::Rect cancel;
+    };
+    SendPanel m_send;
+    float m_incomingEndedAt = -1.f;         // it arrived: its card waits for the console's list
+    void openSendPanel(std::uint64_t titleId, const std::string& title);
+    void closeSendPanel(bool cancel);
+    bool handleSendPanelInput(nxui::Input& in);
+    void drawSendPanel(nxui::Renderer& ren);
+    bool transferOnCard(std::uint64_t id) const;
+    void drawTransferCard(nxui::Renderer& ren, const CardEntry& entry, const nxui::Rect& card, float chosen);
+    void showIncomingCard();
+    void dropIncomingCard();
+    std::string transferStartError();
     void sayTransferEnd(const std::string& way, const std::string& error);
     std::string transferLabel() const;
     void pollTransfer();

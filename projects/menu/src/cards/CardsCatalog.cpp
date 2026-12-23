@@ -485,6 +485,14 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
                                                     : i18n.tr("cards.library_full", "Full library"), {});
         }
     }
+    if (m_incoming != 0) {
+        if (std::any_of(m_all.begin(), m_all.end(), [this](const AppEntry& a) { return a.titleId == m_incoming; })) {
+            m_incoming = 0; // the console has it: its own card
+        } else if (page == pg::Prefs::kGames && !m_libraryMode) {
+            fileCard(m_incoming, m_incomingTitle).iconFile = m_incomingIcon;
+            std::rotate(m_entries.begin(), m_entries.end() - 1, m_entries.end());
+        }
+    }
     // Icons already decoded go back on the cards that stay. A decode still
     // pending keeps its request flag, so it is not queued twice.
     for (auto& c : m_entries) {

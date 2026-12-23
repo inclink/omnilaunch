@@ -35,6 +35,8 @@ static inline const SocketInitConfig* socketGetDefaultInitConfig(){static Socket
 static inline Result socketInitialize(const SocketInitConfig*){return 0;}
 static inline void svcSleepThread(s64 n){timespec t{n/1000000000,n%1000000000};nanosleep(&t,0);}
 static inline Result fsdevCommitDevice(const char*){return 0;}
+struct SetSysSerialNumber { char number[0x18]; };
+static inline Result setsysGetSerialNumber(SetSysSerialNumber* s) { memset(s, 0, sizeof *s); strcpy(s->number, getenv("SERIAL") ? getenv("SERIAL") : getenv("NICK")); return 0; }
 // Ronda 84: what main.cpp asks for files (games are in tools/share_e2e/Games.hpp).
 #include <sys/statvfs.h>
 typedef uint8_t u8; typedef uint64_t u64;

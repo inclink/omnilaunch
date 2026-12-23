@@ -1266,6 +1266,10 @@ void CardsHomeActivity::onUpdate(float dt) {
             handleWifiInput(app().input());
         } else if (screenOpen()) {
             handleScreenInput(app().input());
+#ifdef SWITCHU_MENU
+        } else if (m_send.open) {
+            handleSendPanelInput(app().input());
+#endif
         } else if (m_installDlgOpen) {
             handleInstallDialogInput(app().input());
         } else if (m_cardOptOpen) {

@@ -1,0 +1,55 @@
+// The real window and cards of sending to another Switch, on the PC (test.sh).
+#include "cards/CardsHomeActivity.hpp"
+#define CardsChrome PadsChrome
+#include "../pads_test/draw.hpp"
+#undef CardsChrome
+using namespace cards;
+namespace cards {
+#include "route.inc"
+}
+static int bad = 0;
+#define CHECK(x) do { if (!(x)) { ++bad; std::printf("!! line %d: %s\n", __LINE__, #x); } } while (0)
+static std::string out;
+template <class F> static void picture(const std::string& name, F draw) {
+    auto* s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1280, 720); nxui::Renderer r; r.c = cairo_create(s);
+    r.drawGradientRect({0, 0, 1280, 720}, {.13f, .27f, .50f, 1}, {.05f, .09f, .20f, 1}); draw(r);
+    cairo_surface_write_to_png(s, (out + "/" + name + ".png").c_str()); cairo_destroy(r.c); cairo_surface_destroy(s); }
+static nxui::Texture art() { auto* s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 256, 256); nxui::Renderer r; r.c = cairo_create(s);
+    r.drawGradientRect({0, 0, 256, 256}, {1.f, .72f, .25f, 1}, {.86f, .20f, .35f, 1}); r.drawCircle({180, 80}, 34, {1, 1, .8f, 1}); r.drawTriangle({0, 256}, {190, 256}, {95, 120}, {.25f, .10f, .35f, 1}); r.drawTriangle({110, 256}, {256, 256}, {200, 150}, {.38f, .14f, .42f, 1}); cairo_destroy(r.c); return {s}; }
+int main(int, char** v) {
+    out = v[1];
+    CardsHomeActivity h; h.m_catalog.rebuild(0); h.m_catalog.at(0).icon = std::make_unique<nxui::Texture>(art());
+    auto run = [&](float s) { for (int i = 0; i < s * 60; ++i) { h.m_time += 1 / 60.f; picture("scratch", [&](auto& r) { h.drawSendPanel(r); }); } };
+    auto press = [&](nxui::Button b) { nxui::Input in; in.down = static_cast<std::uint64_t>(b); h.handleSendPanelInput(in); nxui::Input none; h.handleSendPanelInput(none); };
+    auto shot = [&](const char* n) { picture(n, [&](auto& r) { h.drawSendPanel(r); }); };
+    using B = nxui::Button;
+    h.openSendPanel(1, "The Legend of the Long Mountain: Definitive Edition"); run(1); shot("panel0-search");
+    press(B::A); CHECK(h.commands.empty());
+    h.m_transfer.net = false; shot("panel1-nowifi"); h.m_transfer.net = true;
+    h.m_transfer.near = {{"aa", "Switch de Cuarto"}}; run(.5f); press(B::DDown); CHECK(h.m_send.sel == 0);
+    h.m_transfer.near = {{"aa", "Switch de Cuarto"}, {"bb", "Sala"}, {"cc", "Nintendo Switch"}}; run(.5f);
+    press(B::DDown); CHECK(h.m_send.sel == 1); shot("panel2-list");
+    h.m_transfer.near = {{"bb", "Sala"}, {"cc", "Nintendo Switch"}}; press(B::X); CHECK(h.m_send.sel == 0); // still on Sala
+    press(B::A); CHECK(h.commands.size() == 1 && h.commands[0] == "to bb"); press(B::A); CHECK(h.commands.size() == 1);
+    h.m_transfer.phase = "waiting"; run(.7f); shot("panel3-waiting");
+    press(B::B); CHECK(h.canceled == 1 && !h.m_send.open);
+    { nxui::Input in; h.m_waitRelease = false; h.openSendPanel(1, "Juego"); h.m_transfer.near = {{"aa", "A"}, {"bb", "B"}}; run(.4f); in.up = true; in.x = h.m_send.rows[1].x + 9; in.y = h.m_send.rows[1].y + 9; h.handleSendPanelInput(in); CHECK(h.commands.back() == "to bb"); h.closeSendPanel(false); CHECK(h.canceled == 1); }
+    // The one that arrives takes the first place, with the focus on it.
+    auto& t = h.m_transfer; t = {}; t.way = "receive"; t.phase = "asking"; t.title = 9; t.total = 1000; t.with = "Sala"; t.name = "Juego";
+    h.m_selected = 2; h.showIncomingCard(); CHECK(h.m_catalog.count() == 3);
+    t.phase = "copying"; h.showIncomingCard(); CHECK(h.m_catalog.count() == 4 && h.m_catalog.at(h.m_selected).app.titleId == 9 && h.reflows == 1); h.showIncomingCard(); CHECK(h.reflows == 1);
+    h.m_selected = 2; h.dropIncomingCard(); CHECK(h.m_catalog.count() == 3 && h.m_catalog.at(h.m_selected).app.titleId == 2);
+    // The cards, large and small.
+    CardEntry e; e.app.titleId = 9; e.icon = std::make_unique<nxui::Texture>(art()); CardEntry plain; plain.app.titleId = 9;
+    picture("cards", [&](auto& r) { int k = 0;
+        for (const char* way : {"receive", "send"}) { int col = 0;
+            for (auto [p, ph] : {std::pair{120, "copying"}, {640, "copying"}, {420, "lost"}, {1000, "finishing"}}) { t.way = way; t.phase = ph; t.done = p; t.shown = p / 1000.f; h.m_time += .37f;
+                const nxui::Rect c{70.f + col * 300.f, 60.f + k * 330.f, 210, 210}; r.drawTextureRounded(e.icon.get(), c, 18, {1, 1, 1, 1}); h.drawTransferCard(r, e, c, 1); ++col; } ++k; } });
+    picture("cards-small", [&](auto& r) { int col = 0; for (const char* way : {"receive", "send"}) for (auto* x : {&e, &plain}) { t.way = way; t.phase = "copying"; t.done = 430; t.shown = .43f; const nxui::Rect c{70.f + col++ * 200.f, 80, 150, 150}; r.drawRoundedRect(c, {.2f, .23f, .31f, .9f}, 18); if (x->icon) r.drawTextureRounded(x->icon.get(), c, 18, {1, 1, 1, 1}); h.drawTransferCard(r, *x, c, 0); } });
+    // The island: consoles apart, and the other routes as they were.
+    picture("island", [&](auto& r) { cairo_scale(r.c, 3, 3); int k = 0;
+        for (auto [a, b, w] : {std::tuple{CopyPlace::Console, CopyPlace::Console, 156.f}, {CopyPlace::GameCard, CopyPlace::Console, 116.f}, {CopyPlace::Console, CopyPlace::External, 116.f}, {CopyPlace::Captures, CopyPlace::External, 116.f}})
+            for (int i = 0; i < 2; ++i) { StatusSnapshot s; s.installFrom = a; s.installTo = b; s.installProgress = .5f; s.installPaused = false; const nxui::Rect box{20.f + i * 190.f, 14.f + k * 55.f, w, 40}; r.drawRoundedRect(box, {0, 0, 0, .55f}, 20); h.m_chrome.drawCopyRoute(r, s, box, box.y + 20, 1.f + i * .5f, 1); if (i) ++k; } });
+    std::remove((out + "/scratch.png").c_str());
+    std::puts(bad ? "FAILED" : "all good"); return bad != 0;
+}

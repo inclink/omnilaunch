@@ -18,7 +18,11 @@
 //                stop the module then, for a game or to sleep
 //   parts.txt    what is half received, to delete it after a cut
 //   status.txt   to the menu: one "key=value" per line, rewritten on a change
-//   id.bin       this console's random id
+//   start_error.txt  why it could not start or stopped: "<launch | network |
+//                ended> <result>", for the menu (the daemon writes it too)
+//   icon.jpg     the picture of the game that arrives
+//   id2.bin      this console's random id, and a mark of the console it was
+//                made on: files copied to another console get one of their own
 //   pair.bin     the other console and the key shared with it
 //   log.txt      what happened, never a code or a key
 //
@@ -53,8 +57,9 @@ extern "C" {
 u32 __nx_applet_type = AppletType_None;
 u32 __nx_fs_num_sessions = 1;
 
-// Sockets take about 2.3 MB of it.
-constexpr size_t kHeapSize = 0x480000;
+// Sockets take about 1.2 MB of it. Kept small: what the console leaves for
+// modules is a few MB (with 4.5 MB here it did not start on one of the owner's).
+constexpr size_t kHeapSize = 0x300000;
 alignas(0x1000) static char g_heap[kHeapSize];
 
 void __libnx_initheap(void) {
@@ -94,7 +99,9 @@ using namespace share;
 constexpr const char* kStart = SHARE_DIR "/start";
 constexpr const char* kCommand = SHARE_DIR "/command.txt";
 constexpr const char* kStatus = SHARE_DIR "/status.txt";
-constexpr const char* kIdFile = SHARE_DIR "/id.bin";
+constexpr const char* kIdFile = SHARE_DIR "/id2.bin";
+constexpr const char* kStartError = SHARE_DIR "/start_error.txt";
+constexpr const char* kIcon = SHARE_DIR "/icon.jpg";
 constexpr const char* kPairFile = SHARE_DIR "/pair.bin";
 constexpr const char* kLog = SHARE_DIR "/log.txt";
 constexpr const char* kJob = SHARE_DIR "/job.txt";
@@ -157,9 +164,8 @@ struct Seen {
     char name[kNameSize];
 };
 Seen g_seen[8] = {};
-bool g_open = false;           // Receive is on here
 std::uint8_t g_to[kIdSize] = {}; // the console this one sends to
-constexpr int kNearMax = 3;    // as many as the menu's question has room for
+constexpr int kNearMax = 5;    // as many as the menu's window has room for
 Seen g_near[kNearMax] = {};    // to choose from
 int g_nearCount = 0, g_chosen = -1;
 
@@ -264,11 +270,11 @@ void finish(const char* last, const char* what, Outcome o) {
 
 // ── Who we are and who we know ──────────────────────────────────────────────
 void loadIdentity() {
-    if (!readFile(kIdFile, g_me.id, kIdSize)) {
-        plat::random(g_me.id, kIdSize);
-        writeFile(kIdFile, g_me.id, kIdSize);
-    }
+    std::uint8_t mark[32] = {};
     if (R_SUCCEEDED(setsysInitialize())) {
+        SetSysSerialNumber serial{};
+        if (R_SUCCEEDED(setsysGetSerialNumber(&serial)) && serial.number[0])
+            plat::sha256(mark, &serial, sizeof(serial)); // never the number itself
         SetSysDeviceNickName nick{};
         if (R_SUCCEEDED(setsysGetDeviceNickname(&nick))) {
             std::size_t n = 0;
@@ -281,6 +287,19 @@ void loadIdentity() {
         setsysExit();
     }
     if (!g_me.name[0]) std::strcpy(g_me.name, "Nintendo Switch");
+    std::uint8_t b[kIdSize + sizeof(mark)];
+    if (readFile(kIdFile, b, sizeof(b)) && std::memcmp(b + kIdSize, mark, sizeof(mark)) == 0) {
+        std::memcpy(g_me.id, b, kIdSize);
+        return;
+    }
+    // New, or copied from another console: two with one id would not see each
+    // other, and who that one knew is not known here.
+    plat::random(g_me.id, kIdSize);
+    std::memcpy(b, g_me.id, kIdSize);
+    std::memcpy(b + kIdSize, mark, sizeof(mark));
+    writeFile(kIdFile, b, sizeof(b));
+    std::remove(kPairFile);
+    logLine("a new identity");
 }
 
 constexpr std::size_t kPairSize = 4 + kIdSize + kNameSize + kKeySize;
@@ -360,6 +379,11 @@ void checkNet() {
     setState(!up ? "nonet" : g_showing ? "showing" : "ready");
 }
 
+bool receiveOn() {
+    struct stat st{};
+    return stat(kReceiving, &st) == 0;
+}
+
 // "PRISMA1 <id in hex> <1 showing a code + 2 Receive is on> <name>"; before
 // version 3, without the name.
 void announce() {
@@ -367,11 +391,10 @@ void announce() {
     const std::uint64_t now = plat::nowMs();
     if (now < next || g_udp < 0) return;
     next = now + 1500;
-    struct stat st{};
-    g_open = !g_job.active() && stat(kReceiving, &st) == 0;
+    const bool open = !g_job.active() && receiveOn();
     char msg[96] = "PRISMA1 ";
     hexId(msg + 8, g_me.id);
-    std::snprintf(msg + 8 + kIdSize * 2, sizeof(msg) - 8 - kIdSize * 2, " %d %s", (g_showing ? 1 : 0) + (g_open ? 2 : 0), g_me.name);
+    std::snprintf(msg + 8 + kIdSize * 2, sizeof(msg) - 8 - kIdSize * 2, " %d %s", (g_showing ? 1 : 0) + (open ? 2 : 0), g_me.name);
     for (const std::uint32_t to : {static_cast<std::uint32_t>(inet_addr(kGroup)), static_cast<std::uint32_t>(INADDR_BROADCAST)}) {
         sockaddr_in a{};
         a.sin_family = AF_INET;
@@ -606,44 +629,46 @@ Outcome reach(Socket& s, std::uint64_t ms, Pairing* met) {
     return o;
 }
 
-// Which console to send to: the one with Receive on (or the known one, also
-// from its "My other Switch" screen). Several: the owner says.
+// Which console to send to. The ones with Receive on (and the known one, also
+// from its "My other Switch" screen) are listed for the menu as they are heard;
+// the owner says which.
 const char* choose() {
     const std::uint64_t since = plat::nowMs();
-    std::uint64_t first = 0;
-    while (true) {
-        g_env.tick();
-        if (g_cancel) return "cancel";
+    g_job.phase = "choosing";
+    g_chosen = -1;
+    while (g_chosen < 0) {
         const std::uint64_t now = plat::nowMs();
         g_nearCount = 0;
-        for (const auto& s : g_seen)
-            if (s.ip && now - s.at < 5000 && (s.open || isPeer(s.id)) && g_nearCount < kNearMax) g_near[g_nearCount++] = s;
-        if (g_nearCount == 0) first = 0;
-        else if (first == 0) first = now;
-        // Each one speaks every 1.5 s: time for the others to be heard.
-        if (first != 0 && now - first >= 2000) break;
-        if (g_listen < 0 && now - since > 6000) return "nonet";
-        if (now - since > 25'000) return "offline";
-        plat::sleepMs(100);
+        for (const bool known : {true, false})
+            for (const auto& s : g_seen)
+                if (s.ip && now - s.at < 6000 && isPeer(s.id) == known && (s.open || known) && g_nearCount < kNearMax)
+                    g_near[g_nearCount++] = s;
+        g_env.tick(); // reads "to": of the list just made
+        if (g_cancel || now - since > 5 * 60 * 1000) return "cancel";
+        plat::sleepMs(60);
     }
-    int at = 0;
-    if (g_nearCount > 1) {
-        g_job.phase = "choosing";
-        g_chosen = -1;
-        const std::uint64_t asked = plat::nowMs();
-        while (g_chosen < 0) {
-            g_env.tick();
-            if (g_cancel || plat::nowMs() - asked > 2 * 60 * 1000) return "cancel";
-            plat::sleepMs(100);
-        }
-        at = g_chosen;
-        g_job.phase = "looking";
-    }
-    std::memcpy(g_to, g_near[at].id, kIdSize);
-    g_job.with = g_near[at].name;
+    std::memcpy(g_to, g_near[g_chosen].id, kIdSize);
+    g_job.with = g_near[g_chosen].name;
     g_job.known = isPeer(g_to);
+    g_job.phase = "looking";
     logLine("to '%s'%s, of %d", g_job.with.c_str(), g_job.known ? " (known)" : "", g_nearCount);
     return nullptr;
+}
+
+// The picture the daemon keeps of the game (switchu/control_cache.hpp).
+void readIcon(std::uint64_t title, std::vector<std::uint8_t>& out) {
+    char path[96];
+    std::snprintf(path, sizeof(path), "sdmc:/config/OmniLaunch/control_cache/%016llX.jpg", static_cast<unsigned long long>(title));
+    std::FILE* f = std::fopen(path, "rb");
+    if (!f) return;
+    std::fseek(f, 0, SEEK_END);
+    const long n = std::ftell(f);
+    std::fseek(f, 0, SEEK_SET);
+    if (n > 4 && n <= static_cast<long>(kMaxIcon)) {
+        out.resize(static_cast<std::size_t>(n));
+        if (std::fread(out.data(), 1, out.size(), f) != out.size() || out[0] != 0xFF || out[1] != 0xD8) out.clear();
+    }
+    std::fclose(f);
 }
 
 const char* readJob(std::uint64_t& title, std::vector<std::string>& files) {
@@ -695,12 +720,12 @@ const char* sendAll() {
     }
     m.title = title;
     m.name = g_job.name;
+    if (!g_job.files) readIcon(title, m.icon);
     plat::random(m.job, sizeof(m.job));
     g_job.total = m.bytes();
     g_job.partial = m.partial;
     logLine("send '%s': %u pieces, %llu bytes, %u tickets%s", m.name.c_str(), static_cast<unsigned>(m.streams.size()),
             static_cast<unsigned long long>(g_job.total), static_cast<unsigned>(m.tickets.size()), m.partial ? ", not all of it" : "");
-    g_job.phase = "looking";
     if (const char* why = choose()) return why;
     Socket s;
     Pairing met;
@@ -821,6 +846,11 @@ const char* receiveAll(Socket& s, Manifest& m, const Pairing* met) {
         savePair(*met);
         logLine("now known: '%s'", met->peer.name);
     }
+    std::remove(kIcon);
+    if (!g_job.files && m.icon.size() > 4 && m.icon[0] == 0xFF && m.icon[1] == 0xD8)
+        writeFile(kIcon, m.icon.data(), m.icon.size());
+    m.icon.clear();
+    m.icon.shrink_to_fit();
     if (!g_job.files) game.begin(at ? NcmStorageId_BuiltInUser : NcmStorageId_SdCard);
     if (!sendAnswer(s, nullptr)) return "network";
     logLine("receive '%s' (%s), %llu bytes, %llu missing", m.name.c_str(), g_job.files ? "files" : at ? "memory" : "micro SD",
@@ -955,7 +985,7 @@ void incoming() {
     Pairing met;
     if (first.type == Meet) {
         // Only with Receive on, and only to offer something.
-        if (!g_open) {
+        if (!receiveOn()) {
             refuse(s, Outcome::Refused);
             return;
         }
@@ -1108,6 +1138,7 @@ int main(int, char**) {
     if (stat(kLog, &st) == 0 && st.st_size > 64 * 1024) std::remove(kLog);
     std::remove(kStart);
     std::remove(kBusy);
+    std::remove(kStartError);
 
     const Result nifmRc = nifmInitialize(NifmServiceType_User);
     SocketInitConfig cfg = *socketGetDefaultInitConfig();
@@ -1118,7 +1149,7 @@ int main(int, char**) {
     cfg.tcp_rx_buf_max_size = 0x40000;
     cfg.udp_tx_buf_size = 0x2400;
     cfg.udp_rx_buf_size = 0xA500;
-    cfg.sb_efficiency = 4;
+    cfg.sb_efficiency = 2; // one connection at a time
     const Result sockRc = R_SUCCEEDED(nifmRc) ? socketInitialize(&cfg) : nifmRc;
     logLine("start: network rc=0x%X", sockRc);
     if (R_SUCCEEDED(sockRc)) {
@@ -1135,8 +1166,9 @@ int main(int, char**) {
         }
         closeNet();
         socketExit();
-    } else {
-        std::remove(kStatus);
+    } else if (std::FILE* f = std::fopen(kStartError, "w")) {
+        std::fprintf(f, "network 0x%X\n", static_cast<unsigned>(sockRc));
+        std::fclose(f);
     }
     if (R_SUCCEEDED(nifmRc)) nifmExit();
     std::remove(kStatus);

@@ -54,7 +54,7 @@ En «Acerca de» se llama **Prisma HOME**. El fork es `inclink/omnilaunch`.
    bash /home/claude/tools/hostcheck.sh <archivos .cpp del menú cambiados>   # debe decir: compile: OK
    bash /home/claude/tools/linkcheck.sh | grep _ZN                         # no debe imprimir nada
    ```
-   - Ojo: la Switch compila en C++ estricto. Funciones como `strnlen` pasan aquí y fallan en GitHub (build 104).
+   - Ojo: la Switch compila en C++ estricto. Funciones como `strnlen` o `fseeko` pasan aquí y fallan en GitHub (build 104).
    - Ojo: la libnx local es más vieja que la de GitHub. Con estructuras que cambiaron (las de `nfp`, build 118) leer las dos formas con `if constexpr (requires …)`, como en `CardsSettingsScreens.cpp`.
    - Para el daemon:
      ```

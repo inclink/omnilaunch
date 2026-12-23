@@ -183,7 +183,7 @@ bool filePrint(const char* path, std::uint64_t size, std::uint8_t* buf, std::uin
     n += head;
     if (ok && size > kEnd) {
         const std::size_t tail = static_cast<std::size_t>(std::min<std::uint64_t>(size - kEnd, kEnd));
-        ok = ::fseeko(f, static_cast<off_t>(size - tail), SEEK_SET) == 0 && std::fread(buf + n, 1, tail, f) == tail;
+        ok = std::fseek(f, static_cast<long>(size - tail), SEEK_SET) == 0 && std::fread(buf + n, 1, tail, f) == tail;
         n += tail;
     }
     std::fclose(f);

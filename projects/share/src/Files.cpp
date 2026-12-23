@@ -45,7 +45,7 @@ Reason FileSource::read(std::uint32_t stream, std::uint64_t off, std::uint8_t* b
         m_open = stream;
         m_at = 0;
     }
-    if (m_at != off && ::fseeko(m_file, static_cast<off_t>(off), SEEK_SET) != 0) return "read";
+    if (m_at != off && std::fseek(m_file, static_cast<long>(off), SEEK_SET) != 0) return "read";
     if (std::fread(buf, 1, n, m_file) != n) return "read";
     m_at = off + n;
     return nullptr;

@@ -449,6 +449,13 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
     A avisa que todavía llega; + solo ofrece detener. ROMs y homebrew: solo la isla (en la que recibe).
   - **Isla** (`drawCopyRoute`): las consolas estaban a 8 px; ahora 156 de ancho entre consolas y 116 en lo demás, tres piezas con estela. Vale para todas las copias.
   - Pruebas en la PC: `bash tools/send_test/test.sh <carpeta>` (ventana, tarjetas e isla reales), `tools/share_test.sh`, `tools/share_e2e/test.sh`.
+- **Ronda 87 — propuesta, esperando su «sí»** (análisis del 2026-12-23, nada hecho):
+  1. **Textos e íconos que desaparecen al copiar.** Causa muy probable, sin confirmar en su consola: cada texto distinto es una imagen, y `Font` guarda hasta 384 por fuente **sin límite de memoria** (`kMaxCacheEntries`; `trimCache` existe y **nadie la llama**).
+     El avance («42% · 31 MB/s») crea cientos de textos por copia, en dos fuentes. En la TV (escala 1.5) son unos 100 KB cada uno: hasta ~75 MB de los 112 de `imageBudget`. Lleno, todo lo nuevo se rechaza (`BudgetRefused`) y nada se suelta hasta relanzar el menú. Los envíos entre consolas tienen el mismo riesgo.
+     Arreglo: límite en MB por fuente, soltar textos viejos y reintentar cuando se rechace una imagen, y dibujar los números que cambian por partes. Prueba en la PC con `Font` y un presupuesto falso. En el log debe salir `[gpu-diag] image budget full`; si dice `pinned`, es otra causa.
+  2. **Reporte de un botón** (Ajustes › Sistema): un ZIP sin comprimir con los registros del menú, daemon, overlay, `cart_install`, `share`, `perf` y los `crash_reports` recientes; por LocalSend (`localsend::sendFiles`) o guardado en `Prisma HOME/Reportes`.
+     **Nunca** `config.json` (trae la clave de SteamGridDB), `share/pair.bin`, `prod.keys`, PIN ni capturas. No hay escritor de ZIP en el repo: hacerlo (solo guardar). El log vivo del daemon está bloqueado: pedirle que lo suelte o copie.
+  3. Después, la lista corta de lo que falta probar, un paso a la vez.
 - Después, lo que ya estaba: Bluetooth de audio se junta con la 76; pulir Wi-Fi, Mandos y PIN.
 
 **Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. La 70 y la 71 quedaron completas; la Ronda H también. Falta que pruebe la build 113.**

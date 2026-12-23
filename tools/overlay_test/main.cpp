@@ -130,6 +130,29 @@ int main(int argc, char** argv) {
         w.forget(); play({}, 1.f); play({pro, joy}, 5.f); // woke up: not news
         if (!silent || !right || !got.empty()) { std::puts("FAIL: controller notices"); ++failures; }
     }
+    // A download that ends, one that is cancelled and one between two parts.
+    {
+        constexpr std::uint64_t G = 1ull << 30;
+        // stops at `at` of 10; over a game or in the HOME; still installed?
+        auto play = [&](int at, bool inGame, bool installed, bool pause) {
+            DownloadWatch w;
+            float t = 0.f;
+            int said = 0;
+            for (int i = 0; i <= at; ++i, t += 1.f) {
+                said += w.step(t, 7, true, false, G * i / 10, G, inGame);
+                if (pause && i == 5) said += w.step(t += 1.f, 7, false, true, 0, 0, inGame);
+            }
+            for (int i = 0; i < 6; ++i, t += 1.f) said += w.step(t, 7, false, installed, 0, 0, inGame);
+            return said;
+        };
+        if (play(10, true, true, false) != 1 || play(10, false, true, true) != 1 || play(3, true, true, false) != 1 ||
+            play(3, false, true, false) != 0 || play(10, true, false, false) != 0) {
+            std::puts("FAIL: download notices");
+            ++failures;
+        }
+        DownloadWatch w; // installed from before: nothing to say
+        for (int i = 0; i < 9; ++i) if (w.step(float(i), 7, false, true, 0, 0, true)) { std::puts("FAIL: download, none"); ++failures; }
+    }
     // And how they look.
     {
         VolumeIsland v; PowerMenu p; HomeMenu h; FrameState st; NoticeIsland n;
@@ -140,9 +163,10 @@ int main(int argc, char** argv) {
         Notice d; d.pad = PadKind::Pair; d.body = {0.f, 0.7f, 0.9f, 1.f}; d.bodyR = {1.f, 0.3f, 0.3f, 1.f};
         d.text = as.text.padNames[1] + " " + as.text.noticeArrived + "  ·  J2";
         Notice e; e.text = "Un texto demasiado largo para caber en la isla de los avisos de una sola vez  ·  J1";
+        Notice g; g.icon = Notice::Icon::Download; g.text = as.text.noticeDownload + "  ·  Mario Kart 8 Deluxe";
         int k = 0;
         float t = 1.f;
-        for (auto* x : {&a, &b, &c, &d, &e}) {
+        for (auto* x : {&a, &b, &c, &d, &e, &g}) {
             n.push(*x);
             n.step(t, as, false);
             if (n.visible(t)) { std::puts("FAIL: a notice over something else"); ++failures; }

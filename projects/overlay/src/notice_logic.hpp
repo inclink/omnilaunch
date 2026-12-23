@@ -4,6 +4,7 @@
 #include "ui.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <vector>
 
 namespace ovl {
@@ -24,6 +25,47 @@ struct BatteryWatch {
             return -1;
         said = mark;
         return percent;
+    }
+};
+
+// The console's downloads (games, updates, DLC), told by the state of each
+// title. One that stops downloading has ended or was cancelled: how far it was
+// tells them apart. In the HOME, where it can be cancelled, that has to be sure.
+struct DownloadWatch {
+    static constexpr float kSettle = 2.f; // it may stop for a moment between two parts
+    struct Item {
+        std::uint64_t title = 0, done = 0, total = 0;
+        float stoppedAt = -1.f;
+    };
+    std::vector<Item> going;
+
+    bool watching(std::uint64_t title) const {
+        return std::any_of(going.begin(), going.end(), [&](const Item& i) { return i.title == title; });
+    }
+    // The state of one title now. True when its download has just ended well.
+    bool step(float now, std::uint64_t title, bool downloading, bool installed, std::uint64_t done, std::uint64_t total,
+              bool inGame) {
+        const auto it = std::find_if(going.begin(), going.end(), [&](const Item& i) { return i.title == title; });
+        if (downloading) {
+            if (it == going.end()) {
+                if (going.size() < 16) going.push_back({title, done, total, -1.f});
+            } else {
+                it->stoppedAt = -1.f;
+                if (total > 0) it->done = done, it->total = total;
+            }
+            return false;
+        }
+        if (it == going.end())
+            return false;
+        if (it->stoppedAt < 0.f) {
+            it->stoppedAt = now;
+            return false;
+        }
+        if (now - it->stoppedAt < kSettle)
+            return false;
+        const bool nearly = it->total > 0 && it->done >= it->total / 10 * 9;
+        going.erase(it);
+        return installed && (inGame || nearly);
     }
 };
 

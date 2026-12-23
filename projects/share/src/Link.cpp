@@ -65,13 +65,13 @@ void tagged(std::uint8_t* out, const std::uint8_t* key, const char* tag) {
 // The lasting key: the exchange plus everything both sides said. False when
 // the other key was a degenerate one.
 bool pairKey(std::uint8_t* out, const std::uint8_t* secret, const std::uint8_t* theirPub,
-             const std::uint8_t* joinFirst, const std::uint8_t* hostFirst) {
+             const std::uint8_t* joinFirst, const std::uint8_t* hostFirst, const char* use = "prisma-pair-1") {
     std::uint8_t shared[32], zero[32] = {};
     x25519::multiply(shared, secret, theirPub);
     if (plat::sameBytes(shared, zero, 32))
         return false;
     Hmac h(shared, sizeof(shared));
-    h.add("prisma-pair-1", 13);
+    h.add(use, std::strlen(use));
     h.add(joinFirst, kFirstSize);
     h.add(hostFirst, kFirstSize);
     h.get(out);
@@ -268,7 +268,7 @@ void refuse(Socket& s, Outcome why) {
 
 bool acceptFirst(Socket& s, First& out) {
     std::uint8_t head[5], b[kFirstSize];
-    if (!s.recvAll(head, sizeof(head)) || get32(head) != kFirstSize || (head[4] != Hello && head[4] != Session) ||
+    if (!s.recvAll(head, sizeof(head)) || get32(head) != kFirstSize || (head[4] != Hello && head[4] != Session && head[4] != Meet) ||
         !s.recvAll(b, sizeof(b)))
         return false;
     out.type = static_cast<Msg>(head[4]);
@@ -362,6 +362,46 @@ Outcome pairHost(Socket& s, const First& join, const Identity& me, std::uint32_t
     out = p;
     tagged(tag, p.key, "host");
     s.send(Confirm, tag, 32);
+    return Outcome::Ok;
+}
+
+// ── Meeting, without a code ─────────────────────────────────────────────────
+Outcome meetJoin(Socket& s, const Identity& me, const std::uint8_t* wanted, Pairing& out) {
+    std::uint8_t secret[32], pub[32], mine[kFirstSize], theirs[kFirstSize];
+    plat::random(secret, sizeof(secret));
+    x25519::publicKey(pub, secret);
+    packFirst(mine, me, pub);
+    bool refused = false;
+    std::uint8_t why = 0;
+    if (!s.send(Meet, mine, sizeof(mine)) || !s.expect(Meet, theirs, sizeof(theirs), &refused, &why))
+        return refusedWhy(refused, why);
+    First host;
+    unpackFirst(theirs, host);
+    if (host.version != kVersion) return Outcome::Version;
+    if (std::memcmp(host.peer.id, wanted, kIdSize) != 0) return Outcome::Refused; // another one has that address now
+    Pairing p;
+    if (!pairKey(p.key, secret, host.data, mine, theirs, "prisma-meet-1")) return Outcome::Refused;
+    p.peer = host.peer;
+    p.valid = true;
+    out = p;
+    return Outcome::Ok;
+}
+
+Outcome meetHost(Socket& s, const First& join, const Identity& me, Pairing& out) {
+    std::uint8_t secret[32], pub[32], mine[kFirstSize], theirs[kFirstSize];
+    plat::random(secret, sizeof(secret));
+    x25519::publicKey(pub, secret);
+    packFirst(mine, me, pub);
+    packFirst(theirs, join.peer, join.data);
+    Pairing p;
+    if (!pairKey(p.key, secret, join.data, theirs, mine, "prisma-meet-1")) {
+        refuse(s, Outcome::Refused);
+        return Outcome::Refused;
+    }
+    if (!s.send(Meet, mine, sizeof(mine))) return Outcome::Network;
+    p.peer = join.peer;
+    p.valid = true;
+    out = p;
     return Outcome::Ok;
 }
 

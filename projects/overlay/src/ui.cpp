@@ -134,6 +134,7 @@ Texts textsFor(bool spanish) {
         t.noticeVideo = "Video guardado";
         t.noticeArrived = "conectado";
         t.noticeLeft = "desconectado";
+        t.noticeDownload = "Descarga completa";
         const char* pn[9] = {"Mando Pro", "Joy-Con", "Joy-Con (izquierdo)", "Joy-Con (derecho)", "Mando NES",
                              "Mando SNES", "Mando N64", "Mando Mega Drive", "Mando"};
         for (int i = 0; i < 9; ++i) t.padNames[i] = pn[i];
@@ -191,6 +192,7 @@ Texts textsFor(bool spanish) {
         t.noticeVideo = "Video saved";
         t.noticeArrived = "connected";
         t.noticeLeft = "disconnected";
+        t.noticeDownload = "Download complete";
         const char* pn[9] = {"Pro Controller", "Joy-Con", "Joy-Con (left)", "Joy-Con (right)", "NES controller",
                              "SNES controller", "N64 controller", "Genesis controller", "Controller"};
         for (int i = 0; i < 9; ++i) t.padNames[i] = pn[i];
@@ -1366,6 +1368,8 @@ void NoticeIsland::draw(Canvas& c, const Assets& as, float now) const {
         c.fillRoundRect({x - 7.f, cy - 12.f, 14.f, 8.f}, 3.f, kWhite.withAlpha(ta));
         c.fillRoundRect({x - 15.f, cy - 8.f, 30.f, 20.f}, 5.f, kWhite.withAlpha(ta));
         c.fillCircle(x, cy + 2.f, 6.f, {0.f, 0.f, 0.f, ta});
+    } else if (m_now.icon == Notice::Icon::Download) {
+        c.image(as.download, left + iw * 0.5f, cy, 28.f, kWhite.withAlpha(ta));
     } else if (m_now.icon == Notice::Icon::Battery) {
         drawBattery(c, left + (iw - 36.f) * 0.5f, cy, m_now.percent, false, ta);
     } else {

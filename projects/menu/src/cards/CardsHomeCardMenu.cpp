@@ -217,7 +217,7 @@ void CardsHomeActivity::openCardOptions(bool full) {
         }, true);
         m_cardOptItems.back().essential = true;
     } else if (canOfferSend(card)) {
-        add(i18n.tr("cards.send_opt", "Send to my other Switch"), "wifi", [this, titleId]() {
+        add(i18n.tr("cards.send_opt", "Send to another Switch"), "wifi", [this, titleId]() {
             m_cardOptReturn.valid = false;
             closeCardOptions();
             askSendToOther(titleId);

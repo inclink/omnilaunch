@@ -7,7 +7,8 @@
 //   start        asks the daemon to run this module; removed once it runs
 //   command.txt  from the menu: show | hide | join <code> | speed | forget |
 //                quit | send (what job.txt says) | accept <storage: 5 micro SD,
-//                4 memory, 0 files> | reject | cancel
+//                4 memory, 0 files> | reject | cancel | to <id in hex: the
+//                console chosen of the "near" ones>
 //   job.txt      what to send: "game <title id>" or "files", "title <its card's
 //                id>", "name <text>" and
 //                one "file <path from the card's root>" for each
@@ -20,6 +21,11 @@
 //   id.bin       this console's random id
 //   pair.bin     the other console and the key shared with it
 //   log.txt      what happened, never a code or a key
+//
+// Ronda 85: no pairing is needed to send. A console with Receive on (the menu's
+// file ../receiving.txt) says so in its announcement; the one that sends looks
+// for those, and asks which when there are several. The first time, the owner
+// of the other one is always asked; a yes makes both known to each other.
 #include "Files.hpp"
 #include "Games.hpp"
 #include "Link.hpp"
@@ -95,6 +101,7 @@ constexpr const char* kJob = SHARE_DIR "/job.txt";
 constexpr const char* kGame = SHARE_DIR "/game.txt";
 constexpr const char* kBusy = SHARE_DIR "/busy";
 constexpr const char* kParts = SHARE_DIR "/parts.txt";
+constexpr const char* kReceiving = "sdmc:/config/OmniLaunch/receiving.txt";
 constexpr const char* kRoot = "sdmc:/";
 constexpr char kPairMagic[4] = {'P', 'R', 'M', '1'};
 
@@ -123,8 +130,10 @@ unsigned g_serial = 0;         // one more on each action that ended
 // What is being sent or received, for the menu (the rest of status.txt).
 struct Job {
     const char* way = "";     // "send" or "receive", empty: nothing
-    const char* phase = "";   // preparing looking waiting asking copying paused lost finishing
+    const char* phase = "";   // preparing looking choosing waiting asking copying paused lost finishing
     std::string name;
+    std::string with;         // the other console's name
+    bool known = false;       // it was accepted, or paired, before
     std::uint64_t title = 0, done = 0, total = 0;
     std::uint64_t need[2] = {}, room[2] = {}; // micro SD, memory (receiving)
     unsigned replaces = 0;
@@ -143,10 +152,16 @@ std::uint64_t g_gameOpen = 0;
 struct Seen {
     std::uint8_t id[kIdSize];
     std::uint32_t ip;
-    bool showing;
+    bool showing, open;       // a code; Receive
     std::uint64_t at;
+    char name[kNameSize];
 };
 Seen g_seen[8] = {};
+bool g_open = false;           // Receive is on here
+std::uint8_t g_to[kIdSize] = {}; // the console this one sends to
+constexpr int kNearMax = 3;    // as many as the menu's question has room for
+Seen g_near[kNearMax] = {};    // to choose from
+int g_nearCount = 0, g_chosen = -1;
 
 void logLine(const char* fmt, ...) {
     FILE* f = std::fopen(kLog, "a");
@@ -179,29 +194,51 @@ bool readFile(const char* path, void* p, std::size_t n) {
     return ok;
 }
 
-const Seen* peerOnline() {
-    if (!g_pair.valid) return nullptr;
+const Seen* online(const std::uint8_t* id) {
     const std::uint64_t now = plat::nowMs();
     for (const auto& s : g_seen)
-        if (s.ip && now - s.at < 8000 && std::memcmp(s.id, g_pair.peer.id, kIdSize) == 0) return &s;
+        if (s.ip && now - s.at < 8000 && std::memcmp(s.id, id, kIdSize) == 0) return &s;
     return nullptr;
+}
+const Seen* peerOnline() { return g_pair.valid ? online(g_pair.peer.id) : nullptr; }
+bool isPeer(const std::uint8_t* id) { return g_pair.valid && std::memcmp(id, g_pair.peer.id, kIdSize) == 0; }
+
+void hexId(char* out, const std::uint8_t* id) {
+    for (std::size_t i = 0; i < kIdSize; ++i) std::snprintf(out + i * 2, 3, "%02x", id[i]);
+}
+bool readId(const char* hex, std::uint8_t* id) {
+    auto nibble = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
+    for (std::size_t i = 0; i < kIdSize; ++i) {
+        const int a = nibble(hex[i * 2]);
+        const int b = a < 0 ? -1 : nibble(hex[i * 2 + 1]);
+        if (b < 0) return false;
+        id[i] = static_cast<std::uint8_t>(a * 16 + b);
+    }
+    return true;
 }
 
 void writeStatus() {
-    static char last[1024];
-    char now[1024], code[8] = "";
+    static char last[2048], now[2048];
+    char code[8] = "", near[kNearMax * 80] = "";
+    if (std::strcmp(g_job.phase, "choosing") == 0)
+        for (int i = 0, at = 0; i < g_nearCount; ++i) {
+            char id[kIdSize * 2 + 1];
+            hexId(id, g_near[i].id);
+            at += std::snprintf(near + at, sizeof(near) - at, "near=%s %s\n", id, g_near[i].name);
+        }
     if (g_showing) std::snprintf(code, sizeof(code), "%06u", static_cast<unsigned>(g_code));
     const int n = std::snprintf(now, sizeof(now),
                                 "state=%s\ncode=%s\npeer=%s\nonline=%d\nkbps=%llu\nerror=%s\nlast=%s\nserial=%u\n"
                                 "job=%s\nphase=%s\ntitle=%016llx\nname=%s\ndone=%llu\ntotal=%llu\nneed=%llu %llu\n"
-                                "room=%llu %llu\nreplaces=%u\nfiles=%d\npartial=%d\n", g_state, code,
+                                "room=%llu %llu\nreplaces=%u\nfiles=%d\npartial=%d\nwith=%s\nknown=%d\n%s", g_state, code,
                                 g_pair.valid ? g_pair.peer.name : "", peerOnline() ? 1 : 0,
                                 static_cast<unsigned long long>(g_bps / 1000), g_error, g_last, g_serial, g_job.way,
                                 g_job.phase, static_cast<unsigned long long>(g_job.title), g_job.name.c_str(),
                                 static_cast<unsigned long long>(g_job.done), static_cast<unsigned long long>(g_job.total),
                                 static_cast<unsigned long long>(g_job.need[0]), static_cast<unsigned long long>(g_job.need[1]),
                                 static_cast<unsigned long long>(g_job.room[0]), static_cast<unsigned long long>(g_job.room[1]),
-                                g_job.replaces, g_job.files ? 1 : 0, g_job.partial ? 1 : 0);
+                                g_job.replaces, g_job.files ? 1 : 0, g_job.partial ? 1 : 0, g_job.with.c_str(),
+                                g_job.known ? 1 : 0, near);
     if (n <= 0 || n >= static_cast<int>(sizeof(now)) || (!g_rewrite && std::strcmp(now, last) == 0)) return;
     if (writeFile(kStatus, now, std::strlen(now))) {
         std::memcpy(last, now, std::strlen(now) + 1);
@@ -323,15 +360,18 @@ void checkNet() {
     setState(!up ? "nonet" : g_showing ? "showing" : "ready");
 }
 
-// "PRISMA1 <id in hex> <showing a code: 0/1>"
+// "PRISMA1 <id in hex> <1 showing a code + 2 Receive is on> <name>"; before
+// version 3, without the name.
 void announce() {
     static std::uint64_t next = 0;
     const std::uint64_t now = plat::nowMs();
     if (now < next || g_udp < 0) return;
     next = now + 1500;
-    char msg[64] = "PRISMA1 ";
-    for (std::size_t i = 0; i < kIdSize; ++i) std::snprintf(msg + 8 + i * 2, 3, "%02x", g_me.id[i]);
-    std::snprintf(msg + 8 + kIdSize * 2, 4, " %d", g_showing ? 1 : 0);
+    struct stat st{};
+    g_open = !g_job.active() && stat(kReceiving, &st) == 0;
+    char msg[96] = "PRISMA1 ";
+    hexId(msg + 8, g_me.id);
+    std::snprintf(msg + 8 + kIdSize * 2, sizeof(msg) - 8 - kIdSize * 2, " %d %s", (g_showing ? 1 : 0) + (g_open ? 2 : 0), g_me.name);
     for (const std::uint32_t to : {static_cast<std::uint32_t>(inet_addr(kGroup)), static_cast<std::uint32_t>(INADDR_BROADCAST)}) {
         sockaddr_in a{};
         a.sin_family = AF_INET;
@@ -342,18 +382,16 @@ void announce() {
 }
 
 void hear() {
-    char msg[64];
+    char msg[128];
     sockaddr_in from{};
     socklen_t fl = sizeof(from);
     const ssize_t n = ::recvfrom(g_udp, msg, sizeof(msg) - 1, 0, reinterpret_cast<sockaddr*>(&from), &fl);
-    if (n != 8 + static_cast<ssize_t>(kIdSize) * 2 + 2 || std::memcmp(msg, "PRISMA1 ", 8) != 0) return;
+    constexpr ssize_t kPlain = 8 + static_cast<ssize_t>(kIdSize) * 2 + 2;
+    if (n < kPlain || std::memcmp(msg, "PRISMA1 ", 8) != 0) return;
+    msg[n] = 0;
     std::uint8_t id[kIdSize];
-    auto nibble = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
-    for (std::size_t i = 0; i < kIdSize; ++i) {
-        const int a = nibble(msg[8 + i * 2]), b = nibble(msg[9 + i * 2]);
-        if (a < 0 || b < 0) return;
-        id[i] = static_cast<std::uint8_t>(a * 16 + b);
-    }
+    const char flags = msg[kPlain - 1];
+    if (!readId(msg + 8, id) || flags < '0' || flags > '3') return;
     if (std::memcmp(id, g_me.id, kIdSize) == 0) return; // ourselves
     Seen* slot = &g_seen[0];
     for (auto& s : g_seen) {
@@ -362,7 +400,11 @@ void hear() {
     }
     std::memcpy(slot->id, id, kIdSize);
     slot->ip = from.sin_addr.s_addr;
-    slot->showing = msg[n - 1] == '1';
+    slot->showing = ((flags - '0') & 1) != 0;
+    slot->open = ((flags - '0') & 2) != 0;
+    std::snprintf(slot->name, sizeof(slot->name), "%s", n > kPlain + 1 ? msg + kPlain + 1 : "Nintendo Switch");
+    for (char& c : slot->name) // it goes to a text file and the screen
+        if (c && static_cast<unsigned char>(c) < 0x20) c = ' ';
     slot->at = plat::nowMs();
 }
 
@@ -502,6 +544,7 @@ void startJob(const char* way, const char* phase) {
     g_job.phase = phase;
     g_cancel = false;
     g_answer = 0;
+    g_chosen = -1;
     g_why[0] = 0;
     g_env.reset();
     showCode(false);
@@ -534,21 +577,73 @@ struct Lost {
     }
 };
 
-// A session with the other console, looking for it for `ms` (0: once).
-Outcome reach(Socket& s, std::uint64_t ms) {
+// A session with the console g_to, looking for it for `ms` (0: once). With
+// `met`, one that is not known (or forgot this one) is met without a code: it
+// is valid then, and what is offered waits for its owner's yes.
+Outcome reach(Socket& s, std::uint64_t ms, Pairing* met) {
     const std::uint64_t until = plat::nowMs() + ms;
     Outcome o = Outcome::Network;
+    bool stranger = !isPeer(g_to);
+    if (stranger && !met) return Outcome::Unpaired;
     do {
         g_env.tick();
         if (g_cancel) return Outcome::Network;
-        const Seen* to = peerOnline();
-        if (to && s.connect(to->ip, kPort, 4000)) {
+        const Seen* to = online(g_to);
+        const std::uint32_t ip = to ? to->ip : 0;
+        if (ip && !stranger && s.connect(ip, kPort, 4000)) {
             o = sessionOpen(s, g_me, g_pair);
+            if (o == Outcome::Unpaired && met) stranger = true;
+            else if (o != Outcome::Network) return o;
+        }
+        if (ip && stranger && s.connect(ip, kPort, 4000)) {
+            *met = {};
+            o = meetJoin(s, g_me, g_to, *met);
+            if (o == Outcome::Ok) o = sessionOpen(s, g_me, *met);
             if (o != Outcome::Network) return o;
         }
         plat::sleepMs(200);
     } while (plat::nowMs() < until);
     return o;
+}
+
+// Which console to send to: the one with Receive on (or the known one, also
+// from its "My other Switch" screen). Several: the owner says.
+const char* choose() {
+    const std::uint64_t since = plat::nowMs();
+    std::uint64_t first = 0;
+    while (true) {
+        g_env.tick();
+        if (g_cancel) return "cancel";
+        const std::uint64_t now = plat::nowMs();
+        g_nearCount = 0;
+        for (const auto& s : g_seen)
+            if (s.ip && now - s.at < 5000 && (s.open || isPeer(s.id)) && g_nearCount < kNearMax) g_near[g_nearCount++] = s;
+        if (g_nearCount == 0) first = 0;
+        else if (first == 0) first = now;
+        // Each one speaks every 1.5 s: time for the others to be heard.
+        if (first != 0 && now - first >= 2000) break;
+        if (g_listen < 0 && now - since > 6000) return "nonet";
+        if (now - since > 25'000) return "offline";
+        plat::sleepMs(100);
+    }
+    int at = 0;
+    if (g_nearCount > 1) {
+        g_job.phase = "choosing";
+        g_chosen = -1;
+        const std::uint64_t asked = plat::nowMs();
+        while (g_chosen < 0) {
+            g_env.tick();
+            if (g_cancel || plat::nowMs() - asked > 2 * 60 * 1000) return "cancel";
+            plat::sleepMs(100);
+        }
+        at = g_chosen;
+        g_job.phase = "looking";
+    }
+    std::memcpy(g_to, g_near[at].id, kIdSize);
+    g_job.with = g_near[at].name;
+    g_job.known = isPeer(g_to);
+    logLine("to '%s'%s, of %d", g_job.with.c_str(), g_job.known ? " (known)" : "", g_nearCount);
+    return nullptr;
 }
 
 const char* readJob(std::uint64_t& title, std::vector<std::string>& files) {
@@ -581,7 +676,6 @@ const char* sendAll() {
     std::vector<std::string> files;
     if (const char* why = readJob(title, files)) return why;
     g_job.title = title;
-    if (!g_pair.valid) return "unpaired";
     writeStatus();
     static char said[24];
     Manifest m;
@@ -607,10 +701,13 @@ const char* sendAll() {
     logLine("send '%s': %u pieces, %llu bytes, %u tickets%s", m.name.c_str(), static_cast<unsigned>(m.streams.size()),
             static_cast<unsigned long long>(g_job.total), static_cast<unsigned>(m.tickets.size()), m.partial ? ", not all of it" : "");
     g_job.phase = "looking";
+    if (const char* why = choose()) return why;
     Socket s;
-    const Outcome o = reach(s, 25'000);
+    Pairing met;
+    const Outcome o = reach(s, 15'000, &met);
     if (g_cancel) return "cancel";
-    if (o != Outcome::Ok) return o == Outcome::Network ? "offline" : outcomeName(o);
+    // Refused: Receive was turned off meanwhile.
+    if (o != Outcome::Ok) return o == Outcome::Network || o == Outcome::Refused ? "offline" : outcomeName(o);
     s.timeoutMs = 15'000;
     if (!sendOffer(s, m, g_block)) return "network";
     g_job.phase = "waiting";
@@ -618,6 +715,11 @@ const char* sendAll() {
     End end = waitAnswer(s, g_env, reply);
     if (end == End::Lost) return "network";
     if (end == End::Done) {
+        if (met.valid) { // its owner said yes: known from now on
+            g_pair = met;
+            savePair(met);
+            logLine("now known: '%s'", met.peer.name);
+        }
         g_job.phase = "copying";
         const std::uint64_t started = plat::nowMs();
         while (true) {
@@ -630,7 +732,7 @@ const char* sendAll() {
             for (Lost lost;;) {
                 if (g_cancel) return "cancel";
                 if (lost.tooLong()) return "network";
-                if (reach(s, 2000) == Outcome::Ok && s.sendSecure(Resume, m.job, sizeof(m.job))) {
+                if (reach(s, 2000, nullptr) == Outcome::Ok && s.sendSecure(Resume, m.job, sizeof(m.job))) {
                     s.timeoutMs = 15'000;
                     end = waitAnswer(s, g_env, reply);
                     if (end != End::Lost) break;
@@ -654,7 +756,10 @@ const char* sendAll() {
     return said;
 }
 
-const char* receiveAll(Socket& s, Manifest& m) {
+// `met`: one that is not known yet.
+const char* receiveAll(Socket& s, Manifest& m, const Pairing* met) {
+    g_job.with = met ? met->peer.name : g_pair.peer.name;
+    g_job.known = met == nullptr;
     g_job.name = m.name;
     for (char& c : g_job.name)
         if (c == '\n' || c == '\r') c = ' ';
@@ -710,6 +815,11 @@ const char* receiveAll(Socket& s, Manifest& m) {
     if (g_answer < 0) {
         sendAnswer(s, "rejected");
         return "rejected";
+    }
+    if (met) { // saved before the other one is told
+        g_pair = *met;
+        savePair(*met);
+        logLine("now known: '%s'", met->peer.name);
     }
     if (!g_job.files) game.begin(at ? NcmStorageId_BuiltInUser : NcmStorageId_SdCard);
     if (!sendAnswer(s, nullptr)) return "network";
@@ -790,7 +900,7 @@ const char* receiveAll(Socket& s, Manifest& m) {
     return nullptr;
 }
 
-void offered(Socket& s, std::size_t firstPart) {
+void offered(Socket& s, std::size_t firstPart, const Pairing* met) {
     Manifest m;
     s.timeoutMs = 15'000;
     if (!readOffer(s, g_block, firstPart, m)) {
@@ -799,7 +909,7 @@ void offered(Socket& s, std::size_t firstPart) {
         return;
     }
     startJob("receive", "asking");
-    endJob(receiveAll(s, m));
+    endJob(receiveAll(s, m, met));
     std::remove(kParts); // the sinks have cleaned up by now
 }
 
@@ -842,7 +952,16 @@ void incoming() {
         finish("pair", "shown", o);
         return;
     }
-    const Outcome o = sessionAccept(s, first, g_me, g_pair);
+    Pairing met;
+    if (first.type == Meet) {
+        // Only with Receive on, and only to offer something.
+        if (!g_open) {
+            refuse(s, Outcome::Refused);
+            return;
+        }
+        if (meetHost(s, first, g_me, met) != Outcome::Ok || !acceptFirst(s, first) || first.type != Session) return;
+    }
+    const Outcome o = sessionAccept(s, first, g_me, met.valid ? met : g_pair);
     if (o != Outcome::Ok) {
         logLine("session refused: %s", outcomeName(o));
         return;
@@ -851,9 +970,10 @@ void incoming() {
     std::size_t n = 0;
     if (!s.recvSecure(what, g_block, kMaxBlock, n)) return;
     if (what == OfferPart) {
-        offered(s, n);
+        offered(s, n, met.valid ? &met : nullptr);
         return;
     }
+    if (met.valid) return;
     if (what == Resume) { // of one that ended here, or before a restart
         const bool ended = n == sizeof(g_ended) && std::memcmp(g_block, g_ended, n) == 0;
         sendAnswer(s, ended ? "finished" : "gone");
@@ -933,8 +1053,8 @@ bool command() {
     }
     FILE* f = std::fopen(kCommand, "r");
     if (!f) return plat::nowMs() - lastAsked < kIdleExitMs;
-    char verb[16] = {}, arg[16] = {};
-    const int n = std::fscanf(f, "%15s %15s", verb, arg);
+    char verb[16] = {}, arg[40] = {};
+    const int n = std::fscanf(f, "%15s %39s", verb, arg);
     std::fclose(f);
     std::remove(kCommand);
     lastAsked = plat::nowMs();
@@ -947,9 +1067,13 @@ bool command() {
             g_storage = std::atoi(arg);
             g_answer = 1;
         }
+        std::uint8_t id[kIdSize];
+        if (is("to") && std::strlen(arg) == kIdSize * 2 && readId(arg, id))
+            for (int i = 0; i < g_nearCount; ++i)
+                if (std::memcmp(g_near[i].id, id, kIdSize) == 0) g_chosen = i;
         return true;
     }
-    if (is("cancel") || is("accept") || is("reject")) return true; // it ended meanwhile
+    if (is("cancel") || is("accept") || is("reject") || is("to")) return true; // it ended meanwhile
     g_error = "";
     if (is("quit")) return false;
     if (is("send")) {

@@ -37,6 +37,13 @@ int main(){
   auto x=sess(Q,P,true);assert(std::get<2>(x)>0);
   Pairing bad=Q;bad.key[3]^=1;x=sess(bad,P,false);assert(std::get<1>(x)==Outcome::Unpaired&&std::get<0>(x)!=Outcome::Ok);
   Pairing none;x=sess(Q,none,false);assert(std::get<1>(x)==Outcome::Unpaired);
+  // meeting without a code: the same key on both ends, a session on the same connection
+  {Pairing h,j;Outcome oh=Outcome::Network,sh=oh;std::thread t([&]{Socket c(acc());First f;assert(acceptFirst(c,f)&&f.type==Meet);oh=meetHost(c,f,A,h);assert(acceptFirst(c,f)&&f.type==Session);sh=sessionAccept(c,f,A,h);});
+   Socket c;assert(c.connect(ip,port,2000));assert(meetJoin(c,B,A.id,j)==Outcome::Ok);assert(sessionOpen(c,B,j)==Outcome::Ok);t.join();
+   assert(oh==Outcome::Ok&&sh==Outcome::Ok&&!memcmp(h.key,j.key,32)&&!strcmp(j.peer.name,"Sala")&&!strcmp(h.peer.name,"Cuarto"));}
+  {Pairing h,j;std::thread t([&]{Socket c(acc());First f;assert(acceptFirst(c,f));meetHost(c,f,A,h);});Socket c;assert(c.connect(ip,port,2000));assert(meetJoin(c,B,B.id,j)==Outcome::Refused&&!j.valid);t.join();}
+  {Pairing j;std::thread t([&]{Socket c(acc());First f;assert(acceptFirst(c,f));refuse(c,Outcome::Refused);});Socket c;assert(c.connect(ip,port,2000));assert(meetJoin(c,B,A.id,j)==Outcome::Refused);t.join();}
+  puts("meeting ok");
   // altered frame is refused
   {std::uint8_t a[32]={1},b[32]={2};std::thread t([&]{Socket c(acc());c.secure(a,b);Msg ty;size_t n;assert(!c.recvSecure(ty,bb,kMaxBlock,n));});Socket c;c.connect(ip,port,2000);c.secure(a,b);c.sendSecure(SpeedData,"hola",4);t.join();}
   // garbage and silence

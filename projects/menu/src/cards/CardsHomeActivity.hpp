@@ -325,7 +325,9 @@ private:
         std::uint64_t title = 0;
         long long done = 0, total = 0, need[2] = {}, room[2] = {}; // micro SD, memory
         unsigned replaces = 0, serial = 0;
-        bool files = false, partial = false;
+        bool files = false, partial = false, known = true;
+        std::string with;                   // the other console
+        std::vector<std::pair<std::string, std::string>> near; // to choose from: id, name
         bool asked = false;                 // A was pressed, the module has not begun
         bool synced = false, asking = false, answered = false;
         float askedAt = -100.f, polledAt = 0.f, pairAt = -1.f;
@@ -342,6 +344,7 @@ private:
     void startSend(std::uint64_t titleId, const std::string& title, const std::string& path, bool rom);
     void cancelTransfer();
     void askTransfer();
+    void askWhichConsole();
     void sayTransferEnd(const std::string& way, const std::string& error);
     std::string transferLabel() const;
     void pollTransfer();

@@ -1,19 +1,21 @@
 #!/bin/bash
 # The whole module twice on this PC, each in a network of its own (needs root):
-# pairs them and sends a game and a ROM with the link cut, a game in front, a
-# refusal and a cancellation. Only ncm is not the console's (Games.hpp here).
+# sends without pairing (Receive on), chooses between several, pairs them with
+# a code and sends a game and a ROM with the link cut, a game in front, a refusal
+# and a cancellation. Only ncm is not the console's (Games.hpp here).
 set -e
 cd "$(dirname "$0")/../.."
-W=$(mktemp -d); SRC=$W/src; mkdir -p "$SRC" "$W/a" "$W/b"
+W=$(mktemp -d); SRC=$W/src; mkdir -p "$SRC" "$W/a" "$W/b" "$W/c"
 cp projects/share/src/* "$SRC"; rm "$SRC/Games.cpp"; cp tools/share_e2e/Games.hpp tools/share_e2e/switch.h "$SRC"
 echo "extern \"C\" { char *fake_heap_start, *fake_heap_end; }" > "$SRC/heap.cpp"
 g++ -std=gnu++20 -g -O1 -w -fsanitize=address,undefined -I"$SRC" "$SRC"/*.cpp -lcrypto -o "$W/share"
-NA=prisma-a NB=prisma-b
-clean() { kill $(jobs -p) 2>/dev/null || true; ip netns del $NA 2>/dev/null || true; ip netns del $NB 2>/dev/null || true; rm -rf "$W"; }
+NA=prisma-a NB=prisma-b NC=prisma-c BR=prisma-r
+clean() { kill $(jobs -p) 2>/dev/null || true; ip netns del $NA 2>/dev/null || true; ip netns del $NB 2>/dev/null || true; ip netns del $NC 2>/dev/null || true; ip netns del $BR 2>/dev/null || true; rm -rf "$W"; }
 trap clean EXIT
-ip netns add $NA; ip netns add $NB
-ip link add va netns $NA type veth peer name vb netns $NB
-for x in "$NA va 10.9.0.1" "$NB vb 10.9.0.2"; do set -- $x
+ip netns add $BR; ip -n $BR link add br0 type bridge; ip -n $BR link set br0 up
+for x in "$NA va" "$NB vb" "$NC vc"; do set -- $x
+  ip netns add $1; ip link add $2 netns $1 type veth peer name p$2 netns $BR; ip -n $BR link set p$2 master br0; ip -n $BR link set p$2 up; done
+for x in "$NA va 10.9.0.1" "$NB vb 10.9.0.2" "$NC vc 10.9.0.3"; do set -- $x
   ip -n $1 addr add $3/24 brd + dev $2; ip -n $1 link set $2 up; ip -n $1 link set lo up; ip -n $1 route add default dev $2; done
 D=sdmc:/config/OmniLaunch/share
 run() { (cd "$W/$1"; mkdir -p $D; exec ip netns exec $2 env NICK=$3 IP=$4 "$W/share") & }
@@ -23,6 +25,28 @@ cmd() { echo "$2" > "$W/$1/$D/c"; mv "$W/$1/$D/c" "$W/$1/$D/command.txt"; }
 wait_for() { for i in $(seq 1 ${4:-150}); do [[ "$(val $1 $2)" == $3 ]] && return 0; sleep 0.2; done; echo "FAILED: $1 $2=$(val $1 $2), wanted $3"; cat "$W"/{a,b}/$D/{status,log}.txt; exit 1; }
 job() { printf "$1" > "$W/a/$D/job.txt"; cmd a send; }
 wait_for a state ready; wait_for b state ready
+R=sdmc:/config/OmniLaunch
+mkdir -p "$W/a/sdmc:/roms/gb"
+rom() { head -c 200000 /dev/urandom > "$W/a/sdmc:/roms/gb/$1.gb"; job "files\nname $1\nfile roms/gb/$1.gb\n"; }
+same() { cmp "$W/a/sdmc:/roms/gb/$2.gb" "$W/$1/sdmc:/roms/gb/$2.gb"; }
+echo "-- without pairing"
+rom nadie; wait_for a error offline 200; echo "nobody receives: nothing is sent"
+touch "$W/b/$R/receiving.txt"; sleep 2
+s=$(val a serial); rom uno; wait_for b phase asking; [ "$(val b known)" = 0 ]; [ "$(val b with)" = Sala ]; wait_for a with Cuarto
+[ ! -e "$W/a/$D/pair.bin" ]; [ ! -e "$W/b/$D/pair.bin" ]
+cmd b reject; wait_for a error rejected; [ ! -e "$W/a/$D/pair.bin" ]; [ ! -e "$W/b/$D/pair.bin" ]; echo "a no leaves nothing behind"
+rom dos; wait_for b phase asking; [ "$(val b known)" = 0 ]; cmd b "accept 0"; wait_for a serial $((s+2)); [ -z "$(val a error)" ]; same b dos
+[ "$(val a peer)" = Cuarto ]; wait_for b peer Sala; echo "sent, and known from now on"
+rom tres; wait_for b phase asking; [ "$(val b known)" = 1 ]; cmd b "accept 0"; wait_for a serial $((s+3)); [ -z "$(val a error)" ]; same b tres; echo "known the second time"
+rm "$W/b/$D/pair.bin"; cmd b forget; wait_for b peer ''
+rom cuatro; wait_for b phase asking; [ "$(val b known)" = 0 ]; cmd b "accept 0"; wait_for a serial $((s+4)); [ -z "$(val a error)" ]; same b cuatro; echo "the other one forgot: asked again"
+run c $NC Estudio 10.9.0.3; wait_for c state ready; touch "$W/c/$R/receiving.txt"; sleep 3
+rom cinco; wait_for a phase choosing; [ "$(grep -c '^near=' "$W/a/$D/status.txt")" = 2 ]
+cmd a "to $(grep '^near=.* Estudio$' "$W/a/$D/status.txt" | cut -d= -f2 | cut -d' ' -f1)"
+wait_for c phase asking; [ "$(val b job)" = "" ]; cmd c "accept 0"; wait_for a serial $((s+5)); [ -z "$(val a error)" ]; same c cinco; echo "two receive: the chosen one"
+rom seis; wait_for a phase choosing; cmd a cancel; wait_for a error cancel; echo "none chosen"
+rm "$W/b/$R/receiving.txt" "$W/c/$R/receiving.txt"; cmd c quit; for x in a b; do cmd $x forget; wait_for $x peer ''; done; sleep 6
+echo "-- paired with a code"
 cmd a show; wait_for a code '??????'; cmd b "join $(val a code)"; wait_for b peer Sala; wait_for a peer Cuarto; echo "paired"
 head -c 400000000 /dev/urandom > "$W/a/game0"; head -c 5000000 /dev/urandom > "$W/a/game1"
 s=$(val a serial)

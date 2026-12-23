@@ -2,7 +2,9 @@
 // the + menu of a card. The module of "My other Switch" (projects/share) does
 // it; this side says what to send, asks when something arrives and shows how it
 // goes, in the same island as an installation. The other console listens while
-// Receive is on there (or its "My other Switch" screen is open).
+// Receive is on there (or its "My other Switch" screen is open). No pairing is
+// needed (Ronda 85): Receive on one, + on the other. The first time, the other
+// one always asks.
 
 #include "cards/CardsHomeActivity.hpp"
 #include "core/DebugLog.hpp"
@@ -136,19 +138,9 @@ void CardsHomeActivity::askSendToOther(std::uint64_t titleId) {
     }
     auto say = [&](const std::string& body, std::vector<OverlayDialog::ButtonDef> buttons, int first) {
         m_audio.playSfx(Sfx::ModalShow);
-        m_userSelect->show(t.tr("cards.send_opt", "Send to my other Switch"), body, std::move(buttons), first, {});
+        m_userSelect->show(t.tr("cards.send_opt", "Send to another Switch"), body, std::move(buttons), first, {});
         focusManager().setFocus(m_userSelect.get());
     };
-    const std::string peer = otherSwitchName();
-    if (peer.empty()) {
-        say(t.tr("cards.send_pair", "Pair your two consoles first."),
-            {{t.tr("button.cancel", "Cancel"), []() {}, true},
-             {t.tr("cards.send_pair_go", "Pair"), [this]() {
-                  openSettingsSection("connections");
-                  openOtherSwitchSheet();
-              }, true}}, 1);
-        return;
-    }
     const bool files = card.isRom || card.isHomebrew;
     const bool onCard = !files && card.app.isGameCard();
     if (onCard || (!files && (card.app.isUsbGame() || card.app.usbLoader))) {
@@ -157,18 +149,12 @@ void CardsHomeActivity::askSendToOther(std::uint64_t titleId) {
             {{t.tr("button.ok", "OK"), []() {}, true}}, 0);
         return;
     }
+    // At once: the other console asks, and this can be stopped in the + menu.
     const std::string title = card.app.title;
-    const std::string path = card.isRom ? card.romPath : card.homebrewPath;
+    const std::string path = card.isRom ? card.romPath : files ? card.homebrewPath : std::string();
     const bool rom = card.isRom;
-    std::string body = title + "\n\n" + t.tr("cards.send_to", "To") + ": " + peer + "\n" +
-                       t.tr("cards.send_turn_on", "Turn on Receive on the other console.");
-    if (!files)
-        body += "\n" + t.tr("cards.send_no_saves", "Save data is not sent.");
-    say(body,
-        {{t.tr("button.cancel", "Cancel"), []() {}, true},
-         {t.tr("cards.send_go", "Send"), [this, titleId, title, path, rom, files]() {
-              startSend(titleId, title, files ? path : std::string(), rom);
-          }, true}}, 1);
+    startSend(titleId, title, path, rom);
+    showToast(t.tr("cards.send_turn_on", "Turn on Receive on the other console"), "wifi");
 }
 
 void CardsHomeActivity::startSend(std::uint64_t titleId, const std::string& title, const std::string& path, bool rom) {
@@ -230,13 +216,40 @@ void CardsHomeActivity::cancelTransfer() {
 std::string CardsHomeActivity::transferLabel() const {
     auto& t = nxui::I18n::instance();
     const std::string& p = m_transfer.phase;
-    if (p == "looking") return t.tr("cards.send_looking", "Looking for the console");
+    if (p == "looking" || p == "choosing") return t.tr("cards.send_looking", "Looking for the console");
     if (p == "waiting") return t.tr("cards.send_waiting", "Waiting for an answer");
     if (p == "paused") return t.tr("cards.install_paused", "Paused");
     if (p == "lost") return t.tr("cards.send_lost", "Reconnecting");
     if (p == "finishing") return t.tr("cards.send_finishing", "Finishing");
     if (p != "copying") return t.tr("cards.send_preparing", "Preparing");
     return m_transfer.way == "receive" ? t.tr("cards.send_receiving", "Receiving") : t.tr("cards.send_sending", "Sending");
+}
+
+// Several consoles have Receive on: which one.
+void CardsHomeActivity::askWhichConsole() {
+    if (!m_userSelect || m_userSelect->isActive() || m_transfer.near.empty())
+        return; // after the one on screen
+    auto& t = nxui::I18n::instance();
+    std::vector<OverlayDialog::ButtonDef> buttons;
+    buttons.push_back({t.tr("button.cancel", "Cancel"), [this]() {
+                           m_transfer.asking = false;
+                           cancelTransfer();
+                       }, true});
+    for (const auto& [id, name] : m_transfer.near)
+        buttons.push_back({name, [this, id = id]() {
+                               m_transfer.asking = false;
+                               otherSwitchCommand("to " + id);
+                               m_audio.playSfx(Sfx::ConfirmPositive);
+                           }, true});
+    m_transfer.asking = m_transfer.answered = true;
+    m_audio.playSfx(Sfx::ModalShow);
+    m_userSelect->show(t.tr("cards.send_opt", "Send to another Switch"),
+                       m_transfer.name + "\n\n" + t.tr("cards.send_which", "Choose the console."), std::move(buttons), 1,
+                       [this]() {
+                           m_transfer.asking = false;
+                           cancelTransfer();
+                       });
+    focusManager().setFocus(m_userSelect.get());
 }
 
 // Something arrives: whether to take it and, for a game, where it goes.
@@ -252,13 +265,14 @@ void CardsHomeActivity::askTransfer() {
         tr.answered = true;
         return;
     }
-    if (m_core.config().receiveAutoAccept && tr.replaces == 0) {
+    // The first time from a console, always asked: it installs programs here.
+    if (m_core.config().receiveAutoAccept && tr.known && tr.replaces == 0) {
         const bool toMemory = !tr.files && memory && (m_core.config().cartInstallTarget == 4 || !sd);
         otherSwitchCommand(tr.files ? "accept 0" : toMemory ? "accept 4" : "accept 5");
         tr.answered = true;
         m_audio.playSfx(Sfx::Activate);
         notifyBuzz();
-        showToast(t.tr("cards.receive_receiving", "Receiving from") + " " + otherSwitchName(), "download");
+        showToast(t.tr("cards.receive_receiving", "Receiving from") + " " + tr.with, "download");
         return;
     }
     if (!m_userSelect || m_userSelect->isActive())
@@ -267,7 +281,7 @@ void CardsHomeActivity::askTransfer() {
         m_transfer.asking = false;
         otherSwitchCommand(what);
     };
-    std::string body = otherSwitchName() + " " + t.tr("cards.receive_wants", "wants to send you") + ":\n" + tr.name +
+    std::string body = tr.with + " " + t.tr("cards.receive_wants", "wants to send you") + ":\n" + tr.name +
                        "  (" + sizeText(tr.total) + ")";
     if (tr.replaces > 0)
         body += "\n\n" + t.tr("cards.send_replaces", "Files that will be replaced") + ": " + std::to_string(tr.replaces);
@@ -277,6 +291,7 @@ void CardsHomeActivity::askTransfer() {
     if (tr.files) {
         buttons.push_back({t.tr("cards.receive_accept", "Accept"), [answer]() { answer("accept 0"); }, true});
     } else {
+        body += "\n" + t.tr("cards.send_no_saves", "Save data is not included.");
         body += "\n\n" + t.tr("cards.send_where", "Where do you want to install it?");
         if (sd)
             buttons.push_back({t.tr("cards.install_sd", "micro SD card"), [answer]() { answer("accept 5"); }, true});
@@ -288,7 +303,7 @@ void CardsHomeActivity::askTransfer() {
     tr.asking = tr.answered = true;
     m_audio.playSfx(Sfx::ModalShow);
     notifyBuzz();
-    m_userSelect->show(t.tr("cards.send_incoming", "From your other Switch"), body, std::move(buttons), first,
+    m_userSelect->show(t.tr("cards.send_incoming", "From another Switch"), body, std::move(buttons), first,
                        [answer]() { answer("reject"); });
     focusManager().setFocus(m_userSelect.get());
 }
@@ -324,8 +339,9 @@ void CardsHomeActivity::sayTransferEnd(const std::string& way, const std::string
     }
     std::string why;
     if (error == "offline" || error == "network")
-        why = error == "offline" ? t.tr("cards.send_e_offline", "The other console was not found. Turn on Receive there.")
+        why = error == "offline" ? t.tr("cards.send_e_offline", "No console was found. Turn on Receive on the other one, on the same Wi-Fi network.")
                                  : t.tr("cards.send_e_network", "The connection with the other console was lost.");
+    else if (error == "nonet") why = t.tr("cards.other_no_wifi", "Connect to a Wi-Fi network");
     else if (error == "stopped") why = t.tr("cards.send_e_stopped", "The other console stopped the transfer.");
     else if (error == "rejected") why = t.tr("cards.send_e_rejected", "The other console declined.");
     else if (error == "noanswer") why = t.tr("cards.send_e_noanswer", "The other console did not answer.");
@@ -370,8 +386,8 @@ void CardsHomeActivity::pollTransfer() {
         tr.pairAt = m_time;
         m_transferPaired = !otherSwitchName().empty();
     }
-    // With Receive on, the module listens for the other console too.
-    const bool listen = m_transferPaired && m_receiver && m_status.receiveListening;
+    // With Receive on, the module listens for other consoles too.
+    const bool listen = m_receiver && m_status.receiveListening;
     if (listen && m_time - m_transferTouchedAt > (m_transferSeen ? 90.f : 6.f)) {
         m_transferTouchedAt = m_time;
         std::error_code ec;
@@ -384,7 +400,7 @@ void CardsHomeActivity::pollTransfer() {
         otherSwitchCommand("quit");
     }
     m_transferListening = listen;
-    if (m_time - tr.polledAt >= 0.5f && (m_transferPaired || tr.asked)) {
+    if (m_time - tr.polledAt >= 0.5f && (m_transferPaired || listen || transferActive())) {
         tr.polledAt = m_time;
         readTransfer();
     }
@@ -430,7 +446,9 @@ void CardsHomeActivity::readTransfer() {
     unsigned long long title = 0, done = 0, total = 0;
     long long need[2] = {}, room[2] = {};
     unsigned replaces = 0;
-    bool files = false, partial = false;
+    bool files = false, partial = false, known = true;
+    std::string with;
+    std::vector<std::pair<std::string, std::string>> near;
     char line[400];
     while (std::fgets(line, sizeof(line), f)) {
         line[std::strcspn(line, "\r\n")] = 0;
@@ -453,10 +471,13 @@ void CardsHomeActivity::readTransfer() {
         else if (key == "replaces") replaces = static_cast<unsigned>(std::strtoul(v, nullptr, 10));
         else if (key == "files") files = *v == '1';
         else if (key == "partial") partial = *v == '1';
+        else if (key == "with") with = v;
+        else if (key == "known") known = *v == '1';
+        else if (key == "near" && std::strlen(v) > 33) near.emplace_back(std::string(v, 32), v + 33);
     }
     std::fclose(f);
     const bool ended = tr.synced && serial != tr.serial && (last == "send" || last == "receive");
-    const bool gone = tr.asking && phase != "asking"; // answered there, or it gave up
+    const bool gone = tr.asking && phase != "asking" && phase != "choosing"; // answered there, or it gave up
     if (gone) {
         tr.asking = false;
         if (m_userSelect && m_userSelect->isActive()) m_userSelect->hide();
@@ -482,6 +503,9 @@ void CardsHomeActivity::readTransfer() {
     tr.title = title;
     tr.files = files;
     tr.partial = partial;
+    tr.known = known;
+    tr.with = with;
+    tr.near = std::move(near);
     tr.replaces = replaces;
     for (int i = 0; i < 2; ++i) { tr.need[i] = need[i]; tr.room[i] = room[i]; }
     tr.total = static_cast<long long>(total);
@@ -506,7 +530,11 @@ void CardsHomeActivity::readTransfer() {
     }
     tr.asked = false;
     tr.way = way;
+    if (phase == "waiting" && tr.phase != phase && !with.empty())
+        showToast(nxui::I18n::instance().tr("cards.send_accept_on", "Accept on") + " " + with, "wifi");
     tr.phase = phase;
+    if (phase == "choosing" && !tr.answered)
+        askWhichConsole();
     if (phase == "asking" && !tr.answered)
         askTransfer();
 }

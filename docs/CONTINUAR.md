@@ -158,6 +158,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 82 | ver `git log` («Prisma HOME 1.0») | **Versión 1.0**: volumen de un paso, menú de HOME distinto en juego y en HOME, Boost con 3 niveles y barras, oscurecido gradual, Actualizaciones estilo iOS |
 | 82 (parte 2) | ver `git log` («Prisma HOME 1.1») | **Versión 1.1**: menú lateral ordenado y mandos en tarjetas, Boost con CPU, GPU y RAM; Mandos y Actualizaciones (con homebrew) dentro de Ajustes, sin ventanas; Recibir sin pantalla |
 | 83 y 84 | ver `git log` («Prisma HOME 1.2») | **Versión 1.2**: enviar juegos, ROMs y homebrew a la otra Switch desde el menú +; avisos encima de los juegos (batería baja, capturas y videos, mandos) |
+| 85 | ver `git log` («Prisma HOME 1.3») | **Versión 1.3**: enviar sin emparejar (Recibir en una, + en la otra); aviso de descarga completa |
 
 ## Pendientes (en orden)
 
@@ -409,9 +410,9 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   - **Mandos:** conectado, desconectado y batería baja (25 % o menos). Solo con un juego o homebrew al frente (en HOME avisa el menú). Lo que cambia debe durar 1.5 s; mover de lugar no avisa; los Joy-Con de la consola tampoco.
   - **Capturas y videos:** no se usó `ovln`. Cada segundo se pregunta a `caps:a` por la última (`capsaGetLastOverlayScreenShotThumbnail` / `…MovieThumbnail`), que trae su imagen chica; además se pide el mensaje 92/93 (`appletSetAlbumImageTakenNotificationEnabled`).
     **Por confirmar** cuál de los dos funciona. Si no sale: pedir `overlay.log`, líneas `[notice]`, `[overlay] screenshot notices` y `[msg]` justo después de una captura.
-  - **Pendiente:** avisos de descargas (llegan por `ovln`, sin investigar).
+  - Avisos de descargas: hechos en la Ronda 85, sin `ovln`.
   - Prueba en la PC: `tools/overlay_test` (`notice0–4`, `noticein0–2`).
-- **Ronda 84 — enviar a su otra Switch (parte 2 de la Ronda E): hecha** (Prisma HOME 1.2, build 136; la 135 no compiló; 2026-12-23; la pidió directo). **Sin probar en su consola.** Las **dos** consolas necesitan la 1.2 (`kVersion` 2).
+- **Ronda 84 — enviar a su otra Switch (parte 2 de la Ronda E; el modo de uso cambió en la 85): hecha** (Prisma HOME 1.2, build 136; la 135 no compiló; 2026-12-23; la pidió directo). **Sin probar en su consola.** Las **dos** consolas necesitan la 1.2 (`kVersion` 2).
   - **Uso:** en la otra, activar **Recibir** (o abrir Mi otra Switch). En esta, + sobre un juego › «Enviar a mi otra Switch». La otra pregunta y elige micro SD o memoria (con «Aceptar solo», va a la de «Instalar cartuchos en», salvo que se reemplacen archivos).
     Progreso en la isla de instalar. Se detiene desde el mismo menú + o en Mi otra Switch.
   - **Qué se envía:** juegos de Switch **instalados**, con su actualización y DLC; ROMs (con lo que nombren su `.cue`, `.gdi` o `.m3u`); homebrew con su carpeta; `.nro` de 3DS. **No:** datos de guardado, PS Vita (Vista), juegos del disco USB.
@@ -425,6 +426,15 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   - **Por confirmar:** `es` 22/23 y la lista de tickets personales; que el juego recibido salga en HOME y abra; velocidad; que una transferencia siga tras suspender.
     Si falla: `config/OmniLaunch/share/log.txt` de **las dos** consolas (dice el paso y el código).
   - Pruebas en la PC: `bash tools/share_test.sh` (protocolo, cortes, pausas, cancelar) y `bash tools/share_e2e/test.sh` (el módulo entero dos veces, en dos redes; pide root). `Games.cpp` **no** se prueba en la PC.
+- **Ronda 85 — envío directo y aviso de descargas: hecha** (Prisma HOME 1.3; la pidió directo el 2026-12-23, antes de probar la 1.2). **Sin probar en su consola.** El daemon no cambió.
+  - **Envío directo** (donde contradiga a la 84, vale esto): en una, **Recibir**; en la otra, + › «Enviar a otra Switch», sin ventana y sin código. Las **dos** necesitan la 1.3 (`kVersion` 3).
+    - El módulo corre siempre que Recibir esté encendido (antes, solo ya emparejada) y lo dice en su anuncio (`receiving.txt` → bit 2, más el nombre). Quien envía busca 2 s; con una va directo, con varias (hasta 3) pregunta (`choose` en el módulo, fase `choosing`, orden `to <id>`; `askWhichConsole` en el menú).
+    - **Primera vez** (`Meet`, `meetJoin`/`meetHost` en `Link.cpp`): mismo intercambio de claves, sin código. La que recibe **siempre pregunta**, aunque esté «Aceptar automáticamente»; al aceptar quedan emparejadas (`pair.bin`, una sola: la última aceptada). Al rechazar no se guarda nada.
+      Límite dicho al dueño: sin código, la primera vez no se comprueba quién es la otra. Emparejar con código sigue en Mi otra Switch.
+    - «Los datos de guardado no se incluyen» ahora sale en la pregunta de la que recibe.
+  - **Descarga completa** (`DownloadWatch` en `notice_logic.hpp`, `pollDownloads` en el `main.cpp` del overlay): lee el estado de los juegos (`nsGetApplicationView`, bit 5 = descargando), 16 por segundo y nunca con algo en pantalla. No usa el evento de `ns`: es el que espera el daemon.
+    Encima de un juego avisa siempre que termine; en HOME solo si iba al 90 % o más (ahí se puede cancelar). **Por confirmar** en su consola: líneas `[notice] download` de `overlay.log`, y los ms de `[notice] downloads: … looked at`.
+  - Pruebas en la PC: `tools/share_test.sh`, `tools/share_e2e/test.sh` (ahora tres consolas; necesita `iproute2`) y `tools/overlay_test` (`notice5`).
 - Después, lo que ya estaba: Bluetooth de audio se junta con la 76; pulir Wi-Fi, Mandos y PIN.
 
 **Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. La 70 y la 71 quedaron completas; la Ronda H también. Falta que pruebe la build 113.**

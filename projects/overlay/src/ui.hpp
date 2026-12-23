@@ -24,7 +24,7 @@ struct Texts {
     std::string boostLevel[5], boostNext, boostAdjust, boostTurnOn, boostTurnOff, boostIsOff, boostAuto;
     std::string boostBattery, boostCharger, boostDocked, boostAbout;
     // Ronda 83: the notices above a game.
-    std::string noticeBattery, noticeShot, noticeVideo, noticeArrived, noticeLeft, padNames[9]; // by PadKind
+    std::string noticeBattery, noticeShot, noticeVideo, noticeArrived, noticeLeft, noticeDownload, padNames[9]; // by PadKind
     std::string days[7], months[12];
     bool spanish = true;
     // "¿Apagar?" / "Turn off?"
@@ -73,7 +73,7 @@ enum class PadKind { Pro, Pair, Left, Right, Nes, Snes, N64, Genesis, Other };
 // The same island, with a drawing and one line: a low battery, a screenshot, a
 // controller that came or went. One at a time; the rest wait.
 struct Notice {
-    enum class Icon { Battery, Pad, Picture } icon = Icon::Pad;
+    enum class Icon { Battery, Pad, Picture, Download } icon = Icon::Pad;
     std::string text;
     int percent = 0;                 // Battery
     PadKind pad = PadKind::Pro;      // Pad

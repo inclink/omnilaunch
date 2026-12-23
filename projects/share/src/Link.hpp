@@ -8,6 +8,11 @@
 // time, each side committing to its bit before seeing the other's (as the
 // Bluetooth passkey pairing does). The code never crosses the network, and a
 // device in the middle gets one blind guess before the code is replaced.
+//
+// Meeting (Ronda 85): the same exchange without a code, for a console that has
+// Receive on. It says nothing about who the other one is: a console met this
+// way may only offer something, its owner is always asked, and only a yes makes
+// it the known one.
 #include "Platform.hpp"
 
 #include <string>
@@ -16,7 +21,7 @@ namespace share {
 
 constexpr std::uint16_t kPort = 53318;         // next to LocalSend's 53317
 constexpr const char* kGroup = "224.0.0.167";  // LocalSend's group: known to cross his router
-constexpr std::uint8_t kVersion = 2;          // 2: also sends games and files (Transfer.hpp)
+constexpr std::uint8_t kVersion = 3;          // 2: also sends games and files (Transfer.hpp). 3: Meet, without a code
 constexpr std::size_t kIdSize = 16, kKeySize = 32, kMacSize = 32, kNameSize = 32;
 constexpr std::size_t kMaxBlock = 256 * 1024;
 
@@ -34,7 +39,7 @@ enum class Outcome { Ok, Network, BadCode, Version, Refused, Unpaired };
 const char* outcomeName(Outcome o);
 
 enum Msg : std::uint8_t {
-    Hello = 1, Commit, Open, Confirm, Refuse,
+    Hello = 1, Commit, Open, Confirm, Refuse, Meet,
     Session = 10, Auth,
     SpeedData = 20, SpeedEnd, SpeedResult, SpeedStart,
     // Sending something (Transfer.hpp). The first message of a session says
@@ -97,6 +102,11 @@ bool acceptFirst(Socket& s, First& out);
 void refuse(Socket& s, Outcome why);
 Outcome pairHost(Socket& s, const First& first, const Identity& me, std::uint32_t code, Pairing& out,
                  bool (*save)(const Pairing&));
+
+/// Without a code. Both end with the same key; the session that follows on the
+/// same connection proves it. `out` is not to be saved before the owner's yes.
+Outcome meetJoin(Socket& s, const Identity& me, const std::uint8_t* wanted, Pairing& out);
+Outcome meetHost(Socket& s, const First& first, const Identity& me, Pairing& out);
 
 Outcome sessionOpen(Socket& s, const Identity& me, const Pairing& pair);
 Outcome sessionAccept(Socket& s, const First& first, const Identity& me, const Pairing& pair);

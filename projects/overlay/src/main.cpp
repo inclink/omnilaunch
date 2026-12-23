@@ -724,6 +724,136 @@ struct NoticeWatch {
     bool known[2] = {false, false}, reported[2] = {false, false};
     std::vector<u8> picture;       // 96x54, RGBA8
 
+    // The console's downloads. Its own list says how each title is; a few per
+    // second, so neither the game nor the menus here wait for it. (Not its
+    // event: the daemon waits on that one.)
+    ovl::DownloadWatch downloads;
+    std::vector<u64> titles, look;
+    std::size_t titleNext = 0;
+    bool nsTried = false, nsReady = false, nsSaid = false;
+    float viewsAt = 0.f;
+
+    // The name the daemon keeps of each game (switchu/control_cache.hpp, Meta).
+    static std::string titleName(u64 title) {
+        char path[96];
+        std::snprintf(path, sizeof(path), "sdmc:/config/OmniLaunch/control_cache/%016lX.meta", (unsigned long)title);
+        std::string name;
+        struct {
+            u32 magic, version;
+            u64 title;
+            u8 user[8];
+            u64 sizes[9];
+            char display[0x10], name[0x201];
+        } meta = {};
+        static_assert(offsetof(decltype(meta), name) == 0x70);
+        if (std::FILE* f = std::fopen(path, "rb")) {
+            const size_t want = offsetof(decltype(meta), name) + sizeof(meta.name);
+            if (std::fread(&meta, 1, want, f) == want && meta.magic == 0x53554343 && meta.version == 5 && meta.title == title) {
+                meta.name[sizeof(meta.name) - 1] = 0;
+                name = meta.name;
+            }
+            std::fclose(f);
+        }
+        if (!name.empty())
+            return name;
+        // New, and downloaded with a game open: the daemon has not read it yet.
+        std::vector<u8> data;
+        try {
+            data.resize(sizeof(NsApplicationControlData));
+        } catch (...) {
+            return name;
+        }
+        auto* control = reinterpret_cast<NsApplicationControlData*>(data.data());
+        u64 size = 0;
+        NacpLanguageEntry* entry = nullptr;
+        if (R_SUCCEEDED(nsGetApplicationControlData(NsApplicationControlSource_Storage, title, control, data.size(), &size)) &&
+            size >= sizeof(NacpStruct) && R_SUCCEEDED(nacpGetLanguageEntry(&control->nacp, &entry)) && entry)
+            name.assign(entry->name, strnlen_(entry->name, sizeof(entry->name)));
+        return name;
+    }
+    static size_t strnlen_(const char* s, size_t max) {
+        size_t n = 0;
+        while (n < max && s[n]) ++n;
+        return n;
+    }
+
+    void readTitles() {
+        titles.clear();
+        NsApplicationRecord some[16];
+        for (s32 at = 0; at < 1024;) {
+            s32 n = 0;
+            if (R_FAILED(nsListApplicationRecord(some, 16, at, &n)) || n <= 0)
+                break;
+            for (s32 i = 0; i < n; ++i) titles.push_back(some[i].application_id);
+            at += n;
+            if (n < 16)
+                break;
+        }
+        titleNext = 0;
+    }
+
+    void pollDownloads(ovl::NoticeIsland& island, const ovl::Texts& t, float now) {
+        if (!nsTried) {
+            nsTried = true;
+            const Result rc = nsInitialize();
+            nsReady = R_SUCCEEDED(rc);
+            logf("[notice] downloads: ns rc=0x%X", rc);
+        }
+        if (!nsReady)
+            return;
+        constexpr std::size_t kEach = 16;
+        if (titleNext >= titles.size())
+            readTitles();
+        look.clear();
+        for (const auto& i : downloads.going) look.push_back(i.title); // these every time
+        for (std::size_t n = 0; n < kEach && titleNext < titles.size(); ++n, ++titleNext)
+            if (!downloads.watching(titles[titleNext])) look.push_back(titles[titleNext]);
+        if (look.empty())
+            return;
+        // As switchu/ns_ext.hpp names them.
+        struct View {
+            u64 title;
+            u32 x8, flags;
+            u64 done, total;
+            u8 rest[0x30];
+        };
+        static_assert(sizeof(View) == sizeof(NsApplicationView));
+        static View views[2 * kEach];
+        std::memset(views, 0, sizeof(views));
+        const u64 began = armGetSystemTick();
+        const Result rc = nsGetApplicationView(reinterpret_cast<NsApplicationView*>(views), look.data(), (s32)look.size());
+        if (!nsSaid) {
+            nsSaid = true;
+            logf("[notice] downloads: %u titles, %u looked at in %.1f ms rc=0x%X", (unsigned)titles.size(), (unsigned)look.size(),
+                 (double)armTicksToNs(armGetSystemTick() - began) / 1e6, rc);
+        }
+        if (R_FAILED(rc)) {
+            // One of them may be gone since the list was read.
+            readTitles();
+            auto& g = downloads.going;
+            g.erase(std::remove_if(g.begin(), g.end(), [&](const auto& i) {
+                        return std::find(titles.begin(), titles.end(), i.title) == titles.end();
+                    }), g.end());
+            return;
+        }
+        const bool inGame = !downloads.going.empty() && readFront().game;
+        for (std::size_t i = 0; i < look.size(); ++i) {
+            const View& v = views[i];
+            const bool going = (v.flags & BIT(5)) != 0, was = downloads.watching(look[i]);
+            const bool ended = downloads.step(now, look[i], going, (v.flags & BIT(1)) != 0, v.done, v.total, inGame);
+            if (going != was || ended)
+                logf("[notice] download %016lX: going=%d flags=0x%X %lu of %lu%s", (unsigned long)look[i], going ? 1 : 0, v.flags,
+                     (unsigned long)v.done, (unsigned long)v.total, ended ? ", complete" : "");
+            if (!ended || quiet())
+                continue;
+            ovl::Notice n;
+            n.icon = ovl::Notice::Icon::Download;
+            const std::string name = titleName(look[i]);
+            n.text = name.empty() ? t.noticeDownload : t.noticeDownload + "  ·  " + name;
+            island.push(std::move(n));
+        }
+    }
+
     // Asleep, or something held it for long: controllers that come back are not news.
     void woke() { pads.forget(); }
 
@@ -1166,6 +1296,11 @@ int main(int, char**) {
         }
         if (canDraw) {
             watch.poll(notices, assets.text, now);
+            // Not while something moves or a menu is open; and well after the start.
+            if (now - watch.viewsAt >= 1.f && now > 30.f && !layerShown && !watching) {
+                watch.viewsAt = now;
+                watch.pollDownloads(notices, assets.text, now);
+            }
             if (power.visible(anim) || home.visible(anim))
                 notices.hide();
             notices.step(anim, assets, !power.visible(anim) && !home.visible(anim) && !island.visible(anim));

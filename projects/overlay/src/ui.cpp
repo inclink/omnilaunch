@@ -18,12 +18,6 @@ float inCubic(float t) {
     t = std::clamp(t, 0.f, 1.f);
     return t * t * t;
 }
-float outBack(float t) {
-    t = std::clamp(t, 0.f, 1.f);
-    const float c1 = 1.70158f, c3 = c1 + 1.f;
-    const float u = t - 1.f;
-    return 1.f + c3 * u * u * u + c1 * u * u;
-}
 } // namespace ease
 
 namespace {
@@ -221,9 +215,6 @@ void VolumeIsland::changed(float now, int level, int max) {
         m_from = static_cast<float>(level);
     } else {
         m_from = shownLevel;
-        // At either end, a press that changes nothing bounces the island.
-        if (level == m_level)
-            m_bumpAt = now;
     }
     m_changedAt = now;
     m_level = std::max(0, level);
@@ -247,12 +238,10 @@ void VolumeIsland::draw(Canvas& c, const Assets& as, float now) const {
     const float tout = std::clamp((now - m_until) / kOut, 0.f, 1.f);
     const float drop = ease::outCubic(std::min(1.f, tin * 1.6f)) *
                        (1.f - ease::inCubic(std::clamp(tout * 1.6f - 0.6f, 0.f, 1.f)));
-    const float open = ease::outBack(std::clamp(tin * 1.4f - 0.3f, 0.f, 1.f)) *
+    const float open = ease::outCubic(std::clamp(tin * 1.4f - 0.3f, 0.f, 1.f)) *
                        (1.f - ease::outCubic(std::min(1.f, tout * 1.6f)));
-    const float bt = now - m_bumpAt;
-    const float bump = bt >= 0.f && bt < 0.5f ? std::sin(bt / 0.5f * 3.14159f * 2.f) * (1.f - bt / 0.5f) : 0.f;
-    const float cw = kPillW + (kIslandW - kPillW) * open + 26.f * bump;
-    const float chh = kPillH + (kIslandH - kPillH) * std::clamp(open, 0.f, 1.f) + 6.f * bump;
+    const float cw = kPillW + (kIslandW - kPillW) * open;
+    const float chh = kPillH + (kIslandH - kPillH) * std::clamp(open, 0.f, 1.f);
     const Rect box{640.f - cw * 0.5f, -chh - 8.f + (chh + 8.f + 12.f) * drop, cw, chh};
     if (box.bottom() <= 0.f)
         return;
@@ -329,11 +318,11 @@ float PowerMenu::dim(float now) const {
 }
 
 // One timeline, played forward to open and backward to close: the pill drops,
-// opens wide (with a little overshoot), grows down, and the content fades in.
+// opens wide, grows down, and the content fades in.
 PowerMenu::Shape PowerMenu::shape(float now) const {
     const float p = progress(now);
     const float drop = ease::outCubic(part(p, 0.f, 0.3f));
-    const float wide = ease::outBack(part(p, 0.1f, 0.45f));
+    const float wide = ease::outCubic(part(p, 0.1f, 0.45f));
     const float tall = ease::outCubic(part(p, 0.32f, 0.48f));
     Shape s;
     const float w = lerp(kStartW, kCardW, wide), h = lerp(kStartH, kCardH, tall);
@@ -825,6 +814,18 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
     drawHints(c, as);
 }
 
+namespace {
+// The Joy-Con on the rails: with the console between them, as they are.
+void drawOnConsole(Canvas& c, const Assets& as, const PadInfo& p, float cx, float cy) {
+    const float px = kPadArtH / 176.f, side = (139.f + 27.f) * px; // sizes of make_pad_art.py
+    if (p.kind != PadKind::Right)
+        drawPadArt(c, as, PadKind::Left, p.body, p.body, cx - side, cy, 1.f);
+    if (p.kind != PadKind::Left)
+        drawPadArt(c, as, PadKind::Right, p.bodyR, p.bodyR, cx + side, cy, 1.f);
+    c.image(as.console, cx, cy, static_cast<float>(kConsoleArtSize), kWhite);
+}
+} // namespace
+
 // The controllers: each one drawn with its colours, who plays with it and
 // its battery (version 1.1; it was a list).
 void HomeMenu::drawPads(Canvas& c, const Assets& as) const {
@@ -852,7 +853,10 @@ void HomeMenu::drawPads(Canvas& c, const Assets& as) const {
         }
         const PadInfo& p = m_st.pads[static_cast<std::size_t>(i)];
         c.text(as.font, p.slot == 8 ? t.onConsole : t.player + std::to_string(p.slot + 1), 14.f, r.x + 12.f, r.y + 16.f, as.accent);
-        drawPadArt(c, as, p.kind, p.body, p.bodyR, mid, r.y + 45.f, 1.f);
+        if (p.slot == 8)
+            drawOnConsole(c, as, p, mid, r.y + 45.f);
+        else
+            drawPadArt(c, as, p.kind, p.body, p.bodyR, mid, r.y + 45.f, 1.f);
         const std::string text = p.wired && p.slot != 8 ? t.wired : std::to_string(std::clamp(p.bars, 0, 4) * 25) + " %";
         const float by = r.y + r.h - 15.f, bolt = p.charging ? 15.f : 0.f;
         const float w = as.font.measure(text, 14.f) + bolt;
@@ -1343,7 +1347,7 @@ void NoticeIsland::draw(Canvas& c, const Assets& as, float now) const {
     const float tout = std::clamp((now - m_at - kIn - kHold) / kOut, 0.f, 1.f);
     const float drop = ease::outCubic(std::min(1.f, tin * 1.6f)) *
                        (1.f - ease::inCubic(std::clamp(tout * 1.6f - 0.6f, 0.f, 1.f)));
-    const float open = ease::outBack(std::clamp(tin * 1.4f - 0.3f, 0.f, 1.f)) *
+    const float open = ease::outCubic(std::clamp(tin * 1.4f - 0.3f, 0.f, 1.f)) *
                        (1.f - ease::outCubic(std::min(1.f, tout * 1.6f)));
     const float w = kPillW + (m_width - kPillW) * open;
     const float h = kPillH + (kIslandH - kPillH) * std::clamp(open, 0.f, 1.f);

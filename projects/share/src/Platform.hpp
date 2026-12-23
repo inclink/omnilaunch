@@ -10,6 +10,10 @@
 #include <openssl/hmac.h>
 #include <openssl/rand.h>
 #include <openssl/sha.h>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 #include <time.h>
 #endif
 
@@ -28,6 +32,34 @@ inline void sha256(std::uint8_t* out, const void* p, std::size_t n) { sha256Calc
 inline void random(void* p, std::size_t n) { randomGet(p, n); }
 inline void sleepMs(unsigned ms) { svcSleepThread(static_cast<s64>(ms) * 1'000'000); }
 inline std::uint64_t nowMs() { return armTicksToNs(armGetSystemTick()) / 1'000'000ULL; }
+
+// A lock with something to wait for.
+class Gate {
+public:
+    Gate() { mutexInit(&m_mutex); condvarInit(&m_cond); }
+    Gate(const Gate&) = delete;
+    Gate& operator=(const Gate&) = delete;
+    void lock() { mutexLock(&m_mutex); }
+    void unlock() { mutexUnlock(&m_mutex); }
+    void wait(unsigned ms) { condvarWaitTimeout(&m_cond, &m_mutex, static_cast<u64>(ms) * 1'000'000ULL); }
+    void wake() { condvarWakeAll(&m_cond); }
+private:
+    Mutex m_mutex;
+    CondVar m_cond;
+};
+class Worker {
+public:
+    bool start(void (*run)(void*), void* arg) {
+        // Just above the main thread (49): it mostly waits for the card.
+        if (R_FAILED(threadCreate(&m_thread, run, arg, nullptr, 0x8000, 48, -2))) return false;
+        if (R_SUCCEEDED(threadStart(&m_thread))) return true;
+        threadClose(&m_thread);
+        return false;
+    }
+    void join() { threadWaitForExit(&m_thread); threadClose(&m_thread); }
+private:
+    Thread m_thread{};
+};
 #else
 class Hmac {
 public:
@@ -53,6 +85,23 @@ inline std::uint64_t nowMs() {
     clock_gettime(CLOCK_MONOTONIC, &t);
     return static_cast<std::uint64_t>(t.tv_sec) * 1000 + static_cast<std::uint64_t>(t.tv_nsec) / 1'000'000;
 }
+class Gate {
+public:
+    void lock() { m_mutex.lock(); }
+    void unlock() { m_mutex.unlock(); }
+    void wait(unsigned ms) { m_cond.wait_for(m_mutex, std::chrono::milliseconds(ms)); }
+    void wake() { m_cond.notify_all(); }
+private:
+    std::mutex m_mutex;
+    std::condition_variable_any m_cond;
+};
+class Worker {
+public:
+    bool start(void (*run)(void*), void* arg) { m_thread = std::thread(run, arg); return true; }
+    void join() { m_thread.join(); }
+private:
+    std::thread m_thread;
+};
 #endif
 
 inline bool sameBytes(const std::uint8_t* a, const std::uint8_t* b, std::size_t n) {

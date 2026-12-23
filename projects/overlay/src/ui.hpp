@@ -37,7 +37,7 @@ struct Assets {
     Image speaker, power, moon, restart, powerTile;
     Image sun, bolt, pad; // the menu of holding HOME
     // Its tiles (Ronda 81, parte 3).
-    Image airplane, gauge, download, music, bellOff, gear, moonTile, padTile;
+    Image airplane, gauge, download, music, bellOff, gear, moonTile, padTile, console;
     // The controllers as Mandos draws them (tools/make_pad_art.py): the body,
     // tinted with the real colour, and the rest over it. By PadArt.
     Image padBody[7], padTop[7];
@@ -62,7 +62,7 @@ public:
     void hide() { m_at = -100.f; m_until = -100.f; }
 
 private:
-    float m_at = -100.f, m_until = -100.f, m_bumpAt = -100.f;
+    float m_at = -100.f, m_until = -100.f;
     float m_from = 0.f, m_changedAt = -100.f; // the bar slides to the new level
     int m_level = 0, m_max = 15;
 };
@@ -161,6 +161,8 @@ constexpr const char* kPadArt[7] = {"pro", "joy_left", "joy_right", "nes", "snes
 constexpr float kPadArtH = 42.f; // how tall they are drawn
 // The size they are loaded at (their longer side): 240x176, the Joy-Con 84x176.
 constexpr int padArtSize(int art) { return art == ArtLeft || art == ArtRight ? 42 : 57; }
+
+constexpr int kConsoleArtSize = 66; // 278x176, as tall as the Joy-Con
 
 struct PadInfo {
     int slot = 0;            // 0-7 = J1-J8, 8 = the Joy-Con on the console
@@ -357,7 +359,6 @@ bool renderFrame(std::uint16_t* fb, int stride, Canvas& canvas, const Assets& as
 namespace ease {
 float outCubic(float t);
 float inCubic(float t);
-float outBack(float t);
 } // namespace ease
 
 } // namespace ovl

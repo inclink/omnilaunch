@@ -552,7 +552,7 @@ private:
     void updateNoticeSound(float dt);
     float m_miniTouchedAt = 0.f; // the mini player closes after a while untouched
     void drawToast(nxui::Renderer& ren);
-    float m_toastAt = -10.f, m_toastChangedAt = -10.f, m_toastFromW = 0.f, m_toastW = 0.f, m_toastBumpAt = -10.f;
+    float m_toastAt = -10.f, m_toastChangedAt = -10.f, m_toastFromW = 0.f, m_toastW = 0.f;
     std::string m_toastIcon;
     void persistLastFocus();
     void finishAudioLoad();

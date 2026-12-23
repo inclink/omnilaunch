@@ -81,11 +81,11 @@ void CardsHomeActivity::updateHomeLed() {
              : m_time - m_receiveDoneAt < 2.2f ? M::Done : M::Breathing;
     }
     // A notice lights it too (Ronda 75): in time with its island. It springs
-    // up as the island opens (and again when it bounces or changes), stays
+    // up as the island opens (and again when it changes), stays
     // lit while it is there and fades as it goes back up.
     if (m_core.config().cards.noticeLed && !m_toast.empty() && want != M::Busy && !m_leaving && !m_launching &&
         !quietNow()) {
-        const float sprang = std::max({m_toastAt, m_toastBumpAt, m_toastChangedAt});
+        const float sprang = std::max(m_toastAt, m_toastChangedAt);
         if (m_time < m_toastUntil)
             want = m_time - sprang < homeled::kNoticeInTime ? M::NoticeIn : M::NoticeHold;
         else if (m_time < m_toastUntil + homeled::kNoticeOutTime)

@@ -158,6 +158,7 @@ bool Socket::readable(int ms) {
 
 bool Socket::sendAll(const void* data, std::size_t n) {
     auto* p = static_cast<const std::uint8_t*>(data);
+    int full = 0;
     while (n > 0) {
         if (m_fd < 0) return false;
         const ssize_t r = ::send(m_fd, p, n, MSG_NOSIGNAL);
@@ -166,6 +167,11 @@ bool Socket::sendAll(const void* data, std::size_t n) {
         if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
             pollfd w{m_fd, POLLOUT, 0};
             if (::poll(&w, 1, timeoutMs) == 1) continue;
+        }
+        if (r < 0 && errno == ENOBUFS && full < timeoutMs) { // the console's own network is full: a moment
+            plat::sleepMs(5);
+            full += 5;
+            continue;
         }
         close();
         return false;

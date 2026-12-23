@@ -709,10 +709,10 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
         if (total > room && want[kInstall])
             target[kInstall] = std::min(target[kInstall], kInstallSmall);
     }
-    // Each width follows a soft spring with a little overshoot: a new island
-    // pops out of a dot and settles, a leaving one shrinks back into it.
+    // Each width follows a spring without overshoot (the owner does not want a
+    // bounce): a new island opens from a dot, a leaving one shrinks into it.
     for (int i = 0; i < 4; ++i) {
-        constexpr float kK = 220.f, kD = 22.f;
+        constexpr float kK = 220.f, kD = 30.f;
         const float acc = (target[i] - m_islandW[i]) * kK - m_islandV[i] * kD;
         m_islandV[i] += acc * dt;
         m_islandW[i] += m_islandV[i] * dt;

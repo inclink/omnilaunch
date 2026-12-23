@@ -36,8 +36,7 @@ bool CardsHomeActivity::quietNow() {
 void CardsHomeActivity::showToast(const std::string& text, const char* icon) {
     const bool showing = m_time < m_toastUntil;
     if (showing && text == m_toast) {
-        // The same notice again: the island bounces to say so (it blinked).
-        m_toastBumpAt = m_time;
+        // The same notice again: it only stays longer (it bounced until 1.6).
         m_toastUntil = std::max(m_toastUntil, m_time + 2.f);
         return;
     }
@@ -115,7 +114,7 @@ void CardsHomeActivity::drawToast(nxui::Renderer& ren) {
     const float fullH = 28.f + lineH * static_cast<float>(std::max<std::size_t>(1, lines.size()));
     // A changed text: the island reshapes to it.
     const float ch = std::clamp((m_time - m_toastChangedAt) / 0.35f, 0.f, 1.f);
-    const float w = m_toastFromW > 0.f && ch < 1.f ? m_toastFromW + (fullW - m_toastFromW) * nxui::Easing::outBack(ch) : fullW;
+    const float w = m_toastFromW > 0.f && ch < 1.f ? m_toastFromW + (fullW - m_toastFromW) * nxui::Easing::outCubic(ch) : fullW;
     m_toastW = w;
     // It drops in as a small pill and opens; at the end it closes and goes
     // back up. The text is inside it: shown as the island opens, never on
@@ -123,13 +122,10 @@ void CardsHomeActivity::drawToast(nxui::Renderer& ren) {
     const float tin = std::clamp((m_time - m_toastAt) / 0.45f, 0.f, 1.f);
     const float tout = std::clamp((m_time - m_toastUntil) / 0.38f, 0.f, 1.f);
     const float drop = nxui::Easing::outCubic(std::min(1.f, tin * 1.6f)) * (1.f - nxui::Easing::inCubic(std::clamp(tout * 1.6f - 0.6f, 0.f, 1.f)));
-    const float open = nxui::Easing::outBack(std::clamp(tin * 1.4f - 0.3f, 0.f, 1.f)) * (1.f - nxui::Easing::outCubic(std::min(1.f, tout * 1.6f)));
-    // Bounce when asked again.
-    const float bt = m_time - m_toastBumpAt;
-    const float bump = bt >= 0.f && bt < 0.5f ? std::sin(bt / 0.5f * 3.14159f * 2.f) * (1.f - bt / 0.5f) : 0.f;
+    const float open = nxui::Easing::outCubic(std::clamp(tin * 1.4f - 0.3f, 0.f, 1.f)) * (1.f - nxui::Easing::outCubic(std::min(1.f, tout * 1.6f)));
     const float pillW = 110.f, pillH = 34.f;
-    const float cw = pillW + (w - pillW) * open + 26.f * bump;
-    const float chh = pillH + (fullH - pillH) * std::clamp(open, 0.f, 1.f) + 6.f * bump;
+    const float cw = pillW + (w - pillW) * open;
+    const float chh = pillH + (fullH - pillH) * std::clamp(open, 0.f, 1.f);
     const nxui::Rect box{640.f - cw * 0.5f, -chh - 8.f + (chh + 8.f + 12.f) * drop, cw, chh};
     if (box.bottom() <= 0.f)
         return;

@@ -103,6 +103,15 @@ struct Place {
 
 struct Said { char text[24] = {}; };
 
+/// Where the time went, for the log: which of the two is the slow one.
+struct Times {
+    std::uint64_t card = 0;     // ms the card worked
+    std::uint64_t waitCard = 0; // ms the Wi-Fi waited for the card
+    std::uint64_t waitNet = 0;  // ms on the network
+    unsigned blocks = 0;        // 1: no room, one thing after the other
+};
+extern Times times;
+
 bool sendOffer(Socket& s, const Manifest& m, std::uint8_t* buf);
 /// `firstPart`: the bytes of the OfferPart already read into `buf`.
 bool readOffer(Socket& s, std::uint8_t* buf, std::size_t firstPart, Manifest& m);

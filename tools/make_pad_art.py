@@ -233,6 +233,34 @@ def save(path, w, h, draw):
     s.write_to_png(path)
 
 
+CW, CH = 278, 176        # the console between its Joy-Con (they are 164 tall)
+
+
+def console(c):
+    """In one layer: only the Joy-Con have a colour of their own."""
+    rrect(c, 0, 6, CW, 164, 3)
+    g = cairo.LinearGradient(0, 6, 0, 170)
+    g.add_color_stop_rgb(0, 0.17, 0.18, 0.21)
+    g.add_color_stop_rgb(1, 0.10, 0.11, 0.13)
+    c.set_source(g)
+    c.fill_preserve()
+    c.clip_preserve()
+    c.set_source_rgba(1, 1, 1, 0.34)
+    c.set_line_width(5)
+    c.stroke()
+    c.reset_clip()
+    rrect(c, 20, 20, CW - 40, 136, 5)
+    g = cairo.LinearGradient(0, 20, CW, 156)
+    g.add_color_stop_rgb(0, 0.27, 0.40, 0.72)
+    g.add_color_stop_rgb(1, 0.13, 0.17, 0.36)
+    c.set_source(g)
+    c.fill()
+    for i in range(4):
+        rrect(c, 38 + i * 53, 66, 43, 43, 8)
+        c.set_source_rgba(1, 1, 1, 0.55 if i == 0 else 0.22)
+        c.fill()
+
+
 def make(out, name, w, h, shape, top):
     def body(c):
         c.new_path()
@@ -269,6 +297,7 @@ def main():
     make(out, "genesis", W, H, genesis_shape, genesis_top)
     make(out, "joy_left", JW, JH, joy_shape(True), joy_top(True))
     make(out, "joy_right", JW, JH, joy_shape(False), joy_top(False))
+    save(os.path.join(out, "console.png"), CW, CH, console)
 
 
 main()

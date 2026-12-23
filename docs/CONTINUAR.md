@@ -160,6 +160,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 83 y 84 | ver `git log` («Prisma HOME 1.2») | **Versión 1.2**: enviar juegos, ROMs y homebrew a la otra Switch desde el menú +; avisos encima de los juegos (batería baja, capturas y videos, mandos) |
 | 85 | ver `git log` («Prisma HOME 1.3») | **Versión 1.3**: enviar sin emparejar (Recibir en una, + en la otra); aviso de descarga completa |
 | 87 | ver `git log` («Prisma HOME 1.5») | **Versión 1.5**: textos e íconos que desaparecían al copiar; «Guardar reporte» |
+| 88 | ver `git log` («Prisma HOME 1.6») | **Versión 1.6**: envío entre consolas ajustado y con medición; isla sin rebote; Joy-Con puestos dibujados con la consola |
 | 86 | ver `git log` («Prisma HOME 1.4») | **Versión 1.4**: ventana con las consolas cercanas, tarjeta del juego que se llena con su %, animación de la isla nueva, y el envío que no arrancaba |
 
 ## Pendientes (en orden)
@@ -459,7 +460,17 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   2. **Guardar reporte** (Ajustes › Sistema › Ayuda): `CardsReport.cpp` (pantalla) y `core/Report` (qué entra y qué está mal; `bash tools/report_test/test.sh`). ZIP en `Prisma HOME/Reportes` (quedan 5) con `RESUMEN.txt` arriba de todo; al terminar dice los problemas y ofrece enviarlo por LocalSend.
      **Al pedirle registros al dueño, pedirle solo el reporte.** Leer primero `RESUMEN.txt`. Señales conocidas en `kSigns`: **al agregar un aviso de error importante al log, agregarlo ahí.**
      Nunca entra `config.json`, `share/pair.bin`, `prod.keys`, PIN ni capturas; la clave de SteamGridDB se tapa en los registros. Los del menú y el daemon se sueltan con `rotateLogs`; el overlay copia el suyo al ver `report_ask.txt` (cada 2 s).
-  3. **Sigue:** la lista corta de lo que falta probar, un paso a la vez.
+  3. **Probada por el dueño el 2026-12-23:** «todo lo que probé funciona de momento». No dijo cuáles puntos: preguntar solo si hace falta.
+- **Ronda 88 — envío, isla y Joy-Con: hecha** (Prisma HOME 1.6; la pidió directo el 2026-12-23). **Sin probar en su consola.** El daemon no cambió. El protocolo tampoco (`kVersion` 4): una consola con la 1.6 y otra con la 1.4 o 1.5 se entienden.
+  1. **Envío entre consolas, por la misma red Wi-Fi.** Prefirió no usar cables; la conexión directa entre consolas (`ldn`) se investigó y la dejó fuera: no empezarla salvo que la pida.
+     - `CardThread` (`projects/share`): otro hilo lee por adelantado o escribe mientras se recibe, con 4 bloques de 256 KB. Los 3 extra salen del heap de 3 MB que ya tenía (el módulo no arrancó con más memoria); si no caben, funciona como antes.
+       `Place` solo cuenta lo ya escrito: tras un corte se pide otra vez desde ahí.
+     - Los búferes de red empiezan en 256 KB (antes 64 KB, y crecían hasta 256). Es la misma memoria.
+     - **Medido en la PC con una red y una tarjeta simuladas: casi igual que antes (0 a 3 %).** Los búferes de red ya cubrían casi toda la espera; la explicación de «por turnos» que se le dio exageraba. La mejora real, si la hay, vendría de los búferes de red. No prometer velocidad.
+     - **Para decidir qué sigue:** `share/log.txt` de las dos (entra en el reporte), línea `sent at … KB/s` / `received at … KB/s`: segundos con la tarjeta ocupada, esperando a la tarjeta y en la red. Si casi todo es red, el límite es el Wi-Fi y no hay más que ajustar en Prisma. Comparar con «Probar la velocidad».
+  2. **Sin rebote en las islas de arriba** (regla del dueño: «no me gusta»): avisos, volumen, menú de apagado del overlay y las islas de la barra (`CardsChrome`). `outCubic` en lugar de `outBack`. Un aviso repetido ya no salta, solo dura más. **No usar rebote en islas nuevas.**
+     Conservan su movimiento la barra de música de abajo, la biblioteca y los diálogos (no los mencionó).
+  3. **Joy-Con puestos en la consola:** se dibujan a los lados de la consola (`drawOnConsole` en `CardsPads.cpp` y en `ui.cpp` del overlay; `pads/console.png`, de `make_pad_art.py`). Solo el lugar «En la consola» (`Handheld`); separados o unidos sin cable, igual que antes. Con uno solo puesto, sale solo ese.
 - Después, lo que ya estaba: Bluetooth de audio se junta con la 76; pulir Wi-Fi, Mandos y PIN.
 
 **Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. La 70 y la 71 quedaron completas; la Ronda H también. Falta que pruebe la build 113.**

@@ -50,6 +50,7 @@ int main(int argc, char** argv) {
     icon("gear", 28, as.gear);
     icon("moon", 28, as.moonTile);
     icon("pad", 32, as.padTile);
+    icon("pads/console", kConsoleArtSize, as.console);
     for (int i = 0; i < 7; ++i) {
         icon((std::string("pads/") + kPadArt[i] + "_body").c_str(), padArtSize(i), as.padBody[i]);
         icon((std::string("pads/") + kPadArt[i] + "_top").c_str(), padArtSize(i), as.padTop[i]);

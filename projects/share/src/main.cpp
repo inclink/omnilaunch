@@ -578,6 +578,7 @@ void startJob(const char* way, const char* phase) {
     g_chosen = -1;
     g_why[0] = 0;
     g_env.reset();
+    times = {};
     showCode(false);
     if (std::FILE* f = std::fopen(kBusy, "w")) std::fclose(f);
 }
@@ -595,6 +596,14 @@ void endJob(const char* why) {
     std::remove(kBusy);
     fsdevCommitDevice("sdmc");
     setState("ready");
+}
+
+// Which of the two is the slow one, the card or the Wi-Fi.
+void logSpeed(const char* what, std::uint64_t bytes, std::uint64_t ms) {
+    logLine("%s at %llu KB/s; %llu s in all, card busy %llu s, waited for the card %llu s, on the network %llu s, %u blocks", what,
+            static_cast<unsigned long long>(ms ? bytes / ms : 0), static_cast<unsigned long long>(ms / 1000),
+            static_cast<unsigned long long>(times.card / 1000), static_cast<unsigned long long>(times.waitCard / 1000),
+            static_cast<unsigned long long>(times.waitNet / 1000), times.blocks);
 }
 
 // Time spent looking for the other one again. Asleep does not count.
@@ -777,7 +786,7 @@ const char* sendAll() {
             break;
         }
         const std::uint64_t ms = plat::nowMs() - started;
-        if (end == End::Done && ms > 0) logLine("sent at %llu KB/s", static_cast<unsigned long long>(g_job.total / ms));
+        if (end == End::Done) logSpeed("sent", g_job.total, ms);
     }
     if (end == End::Done) {
         g_job.done = g_job.total;
@@ -871,6 +880,7 @@ const char* receiveAll(Socket& s, Manifest& m, const Pairing* met) {
     Socket* link = &s;
     link->timeoutMs = 15'000;
     End end;
+    const std::uint64_t started = plat::nowMs();
     while ((end = receive(*link, g_env, to, m, place, g_block, reply)) == End::Lost) {
         logLine("lost at %llu", static_cast<unsigned long long>(place.done));
         link->close();
@@ -908,6 +918,7 @@ const char* receiveAll(Socket& s, Manifest& m, const Pairing* met) {
         logLine("stopped: %s rc=0x%X", reply.text, game.rc);
         return std::strcmp(reply.text, "cancel") == 0 ? "stopped" : reply.text;
     }
+    logSpeed("received", g_job.total, plat::nowMs() - started);
     // The console's record of a game does not change while that game is open.
     while (!g_job.files && (g_gameFront || (g_gameOpen != 0 && g_gameOpen == m.title))) {
         g_job.phase = "paused";
@@ -1154,8 +1165,9 @@ int main(int, char**) {
     const Result nifmRc = nifmInitialize(NifmServiceType_User);
     SocketInitConfig cfg = *socketGetDefaultInitConfig();
     cfg.num_bsd_sessions = 1;
-    cfg.tcp_tx_buf_size = 0x10000;
-    cfg.tcp_rx_buf_size = 0x10000;
+    // At their largest from the start (the memory is counted by the largest).
+    cfg.tcp_tx_buf_size = 0x40000;
+    cfg.tcp_rx_buf_size = 0x40000;
     cfg.tcp_tx_buf_max_size = 0x40000;
     cfg.tcp_rx_buf_max_size = 0x40000;
     cfg.udp_tx_buf_size = 0x2400;

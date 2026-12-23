@@ -169,6 +169,18 @@ void drawLook(CardsChrome& chrome, nxui::Renderer& ren, const PadLook& k, float 
     drawPicture(chrome, ren, name, cx, cy, h, k.body, a);
 }
 
+// The Joy-Con on the rails: with the console between them, as they are. The
+// sizes are those of make_pad_art.py: 278 the console, 56 each Joy-Con.
+void drawOnConsole(CardsChrome& chrome, nxui::Renderer& ren, const PadLook& k, float cx, float cy, float s, float maxW, float a) {
+    const float h = std::min(96.f * s, maxW * 176.f / 390.f), px = h / 176.f;
+    const float side = (139.f + 27.f) * px; // 1 under the console: no gap
+    if (k.kind != PadKind::Right)
+        drawPicture(chrome, ren, "joy_left", cx - side, cy, h, k.body, a);
+    if (k.kind != PadKind::Left)
+        drawPicture(chrome, ren, "joy_right", cx + side, cy, h, k.bodyR, a);
+    chrome.iconWide(ren, "pads/console", cx, cy, h, nxui::Color(1.f, 1.f, 1.f, a));
+}
+
 // The console only gives five steps, so four bars and no number.
 void drawBars(nxui::Renderer& ren, float x, float cy, int bars, bool power, float a) {
     const nxui::Rect body{x, cy - 8.f, 34.f, 16.f};
@@ -1160,7 +1172,11 @@ void CardsHomeActivity::drawPads(nxui::Renderer& ren, const nxui::Rect& area, fl
         const float lift = carried ? -6.f + 3.f * std::sin(m_time * 6.f) : 0.f;
         const float shake = p.buzzing == i && p.level > 0.f ? 2.5f * std::sin(m_time * 90.f) : 0.f;
         const float middle = place.y + (place.height - 8.f) * 0.5f - 4.f;
-        drawLook(m_chrome, ren, s.look, cx + shake, middle + lift, (0.75f + 0.25f * in) * 0.90f * big, pa);
+        const float size = (0.75f + 0.25f * in) * 0.90f * big;
+        if (console)
+            drawOnConsole(m_chrome, ren, s.look, cx + shake, middle + lift, size, place.width - 24.f, pa);
+        else
+            drawLook(m_chrome, ren, s.look, cx + shake, middle + lift, size, pa);
         // With many, the cards are narrow: the drawing already tells left from right.
         const bool half = s.look.kind == PadKind::Left || s.look.kind == PadKind::Right;
         centred(sf, m_chrome.fit(sf, half && place.width < 220.f ? std::string("Joy-Con") : padName(s.look.kind), place.width - 10.f), cx, place.bottom() - 46.f, white.withAlpha(0.92f * pa));

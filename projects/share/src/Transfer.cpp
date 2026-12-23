@@ -1,4 +1,4 @@
-#include "Transfer.hpp"
+#include "CardThread.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -266,8 +266,7 @@ bool stillThere(Socket& s, Said& said) {
 
 // ── The sender ──────────────────────────────────────────────────────────────
 End serve(Socket& s, Env& env, Source& from, const Manifest& m, std::uint8_t* buf, Said& said) {
-    struct Ask { std::uint32_t stream, size; std::uint64_t off; };
-    std::vector<Ask> asks; // two at most, from a receiver that behaves
+    CardThread card(&from, nullptr, buf);
     std::uint64_t heard = plat::nowMs(), beat = 0;
     while (true) {
         env.tick();
@@ -281,7 +280,7 @@ End serve(Socket& s, Env& env, Source& from, const Manifest& m, std::uint8_t* bu
             if (!sendIdle(s, true)) return End::Lost;
         }
         // What the other one says is read also while pieces go out or wait.
-        while (s.readable(asks.empty() || paused ? 200 : 0)) {
+        while (s.readable(card.asked() == 0 || paused ? 200 : 0)) {
             std::uint8_t b[64];
             std::size_t n = 0;
             Msg type{};
@@ -297,45 +296,65 @@ End serve(Socket& s, Env& env, Source& from, const Manifest& m, std::uint8_t* bu
                 if (!sendIdle(s, paused)) return End::Lost; // so that it hears us too
                 break;
             }
-            Ask a{};
-            if (type == Want && n == 24) a = {get32(b), get32(b + 4), get64(b + 8)};
-            if (a.size == 0 || a.size > kWantBytes || a.stream >= m.streams.size() || asks.size() >= 4 ||
-                a.off > m.streams[a.stream].size || a.size > m.streams[a.stream].size - a.off) {
+            std::uint32_t stream = 0, size = 0;
+            std::uint64_t off = 0;
+            if (type == Want && n == 24) {
+                stream = get32(b);
+                size = get32(b + 4);
+                off = get64(b + 8);
+            }
+            // Three at most on the way, from a receiver that behaves.
+            if (size == 0 || size > kWantBytes || stream >= m.streams.size() || card.asked() > 3 * (kWantBytes / kMaxBlock) ||
+                off > m.streams[stream].size || size > m.streams[stream].size - off) {
                 s.close();
                 return End::Lost;
             }
             env.peerPaused(false);
             env.progress(get64(b + 16));
-            asks.push_back(a);
+            card.ask(stream, off, size);
         }
         if (!s.ok()) return End::Lost;
-        if (asks.empty()) {
+        if (card.asked() == 0) {
             if (plat::nowMs() - heard > kSenderPatienceMs) return End::Lost;
             continue;
         }
-        if (paused) continue;
-        Ask& a = asks.front();
-        const std::uint32_t part = std::min<std::uint32_t>(a.size, kMaxBlock);
-        if (Reason why = from.read(a.stream, a.off, buf, part)) {
-            setSaid(said, why);
-            sendStop(s, why);
+        Piece p;
+        if (paused || !card.next(p, 100)) continue;
+        if (p.why) {
+            setSaid(said, p.why);
+            sendStop(s, p.why);
             return End::Stopped;
         }
-        if (!s.sendSecure(Data, buf, part)) return End::Lost;
+        const std::uint64_t t = plat::nowMs();
+        if (!s.sendSecure(Data, p.buf, p.size)) return End::Lost;
         heard = plat::nowMs();
-        a.off += part;
-        a.size -= part;
-        if (a.size == 0) asks.erase(asks.begin());
+        times.waitNet += heard - t;
+        card.sent(p);
     }
 }
 
 // ── The receiver ────────────────────────────────────────────────────────────
 End receive(Socket& s, Env& env, Sink& to, const Manifest& m, Place& at, std::uint8_t* buf, Said& said) {
+    CardThread card(nullptr, &to, buf);
     std::uint64_t heard = plat::nowMs(), beat = 0;
     auto fail = [&](Reason why) {
         setSaid(said, why);
         sendStop(s, why);
         return End::Stopped;
+    };
+    // `at` only counts what is written: it is asked again from there.
+    auto count = [&]() -> Reason {
+        Reason why = nullptr;
+        const std::uint64_t n = card.written(why);
+        at.off += n;
+        at.done += n;
+        if (n > 0) env.progress(at.done);
+        return why;
+    };
+    auto lost = [&] {
+        card.drain();
+        const Reason why = count();
+        return why ? fail(why) : End::Lost;
     };
     while (at.stream < m.streams.size()) {
         const std::uint64_t size = m.streams[at.stream].size;
@@ -357,54 +376,68 @@ End receive(Socket& s, Env& env, Sink& to, const Manifest& m, Place& at, std::ui
             at.off = 0;
             heard = plat::nowMs();
         }
-        std::uint64_t asked = at.off; // what was on the way when it was lost is asked for again
-        while (at.off < size) {
+        // What was on the way when it was lost is asked for again.
+        std::uint64_t got = at.off, asked = at.off;
+        while (true) {
+            if (Reason why = count()) return fail(why);
+            if (at.off >= size) break;
             env.tick();
             if (env.cancelled()) {
                 sendStop(s, "cancel");
                 return End::Cancelled;
             }
             const bool paused = env.paused();
-            while (!paused && asked < size && asked - at.off <= kWantBytes) {
+            while (!paused && asked < size && asked - got <= kWantBytes) {
                 const std::uint32_t n = static_cast<std::uint32_t>(std::min<std::uint64_t>(size - asked, kWantBytes));
                 std::uint8_t b[24];
                 put32(b, at.stream);
                 put32(b + 4, n);
                 put64(b + 8, asked);
                 put64(b + 16, at.done);
-                if (!s.sendSecure(Want, b, sizeof(b))) return End::Lost;
+                if (!s.sendSecure(Want, b, sizeof(b))) return lost();
                 asked += n;
             }
             if (paused && plat::nowMs() - beat > kBeatMs) {
                 beat = plat::nowMs();
-                if (!sendIdle(s, true)) return End::Lost;
+                if (!sendIdle(s, true)) return lost();
             }
+            if (got == size) { // all here, not all written
+                card.waitWrite(200);
+                heard = plat::nowMs();
+                continue;
+            }
+            std::uint8_t* block = card.block(200);
+            if (!block) { // the card is behind: the other console waits
+                heard = plat::nowMs();
+                continue;
+            }
+            const std::uint64_t t = plat::nowMs();
             if (!s.readable(200)) {
-                if (!s.ok() || plat::nowMs() - heard > kReceiverPatienceMs) return End::Lost;
+                card.giveBack(block);
+                if (!paused) times.waitNet += plat::nowMs() - t;
+                if (!s.ok() || plat::nowMs() - heard > kReceiverPatienceMs) return lost();
                 continue;
             }
             std::size_t n = 0;
             Msg type{};
-            if (!s.recvSecure(type, buf, kMaxBlock, n)) return End::Lost;
+            const bool whole = s.recvSecure(type, block, kMaxBlock, n);
             heard = plat::nowMs();
-            if (type == Idle) {
-                env.peerPaused(n == 1 && buf[0] == 1);
+            times.waitNet += heard - t;
+            if (whole && type == Data && n > 0 && n <= asked - got) {
+                env.peerPaused(false);
+                card.write(at.stream, got, block, static_cast<std::uint32_t>(n));
+                got += n;
                 continue;
             }
-            if (type == Stop) {
-                copySaid(said, buf, n);
-                return End::Stopped;
-            }
-            if (type != Data || n == 0 || n > asked - at.off) {
+            const bool idle = whole && type == Idle, stop = whole && type == Stop;
+            if (idle) env.peerPaused(n == 1 && block[0] == 1);
+            if (stop) copySaid(said, block, n);
+            card.giveBack(block);
+            if (stop) return End::Stopped;
+            if (!idle) {
                 s.close();
-                return End::Lost;
+                return lost();
             }
-            env.peerPaused(false);
-            if (Reason why = to.write(at.stream, at.off, buf, n)) return fail(why);
-            at.off += n;
-            at.done += n;
-            env.progress(at.done);
-            heard = plat::nowMs();
         }
         if (Reason why = to.close(at.stream)) return fail(why);
         at.open = false;

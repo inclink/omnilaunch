@@ -461,7 +461,7 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
      **Al pedirle registros al dueño, pedirle solo el reporte.** Leer primero `RESUMEN.txt`. Señales conocidas en `kSigns`: **al agregar un aviso de error importante al log, agregarlo ahí.**
      Nunca entra `config.json`, `share/pair.bin`, `prod.keys`, PIN ni capturas; la clave de SteamGridDB se tapa en los registros. Los del menú y el daemon se sueltan con `rotateLogs`; el overlay copia el suyo al ver `report_ask.txt` (cada 2 s).
   3. **Probada por el dueño el 2026-12-23:** «todo lo que probé funciona de momento». No dijo cuáles puntos: preguntar solo si hace falta.
-- **Ronda 88 — envío, isla y Joy-Con: hecha** (Prisma HOME 1.6; la pidió directo el 2026-12-23). **Sin probar en su consola.** El daemon no cambió. El protocolo tampoco (`kVersion` 4): una consola con la 1.6 y otra con la 1.4 o 1.5 se entienden.
+- **Ronda 88 — envío, isla y Joy-Con: hecha** (Prisma HOME 1.6, build 142, compiló bien; la pidió directo el 2026-12-23). **Sin probar en su consola.** El daemon no cambió. El protocolo tampoco (`kVersion` 4): una consola con la 1.6 y otra con la 1.4 o 1.5 se entienden.
   1. **Envío entre consolas, por la misma red Wi-Fi.** Prefirió no usar cables; la conexión directa entre consolas (`ldn`) se investigó y la dejó fuera: no empezarla salvo que la pida.
      - `CardThread` (`projects/share`): otro hilo lee por adelantado o escribe mientras se recibe, con 4 bloques de 256 KB. Los 3 extra salen del heap de 3 MB que ya tenía (el módulo no arrancó con más memoria); si no caben, funciona como antes.
        `Place` solo cuenta lo ya escrito: tras un corte se pide otra vez desde ahí.

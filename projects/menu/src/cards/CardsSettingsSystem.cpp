@@ -397,6 +397,13 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
         askOverlay();
     };
     s.rows.push_back(std::move(ovl));
+#ifdef SWITCHU_MENU
+    Row report; // Ronda 87
+    report.label = i18n.tr("cards.report", "Save report");
+    report.detail = i18n.tr("cards.report_desc", "Looks for problems and gathers the logs in one file");
+    report.onA = [this]() { startReport(); };
+    s.rows.push_back(std::move(report));
+#endif
     all["console"] = std::move(s);
 }
 

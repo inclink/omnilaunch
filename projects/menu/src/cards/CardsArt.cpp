@@ -265,6 +265,9 @@ void CardsArt::pump(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::ThreadPool&
                     if (soft->loadFromDecoded(gpu, ren, *it->blur))
                         slot.blur = std::move(soft);
                 }
+            } else if (nxui::isResourcePressure(tex->lastLoadStatus()) && slot.retries < 5) {
+                ++slot.retries; // no room for it now: the picture is fine
+                slot.retryAt = now + 1.5f * static_cast<float>(slot.retries);
             } else {
                 slot.missing = true;
             }

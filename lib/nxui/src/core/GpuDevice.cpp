@@ -1091,6 +1091,7 @@ DkBackedBlock GpuDevice::allocOptionalImageMemory(uint64_t size, LoadStatus& sta
     }
     if (m_imageMemUsed + rounded > imageBudget()) {
         status = LoadStatus::BudgetRefused;
+        notePressure();
         diag(2, "[gpu-diag] image budget full: %llu + %u > %llu KB", (unsigned long long)m_imageMemUsed / 1024,
              rounded / 1024, (unsigned long long)imageBudget() / 1024);
         return {};
@@ -1108,6 +1109,7 @@ DkBackedBlock GpuDevice::allocOptionalImageMemory(uint64_t size, LoadStatus& sta
         bs);
     if (bs != BackingStatus::Ok) {
         status = LoadStatus::AllocUnavailable;
+        notePressure();
         struct mallinfo mi = mallinfo();
         std::fprintf(stderr,
             "[GpuDevice] optional image backing refused (%u bytes) — heap arena=%zu used=%zu free=%zu chunks=%zu\n",

@@ -2796,7 +2796,20 @@
     "send_e_start": "No se pudo iniciar el envío.",
     "send_e_ended": "El envío se detuvo de forma inesperada.",
     "send_code": "Código",
-    "receive_unseen": "Otras consolas no pueden encontrar esta"
+    "receive_unseen": "Otras consolas no pueden encontrar esta",
+    "report": "Guardar reporte",
+    "report_desc": "Busca problemas y junta los registros en un archivo",
+    "grp_help": "Ayuda",
+    "report_language": "es",
+    "report_making": "Creando el reporte...",
+    "report_failed": "No se pudo guardar el reporte",
+    "report_fine": "Sin problemas conocidos en los últimos 7 días.",
+    "report_found": "En los últimos 7 días:",
+    "report_where": "Guardado en Prisma HOME/Reportes",
+    "report_done": "Reporte guardado",
+    "report_close": "Cerrar",
+    "report_low_space": "Queda poco espacio en la micro SD",
+    "send_go": "Enviar"
   },
   "news": {
     "empty_title": "Sin noticias",

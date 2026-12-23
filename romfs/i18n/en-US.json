@@ -2816,7 +2816,20 @@
     "send_e_start": "The transfer could not start.",
     "send_e_ended": "The transfer stopped unexpectedly.",
     "send_code": "Code",
-    "receive_unseen": "Other consoles cannot find this one"
+    "receive_unseen": "Other consoles cannot find this one",
+    "report": "Save report",
+    "report_desc": "Looks for problems and gathers the logs in one file",
+    "grp_help": "Help",
+    "report_language": "en",
+    "report_making": "Creating the report...",
+    "report_failed": "The report could not be saved",
+    "report_fine": "No known problems in the last 7 days.",
+    "report_found": "In the last 7 days:",
+    "report_where": "Saved in Prisma HOME/Reportes",
+    "report_done": "Report saved",
+    "report_close": "Close",
+    "report_low_space": "Little space left on the micro SD card",
+    "send_go": "Send"
   },
   "news": {
     "empty_title": "No news",

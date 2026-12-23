@@ -7,6 +7,7 @@
 // attribution in integration/provenance/homenx-intake.md. Pure drawing: no
 // input, no state beyond loaded icon textures.
 
+#include <chrono>
 #include <nxui/core/Font.hpp>
 #include <nxui/core/Texture.hpp>
 #include <nxui/core/Types.hpp>
@@ -112,6 +113,9 @@ public:
     /// The same for a picture that is not square, by its height.
     void iconWide(nxui::Renderer& r, const char* name, float cx, float cy, float h, const nxui::Color& tint);
     void textMid(nxui::Renderer& r, nxui::Font& f, const std::string& s, float x, float cy, const nxui::Color& c);
+    /// For texts whose numbers change all the time (a percentage, a speed):
+    /// drawn word by word, so only the word that changed is a new picture.
+    void textWords(nxui::Renderer& r, nxui::Font& f, const std::string& s, float x, float cy, const nxui::Color& c, float scale = 1.f);
     std::string fit(nxui::Font& f, const std::string& s, float maxWidth);
     /// Word-wraps `s` to `maxWidth`; at most `maxLines`, the last one ending in
     /// "..." only when text is still left over.
@@ -146,6 +150,7 @@ public:
 
 private:
     const nxui::Texture* iconTexture(const char* name);
+    std::chrono::steady_clock::time_point m_iconRetry{}; // an icon did not fit: not before
     nxui::Font m_pill;
     nxui::Font m_title;
     nxui::Font m_label;

@@ -16,7 +16,7 @@ class GpuDevice;
 
 class Font {
 public:
-    Font() = default;
+    Font();
     ~Font();
     // Owns a TTF_Font and the bytes it reads from: never copied.
     Font(const Font&) = delete;
@@ -63,6 +63,8 @@ public:
     std::size_t cacheEntryCount() const { return m_lruList.size(); }
     void trimCache(std::size_t maxEntries = 72,
                    std::size_t maxBytes = 2u * 1024u * 1024u);
+    // What the texts of every font take.
+    static std::size_t totalCacheBytes();
 
     int ptSize() const { return m_ptSize; }
     std::uint64_t revision() const { return m_revision; }
@@ -114,6 +116,18 @@ private:
     // On eviction, the Texture of the least-recently-used entry is reused
     // (its descriptor slot and MemBlock are recycled via loadFromPixels).
     static constexpr size_t kMaxCacheEntries = 384;
+    // And no more than this once it is not on screen. By count alone, a copy
+    // whose percentage and speed change twice a second filled each font with
+    // hundreds of texts (some 100 KB each on the TV) until no picture fitted
+    // in the menu: new texts and icons were not drawn any more (Ronda 87).
+    static constexpr std::size_t kMaxCacheBytes = 5u * 1024u * 1024u;
+    static constexpr std::uint64_t kOnScreenUs = 1'000'000;
+    static constexpr std::uint64_t kRefusedWaitUs = 100'000;
+    // Lets go, in every font, what was not drawn just now.
+    static void relieve(std::uint64_t now);
+    static std::vector<Font*>& all();
+    void dropLast();
+    static inline std::uint64_t s_refusedUntil = 0;
     // New strings rasterized per ~16 ms window, shared by every font.
     static constexpr int kMaxRastersPerFrame = 3;
     static inline std::uint64_t s_rasterWindow = 0;
@@ -123,6 +137,7 @@ private:
         std::string key;
         Texture     tex;
         int         w = 0, h = 0;
+        std::uint64_t usedAt = 0; // microseconds
     };
     using LruList = std::list<CacheEntry>;
     using LruMap  = std::unordered_map<std::string, LruList::iterator>;

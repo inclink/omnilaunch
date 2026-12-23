@@ -159,6 +159,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 82 (parte 2) | ver `git log` («Prisma HOME 1.1») | **Versión 1.1**: menú lateral ordenado y mandos en tarjetas, Boost con CPU, GPU y RAM; Mandos y Actualizaciones (con homebrew) dentro de Ajustes, sin ventanas; Recibir sin pantalla |
 | 83 y 84 | ver `git log` («Prisma HOME 1.2») | **Versión 1.2**: enviar juegos, ROMs y homebrew a la otra Switch desde el menú +; avisos encima de los juegos (batería baja, capturas y videos, mandos) |
 | 85 | ver `git log` («Prisma HOME 1.3») | **Versión 1.3**: enviar sin emparejar (Recibir en una, + en la otra); aviso de descarga completa |
+| 87 | ver `git log` («Prisma HOME 1.5») | **Versión 1.5**: textos e íconos que desaparecían al copiar; «Guardar reporte» |
 | 86 | ver `git log` («Prisma HOME 1.4») | **Versión 1.4**: ventana con las consolas cercanas, tarjeta del juego que se llena con su %, animación de la isla nueva, y el envío que no arrancaba |
 
 ## Pendientes (en orden)
@@ -449,13 +450,16 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
     A avisa que todavía llega; + solo ofrece detener. ROMs y homebrew: solo la isla (en la que recibe).
   - **Isla** (`drawCopyRoute`): las consolas estaban a 8 px; ahora 156 de ancho entre consolas y 116 en lo demás, tres piezas con estela. Vale para todas las copias.
   - Pruebas en la PC: `bash tools/send_test/test.sh <carpeta>` (ventana, tarjetas e isla reales), `tools/share_test.sh`, `tools/share_e2e/test.sh`.
-- **Ronda 87 — propuesta, esperando su «sí»** (análisis del 2026-12-23, nada hecho):
-  1. **Textos e íconos que desaparecen al copiar.** Causa muy probable, sin confirmar en su consola: cada texto distinto es una imagen, y `Font` guarda hasta 384 por fuente **sin límite de memoria** (`kMaxCacheEntries`; `trimCache` existe y **nadie la llama**).
-     El avance («42% · 31 MB/s») crea cientos de textos por copia, en dos fuentes. En la TV (escala 1.5) son unos 100 KB cada uno: hasta ~75 MB de los 112 de `imageBudget`. Lleno, todo lo nuevo se rechaza (`BudgetRefused`) y nada se suelta hasta relanzar el menú. Los envíos entre consolas tienen el mismo riesgo.
-     Arreglo: límite en MB por fuente, soltar textos viejos y reintentar cuando se rechace una imagen, y dibujar los números que cambian por partes. Prueba en la PC con `Font` y un presupuesto falso. En el log debe salir `[gpu-diag] image budget full`; si dice `pinned`, es otra causa.
-  2. **Reporte de un botón** (Ajustes › Sistema): un ZIP sin comprimir con los registros del menú, daemon, overlay, `cart_install`, `share`, `perf` y los `crash_reports` recientes; por LocalSend (`localsend::sendFiles`) o guardado en `Prisma HOME/Reportes`.
-     **Nunca** `config.json` (trae la clave de SteamGridDB), `share/pair.bin`, `prod.keys`, PIN ni capturas. No hay escritor de ZIP en el repo: hacerlo (solo guardar). El log vivo del daemon está bloqueado: pedirle que lo suelte o copie.
-  3. Después, la lista corta de lo que falta probar, un paso a la vez.
+- **Ronda 87 — memoria de imágenes y reporte: hecha** (Prisma HOME 1.5; «avanza» el 2026-12-23). **Sin probar en su consola.** El daemon no cambió.
+  1. **Textos e íconos que desaparecían al copiar.** Reproducido en la PC con el `Font.cpp` real (`bash tools/font_test/test.sh`): cada texto distinto es una imagen y `Font` guardaba 384 por fuente sin límite de memoria; el avance de una copia los llenaba.
+     Ahora: 5 MB por fuente (`kMaxCacheBytes`, solo lo que ya no se ve), y si a **cualquier** imagen se le niega la memoria, todas las fuentes sueltan lo que no está en pantalla (`GpuDevice::notePressure` → `Font::relieve`).
+     Íconos de juegos (`CardsCatalog`), íconos del menú (`CardsChrome::iconTexture`) y portadas (`CardsArt`): una negativa por memoria ya no cuenta como «dañada»; se reintenta. Antes quedaban vacíos hasta volver a abrir el menú.
+     **Regla:** un texto con números que cambian (%, MB/s) se dibuja con `textWords`, no con `textMid`.
+     **Por confirmar en su consola:** si vuelve a pasar, el reporte lo dice («La memoria de imágenes se llenó»; si dice «La gráfica dejó de responder», es otra causa).
+  2. **Guardar reporte** (Ajustes › Sistema › Ayuda): `CardsReport.cpp` (pantalla) y `core/Report` (qué entra y qué está mal; `bash tools/report_test/test.sh`). ZIP en `Prisma HOME/Reportes` (quedan 5) con `RESUMEN.txt` arriba de todo; al terminar dice los problemas y ofrece enviarlo por LocalSend.
+     **Al pedirle registros al dueño, pedirle solo el reporte.** Leer primero `RESUMEN.txt`. Señales conocidas en `kSigns`: **al agregar un aviso de error importante al log, agregarlo ahí.**
+     Nunca entra `config.json`, `share/pair.bin`, `prod.keys`, PIN ni capturas; la clave de SteamGridDB se tapa en los registros. Los del menú y el daemon se sueltan con `rotateLogs`; el overlay copia el suyo al ver `report_ask.txt` (cada 2 s).
+  3. **Sigue:** la lista corta de lo que falta probar, un paso a la vez.
 - Después, lo que ya estaba: Bluetooth de audio se junta con la 76; pulir Wi-Fi, Mandos y PIN.
 
 **Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. La 70 y la 71 quedaron completas; la Ronda H también. Falta que pruebe la build 113.**
@@ -866,6 +870,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsReceive.cpp`: Recibir (LocalSend, sin pantalla) y la luz del botón HOME.
 - `CardsSendGame.cpp`: enviar a otra Switch y recibir de ella (menú +); `CardsSendPanel.cpp`: su ventana y sus tarjetas. `CardsOtherSwitch.cpp`: emparejarlas.
 - `CardsShare.cpp`: Galería (álbumes, filtro por juego, borrar) y enviar capturas o canciones.
+- `CardsReport.cpp`: guardar reporte; `core/Report`: qué lleva y qué detecta.
 - `CardsSystemUpdate.cpp`: actualizador. `CardsUsbModule.cpp`: instalar el módulo USB.
 - `CardsOverlay.cpp`: activar, quitar y actualizar el overlay propio (Ajustes › Sistema › Menús de Prisma).
 - `CardsArtSources.cpp`: de dónde sale el arte y cómo se guarda; `CardsArt.cpp`: cargarlo; `CardsLocalImages.cpp`: imágenes de la SD.
@@ -887,6 +892,8 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `boot_protection.cpp`: protección de arranque y vigilancia de que el menú responda.
 
 ## Leer la consola (si hace falta)
+
+**Desde la 1.5: pedirle el reporte (Ajustes › Sistema › Guardar reporte), no archivos sueltos.** Lo de abajo es el respaldo si el menú no abre.
 
 La Switch aparece por USB/MTP como «Nintendo Switch › SD Card» en el Explorador de la PC del dueño.
 - Logs del menú y del daemon: `config/OmniLaunch/`.

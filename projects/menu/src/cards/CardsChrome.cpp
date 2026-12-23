@@ -137,7 +137,14 @@ const nxui::Texture* CardsChrome::iconTexture(const char* name) {
     auto it = m_icons.find(name);
     if (it == m_icons.end()) {
         auto tex = std::make_unique<nxui::Texture>();
+        const auto clock = std::chrono::steady_clock::now();
+        if (clock < m_iconRetry)
+            return nullptr;
         if (!m_gpu || !tex->loadFromFile(*m_gpu, *m_ren, m_iconRoot + name + ".png", 0)) {
+            if (m_gpu && nxui::isResourcePressure(tex->lastLoadStatus())) {
+                m_iconRetry = clock + std::chrono::milliseconds(300); // no room now: not missing
+                return nullptr;
+            }
             DebugLog::log("[cards] icon missing: %s", name);
             tex.reset();
         }
@@ -157,6 +164,24 @@ void CardsChrome::iconWide(nxui::Renderer& r, const char* name, float cx, float 
         return;
     const float w = h * static_cast<float>(tex->width()) / static_cast<float>(tex->height());
     r.drawTexture(tex, {cx - w * 0.5f, cy - h * 0.5f, w, h}, tint);
+}
+
+void CardsChrome::textWords(nxui::Renderer& r, nxui::Font& f, const std::string& s, float x, float cy,
+                            const nxui::Color& c, float scale) {
+    const float space = f.measure("a a").x - 2.f * f.measure("a").x;
+    for (std::size_t i = 0; i < s.size();) {
+        if (s[i] == ' ') {
+            x += space * scale;
+            ++i;
+            continue;
+        }
+        const std::size_t end = std::min(s.find(' ', i), s.size());
+        const std::string word = s.substr(i, end - i);
+        const nxui::Vec2 m = f.measure(word);
+        r.drawText(word, {x, cy - m.y * scale * 0.5f}, &f, c, scale);
+        x += m.x * scale;
+        i = end;
+    }
 }
 
 void CardsChrome::textMid(nxui::Renderer& r, nxui::Font& f, const std::string& s, float x, float cy,
@@ -788,8 +813,7 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
             if (wide) {
                 const std::string text = st.installLabel + " " + std::to_string(static_cast<int>(p * 100.f)) + "%" + st.installSpeed;
                 const float ts = 0.8f;
-                const nxui::Vec2 tsz = m_pill.measure(text);
-                r.drawText(text, {cap.x + kInstallBadge, y - 4.f - tsz.y * ts * 0.5f}, &m_pill, kWhite.withAlpha(a), ts);
+                textWords(r, m_pill, text, cap.x + kInstallBadge, y - 4.f, kWhite.withAlpha(a), ts);
                 const float iw = m_islandW[kInstall];
                 const nxui::Rect bar{cap.x + kInstallBadge, y + 9.f, iw - kInstallBadge - 18.f, 3.f};
                 r.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.25f * a}, 1.5f);

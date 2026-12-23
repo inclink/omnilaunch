@@ -84,6 +84,33 @@ void holdLog(bool hold) {
     }
 }
 
+// The report (CardsReport.cpp in the menu) wants the log, which nobody can read
+// while it is open here: a copy of it, and on it goes.
+void copyLogIfAsked() {
+    constexpr const char* kAsk = "sdmc:/config/OmniLaunch/report_ask.txt";
+    std::FILE* ask = g_log ? std::fopen(kAsk, "rb") : nullptr;
+    if (!ask)
+        return;
+    std::fclose(ask);
+    std::remove(kAsk);
+    std::fclose(g_log);
+    std::FILE* from = std::fopen(kLogPath, "rb");
+    std::FILE* to = from ? std::fopen("sdmc:/config/OmniLaunch/overlay-reporte.tmp", "wb") : nullptr;
+    if (to) {
+        static char part[4096];
+        std::size_t n;
+        while ((n = std::fread(part, 1, sizeof(part), from)) > 0) std::fwrite(part, 1, n, to);
+        std::fclose(to);
+        std::rename("sdmc:/config/OmniLaunch/overlay-reporte.tmp", "sdmc:/config/OmniLaunch/overlay-reporte.log");
+    }
+    if (from)
+        std::fclose(from);
+    g_log = std::fopen(kLogPath, "a");
+    if (g_log)
+        std::setvbuf(g_log, g_logBuffer, _IOFBF, sizeof(g_logBuffer));
+    logf("[overlay] log copied for a report");
+}
+
 void openLog() {
     std::rename(kLogPath, kLogPrev); // the previous start, kept once
     g_log = std::fopen(kLogPath, "w");
@@ -1110,6 +1137,7 @@ int main(int, char**) {
     ovl::VolumeIsland island;
     ovl::NoticeIsland notices; // Ronda 83
     NoticeWatch watch;
+    float askedAt = 0.f;       // a report asks for the log
     ovl::PowerMenu power;
     ovl::HomeMenu home;      // Ronda 81, parte 2: holding HOME
     ovl::HomeStatus homeStatus;
@@ -1297,6 +1325,10 @@ int main(int, char**) {
         if (canDraw) {
             watch.poll(notices, assets.text, now);
             // Not while something moves or a menu is open; and well after the start.
+            if (now - askedAt >= 2.f && !layerShown) {
+                askedAt = now;
+                copyLogIfAsked();
+            }
             if (now - watch.viewsAt >= 1.f && now > 30.f && !layerShown && !watching) {
                 watch.viewsAt = now;
                 watch.pollDownloads(notices, assets.text, now);

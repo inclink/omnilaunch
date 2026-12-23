@@ -658,6 +658,12 @@ void CardsCatalog::pumpIcons(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::Th
                 card.iconFresh = true;
                 if (it->snap && it->snap->rgba)
                     card.iconSnap = it->snap;
+            } else if (!d.rgba.empty() && (nxui::isResourcePressure(tex->lastLoadStatus()))) {
+                // The picture is fine, there was no room for it: again in a
+                // moment. Marked as failed, it stayed empty until the menu
+                // was opened again.
+                card.iconRequested = false;
+                m_iconPause = 45;
             } else {
                 // No source any more: a snapshot icon must not stay.
                 card.icon.reset();
@@ -703,6 +709,10 @@ void CardsCatalog::pumpIcons(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::Th
             if (i >= 0 && i < count()) order.push_back(i);
     } else {
         for (int i = first; i <= last; ++i) order.push_back(i);
+    }
+    if (m_iconPause > 0) {
+        --m_iconPause;
+        return;
     }
     for (int i : order) {
         if (m_pending.size() >= 16) break;

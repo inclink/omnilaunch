@@ -262,7 +262,9 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
                 {"console", "cards.set_sleep_handheld", "Sleep in handheld mode"},
                 {"console", "cards.set_sleep_tv", "Sleep on TV"}}},
             {"cards.grp_overlay", "Over games", {
-                {"console", "cards.ovl", "Prisma menus"}}}}},
+                {"console", "cards.ovl", "Prisma menus"}}},
+            {"cards.grp_help", "Help", {
+                {"console", "cards.report", "Save report"}}}}},
         {"about", "cards.set_about", "About", "dots", {
             {"", "", {{"about", "*", ""}}}}},
     };

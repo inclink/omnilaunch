@@ -14,6 +14,7 @@ enum class CopyPlace { None = 0, GameCard = 1, Console = 2, MicroSd = 3, Externa
 struct StatusSnapshot { float installProgress = 0; CopyPlace installFrom{}, installTo{}; bool installPaused = false; };
 struct CardsChrome : PadsChrome {
     static inline const nxui::Color kInstallInk{0.36f, 0.78f, 1.f, 1.f};
+    void textWords(nxui::Renderer& r, nxui::Font& f, const std::string& s, float x, float cy, const nxui::Color& c, float = 1.f) { textMid(r, f, s, x, cy, c); }
     static void drawConsoleIcon(nxui::Renderer& r, float cx, float cy, float h, float fill, float a);
     void drawMicroSdIcon(nxui::Renderer& r, float cx, float cy, float h, float a);
     void drawCopyPlace(nxui::Renderer& r, CopyPlace place, float cx, float cy, float scale, float fill, float a);

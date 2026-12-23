@@ -513,7 +513,14 @@ private:
     void openShare(bool albumMode = false, int pickBg = 0);
     int m_sharePickBg = 0; // the Gallery chooses a background (Ronda 75): 1 picture, 2 default
     int m_pickReturnSection = 0, m_pickReturnRow = 0; // the Settings row it came from
-    void openMusicShare(const std::vector<std::string>& paths);
+    // `report`: the ZIP of CardsReport.cpp, with the same window.
+    void openMusicShare(const std::vector<std::string>& paths, bool report = false);
+    bool m_shareReport = false;
+    // Settings › System › Save report (CardsReport.cpp).
+    struct ReportJob;
+    std::shared_ptr<ReportJob> m_report;
+    void startReport();
+    void pollReport();
     void startShareDiscovery();
     void openSharePreview(int index);
     nxui::Rect shareTileRect(int index, float scroll) const;

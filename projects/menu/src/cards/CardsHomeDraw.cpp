@@ -251,8 +251,8 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
         if (!text.empty()) {
             const std::string fitText = m_chrome.fit(sf, text, card.width + 40.f);
             const float tw = sf.measure(fitText).x;
-            m_chrome.textMid(ren, sf, fitText, card.x + (card.width - tw) * 0.5f, bar.bottom() + 16.f,
-                             CardsChrome::kWhite.withAlpha(0.9f));
+            m_chrome.textWords(ren, sf, fitText, card.x + (card.width - tw) * 0.5f, bar.bottom() + 16.f,
+                               CardsChrome::kWhite.withAlpha(0.9f));
         }
     } else if (singleArtRunningFor(id)) {
         // Downloading this card's pictures: a thin bar under the tile with a

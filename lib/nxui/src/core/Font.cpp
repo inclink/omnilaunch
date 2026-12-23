@@ -251,7 +251,15 @@ SDL_Surface* Font::renderRuns(const std::vector<Run>& runs) const {
     return out;
 }
 
+std::vector<Font*>& Font::all() {
+    static auto& fonts = *new std::vector<Font*>(); // never destroyed: fonts may outlive it
+    return fonts;
+}
+
+Font::Font() { all().push_back(this); }
+
 Font::~Font() {
+    std::erase(all(), this);
     closeFallbacks();
     if (m_font) TTF_CloseFont(m_font);
 }
@@ -389,21 +397,43 @@ void Font::clearCache() {
 void Font::trimCache(std::size_t maxEntries, std::size_t maxBytes) {
     while (!m_lruList.empty() &&
            (m_lruList.size() > maxEntries || m_cacheBytes > maxBytes)) {
-        auto victim = std::prev(m_lruList.end());
-        const std::size_t bytes = victim->tex.allocationSize();
-        m_lruMap.erase(victim->key);
-        m_lruList.erase(victim);
-        m_cacheBytes = bytes <= m_cacheBytes ? m_cacheBytes - bytes : 0;
+        dropLast();
     }
     m_maintenanceRequested = false;
 }
 
+// The one not drawn for longest. Its texture is retired to the renderer and
+// freed frames later, so this does not wait for the GPU.
+void Font::dropLast() {
+    const auto victim = std::prev(m_lruList.end());
+    const std::size_t bytes = victim->tex.allocationSize();
+    m_lruMap.erase(victim->key);
+    m_lruList.erase(victim);
+    m_cacheBytes = bytes <= m_cacheBytes ? m_cacheBytes - bytes : 0;
+}
+
+std::size_t Font::totalCacheBytes() {
+    std::size_t n = 0;
+    for (const Font* f : all()) n += f->m_cacheBytes;
+    return n;
+}
+
+void Font::relieve(std::uint64_t now) {
+    for (Font* f : all())
+        while (!f->m_lruList.empty() && f->m_lruList.back().usedAt + kOnScreenUs / 2 < now)
+            f->dropLast();
+}
+
 Texture* Font::getOrRender(GpuDevice& gpu, Renderer& ren, const std::string& text) {
+    const std::uint64_t now = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count());
     // Cache hit: promote to the front.
     auto it = m_lruMap.find(text);
     if (it != m_lruMap.end()) {
         // Move to front (most-recently-used)
         m_lruList.splice(m_lruList.begin(), m_lruList, it->second);
+        it->second->usedAt = now;
         return &it->second->tex;
     }
 
@@ -413,19 +443,20 @@ Texture* Font::getOrRender(GpuDevice& gpu, Renderer& ren, const std::string& tex
     // cap used to stall a frame). Owners that trim on the flag still can.
     if (m_lruList.size() >= kMaxCacheEntries) {
         m_maintenanceRequested = true;
-        auto victim = std::prev(m_lruList.end());
-        const std::size_t bytes = victim->tex.allocationSize();
-        m_lruMap.erase(victim->key);
-        m_lruList.erase(victim);
-        m_cacheBytes = bytes <= m_cacheBytes ? m_cacheBytes - bytes : 0;
+        dropLast();
     }
+    while (m_cacheBytes > kMaxCacheBytes && !m_lruList.empty() && m_lruList.back().usedAt + kOnScreenUs < now)
+        dropLast();
+    // Some picture (a text, an icon, a cover) did not fit: what is not on
+    // screen goes. After a text was the refused one, its room is waited for.
+    if (GpuDevice::takePressure())
+        relieve(now);
+    if (now < s_refusedUntil)
+        return nullptr; // drawn on a following frame
     // A raster costs milliseconds on the render thread, and a screen change
     // meets dozens of new strings in one frame: spread them, a few per frame,
     // shared by every font (HomeNX lib/nxui Font.cpp @ 0448cd4, GPL-3.0).
     {
-        const std::uint64_t now = static_cast<std::uint64_t>(
-            std::chrono::duration_cast<std::chrono::microseconds>(
-                std::chrono::steady_clock::now().time_since_epoch()).count());
         if (now - s_rasterWindow > 16000) {
             s_rasterWindow = now;
             s_rastersInWindow = 0;
@@ -456,9 +487,11 @@ Texture* Font::getOrRender(GpuDevice& gpu, Renderer& ren, const std::string& tex
     entry.key = text;
     entry.w = w;
     entry.h = h;
+    entry.usedAt = now;
     if (!entry.tex.loadFromSurface(gpu, ren, pixels, w, h, pitch)) {
         m_lruList.pop_front();
         m_maintenanceRequested = true;
+        s_refusedUntil = now + kRefusedWaitUs;
         SDL_UnlockSurface(rgba);
         SDL_FreeSurface(rgba);
         return nullptr;

@@ -185,6 +185,7 @@ private:
     void publishOptionalPages(const AppConfig& config);
     void loadRetroPages();
     bool m_retroPagesLoaded = false;
+    int m_iconPause = 0; // frames without asking for icons: the last one did not fit
     std::vector<int> m_retroPagesSaved;
     PageFiles m_files;
     std::shared_ptr<PageFiles> m_fileResult;

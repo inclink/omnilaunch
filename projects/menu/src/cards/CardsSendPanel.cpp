@@ -259,7 +259,7 @@ void CardsHomeActivity::drawTransferCard(nxui::Renderer& ren, const CardEntry& e
         ren.drawRect({c.x - 1.5f, y - 7.f + (in ? 0.f : 4.f), 3.f, 10.f}, ink.withAlpha(aa));
         ren.drawTriangle({c.x - 6.f, y + dir * 1.f}, {c.x + 6.f, y + dir * 1.f}, {c.x, y + dir * 8.f}, ink.withAlpha(aa));
     }
-    m_chrome.textMid(ren, f, pct, pill.x + 14.f + arrow + 6.f, pill.y + h * 0.5f, CardsChrome::kWhite);
+    m_chrome.textWords(ren, f, pct, pill.x + 14.f + arrow + 6.f, pill.y + h * 0.5f, CardsChrome::kWhite);
 
     const float bh = 6.f;
     const nxui::Rect bar{card.x + 8.f, card.bottom() + 10.f + 6.f * chosen, card.width - 16.f, bh};

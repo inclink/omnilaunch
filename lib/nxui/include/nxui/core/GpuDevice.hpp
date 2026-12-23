@@ -185,6 +185,10 @@ public:
     // failure, or a fence wait that did not succeed). Memory is then never
     // destroyed or recycled by this process; see GpuQuiesce.hpp.
     static bool resourcesPinned() { return gpuMemoryPinned(); }
+    /// A picture was refused for lack of room since the last call. Whoever
+    /// keeps pictures it can make again (Font) lets the old ones go.
+    static bool takePressure() { const bool p = s_pressure; s_pressure = false; return p; }
+    static void notePressure() { s_pressure = true; }
 
     // Split of the two blocking waits in beginFrame, in nanoseconds.
     // Large acquire with small fence means the GPU is keeping up and we are
@@ -547,6 +551,7 @@ private:
     static uint64_t s_imageBudget;
     static DebugSink s_debugSink;
     static FlushSink s_flushSink;
+    static inline bool s_pressure = false;
     uint64_t m_imageMemUsed = 0;
     uint64_t m_poolMemUsed  = 0;
     static constexpr uint32_t kImageChunkSize = 2u * 1024u * 1024u;

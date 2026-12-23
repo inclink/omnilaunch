@@ -545,7 +545,7 @@ void CardsHomeActivity::stopGalleryVideo() {
     }
 }
 
-void CardsHomeActivity::openMusicShare(const std::vector<std::string>& paths) {
+void CardsHomeActivity::openMusicShare(const std::vector<std::string>& paths, bool report) {
     if (m_shareOpen)
         return;
     std::vector<ShareShot> songs;
@@ -576,6 +576,7 @@ void CardsHomeActivity::openMusicShare(const std::vector<std::string>& paths) {
     m_shareOpen = true;
     m_shareAlbumMode = false;
     m_shareMusicMode = true;
+    m_shareReport = report;
     m_shareOnly = -1;
     m_gamePanel = false;
     m_galleryDeleteConfirm = false;
@@ -678,6 +679,7 @@ void CardsHomeActivity::closeShare() {
         m_receiver->stop();
     m_shareStartedServer = false;
     m_shareMusicMode = false;
+    m_shareReport = false;
     m_shareAlbumMode = false;
     m_sharePickBg = 0;
     m_audio.playSfx(Sfx::ModalHide);
@@ -695,7 +697,7 @@ void CardsHomeActivity::startShareSend(int peerIndex) {
         if (m_shareOnly >= 0 ? static_cast<int>(i) != m_shareOnly : i >= m_shareSel.size() || !m_shareSel[i])
             continue;
         const auto& s = m_shots[i];
-        files.push_back({s.path, s.name, s.audio ? audioMime(s.path) : s.video ? "video/mp4" : imageMime(s.path), s.size});
+        files.push_back({s.path, s.name, m_shareReport ? "application/zip" : s.audio ? audioMime(s.path) : s.video ? "video/mp4" : imageMime(s.path), s.size});
     }
     if (files.empty())
         return;
@@ -1197,6 +1199,10 @@ void CardsHomeActivity::handleShareInput() {
         };
         const bool tap = in.touchUp();
         if (in.isDown(B::B) || (tap && !kDevicePanel.contains(in.touchX(), in.touchY()))) {
+            if (m_shareReport) { // only that: nothing to go back to
+                closeShare();
+                return;
+            }
             m_shareStage = 0;
             m_shareOnly = -1;
             m_shareTouching = false;
@@ -1370,6 +1376,7 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
     const int sel = shareSelectedCount();
     const std::string title = m_sharePickBg == 1 ? t.tr("cards.set_wallpaper", "Background picture")
                             : m_sharePickBg == 2 ? t.tr("cards.set_default_bg", "Default background")
+                            : m_shareReport ? t.tr("cards.report", "Save report")
                             : m_shareMusicMode ? t.tr("cards.music_share_title", "Share songs")
                             : m_shareAlbumMode ? t.tr("cards.tile_album", "Album")
                                                : t.tr("cards.share_title", "Send captures");
@@ -1491,7 +1498,7 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
         ren.drawRoundedRect(r, {0.14f, 0.16f, 0.21f, a}, 12.f);
         auto it = m_shareThumbs.find(i);
         if (s.audio) {
-            m_chrome.icon(ren, "music", r.x + r.width * 0.5f, r.y + r.height * 0.42f, 38.f,
+            m_chrome.icon(ren, m_shareReport ? "copy" : "music", r.x + r.width * 0.5f, r.y + r.height * 0.42f, 38.f,
                           CardsChrome::kWhite.withAlpha(a * 0.9f));
             const std::string name = m_chrome.fit(sf, s.name, r.width - 24.f);
             centred(sf, name, r.x + r.width * 0.5f, r.bottom() - 20.f, white);

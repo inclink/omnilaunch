@@ -152,7 +152,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 81 | ver `git log` («Ronda 81») | Overlay funcionando (builds 124–126); build 127: isla de volumen que ya no entra cortada; menú de apagado que sale de la isla; oscurecido más fuerte; menú de apagado del HOME más suave al entrar y salir |
 | 81 (parte 2) | ver `git log` («Ronda 81, parte 2») | Menú al mantener HOME encima de los juegos, saliendo de la isla: hora y fecha, batería, brillo, volumen, mandos y «Buscar» que abre Mandos de Prisma (build 128) |
 | 81 (parte 3) | ver `git log` («Ronda 81, parte 3») | Menú de HOME como panel a la derecha (build 130, probado bien); build 131: 9 fichas (avión, Wi-Fi, Suspender, Boost, Base en mano, Recibir, Música, No molestar, Ajustes), solo aspecto |
-| 81 (parte 4) | ver `git log` («Ronda 81, parte 4») | Las 9 fichas ya hacen su función (hecha sin el dueño presente: «dale sí a todo»; ver Pendientes) |
+| 81 (parte 4) | ver `git log` («Ronda 81, parte 4») | Build 132: las 9 fichas ya hacen su función (hecha sin el dueño presente: «dale sí a todo»; ver Pendientes) |
 
 ## Pendientes (en orden)
 
@@ -351,7 +351,7 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
       - Mandos: caben 5 renglones; con más, 4 y «+N».
       - Íconos nuevos `gauge.png`, `dock_hand.png`, `bell_off.png` (`tools/make_quick_icons.py`); los demás ya estaban (`airplane`, `wifi`, `moon`, `download`, `music`, `gear`).
       - Prueba en la PC: `bash tools/overlay_test/test.sh <carpeta>` (ahora `home6` fichas, `home7` siete mandos; revisa movimiento, toque y que el dibujo por partes sea igual al completo).
-    - **Ronda 81, parte 4 — hecha** (2026-12-22; el dueño no estaba en la PC: «has lo que puedas y dale sí a todo»). **Sin probar en su consola.** Overlay y menú; el daemon no cambió.
+    - **Ronda 81, parte 4 — hecha** (build 132, compiló bien; 2026-12-22; el dueño no estaba en la PC: «has lo que puedas y dale sí a todo»). **Sin probar en su consola.** Overlay y menú; el daemon no cambió.
       - **Modo avión** (`setWireless`, nifm:s cmd 16, como `core/WifiNifm`): apaga la comunicación inalámbrica. **No toca Bluetooth** (los mandos siguen; decisión del asistente, el de Nintendo sí lo apaga).
       - **Wi-Fi**: `setsysSetWirelessLanEnableFlag`; al encender también nifm 16 = 1 (sale del modo avión, como «Activar Wi-Fi»). **Por confirmar** que apagarlo corte la red en el momento (log `[home] wifi … now wireless= lan=`).
       - **Suspender**: cierra el panel y SAMS 3.

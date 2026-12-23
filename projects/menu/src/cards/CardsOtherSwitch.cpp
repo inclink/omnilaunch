@@ -199,6 +199,12 @@ void CardsHomeActivity::pollOtherSwitch() {
         return;
     m_other.polledAt = m_time;
     FILE* f = std::fopen(kStatus, "r");
+    if (!f && m_other.synced) { // being replaced, or gone (see readTransfer)
+        if (m_other.missingAt < 0.f) m_other.missingAt = m_time;
+        if (m_time - m_other.missingAt < 5.f)
+            return;
+    }
+    m_other.missingAt = -1.f;
     if (!f) {
         // Not up yet, or ended (sleep): ask again, a few times.
         m_other.state.clear();

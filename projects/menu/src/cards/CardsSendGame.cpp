@@ -452,6 +452,16 @@ void CardsHomeActivity::pollTransfer() {
 void CardsHomeActivity::readTransfer() {
     auto& tr = m_transfer;
     std::FILE* f = std::fopen(kStatus, "r");
+    if (!f) {
+        // The module writes it apart and puts it in the place of the old one:
+        // for a moment there is none, longer with the card busy copying. Only
+        // when it stays away has the module gone (1.4 said so at once).
+        if (tr.missingAt < 0.f) tr.missingAt = m_time;
+        if (m_transferSeen && m_time - tr.missingAt < 5.f)
+            return;
+    } else {
+        tr.missingAt = -1.f;
+    }
     m_transferSeen = f != nullptr;
     if (!f) {
         if (tr.asking && m_userSelect) m_userSelect->hide();

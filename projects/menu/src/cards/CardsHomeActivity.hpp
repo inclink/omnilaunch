@@ -311,7 +311,7 @@ private:
         long long kbps = 0;
         unsigned serial = 0;
         int asks = 0;
-        float askedAt = 0.f, polledAt = 0.f;
+        float askedAt = 0.f, polledAt = 0.f, missingAt = -1.f;
     };
     OtherSwitch m_other;
     void openOtherSwitchSheet();
@@ -331,6 +331,7 @@ private:
         bool net = true;                    // the module has a network
         bool cardShown = false;             // the game that arrives is in the row
         bool dropped = false;               // canceled while its files were being listed
+        float missingAt = -1.f;             // its status file is not there, since when
         float shown = 0.f, shownAt = 0.f;   // the percentage as drawn on its card
         bool asked = false;                 // A was pressed, the module has not begun
         bool synced = false, asking = false, answered = false;

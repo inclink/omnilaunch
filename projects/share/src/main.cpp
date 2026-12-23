@@ -112,7 +112,10 @@ constexpr const char* kReceiving = "sdmc:/config/OmniLaunch/receiving.txt";
 constexpr const char* kRoot = "sdmc:/";
 constexpr char kPairMagic[4] = {'P', 'R', 'M', '1'};
 
-constexpr std::uint64_t kIdleExitMs = 10 * 60 * 1000;
+#ifndef SHARE_IDLE_MS // shorter in tools/share_e2e
+#define SHARE_IDLE_MS (10 * 60 * 1000)
+#endif
+constexpr std::uint64_t kIdleExitMs = SHARE_IDLE_MS;
 constexpr std::uint64_t kCodeLifeMs = 5 * 60 * 1000;
 constexpr int kSpeedMs = 8000;
 
@@ -534,6 +537,11 @@ public:
         listenNow();
         command();
         readGame();
+        if (g_job.done > 0 && now - m_loggedAt > 30'000) { // where it was, if it stops
+            m_loggedAt = now;
+            logLine("%s: %s, %llu of %llu", g_job.way, g_job.phase, static_cast<unsigned long long>(g_job.done),
+                    static_cast<unsigned long long>(g_job.total));
+        }
         // Not on every step: it goes to the card that is being read.
         if (g_job.phase != m_said || now - m_saidAt >= 700) {
             m_said = g_job.phase;
@@ -555,7 +563,7 @@ public:
 
 private:
     void show() { g_job.phase = g_gameFront || m_peer ? "paused" : "copying"; }
-    std::uint64_t m_next = 0, m_saidAt = 0;
+    std::uint64_t m_next = 0, m_saidAt = 0, m_loggedAt = 0;
     const char* m_said = nullptr;
     bool m_peer = false;
 };
@@ -1075,6 +1083,9 @@ void speed() {
 // False when it is time to leave.
 bool command() {
     static std::uint64_t lastAsked = plat::nowMs();
+    // A long transfer is not idleness: it left as soon as one of more than ten
+    // minutes ended, before the menu could read how it went.
+    if (g_job.active()) lastAsked = plat::nowMs();
     struct stat st{};
     if (stat(kStart, &st) == 0) {
         std::remove(kStart);

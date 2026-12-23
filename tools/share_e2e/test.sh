@@ -70,6 +70,15 @@ job 'game 0100abcd00010000\nname Un juego\n'; wait_for b phase asking; cmd b "ac
 raw 'files\nname Malo\nfile atmosphere/package3\n'; wait_for a error path; echo "not that folder"
 [ ! -e "$W/b/$D/busy" ]; [ ! -e "$W/a/$D/busy" ]; [ ! -e "$W/b/$D/parts.txt" ]
 cmd a speed; wait_for a last speed; [ -z "$(val a error)" ]; echo "speed"
+# A transfer longer than the idle time: the module is still there to say how it went.
+g++ -std=gnu++20 -O1 -w -DSHARE_IDLE_MS=4000 -I"$SRC" "$SRC"/*.cpp -lcrypto -o "$W/quick"
+for x in a b; do cmd $x quit; done; sleep 2; rm -f "$W/b/game0" "$W/b/game1"; touch "$W/b/$R/receiving.txt"
+for x in "a $NA Sala 10.9.0.1" "b $NB Cuarto 10.9.0.2"; do set -- $x; (cd "$W/$1"; exec ip netns exec $2 env NICK=$3 IP=$4 "$W/quick") & done
+(for i in $(seq 1 60); do touch "$W/b/$D/start"; sleep 1; done) &
+wait_for a state ready; wait_for b state ready; s=$(val a serial); began=$(date +%s)
+job 'game 0100abcd00010000\nname Un juego\n'; wait_for b phase asking; cmd b "accept 5"; wait_for a serial $((s+1)) 400
+[ $(($(date +%s) - began)) -ge 5 ]; sleep 1.5; [ "$(val a serial)" = $((s+1)) ]; [ -z "$(val a error)" ]; cmp "$W/a/game0" "$W/b/game0"; echo "a long one: its end is still told"
+rm "$W/b/$R/receiving.txt"
 # The files of one console copied to another: it is another one.
 mkdir -p "$W/d/$D"; cp "$W/a/$D/id2.bin" "$W/a/$D/pair.bin" "$W/d/$D/"; (cd "$W/d"; timeout 3 env NICK=Copia IP=127.0.0.1 "$W/share" || true); ! cmp -s "$W/a/$D/id2.bin" "$W/d/$D/id2.bin"; [ ! -e "$W/d/$D/pair.bin" ]
 cp "$W/d/$D/id2.bin" "$W/d/same"; (cd "$W/d"; timeout 3 env NICK=Copia IP=127.0.0.1 "$W/share" || true); cmp "$W/d/same" "$W/d/$D/id2.bin"; echo "copied files: an identity of its own"

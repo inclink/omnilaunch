@@ -431,8 +431,8 @@ void CardsHomeActivity::addAboutSettings(SettingsMap& all) {
     // OmniLaunch-Mod: the mod has its own name; the project it comes from
     // (and its licence) stay credited under it.
     ver.label = "Prisma HOME";
-    ver.value = []() { return std::string(SWITCHU_VERSION); };
-    ver.detail = i18n.tr("cards.about_based", "Based on OmniLaunch (GPL-3.0)");
+    ver.value = []() { const std::string v = localVersion(); return v.empty() ? std::string("\u2014") : v; };
+    ver.detail = i18n.tr("cards.about_based", "Based on OmniLaunch (GPL-3.0)") + " " + SWITCHU_VERSION;
     ver.enabled = false;
     s.rows.push_back(std::move(ver));
     Row games;
@@ -653,9 +653,9 @@ void CardsHomeActivity::addUpdatesSettings(SettingsMap& all) {
         sys.label = i18n.tr("cards.sysupd_check", "Check for updates");
         sys.value = [this]() { return sysUpdateStatusText(); }; // live: checking, 45 %, ...
         {
-            const int b = localBuild();
-            sys.detail = b > 0 ? i18n.tr("cards.sysupd_installed", "Installed: build") + " " + std::to_string(b)
-                               : i18n.tr("cards.sysupd_installed_unknown", "Installed build unknown");
+            const std::string v = localVersion();
+            if (!v.empty())
+                sys.detail = i18n.tr("cards.sysupd_version", "Version") + " " + v;
         }
         sys.opens = true; // Ronda 74: its own screen, which checks
         sys.onA = [this]() { openScreen(SubScreenKind::Updates, true); };

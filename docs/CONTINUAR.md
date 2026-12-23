@@ -72,7 +72,9 @@ En «Acerca de» se llama **Prisma HOME**. El fork es `inclink/omnilaunch`.
    - Esperar con bucles de `gh run view <id> --json status,conclusion` de menos de 590 s cada uno.
 5. **El workflow publica la build sola como release `b<número>`.** La consola se actualiza desde **Ajustes › Actualizaciones**, o con el aviso que sale al encender.
    - Desde la build 100 debe reiniciarse **una sola vez** al actualizar. Si el menú no pudo poner el daemon antes, son dos: no es una falla.
-   - Al dueño solo hay que decirle el número de build. Ya no copia archivos a mano.
+   - **Desde la Ronda 82 al dueño se le habla de versiones («Prisma HOME 1.0»), no de builds.** Ya no copia archivos a mano.
+   - **Antes de publicar: subir `version.txt`** (raíz del repositorio): 1.0.1 = arreglos, 1.1 = novedades. El número de build sigue por dentro (`b<N>`, `build.txt`): decide cuál es más nueva.
+   - **El mensaje del commit que se publica son las novedades** que lee en la consola: primera línea «Prisma HOME X.Y» y grupos `Nuevo:`, `Mejorado:`, `Corregido:` con puntos `- `, **sin palabras técnicas**.
 6. Responder en español con lo que cambió, con viñetas y sin relatar los pasos.
 
 **Compilación en GitHub:**
@@ -153,6 +155,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 81 (parte 2) | ver `git log` («Ronda 81, parte 2») | Menú al mantener HOME encima de los juegos, saliendo de la isla: hora y fecha, batería, brillo, volumen, mandos y «Buscar» que abre Mandos de Prisma (build 128) |
 | 81 (parte 3) | ver `git log` («Ronda 81, parte 3») | Menú de HOME como panel a la derecha (build 130, probado bien); build 131: 9 fichas (avión, Wi-Fi, Suspender, Boost, Base en mano, Recibir, Música, No molestar, Ajustes), solo aspecto |
 | 81 (parte 4) | ver `git log` («Ronda 81, parte 4») | Build 132: las 9 fichas ya hacen su función (hecha sin el dueño presente: «dale sí a todo»; ver Pendientes) |
+| 82 | ver `git log` («Prisma HOME 1.0») | **Versión 1.0**: volumen de un paso, menú de HOME distinto en juego y en HOME, Boost con 3 niveles y barras, oscurecido gradual, Actualizaciones estilo iOS |
 
 ## Pendientes (en orden)
 
@@ -370,7 +373,24 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
     - (Plan original de la 81 parte 2, ya cubierto arriba lo primero:) overlay + brillo, volumen, batería y hora, mandos; luego modo avión, Wi-Fi, Rendimiento, «Ir a Ajustes de Prisma».
   - **Lo que eligió para el menú** (repartido): **81** = overlay funcionando + brillo, volumen, batería y hora, mandos (J1–J8 con batería, «Buscar» abre Mandos de Prisma).
     **81 parte 2** = modo avión, Wi-Fi (red actual, «Cambiar» abre el Wi-Fi de Prisma), Rendimiento, «Ir a Ajustes de Prisma». Música, después. Quiere agregarle más cosas más adelante.
-- **Ronda 82 — avisos encima de los juegos:** batería baja, captura o video guardado, mandos, descargas. Llegan al overlay por `ovln` (sin libnx): investigarlo primero.
+- **Ronda 82 — hecha** (Prisma HOME 1.0; «sí a todo» el 2026-12-22). **Sin probar en su consola.** Overlay, menú, daemon y workflow.
+  - **Volumen** (`projects/overlay/src/volume_logic.hpp`): un clic subía dos. La consola sí responde a los botones; si su cambio se veía antes que el botón, el overlay creía que nadie respondió y lo subía otra vez a los 0.25 s.
+    Ahora un cambio a menos de 0.3 s del botón cuenta como suyo, y visto una vez, el overlay ya no lo mueve. Log: `[vol] the console answers the buttons`. **Por confirmar:** si dice `nobody answered the button`, es al revés.
+  - **Regla del dueño: dentro de un juego, nada que saque del juego.** El daemon escribe `config/OmniLaunch/front.txt` (`home`, `game <título>`, `other` = homebrew o pantalla de la consola; `publishFront` en su `main.cpp`) y el overlay lo lee al abrir el panel (`readFront`). Listas en `homeTiles` (`ui.cpp`).
+    - En juego (6): Modo avión, Wi-Fi, Boost, Vibración, Sin suspender, Suspender; mandos sin «Buscar».
+    - En HOME (9): Modo avión, Wi-Fi, Suspender, Boost, Vibración, No molestar, Recibir, Música, Ajustes; mandos con «Buscar».
+    - No molestar solo en HOME: hoy todos los avisos salen ahí. Con la 83, regresarlo también al juego.
+    - **Vibración** (`hidPermitVibration`): es la de la consola entera. **Sin suspender** (`appletSetAutoSleepTimeAndDimmingTimeEnabled`): solo con ese juego al frente; con otro juego se apaga sola. **Por confirmar** las dos.
+  - **Boost** (`BoostState` en `ui.hpp`, `Clocks` en `main.cpp`): A sube de nivel (Suave 1224/460, Medio 1581/537, Máximo 1785/614 MHz con batería; con buen cargador la gráfica 460/614/768) y luego apagado. X, o dejar el dedo, abre dos barras.
+    **Tope de la gráfica con batería como sys-clk: 614 MHz en Mariko, 460 en el primer modelo** (`boostGpuLimit`; modelo por `setsysGetProductModel`). La build 132 ponía 768 con batería: era un error. En la base solo cambia el procesador. «Base en mano» se quitó (aprobado).
+    **Ojo:** en el overlay `appletGetOperationMode` se queda con lo que era al arrancar; usar `Clocks::docked()`.
+  - **Entrada y salida:** panel y oscurecido salen juntos en 0.26 s, por cada paso de la capa (antes eran 3); el de apagado también baja parejo. Al deslizarse solo se copian renglones (`FrameState::panel16`).
+    Prioridad 44 solo mientras se mueve (52 el resto) y el log espera (`holdLog`). Log: `[frame] menu moved: N frames, slowest X ms, drawing Y ms`: **pedirle `overlay.log` después de abrirlo en el juego donde iba lento.**
+  - **Actualizaciones:** ícono (`prisma.png`), versión, tamaño, «Descargar e instalar», y Novedades por grupos (`noteGroup`). Sin builds ni errores técnicos (quedan en el log). `versionOfTitle` lee la versión del título del release. «Acerca de» muestra la versión de Prisma y abajo la de OmniLaunch.
+  - Pruebas en la PC: `tools/overlay_test` (volumen, fichas en juego, topes de Boost, oscurecido paso a paso) y `tools/screens_test`.
+- **Ronda 83 — avisos encima de los juegos** (era la 82): batería baja, captura o video guardado, mandos, descargas. Batería y mandos el overlay ya los puede leer (`psm`, `hid`); captura y descargas llegan por `ovln` (sin libnx): investigarlo primero.
+- **Ronda 84 — enviar a su otra Switch** (parte 2 de la Ronda E): ya tiene las dos consolas (2026-12-22) y buscaba la opción en el menú +; se le explicó que aún no existe.
+  Falta que pruebe Ajustes › Conexiones › Mi otra Switch y diga si emparejaron, los MB/s y el firmware de cada una.
 - Después, lo que ya estaba: Bluetooth de audio se junta con la 76; pulir Wi-Fi, Mandos y PIN.
 
 **Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. La 70 y la 71 quedaron completas; la Ronda H también. Falta que pruebe la build 113.**

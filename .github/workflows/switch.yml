@@ -149,6 +149,9 @@ jobs:
           # OmniLaunch-Mod: the build number this ZIP is; the menu compares
           # it with the latest release to offer updates.
           echo "${{ github.run_number }}" > "$package_root/switch/OmniLaunch/build.txt"
+          # The version the owner sees (Ronda 82): version.txt in the repository.
+          grep -qE '^[0-9]+(\.[0-9]+)+$' version.txt
+          cp -f version.txt "$package_root/switch/OmniLaunch/version.txt"
 
           mkdir -p "$repo_root/artifacts"
           cd "$package_root"
@@ -214,8 +217,11 @@ jobs:
           # shows them on the console), without the attribution lines.
           msg="$(gh api "repos/$REPO/commits/$SHA" -q .commit.message \
             | grep -v -i -E '^(Co-Authored-By|Claude-Session|Signed-off-by):' || true)"
+          # The console reads the version from the title (versionOfTitle).
+          version="$(gh api "repos/$REPO/contents/version.txt?ref=$SHA" -H 'Accept: application/vnd.github.raw' | tr -d '[:space:]')"
+          test -n "$version"
           gh release create "b$RUN" OmniLaunch.zip --repo "$REPO" --target "$SHA" \
-            --title "Prisma HOME build $RUN" --notes "$msg" --latest
+            --title "Prisma HOME $version" --notes "$msg" --latest
           # Keep the last 5 builds.
           gh release list --repo "$REPO" --limit 100 --json tagName -q '.[].tagName' \
             | grep -E '^b[0-9]+$' | sort -t b -k2 -n -r | tail -n +6 \

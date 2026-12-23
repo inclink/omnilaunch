@@ -64,4 +64,13 @@ inline std::string sgdbLanguageName(const std::string& current) {
     return names[0];
 }
 
+// Ronda 82: the version a release says in its title ("Prisma HOME 1.0" ->
+// "1.0"); empty for the ones from before versions ("Prisma HOME build 132").
+inline std::string versionOfTitle(const std::string& title) {
+    const std::size_t at = title.find_last_of(' ');
+    const std::string v = at == std::string::npos ? title : title.substr(at + 1);
+    const bool plain = !v.empty() && v.size() <= 12 && v.find_first_not_of("0123456789.") == std::string::npos;
+    return plain && v.find('.') != std::string::npos && v.front() != '.' && v.back() != '.' ? v : std::string();
+}
+
 } // namespace cards

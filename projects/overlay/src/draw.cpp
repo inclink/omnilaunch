@@ -503,6 +503,15 @@ void fill4444(std::uint16_t* fb, int stride, int fbWidth, int fbHeight, int x, i
             pattern[py][px] = dither4444(p, px, py);
     const int x0 = std::max(0, x), y0 = std::max(0, y);
     const int x1 = std::min(fbWidth, x + w), y1 = std::min(fbHeight, y + h);
+    // One of the layer's own steps (the darkening): no pattern, plain rows.
+    bool flat = true;
+    for (int i = 1; i < 16; ++i)
+        flat = flat && pattern[i / 4][i % 4] == pattern[0][0];
+    if (flat && x1 > x0) {
+        for (int py = y0; py < y1; ++py)
+            std::fill_n(fb + static_cast<std::size_t>(py) * stride + x0, x1 - x0, pattern[0][0]);
+        return;
+    }
     for (int py = y0; py < y1; ++py) {
         std::uint16_t* row = fb + static_cast<std::size_t>(py) * stride;
         for (int px = x0; px < x1; ++px)

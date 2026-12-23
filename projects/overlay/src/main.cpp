@@ -16,6 +16,7 @@
 // It must never stop: a failure leaves it running without drawing.
 #include "draw.hpp"
 #include "ui.hpp"
+#include "volume_logic.hpp"
 
 #include <malloc.h>
 #include <switch.h>
@@ -51,6 +52,10 @@ constexpr const char* kLogPath = "sdmc:/config/OmniLaunch/overlay.log";
 constexpr const char* kLogPrev = "sdmc:/config/OmniLaunch/overlay-anterior.log";
 std::FILE* g_log = nullptr;
 long g_logBytes = 0;
+// While something moves the lines wait in memory: writing to the card in the
+// middle of it, with a game reading the same card, held frames back.
+bool g_logHold = false, g_logDirty = false;
+char g_logBuffer[8 * 1024];
 
 float seconds() { return static_cast<float>(armTicksToNs(armGetSystemTick()) / 1'000'000ULL) / 1000.f; }
 
@@ -63,12 +68,26 @@ void logf(const char* fmt, ...) {
     std::vsnprintf(line, sizeof(line), fmt, ap);
     va_end(ap);
     g_logBytes += std::fprintf(g_log, "[%9.3f] %s\n", seconds(), line);
-    std::fflush(g_log);
+    g_logDirty = true;
+    if (!g_logHold) {
+        std::fflush(g_log);
+        g_logDirty = false;
+    }
+}
+
+void holdLog(bool hold) {
+    g_logHold = hold;
+    if (!hold && g_logDirty && g_log) {
+        std::fflush(g_log);
+        g_logDirty = false;
+    }
 }
 
 void openLog() {
     std::rename(kLogPath, kLogPrev); // the previous start, kept once
     g_log = std::fopen(kLogPath, "w");
+    if (g_log)
+        std::setvbuf(g_log, g_logBuffer, _IOFBF, sizeof(g_logBuffer));
 }
 
 bool g_setReady = false, g_audctlReady = false, g_gpioReady = false, g_hidReady = false;
@@ -246,19 +265,16 @@ const ovl::Color kAccents[7] = {{1.f, 1.f, 1.f, 1.f},      {0.36f, 0.68f, 1.f, 1
                                 {1.f, 0.84f, 0.36f, 1.f}};
 
 // ── Volume ─────────────────────────────────────────────────────────────────
-// The bar shows whenever the volume changes. If the buttons can be read and
-// a press leaves the volume as it was (nobody else changed it), this changes
-// it: the log says which of the two the console does.
+// The bar shows whenever the volume changes. The console answers the buttons;
+// only if nobody does, this moves it (volume_logic.hpp, Ronda 82).
 struct VolumeWatch {
     bool ready = false;
     s32 level = -1, max = 15;
     AudioTarget target = AudioTarget_Speaker;
     GpioPadSession pad[2] = {};
     bool padOk[2] = {false, false}, held[2] = {false, false};
-    float pressAt = -1.f;
-    int pressDir = 0;
-    s32 pressLevel = -1;
-    bool reported = false;
+    ovl::VolumeButtons buttons;
+    bool reported[2] = {false, false}; // the log says once who moves it
 
     AudioTarget currentTarget() const {
         AudioTarget t = AudioTarget_Invalid;
@@ -295,54 +311,33 @@ struct VolumeWatch {
         s32 v = level;
         if (R_FAILED(audctlGetTargetVolume(&v, t)))
             return false;
-        bool show = false;
         if (t != target) {
             target = t; // headphones in or out: the new level, without the bar
             level = v;
-            pressAt = -1.f;
+            buttons.waiting = false;
             return false;
         }
-        if (v != level) {
-            level = v;
-            show = true;
-            if (pressAt >= 0.f && !reported) {
-                logf("[vol] the console changed it (%.0f ms after the press)", (now - pressAt) * 1000.f);
-                reported = true;
-            }
-            pressAt = -1.f;
-        }
+        const bool changed = v != level;
+        level = v;
         // The buttons: pressed is low.
         for (int i = 0; i < 2; ++i) {
-            if (!padOk[i])
-                continue;
             GpioValue gv = GpioValue_High;
-            if (R_FAILED(gpioPadGetValue(&pad[i], &gv)))
-                continue;
-            const bool down = gv == GpioValue_Low;
-            if (down && !held[i]) {
-                pressAt = now;
-                pressDir = i == 0 ? 1 : -1;
-                pressLevel = level;
-            }
-            held[i] = down;
+            if (padOk[i] && R_SUCCEEDED(gpioPadGetValue(&pad[i], &gv)))
+                held[i] = gv == GpioValue_Low;
         }
-        if (pressAt >= 0.f && now - pressAt > 0.25f) {
-            pressAt = -1.f;
-            const s32 want = std::clamp<s32>(pressLevel + pressDir, 0, max);
-            if (want == level) {
-                show = true; // at the end
-            } else if (level == pressLevel) {
-                if (R_SUCCEEDED(audctlSetTargetVolume(target, want))) {
-                    level = want;
-                    show = true;
-                    if (!reported) {
-                        logf("[vol] nobody changed it: the overlay does");
-                        reported = true;
-                    }
-                }
+        const auto st = buttons.step(now, level, changed, held[0], held[1], max);
+        if (buttons.consoleDoes && !reported[0]) {
+            reported[0] = true;
+            logf("[vol] the console answers the buttons");
+        }
+        if (st.set >= 0 && R_SUCCEEDED(audctlSetTargetVolume(target, st.set))) {
+            level = st.set;
+            if (!reported[1]) {
+                reported[1] = true;
+                logf("[vol] nobody answered the button: the overlay does");
             }
         }
-        return show;
+        return st.show;
     }
 };
 
@@ -533,24 +528,78 @@ bool setQuiet(bool on) {
     return f != nullptr;
 }
 
-// Boost and "Base en mano": clock speeds from the console's own table, never
-// beyond it (as sys-clk does, through pcv/clkrst):
-//  - Boost: the CPU at 1785 MHz, the speed the console itself uses while a
-//    game loads.
-//  - Base en mano: in handheld, the GPU at 768 MHz and the memory at
-//    1600 MHz, the speeds of the dock. Docked it changes nothing.
+// What is in front (Ronda 82). The daemon writes it when it changes
+// (main.cpp, publishFront): "home", "game <title>" or "other" (a homebrew or a
+// console screen). Without the file it is taken as the HOME, as before.
+struct Front {
+    bool game = false; // not the HOME: the panel keeps to what does not leave it
+    u64 title = 0;
+};
+Front readFront() {
+    Front out;
+    if (std::FILE* f = std::fopen("sdmc:/config/OmniLaunch/front.txt", "rb")) {
+        char what[16] = {};
+        unsigned long long title = 0;
+        const int n = std::fscanf(f, "%15s %llx", what, &title);
+        std::fclose(f);
+        out.game = n >= 1 && std::strcmp(what, "home") != 0;
+        out.title = n >= 2 ? title : 0;
+    }
+    return out;
+}
+
+// "Sin suspender": the console does not dim or sleep by itself while the
+// game it was turned on for is in front. In the HOME, as always.
+struct Awake {
+    bool on = false, applied = false;
+    u64 title = 0;
+    float checkAt = -100.f;
+
+    void apply(bool want) {
+        if (want == applied)
+            return;
+        const Result rc = appletSetAutoSleepTimeAndDimmingTimeEnabled(!want);
+        logf("[awake] %d rc=0x%X", want ? 1 : 0, rc);
+        if (R_SUCCEEDED(rc))
+            applied = want;
+    }
+    void set(bool want, const Front& front) {
+        title = front.title;
+        apply(want);
+        on = want && applied;
+    }
+    // Every few seconds, only while it is on.
+    void look(float now) {
+        if (!on || now - checkAt < 5.f)
+            return;
+        checkAt = now;
+        const Front front = readFront();
+        if (front.game && front.title != title) {
+            on = false; // another game: it has to be asked for again
+            apply(false);
+        } else {
+            apply(front.game);
+        }
+    }
+};
+
+// Boost (Ronda 82): clock speeds from the console's own table, never beyond
+// it (as sys-clk does, through pcv/clkrst). Three levels or chosen by hand
+// (ui.hpp, BoostState); "Base en mano" is now part of it. On battery the
+// graphics stop where sys-clk stops them. Docked only the CPU changes.
 // The console puts its own speeds back on many occasions (a game opening or
-// closing, the dock, waking up), so while one is on they are looked at once
-// a second and raised again. Turned off, the speeds the console's current
-// configuration asks for go back (the daemon's table, power.cpp). Only in
-// memory: a restart leaves both off.
+// closing, the dock, waking up), so while it is on they are looked at once a
+// second. Turned off, the speeds the console's current configuration asks for
+// go back (the daemon's table, power.cpp). Only in memory: a restart turns it
+// off.
 struct Clocks {
-    bool boost = false, dockHand = false;
-    bool tried = false, ready = false;
+    ovl::BoostState boost;
+    bool tried = false, ready = false, newer = false;
     float checkAt = -100.f;
     int raised = 0; // log lines, so a console that keeps undoing it does not fill the log
 
-    static constexpr u32 kBoostCpu = 1785000000u, kDockGpu = 768000000u, kDockMem = 1600000000u;
+    static constexpr u32 kMem = 1600000000u;
+    static constexpr u32 kSafeGpu = 460800000u; // the console's own top in handheld
 
     bool start() {
         if (!tried) {
@@ -564,18 +613,45 @@ struct Clocks {
         }
         return ready;
     }
-    bool active() const { return boost || dockHand; }
-    static bool docked() { return appletGetOperationMode() == AppletOperationMode_Console; }
+    bool active() const { return boost.on(); }
+    // Asked every time: libnx's appletGetOperationMode keeps what it was at the
+    // start unless its own message loop runs, and here it does not (until
+    // Ronda 82 the dock was only noticed if the console started in it).
+    static bool docked() {
+        u8 mode = AppletOperationMode_Handheld;
+        Service* srv = appletGetServiceSession_CommonStateGetter();
+        if (!srv || !serviceIsActive(srv))
+            return false;
+        serviceAssumeDomain(srv);
+        return R_SUCCEEDED(serviceDispatchOut(srv, 5, mode)) && mode == AppletOperationMode_Console;
+    }
 
-    // Sets `hz` when the clock is not there (exact = also lower it).
-    void setRate(PcvModuleId module, u32 hz, const char* name, bool exact, const char* why) {
+    // Unknown counts as the first model: the lower limit.
+    void readModel() {
+        SetSysProductModel model = SetSysProductModel_Invalid;
+        const Result rc = g_setsysReady ? setsysGetProductModel(&model) : MAKERESULT(Module_Libnx, LibnxError_NotInitialized);
+        newer = R_SUCCEEDED(rc) && model >= SetSysProductModel_Iowa;
+        logf("[clock] model %d rc=0x%X: graphics on battery up to %u MHz", (int)model, rc,
+             ovl::kGpuHz[ovl::boostGpuLimit(false, false, newer)] / 1000000u);
+    }
+    // Dock and charger now. True when the limit moved.
+    bool readPower() {
+        const ovl::BoostState old = boost;
+        boost.docked = docked();
+        PsmChargerType ct = PsmChargerType_Unconnected;
+        boost.charging = g_psmReady && R_SUCCEEDED(psmGetChargerType(&ct)) && ct == PsmChargerType_EnoughPower;
+        boost.gpuMax = ovl::boostGpuLimit(boost.docked, boost.charging, newer);
+        return !(old == boost);
+    }
+
+    // Raises the clock to `hz`. Above `most` it comes down to it too.
+    void setRate(PcvModuleId module, u32 hz, const char* name, u32 most, const char* why) {
         ClkrstSession session{};
         if (R_FAILED(clkrstOpenSession(&session, module, 3)))
             return;
         u32 cur = 0;
         clkrstGetClockRate(&session, &cur);
-        const bool low = cur + 1000000u < hz, high = cur > hz + 1000000u;
-        if (low || (exact && high)) {
+        if (cur + 1000000u < hz || cur > most + 1000000u) {
             const Result rc = clkrstSetClockRate(&session, hz);
             u32 now = 0;
             clkrstGetClockRate(&session, &now);
@@ -592,11 +668,18 @@ struct Clocks {
         checkAt = now;
         if (!active() || !start())
             return;
-        if (boost)
-            setRate(PcvModuleId_CpuBus, kBoostCpu, "CPU", false, "boost");
-        if (dockHand && !docked()) {
-            setRate(PcvModuleId_GPU, kDockGpu, "GPU", false, "dock to go");
-            setRate(PcvModuleId_EMC, kDockMem, "MEM", false, "dock to go");
+        readPower();
+        constexpr u32 kAny = 0xF0000000u;
+        const int cpu = ovl::boostCpuStep(boost), gpu = ovl::boostGpuStep(boost);
+        if (cpu > 0)
+            setRate(PcvModuleId_CpuBus, ovl::kCpuHz[cpu], "CPU", kAny, "boost");
+        if (!boost.docked) {
+            // Over what was asked (a lower level, or the charger just taken
+            // out) it comes down; the console's own speeds are left alone.
+            const u32 want = ovl::kGpuHz[gpu];
+            if (gpu > 0)
+                setRate(PcvModuleId_GPU, want, "GPU", std::max(want, kSafeGpu), "boost");
+            setRate(PcvModuleId_EMC, kMem, "MEM", kAny, "boost");
         }
     }
 
@@ -633,9 +716,9 @@ struct Clocks {
                 break;
             }
         logf("[clock] back to the console's speeds: config 0x%08X rc=0x%X%s", config, rc, known ? "" : " (not in the table: the usual ones)");
-        setRate(PcvModuleId_CpuBus, want.cpu, "CPU", true, "restore");
-        setRate(PcvModuleId_GPU, want.gpu, "GPU", true, "restore");
-        setRate(PcvModuleId_EMC, want.mem, "MEM", true, "restore");
+        setRate(PcvModuleId_CpuBus, want.cpu, "CPU", want.cpu, "restore");
+        setRate(PcvModuleId_GPU, want.gpu, "GPU", want.gpu, "restore");
+        setRate(PcvModuleId_EMC, want.mem, "MEM", want.mem, "restore");
     }
 };
 
@@ -690,7 +773,8 @@ void loadAssets(ovl::Assets& as) {
     icon("airplane", 30, as.airplane);
     icon("wifi", 34, as.wifi);
     icon("gauge", 30, as.gauge);
-    icon("dock_hand", 32, as.dockHand);
+    icon("vibration", 32, as.vibration);
+    icon("screen_on", 32, as.screenOn);
     icon("download", 28, as.download);
     icon("music", 28, as.music);
     icon("bell_off", 30, as.bellOff);
@@ -798,14 +882,24 @@ int main(int, char**) {
     float anim = seconds(), lastReal = anim;
     // Holding a direction repeats it (the sliders of the HOME menu).
     float repeatAt[4] = {0.f, 0.f, 0.f, 0.f};
+    Front front;                 // what was in front when the panel opened
+    Awake awake;
+    // How a menu's way in or out went, for the log: frames and the slowest.
+    struct { bool on = false; int frames = 0; float slowest = 0.f, draw = 0.f; } moving;
 
     auto refreshLook = [&](float now) {
         if (now - lookReadAt < 5.f)
             return;
+        const int accent = look.accent;
+        const bool spanish = look.spanish, hours = look.use12Hour;
         look = readMenuLook();
         lookReadAt = now;
+        if (look.accent == accent && look.spanish == spanish && look.use12Hour == hours)
+            return;
         assets.accent = kAccents[look.accent];
         assets.text = ovl::textsFor(look.spanish);
+        home.redraw();
+        homeChangedAt = anim;
     };
     auto startWatching = [&](float now) {
         if (!watching) {
@@ -846,13 +940,13 @@ int main(int, char**) {
             tellHome(3);
             return;
         }
-        refreshLook(now);
         closeHome();
         island.hide(); // the menu comes out of the island's place
         power.open(anim);
         startWatching(now);
     };
-    Clocks clocks; // Ronda 81, parte 4: Boost and Base en mano
+    Clocks clocks; // Boost
+    clocks.readModel();
     // What the switches really are now, put on the tiles.
     auto readTiles = [&]() {
         bool wireless = true, lan = true;
@@ -860,9 +954,15 @@ int main(int, char**) {
             home.setTileOn(ovl::HomeTile::Airplane, !wireless);
             home.setTileOn(ovl::HomeTile::Wifi, wireless && lan);
         }
-        home.setTileOn(ovl::HomeTile::Boost, clocks.boost);
-        home.setTileOn(ovl::HomeTile::DockHand, clocks.dockHand);
-        home.setTileOn(ovl::HomeTile::Quiet, quietOn());
+        clocks.readPower();
+        home.setBoost(clocks.boost);
+        bool vibrate = true;
+        if (R_SUCCEEDED(hidIsVibrationPermitted(&vibrate)))
+            home.setTileOn(ovl::HomeTile::Vibration, vibrate);
+        if (home.inGame())
+            home.setTileOn(ovl::HomeTile::Awake, awake.on);
+        else
+            home.setTileOn(ovl::HomeTile::Quiet, quietOn());
     };
     auto openHome = [&](float now) {
         if (!canDraw) {
@@ -871,14 +971,15 @@ int main(int, char**) {
         }
         if (power.isOpen())
             return; // the power menu stays: it was asked first
-        refreshLook(now);
+        // The look (config.json) is read again once the panel is in place.
+        front = readFront();
         readStatus(now);
         island.hide();
-        home.open(anim, homeStatus);
+        home.open(anim, homeStatus, front.game);
         readTiles();
         homeChangedAt = anim;
         brightnessMoved = false;
-        logf("[home] menu: battery=%d brightness=%d auto=%d volume=%d pads=%d", homeStatus.battery,
+        logf("[home] menu (%s): battery=%d brightness=%d auto=%d volume=%d pads=%d", front.game ? "game" : "home", homeStatus.battery,
              homeStatus.brightnessKnown ? (int)std::lround(homeStatus.brightness * 100.f) : -1,
              homeStatus.autoBrightness ? 1 : 0, homeStatus.volumeKnown ? homeStatus.volume : -1,
              (int)homeStatus.pads.size());
@@ -887,6 +988,7 @@ int main(int, char**) {
 
     while (running) {
         const float now = seconds();
+        const float took = now - lastReal;
         anim += layerShown ? std::min(now - lastReal, 1.f / 15.f) : now - lastReal;
         lastReal = now;
 
@@ -940,10 +1042,16 @@ int main(int, char**) {
 
         // The menu of HOME: what it shows, read again twice a second (the
         // volume every frame: the buttons may move it while it is open).
-        if (home.isOpen()) {
+        if (home.isOpen() && !home.animating(anim)) {
+            refreshLook(now);
             ovl::HomeStatus st = homeStatus;
-            if (now - statusReadAt > 0.5f)
+            if (now - statusReadAt > 0.5f) {
                 readStatus(now);
+                if (clocks.readPower()) { // the charger or the dock came or went
+                    home.setBoost(clocks.boost);
+                    homeChangedAt = anim;
+                }
+            }
             homeStatus.volumeKnown = volume.ready;
             homeStatus.volume = volume.level;
             if (!sameStatus(st, homeStatus)) {
@@ -980,6 +1088,7 @@ int main(int, char**) {
             in.down = fire[3];
             in.a = down & HidNpadButton_A;
             in.b = down & HidNpadButton_B;
+            in.x = down & HidNpadButton_X;
             HidTouchScreenState ts = {};
             if (hidGetTouchScreenStates(&ts, 1) > 0) {
                 if (ts.count > 0) {
@@ -1078,16 +1187,13 @@ int main(int, char**) {
                     tellHome(3);
                     break;
                 case ovl::HomeTile::Boost:
-                case ovl::HomeTile::DockHand: {
-                    const bool wasActive = clocks.active();
-                    (k == ovl::HomeTile::Boost ? clocks.boost : clocks.dockHand) = on;
-                    logf("[home] %s %d (docked=%d)", k == ovl::HomeTile::Boost ? "boost" : "dock to go", on ? 1 : 0,
-                         Clocks::docked() ? 1 : 0);
-                    if (!on && wasActive)
-                        clocks.restore(); // then the one still on, again
-                    clocks.apply(now);
+                    break; // HomeAction::Boost
+                case ovl::HomeTile::Vibration:
+                    logf("[home] vibration %d rc=0x%X", on ? 1 : 0, hidPermitVibration(on));
                     break;
-                }
+                case ovl::HomeTile::Awake:
+                    awake.set(on, front);
+                    break;
                 case ovl::HomeTile::Quiet:
                     logf("[home] do not disturb %d ok=%d", on ? 1 : 0, setQuiet(on) ? 1 : 0);
                     break;
@@ -1103,6 +1209,19 @@ int main(int, char**) {
                     readTiles();
                 break;
             }
+            case ovl::HomeAction::Boost: {
+                const bool was = clocks.active();
+                clocks.boost = home.boost();
+                logf("[home] boost level %d: CPU %u, GPU %u (docked=%d charging=%d)", clocks.boost.level,
+                     ovl::kCpuHz[ovl::boostCpuStep(clocks.boost)] / 1000000u,
+                     ovl::kGpuHz[ovl::boostGpuStep(clocks.boost)] / 1000000u, clocks.boost.docked ? 1 : 0,
+                     clocks.boost.charging ? 1 : 0);
+                // The console's own first, so a lower level also comes down.
+                if (was)
+                    clocks.restore();
+                clocks.apply(now);
+                break;
+            }
             case ovl::HomeAction::Close:
                 closeHome();
                 break;
@@ -1114,7 +1233,8 @@ int main(int, char**) {
                 stopWatching();
         }
 
-        // Boost and Base en mano: the console puts its own speeds back now
+        awake.look(now);
+        // Boost: the console puts its own speeds back now
         // and then; looked at once a second while one is on.
         if (clocks.active() && now - clocks.checkAt >= 1.f)
             clocks.apply(now);
@@ -1124,10 +1244,30 @@ int main(int, char**) {
         // keeps the last picture (a whole frame costs a lot in software).
         const bool still = home.isOpen() && !home.animating(anim) && !power.visible(anim) && !island.visible(anim) &&
                            anim - homeChangedAt > 0.3f && layerShown;
+        // Ronda 82: while a menu comes in or goes out it goes before the rest
+        // of this core for that third of a second (in some games it was slow);
+        // then back behind the music and the system. The log waits meanwhile.
+        const bool moves = canDraw && (home.animating(anim) || power.animating(anim));
+        if (moves != moving.on) {
+            moving.on = moves;
+            svcSetThreadPriority(CUR_THREAD_HANDLE, moves ? 44 : 52);
+            holdLog(moves);
+            if (moves) {
+                moving.frames = 0;
+                moving.slowest = moving.draw = 0.f;
+            } else {
+                logf("[frame] menu moved: %d frames, slowest %.1f ms, drawing %.1f ms", moving.frames,
+                     moving.slowest * 1000.f, moving.draw * 1000.f);
+            }
+        } else if (moves) {
+            ++moving.frames;
+            moving.slowest = std::max(moving.slowest, took);
+        }
         if ((wantShown || layerShown) && !still) {
             u8* slotPx = static_cast<u8*>(framebufferBegin(&layer.fb, nullptr));
             if (slotPx) {
                 const ptrdiff_t off = slotPx - static_cast<u8*>(layer.fb.buf);
+                const u64 drawFrom = armGetSystemTick();
                 const int slot = std::clamp<int>(static_cast<int>(off / static_cast<ptrdiff_t>(layer.fb.fb_size)), 0, 1);
                 try {
                     layerShown = ovl::renderFrame(linear.data(), 1280, *canvas, assets, island, power, home, anim, frame);
@@ -1148,9 +1288,17 @@ int main(int, char**) {
                     if (list.size() > 48)
                         list.assign(1, ovl::Region{0, 0, 1280, 720});
                 }
+                // All of it once, not each part again on top.
+                for (const ovl::Region& r : pending[slot])
+                    if (r.w >= 1280 && r.h >= 720) {
+                        pending[slot].assign(1, ovl::Region{0, 0, 1280, 720});
+                        break;
+                    }
                 for (const ovl::Region& r : pending[slot])
                     ovl::toBlockLinear(linear.data(), 1280, slotPx, 1280, 720, r.x, r.y, r.w, r.h);
                 pending[slot].clear();
+                if (moving.on)
+                    moving.draw = std::max(moving.draw, static_cast<float>(armTicksToNs(armGetSystemTick() - drawFrom)) / 1e9f);
                 framebufferEnd(&layer.fb);
             }
             // framebufferBegin waits for the screen: about 60 times a second.

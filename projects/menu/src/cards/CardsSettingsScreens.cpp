@@ -27,6 +27,7 @@
 #include <cstring>
 #include <ctime>
 #include <mutex>
+#include <utility>
 #include <switch.h>
 
 namespace cards {
@@ -36,14 +37,31 @@ namespace {
 constexpr float kNoteFor = 3.f;
 constexpr float kRowStep = 66.f, kRowTall = 58.f;
 constexpr float kRefreshEvery = 2.f; // the drive, while its screen is open
-constexpr float kNoteLine = 30.f, kNotesView = 280.f; // the notes: a line, and how much of them shows
+constexpr float kNoteLine = 30.f, kNotesView = 364.f; // the notes: a line, and how much of them shows
 const nxui::Rect kPanel{60.f, 44.f, 1160.f, 622.f};
 const nxui::Rect kItems{92.f, 136.f, 500.f, 450.f};
 const nxui::Rect kCard{620.f, 136.f, 568.f, 450.f};
 constexpr const char* kReleasesUrl = "https://api.github.com/repos/inclink/omnilaunch/releases?per_page=6";
 
-nxui::Rect itemRect(int i) {
-    return {kItems.x, kItems.y + static_cast<float>(i) * kRowStep, kItems.width, kRowTall};
+// Updates: what there is to install goes first, over the rows (Ronda 82).
+const nxui::Rect kUpdateHead{92.f, 136.f, 500.f, 128.f};
+
+nxui::Rect itemRect(int i, bool underHead) {
+    const float top = underHead ? kUpdateHead.bottom() + 16.f : kItems.y;
+    return {kItems.x, top + static_cast<float>(i) * kRowStep, kItems.width, kRowTall};
+}
+
+std::string mbText(std::uint64_t bytes) {
+    char text[32];
+    std::snprintf(text, sizeof(text), "%.1f MB", static_cast<double>(bytes) / 1e6);
+    return text;
+}
+
+// The groups of a version's notes, as the commit writes them: 0 new, 1
+// better, 2 fixed, -1 any other line.
+int noteGroup(std::string l) {
+    if (!l.empty() && l.back() == ':') l.pop_back();
+    return l == "Nuevo" || l == "New" ? 0 : l == "Mejorado" || l == "Improved" ? 1 : l == "Corregido" || l == "Fixed" ? 2 : -1;
 }
 
 double gigabytes(long long bytes) {
@@ -216,7 +234,7 @@ struct CardsHomeActivity::SubScreen {
         // updates
         std::atomic<bool> notesBusy{false};
         bool notesDone = false, notesFailed = false;
-        struct Release { int build; std::string date, body; };
+        struct Release { int build; std::string date, body, version; };
         std::vector<Release> releases;
         // LocalSend: the console's address, read once
         std::string ip;
@@ -247,7 +265,7 @@ struct CardsHomeActivity::SubScreen {
     std::string keyTested;
     enum class Key { Untested, Testing, Good, Bad, Offline } key = Key::Untested;
     // Updates: the notes, laid out once for the card's width.
-    struct Line { std::string text; int style; }; // 0 heading, 1 text, 2 a point, 3 its next lines
+    struct Line { std::string text; int style; }; // 0 heading, 1 text, 2 a point, 3 its next lines, 10-12 a group
     std::vector<Line> lines;
     bool laidOut = false;
     float scroll = 0.f, scrollTo = 0.f;
@@ -337,7 +355,10 @@ void CardsHomeActivity::openScreen(SubScreenKind kind, bool fromSettings) {
                                 std::string date;
                                 if (when.size() >= 10) // 2026-12-18 -> 18/12
                                     date = when.substr(8, 2) + "/" + when.substr(5, 2);
-                                got.push_back({build, date, r.value("body", "")});
+                                const auto text = [&r](const char* key) {
+                                    return r.contains(key) && r[key].is_string() ? r[key].get<std::string>() : std::string();
+                                };
+                                got.push_back({build, date, text("body"), versionOfTitle(text("name"))});
                             }
                             failed = false;
                         }
@@ -693,8 +714,7 @@ void CardsHomeActivity::screenItems(std::vector<ScreenItem>& out) {
             update.enabled = false;
             update.why = update.label;
         } else if (st == SysUpdateState::Downloading) {
-            update.label = t.tr("cards.sysupd_dl", "Downloading") + " " +
-                           std::to_string(static_cast<int>(sysUpdateProgress() * 100.f)) + "%";
+            update.label = t.tr("cards.sysupd_downloading", "Downloading update...");
             update.enabled = false;
             update.why = t.tr("cards.sysupd_downloading", "Downloading update...");
         } else if (st == SysUpdateState::Ready) {
@@ -702,10 +722,7 @@ void CardsHomeActivity::screenItems(std::vector<ScreenItem>& out) {
             update.enabled = false;
             update.why = update.label;
         } else if (st == SysUpdateState::Checked && latest > localBuild()) {
-            std::string label = t.tr("cards.sysupd_install_n", "Install build {n}");
-            const auto at = label.find("{n}");
-            if (at != std::string::npos) label.replace(at, 3, std::to_string(latest));
-            update.label = label;
+            update.label = t.tr("cards.sysupd_install", "Download and install");
         } else {
             update.label = t.tr("cards.sysupd_check", "Check for updates");
         }
@@ -1054,12 +1071,12 @@ void CardsHomeActivity::handleScreenInput(nxui::Input& in) {
         if (dragged)
             return;
         for (int i = 0; i < n; ++i)
-            if (itemRect(i).contains(tx, ty)) {
+            if (itemRect(i, s.kind == SubScreenKind::Updates).contains(tx, ty)) {
                 s.focus = i;
                 s.inCard = false;
                 const ScreenItem& it = items[static_cast<std::size_t>(i)];
                 // A stepper's two halves step back and forth.
-                const int dir = it.type == ScreenItem::Type::Stepper && tx < itemRect(i).x + itemRect(i).width * 0.5f ? -1 : 1;
+                const int dir = it.type == ScreenItem::Type::Stepper && tx < itemRect(i, s.kind == SubScreenKind::Updates).x + itemRect(i, s.kind == SubScreenKind::Updates).width * 0.5f ? -1 : 1;
                 runScreenItem(i, dir);
                 return;
             }
@@ -1163,7 +1180,7 @@ void CardsHomeActivity::drawScreen(nxui::Renderer& ren) {
     const int n = static_cast<int>(items.size());
     for (int i = 0; i < n; ++i) {
         const ScreenItem& it = items[static_cast<std::size_t>(i)];
-        const nxui::Rect r = lowered(itemRect(i));
+        const nxui::Rect r = lowered(itemRect(i, s.kind == SubScreenKind::Updates));
         const bool sel = s.focus == i && !s.inCard;
         const float ia = a * (it.enabled ? 1.f : 0.42f);
         ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (sel ? 0.18f : 0.07f) * a}, 18.f);
@@ -1335,40 +1352,53 @@ void CardsHomeActivity::drawScreen(nxui::Renderer& ren) {
     case SubScreenKind::Updates: {
         const int installed = localBuild();
         const SysUpdateState st = sysUpdateState();
-        const int latest = sysUpdateLatest();
-        float y = card.y + 42.f;
-        fact(t.tr("cards.sysupd_installed_label", "Installed"),
-             installed > 0 ? t.tr("cards.sysupd_build", "Build") + " " + std::to_string(installed) : std::string("?"), y, white);
-        y += 36.f;
-        std::string newest;
-        nxui::Color nc = white;
-        if (st == SysUpdateState::Checking) {
-            newest = t.tr("cards.sysupd_checking", "Checking...");
-            nc = white.withAlpha(0.6f + 0.4f * pulse);
-        } else if (st == SysUpdateState::Failed && latest <= 0) {
-            newest = t.tr("cards.sysupd_unknown", "Could not be checked");
-            nc = kWarn;
-        } else if (latest > 0 && latest > installed) {
-            newest = t.tr("cards.sysupd_build", "Build") + " " + std::to_string(latest);
-            nc = CardsChrome::kGreen;
-        } else if (latest > 0) {
-            newest = t.tr("cards.sysupd_up_to_date", "Up to date");
-        } else {
-            newest = "\u2014";
+        const bool newer = sysUpdateLatest() > installed;
+        // On the left, over the rows: what is installed, or what there is to
+        // install, how big it is and how it goes (Ronda 82).
+        {
+            const nxui::Rect hd = lowered(kUpdateHead);
+            ren.drawRoundedRect(hd, {1.f, 1.f, 1.f, 0.07f * a}, 24.f);
+            m_chrome.icon(ren, "prisma", hd.x + 64.f, hd.y + 64.f, 84.f, white.withAlpha(a));
+            const float hx = hd.x + 124.f, hw = hd.right() - 22.f - hx;
+            const bool offer = newer && st != SysUpdateState::Checking;
+            m_chrome.textMid(ren, lf, m_chrome.fit(lf, prismaName(offer ? sysUpdateVersion() : localVersion()), hw), hx,
+                             hd.y + 42.f, white.withAlpha(a));
+            std::string sub;
+            nxui::Color sc = soft;
+            if (st == SysUpdateState::Checking) {
+                sub = t.tr("cards.sysupd_checking", "Checking...");
+            } else if (st == SysUpdateState::Downloading) {
+                sub = t.tr("cards.sysupd_dl", "Downloading") + "  \u00B7  " +
+                      std::to_string(static_cast<int>(sysUpdateProgress() * 100.f)) + " %";
+            } else if (st == SysUpdateState::Ready) {
+                sub = t.tr("cards.sysupd_ready", "Ready: restarting");
+                sc = CardsChrome::kGreen;
+            } else if (st == SysUpdateState::Failed) {
+                sub = newer ? t.tr("cards.sysupd_failed_short", "The download did not finish")
+                            : t.tr("cards.sysupd_unknown", "Could not be checked");
+                sc = kWarn;
+            } else if (newer) {
+                sub = sysUpdateSize() > 0 ? mbText(sysUpdateSize()) : t.tr("cards.sysupd_available", "Update available");
+            } else if (st == SysUpdateState::Checked) {
+                sub = t.tr("cards.sysupd_up_to_date", "Up to date");
+                sc = CardsChrome::kGreen;
+            }
+            m_chrome.textMid(ren, sf, m_chrome.fit(sf, sub, hw), hx, hd.y + 72.f, sc.withAlpha(0.9f * a));
+            if (st == SysUpdateState::Downloading) {
+                const nxui::Rect bar{hx, hd.y + 94.f, hw, 8.f};
+                ren.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.14f * a}, 4.f);
+                ren.drawRoundedRect({bar.x, bar.y, std::max(8.f, bar.width * sysUpdateProgress()), bar.height},
+                                    CardsChrome::accent(a), 4.f);
+            } else if (st == SysUpdateState::Failed) {
+                m_chrome.textMid(ren, sf, m_chrome.fit(sf, t.tr("cards.sysupd_try_net", "Check the Wi-Fi and try again"), hw), hx,
+                                 hd.y + 99.f, soft.withAlpha(0.7f * a));
+            } else if (newer && st == SysUpdateState::Checked && !localVersion().empty()) {
+                m_chrome.textMid(ren, sf, m_chrome.fit(sf, t.tr("cards.sysupd_you_have", "You have version") + " " + localVersion(), hw),
+                                 hx, hd.y + 99.f, soft.withAlpha(0.7f * a));
+            }
         }
-        fact(t.tr("cards.sysupd_latest", "Latest"), newest, y, nc);
-        y += 26.f;
-        if (st == SysUpdateState::Downloading) {
-            const nxui::Rect bar{x0, y, x1 - x0, 10.f};
-            ren.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.14f * a}, 5.f);
-            ren.drawRoundedRect({bar.x, bar.y, std::max(10.f, bar.width * sysUpdateProgress()), bar.height},
-                                CardsChrome::accent(a), 5.f);
-        } else if (st == SysUpdateState::Failed) {
-            const std::string err = sysUpdateError();
-            if (!err.empty())
-                m_chrome.textMid(ren, sf, m_chrome.fit(sf, err, x1 - x0), x0, y + 6.f, kWarn.withAlpha(0.8f * a));
-        }
-        y += 22.f;
+        m_chrome.textMid(ren, lf, t.tr("cards.sysupd_read_notes", "What's new"), x0, card.y + 36.f, white.withAlpha(a));
+        const float y = card.y + 62.f;
         ren.drawRect({x0, y, x1 - x0, 1.f}, {1.f, 1.f, 1.f, 0.10f * a});
         // The notes: of the builds after the one installed, or of this one.
         bool done, failed;
@@ -1380,7 +1410,7 @@ void CardsHomeActivity::drawScreen(nxui::Renderer& ren) {
             if (done && !s.laidOut)
                 releases = s.shared->releases;
         }
-        const nxui::Rect area{x0, y + 14.f, x1 - x0, card.bottom() - y - 28.f};
+        const nxui::Rect area{x0, y + 6.f, x1 - x0, card.bottom() - y - 18.f};
         if (!done) {
             centred(sf, t.tr("cards.sysupd_notes_loading", "Loading what's new..."), area.x + area.width * 0.5f,
                     area.y + area.height * 0.5f, white.withAlpha((0.4f + 0.3f * pulse) * a));
@@ -1398,11 +1428,16 @@ void CardsHomeActivity::drawScreen(nxui::Renderer& ren) {
                 shown.push_back(&releases.front());
             const float width = area.width - 14.f;
             for (const auto* r : shown) {
-                std::string head = t.tr("cards.sysupd_build", "Build") + " " + std::to_string(r->build);
-                if (!r->date.empty()) head += "  \u00B7  " + r->date;
-                if (r->build == installed) head += "  \u00B7  " + t.tr("cards.sysupd_this_one", "installed");
-                if (!s.lines.empty()) s.lines.push_back({std::string(), 1});
-                s.lines.push_back({head, 0});
+                // Which version each part is of, only when there are several.
+                if (shown.size() > 1) {
+                    std::string head = r->version.empty() ? t.tr("cards.sysupd_earlier", "Earlier version")
+                                                          : t.tr("cards.sysupd_version", "Version") + " " + r->version;
+                    if (!r->date.empty()) head += "  \u00B7  " + r->date;
+                    if (!s.lines.empty()) s.lines.push_back({std::string(), 1});
+                    s.lines.push_back({head, 0});
+                }
+                // The first line only names the version: with points under it, it is not news.
+                bool title = r->body.find("\n- ") != std::string::npos;
                 std::size_t at = 0;
                 const std::string& body = r->body;
                 while (at <= body.size()) {
@@ -1416,6 +1451,15 @@ void CardsHomeActivity::drawScreen(nxui::Renderer& ren) {
                     l.erase(0, lead);
                     if (l.empty())
                         continue;
+                    if (std::exchange(title, false) && l.rfind("- ", 0) != 0 && noteGroup(l) < 0)
+                        continue;
+                    if (const int group = noteGroup(l); group >= 0) {
+                        if (!s.lines.empty() && s.lines.back().style != 0) s.lines.push_back({std::string(), 1});
+                        s.lines.push_back({group == 0 ? t.tr("cards.sysupd_new_things", "New")
+                                           : group == 1 ? t.tr("cards.sysupd_better", "Improved")
+                                                        : t.tr("cards.sysupd_fixed", "Fixed"), 10 + group});
+                        continue;
+                    }
                     // The commit's attribution lines are not news (older builds still carry them).
                     if (l.rfind("Co-Authored-By:", 0) == 0 || l.rfind("Claude-Session:", 0) == 0 ||
                         l.rfind("Signed-off-by:", 0) == 0)
@@ -1440,6 +1484,13 @@ void CardsHomeActivity::drawScreen(nxui::Renderer& ren) {
             if (ly > area.y - 30.f && ly < area.bottom() + 30.f && !l.text.empty()) {
                 if (l.style == 0) {
                     m_chrome.textMid(ren, sf, l.text, area.x, ly, CardsChrome::accent(a));
+                } else if (l.style >= 10) {
+                    // Nuevo, Mejorado, Corregido: a pill in its own color.
+                    const nxui::Color c = l.style == 10 ? CardsChrome::kGreen : l.style == 11 ? nxui::Color(0.36f, 0.68f, 1.f, 1.f)
+                                                                                              : nxui::Color(1.f, 0.63f, 0.26f, 1.f);
+                    const float w = sf.measure(l.text).x + 26.f;
+                    ren.drawRoundedRect({area.x, ly - 13.f, w, 26.f}, c.withAlpha(0.20f * a), 13.f);
+                    m_chrome.textMid(ren, sf, l.text, area.x + 13.f, ly, c.withAlpha(a));
                 } else {
                     const float ix = l.style >= 2 ? area.x + 22.f : area.x;
                     if (l.style == 2)

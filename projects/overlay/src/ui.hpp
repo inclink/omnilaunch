@@ -19,8 +19,11 @@ struct Texts {
     std::string brightness, volume, autoBrightness, pads, find, nobody, wired, change, player, onConsole;
     std::string padPro, padPair, padLeft, padRight, padNes, padSnes, padN64, padGenesis, padOther;
     // Ronda 81, parte 3: the tiles (only how they look for now).
-    std::string tileAirplane, tileWifi, tileSleep, tileBoost, tileDockHand, tileReceive, tileMusic, tileQuiet, tileSettings;
+    std::string tileAirplane, tileWifi, tileSleep, tileBoost, tileVibration, tileAwake, tileReceive, tileMusic, tileQuiet, tileSettings;
     std::string turnOn, turnOff, openIt;
+    // Ronda 82: the levels of Boost and its own page.
+    std::string boostLevel[5], boostNext, boostAdjust, boostCpu, boostGpu, boostOff, boostDone;
+    std::string boostBattery, boostCharger, boostDocked, boostWarm;
     std::string days[7], months[12];
     bool spanish = true;
     // "¿Apagar?" / "Turn off?"
@@ -33,7 +36,7 @@ struct Assets {
     Image speaker, power, moon, restart, powerTile;
     Image sun, bolt, pad; // the menu of holding HOME
     // Its tiles (Ronda 81, parte 3).
-    Image airplane, wifi, gauge, dockHand, download, music, bellOff, gear, moonTile;
+    Image airplane, wifi, gauge, vibration, screenOn, download, music, bellOff, gear, moonTile;
     Color accent{0.36f, 0.68f, 1.f, 1.f};
     Texts text = textsFor(true);
 };
@@ -64,7 +67,7 @@ private:
 enum class PowerAction { None, Sleep, Reboot, Off, Close };
 
 struct PadInput {
-    bool left = false, right = false, up = false, down = false, a = false, b = false;
+    bool left = false, right = false, up = false, down = false, a = false, b = false, x = false;
     bool touchDown = false; // a finger touched the screen this frame
     bool touching = false;  // a finger is on the screen (tx, ty: where, every frame)
     float tx = 0.f, ty = 0.f;
@@ -82,6 +85,8 @@ public:
     bool visible(float now) const;
     // How much of the screen behind is darkened (0 to 1).
     float dim(float now) const;
+    // Coming in or going out.
+    bool animating(float now) const { const float p = progress(now); return m_open ? p < 1.f : p > 0.f; }
     std::vector<Region> regions(float now) const;
     void draw(Canvas& c, const Assets& a, float now) const;
     PowerAction input(const PadInput& in, float now);
@@ -102,6 +107,7 @@ private:
 
     bool m_open = false;
     float m_p0 = 0.f, m_t0 = -100.f; // progress at the last open or close, and when
+    float m_dim0 = 0.f;              // the darkening when it started to close
     int m_sel = 0;
     // Restart and turn off ask first, as in the menu: -1 = not asking.
     int m_ask = -1, m_askSel = 0;
@@ -131,18 +137,45 @@ struct HomeStatus {
     std::vector<PadInfo> pads;
 };
 
-enum class HomeAction { None, Close, Brightness, AutoBrightness, Volume, FindPads, Tile };
+// Tile: a tile was pressed. Boost: its level or its speeds changed (boost()).
+enum class HomeAction { None, Close, Brightness, AutoBrightness, Volume, FindPads, Tile, Boost };
 
-// Ronda 81, parte 3: the tiles under the sliders, three by three. A on a
-// switch turns it over in the panel and main.cpp does it (parte 4), then
-// puts back what is really true (setTileOn).
-enum class HomeTile { Airplane, Wifi, Sleep, Boost, DockHand, Receive, Music, Quiet, Settings };
-constexpr int kHomeTiles = 9;
-// The tiles that are switches (on or off); the rest open something. Parte 4:
-// Recibir opens Prisma's Receive (it listens only while the HOME runs).
+// The tiles under the sliders, three by three. A on a switch turns it over in
+// the panel and main.cpp does it, then puts back what is really true
+// (setTileOn). Ronda 82: which ones show depends on where the console is
+// (homeTiles): over a game, nothing that takes the player out of it.
+enum class HomeTile { Airplane, Wifi, Sleep, Boost, Vibration, Awake, Receive, Music, Quiet, Settings };
+constexpr int kHomeTiles = 10; // all there are; at most nine show
 constexpr bool homeTileSwitch(HomeTile t) {
-    return t == HomeTile::Airplane || t == HomeTile::Wifi || t == HomeTile::Boost || t == HomeTile::DockHand ||
+    return t == HomeTile::Airplane || t == HomeTile::Wifi || t == HomeTile::Vibration || t == HomeTile::Awake ||
            t == HomeTile::Quiet;
+}
+const std::vector<HomeTile>& homeTiles(bool inGame);
+
+// ── Boost (Ronda 82) ───────────────────────────────────────────────────────
+// Three levels, or speeds chosen by hand with two sliders. All of them are
+// speeds of the console's own table. On battery the graphics stop at 614 MHz
+// (460 on the first model), as sys-clk does, so the battery is not strained.
+constexpr int kCpuSteps = 8, kGpuSteps = 7;
+constexpr std::uint32_t kCpuHz[kCpuSteps] = {1020000000u, 1122000000u, 1224000000u, 1326000000u,
+                                             1428000000u, 1581000000u, 1683000000u, 1785000000u};
+constexpr std::uint32_t kGpuHz[kGpuSteps] = {307200000u, 384000000u, 460800000u, 537600000u,
+                                             614400000u, 691200000u, 768000000u};
+constexpr int kGpu460 = 2, kGpu614 = 4, kGpu768 = 6;
+struct BoostState {
+    int level = 0;                    // 0 off, 1 to 3, 4 = by hand
+    int cpu = 0, gpu = 0;             // steps chosen by hand (level 4)
+    int gpuMax = kGpu460;             // the highest step allowed now
+    bool docked = false, charging = false;
+    bool on() const { return level > 0; }
+    bool operator==(const BoostState&) const = default;
+};
+// The steps a state asks for now, inside its limit.
+int boostCpuStep(const BoostState& b);
+int boostGpuStep(const BoostState& b);
+// The highest graphics step: docked and with a good charger, all of them.
+constexpr int boostGpuLimit(bool docked, bool charging, bool newerModel) {
+    return docked || charging ? kGpu768 : newerModel ? kGpu614 : kGpu460;
 }
 
 // Ronda 81, parte 3: a panel the height of the screen that slides in from
@@ -151,11 +184,13 @@ constexpr bool homeTileSwitch(HomeTile t) {
 // part that changes is drawn again (takeDirty).
 class HomeMenu {
 public:
-    static constexpr float kIn = 0.26f, kOut = 0.2f;
+    static constexpr float kIn = 0.26f, kOut = 0.26f;
     static constexpr int kWidth = 420;
-    void open(float now, const HomeStatus& st);
+    // inGame: a game or a program is in front, not Prisma's HOME.
+    void open(float now, const HomeStatus& st, bool inGame = false);
     void close(float now);
     bool isOpen() const { return m_open; }
+    bool inGame() const { return m_inGame; }
     bool visible(float now) const;
     float dim(float now) const;
     float progress(float now) const;
@@ -178,33 +213,60 @@ public:
     // What the console says (Ronda 81, parte 4): drawn again if it differs.
     void setTileOn(HomeTile t, bool on);
     int selected() const { return m_sel; }
+    // The tile that has the focus (only when selected() is one).
+    HomeTile selectedTile() const { return tiles()[static_cast<std::size_t>(m_sel - kTile0)]; }
+    const BoostState& boost() const { return m_boost; }
+    void setBoost(const BoostState& b);
+    bool boostPage() const { return m_boostPage; }
+    // Everything drawn again (the accent or the language changed).
+    void redraw() { m_allDirty = true; }
 
-    // The focus: the two sliders, the nine tiles, then Find.
-    enum Row { kBright = 0, kVolume = 1, kTile0 = 2, kFind = kTile0 + kHomeTiles };
+    // The focus: the two sliders, the tiles, then Find (only in the HOME).
+    enum Row { kBright = 0, kVolume = 1, kTile0 = 2, kFind = 100 };
     static Rect panel();
 
 private:
     static Rect row(int i);
     static Rect bar(int i);
-    static Rect findButton();
-    static Rect padRow(int i);
+    const std::vector<HomeTile>& tiles() const { return homeTiles(m_inGame); }
+    int tileCount() const { return static_cast<int>(tiles().size()); }
+    float padsY() const;   // under the tiles: fewer rows of them, higher up
+    int padRows() const;   // how many controllers fit
+    Rect findButton() const;
+    Rect padRow(int i) const;
     static Rect tile(int i);
-    static Rect focusRect(int sel);
+    Rect focusRect(int sel) const;
     static Rect header();
     static Rect hints();
-    static Rect padsArea();
+    Rect padsArea() const;
+    float shownPart(float now) const; // 0 to 1, how far in it is
+    void dirtyTile(HomeTile t) const;
+    // Boost's own page (X on its tile, or holding it with a finger).
+    static Rect boostRow(int i);
+    static Rect boostBar(int i);
+    static Rect boostButton();
+    void openBoost(bool on);
+    void setBoostStep(int i, int step);
+    HomeAction boostInput(const PadInput& in);
+    void drawBoost(Canvas& c, const Assets& a) const;
+    void drawHints(Canvas& c, const Assets& a) const;
     void setFromTouch(int i, float x);
     HomeAction pressTile(int i);
     void select(int i);
     void dirty(const Rect& r) const { m_dirty.push_back(r); }
 
-    bool m_open = false;
+    bool m_open = false, m_inGame = false;
     float m_p0 = 0.f, m_t0 = -100.f;
+    float m_from = 0.f; // how far in it was when it started to close
+    BoostState m_boost;
+    bool m_boostPage = false;
+    int m_boostSel = 0, m_boostDrag = -1;
+    float m_boostTouchAt = -1.f; // a finger down on the Boost tile
     int m_sel = kBright;
     int m_dragging = -1;
     int m_col = 0; // the tiles' column to go back to from above or below
     HomeTile m_lastTile = HomeTile::Airplane;
-    bool m_tileOn[kHomeTiles] = {false, true, false, false, false, false, false, false, false}; // Wi-Fi on
+    bool m_tileOn[kHomeTiles] = {false, true}; // Wi-Fi on
     float m_brightAt = -100.f, m_volumeAt = -100.f;
     HomeStatus m_st;
     mutable bool m_allDirty = true;
@@ -223,6 +285,9 @@ struct FrameState {
     Canvas* panel = nullptr;
     bool panelTried = false;
     int panelX = 1280;
+    // Ronda 82: that picture already in the layer's 16 bits, so sliding it is
+    // only copying rows. Empty if there was no memory for it.
+    std::vector<std::uint16_t> panel16;
     void cleared() { dim = 0.f; drawn.clear(); panelX = 1280; }
     FrameState() = default;
     FrameState(const FrameState&) = delete;

@@ -264,6 +264,11 @@ private:
     float m_sysUpdRebootAt = -1.f;
     int m_localBuild = -1;
     int localBuild();
+    // Ronda 82: what the owner sees instead of the build number.
+    static std::string localVersion();     // "1.0", empty if the file is not there
+    static std::string prismaName(const std::string& version); // "Prisma HOME 1.0"
+    std::string sysUpdateVersion() const;  // of the latest one
+    std::uint64_t sysUpdateSize() const;   // its download, in bytes (0 = not known)
     std::string sysUpdateError() const;
     SysUpdateState sysUpdateState() const;
     int sysUpdateLatest() const;

@@ -2,6 +2,7 @@
 // the power menu at chosen moments, into the same 16-bit framebuffer the
 // console gets. test.sh puts them over a picture and saves PNGs.
 #include "ui.hpp"
+#include "volume_logic.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -43,7 +44,8 @@ int main(int argc, char** argv) {
     icon("airplane", 30, as.airplane);
     icon("wifi", 34, as.wifi);
     icon("gauge", 30, as.gauge);
-    icon("dock_hand", 32, as.dockHand);
+    icon("vibration", 32, as.vibration);
+    icon("screen_on", 32, as.screenOn);
     icon("download", 28, as.download);
     icon("music", 28, as.music);
     icon("bell_off", 30, as.bellOff);
@@ -52,6 +54,46 @@ int main(int argc, char** argv) {
     Canvas canvas(512 * 340);
     std::vector<std::uint16_t> fb(1280 * 720);
     int failures = 0;
+    // Ronda 82: one click is one step, whoever moves the volume.
+    {
+        // before: ms the console answers before the overlay sees the button;
+        // never: the console does not answer at all. Returns the final level.
+        auto play = [](int clicks, int answerMs, bool console, int start, int gapMs, int* bounces = nullptr) {
+            VolumeButtons b;
+            int real = start, known = start;
+            for (int ms = 0; ms < clicks * gapMs + 900; ms += 16) {
+                bool up = false;
+                for (int k = 0; k < clicks; ++k) {
+                    const int at = 96 + k * gapMs; // when the overlay first reads it down
+                    if (ms >= at && ms < at + 80) up = true;
+                    if (console && ms >= at + answerMs && ms < at + answerMs + 16) real = std::min(15, real + 1);
+                }
+                const bool changed = real != known;
+                known = real;
+                const auto st = b.step(ms / 1000.f, known, changed, up, false, 15);
+                if (st.set >= 0) real = known = st.set;
+                if (bounces && st.show && !changed && st.set < 0) ++*bounces;
+            }
+            return real;
+        };
+        for (int answer : {-64, -32, -16, 0, 16, 48, 160})
+            for (int gap : {160, 400, 900})
+                for (int clicks : {1, 2, 5})
+                    if (play(clicks, answer, true, 4, gap) != 4 + clicks) {
+                        std::printf("FAIL: volume, %d clicks (answer %d ms, every %d ms) -> %d\n", clicks, answer, gap,
+                                    play(clicks, answer, true, 4, gap));
+                        ++failures;
+                    }
+        if (play(3, 0, false, 4, 500) != 7) {
+            std::puts("FAIL: volume, nobody answers: the overlay has to");
+            ++failures;
+        }
+        int bounces = 0;
+        if (play(1, 0, true, 15, 500, &bounces) != 15 || bounces != 1) {
+            std::puts("FAIL: volume, at the top the island bounces once");
+            ++failures;
+        }
+    }
 
     // Volume: opening, open, a later change, at the top end, closing.
     {
@@ -258,14 +300,14 @@ int main(int argc, char** argv) {
             ++failures;
         }
         h.input(right, 2.34f);
-        h.input(down, 2.36f); // second column, second row = Base en mano
+        h.input(down, 2.36f); // second column, second row = Vibración
         if (h.selected() != HomeMenu::kTile0 + 4) {
             std::printf("FAIL: right then down is tile %d\n", h.selected() - HomeMenu::kTile0);
             ++failures;
         }
         h.input(a0, 2.38f);
         renderFrame(fb.data(), 1280, canvas, as, v, p, h, 2.4f, st);
-        save(fb, out + "/home6.raw"); // tiles, two on, focus on Base en mano
+        save(fb, out + "/home6.raw"); // tiles, two on, focus on Vibración
         {
             // Drawn only in parts: the same as drawing it all again.
             HomeMenu whole = h;
@@ -385,6 +427,97 @@ int main(int argc, char** argv) {
             h3.open(1.f, many);
             renderFrame(fb3.data(), 1280, canvas, as, v, p, h3, 2.f, st3);
             save(fb3, out + "/home7.raw");
+        }
+        // Ronda 82: over a game nothing leaves it, and Boost has its page.
+        {
+            for (HomeTile k : homeTiles(true))
+                if (k == HomeTile::Receive || k == HomeTile::Music || k == HomeTile::Settings || k == HomeTile::Quiet) {
+                    std::puts("FAIL: a tile that leaves the game");
+                    ++failures;
+                }
+            HomeMenu g;
+            FrameState sg;
+            std::vector<std::uint16_t> fg(1280 * 720, 0);
+            g.open(1.f, s, true);
+            BoostState b;
+            b.gpuMax = boostGpuLimit(false, false, true);
+            g.setBoost(b);
+            renderFrame(fg.data(), 1280, canvas, as, v, p, g, 2.f, sg);
+            save(fg, out + "/game0.raw");
+            PadInput no, x;
+            x.x = true;
+            float at = 2.f;
+            auto press = [&](const PadInput& in) { at += 0.1f; return g.input(in, at); };
+            press(down); press(down); press(right); press(right);
+            if (g.selectedTile() != HomeTile::Boost) { std::puts("FAIL: Boost is not third"); ++failures; }
+            const std::uint32_t cpu[5] = {1224000000u, 1581000000u, 1785000000u, 1020000000u, 1224000000u};
+            const std::uint32_t gpu[5] = {460800000u, 537600000u, 614400000u, 307200000u, 460800000u};
+            for (int i = 0; i < 5; ++i) {
+                const bool ok = press(a0) == HomeAction::Boost && g.boost().level == (i + 1) % 4 &&
+                                kCpuHz[boostCpuStep(g.boost())] == cpu[i] && kGpuHz[boostGpuStep(g.boost())] == gpu[i];
+                if (!ok) { std::printf("FAIL: Boost press %d\n", i + 1); ++failures; }
+                if (i == 1) {
+                    renderFrame(fg.data(), 1280, canvas, as, v, p, g, at + 1.f, sg);
+                    save(fg, out + "/game1.raw");
+                }
+            }
+            press(down); press(down);
+            if (g.selected() == HomeMenu::kFind) { std::puts("FAIL: Find over a game"); ++failures; }
+            PadInput up;
+            up.up = true;
+            press(up);
+            // Its page: from Suave, the graphics up to the limit and no more.
+            press(x);
+            if (!g.boostPage()) { std::puts("FAIL: X on Boost"); ++failures; }
+            press(down);
+            for (int i = 0; i < 9; ++i) press(right);
+            if (g.boost().level != 4 || kGpuHz[boostGpuStep(g.boost())] != 614400000u || kCpuHz[boostCpuStep(g.boost())] != 1224000000u) {
+                std::puts("FAIL: graphics by hand on battery");
+                ++failures;
+            }
+            renderFrame(fg.data(), 1280, canvas, as, v, p, g, at + 1.f, sg);
+            save(fg, out + "/boost0.raw");
+            // The first model, on battery: never over 460, whatever was chosen.
+            for (int level = 1; level <= 4; ++level) {
+                BoostState old;
+                old.level = level; old.cpu = 7; old.gpu = 6; old.gpuMax = boostGpuLimit(false, false, false);
+                if (kGpuHz[boostGpuStep(old)] > 460800000u) { std::puts("FAIL: first model over 460"); ++failures; }
+                old.gpuMax = boostGpuLimit(false, false, true);
+                if (kGpuHz[boostGpuStep(old)] > 614400000u) { std::puts("FAIL: battery over 614"); ++failures; }
+            }
+            // The dock: the graphics slider rests, and by hand stays by hand.
+            BoostState d = g.boost();
+            d.docked = d.charging = true; d.gpuMax = kGpu768;
+            g.setBoost(d);
+            if (press(right) != HomeAction::None) { std::puts("FAIL: graphics moved in the dock"); ++failures; }
+            renderFrame(fg.data(), 1280, canvas, as, v, p, g, at + 1.f, sg);
+            save(fg, out + "/boost1.raw");
+            PadInput bb;
+            bb.b = true;
+            if (press(bb) != HomeAction::None || g.boostPage()) { std::puts("FAIL: B leaves Boost's page"); ++failures; }
+            // A finger: a tap is the next level, holding opens the page.
+            PadInput f;
+            f.touchDown = f.touching = true;
+            f.tx = 1200.f; f.ty = 250.f;
+            press(f);
+            if (press(no) != HomeAction::Boost || g.boost().level != 0) { std::puts("FAIL: tapping Boost"); ++failures; }
+            press(f);
+            f.touchDown = false;
+            at += 0.6f;
+            press(f);
+            if (!g.boostPage()) { std::puts("FAIL: holding Boost"); ++failures; }
+            press(no);
+            // Closing: the darkening goes down one step at a time, never up.
+            g.close(at + 1.f);
+            int last = 6, seen = 1;
+            for (int i = 0; i <= 16; ++i) {
+                renderFrame(fg.data(), 1280, canvas, as, v, p, g, at + 1.f + i / 60.f, sg);
+                const int d4 = fg[0] >> 12;
+                if (d4 > last || last - d4 > 1) { std::printf("FAIL: the darkening jumps %d -> %d\n", last, d4); ++failures; }
+                seen += d4 != last;
+                last = d4;
+            }
+            if (last != 0 || seen != 7) { std::printf("FAIL: darkening ends at %d in %d steps\n", last, seen); ++failures; }
         }
         // Outside the panel closes; then it slides out and leaves nothing.
         PadInput outside;

@@ -387,8 +387,39 @@ static void checkOverlayProcess() {
                           (unsigned long long)pid, placed ? "in place" : "not in place");
 }
 
+// Ronda 82: what is in front, for the overlay's menu of holding HOME (over a
+// game it only shows what does not leave the game). Written when it has been
+// the same for 0.3 s and differs from what the file says.
+static void publishFront() {
+    static char s_written[40] = {}, s_seen[40] = {};
+    static u64 s_since = 0;
+    char now[40];
+    if (switchu::daemon::menu_la::isActive())
+        std::snprintf(now, sizeof(now), "home");
+    else if (switchu::daemon::app::isRunning() && switchu::daemon::app::hasForeground())
+        std::snprintf(now, sizeof(now), "game %016llX", (unsigned long long)switchu::daemon::app::suspendedTitleId());
+    else
+        std::snprintf(now, sizeof(now), "other");
+    const u64 tick = armGetSystemTick();
+    if (std::strcmp(now, s_seen) != 0) {
+        std::snprintf(s_seen, sizeof(s_seen), "%s", now);
+        s_since = tick;
+        return;
+    }
+    if (std::strcmp(now, s_written) == 0 || armTicksToNs(tick - s_since) < 300'000'000ULL)
+        return;
+    std::snprintf(s_written, sizeof(s_written), "%s", now); // once, even if the card refuses
+    std::FILE* f = std::fopen("sdmc:/config/OmniLaunch/front.txt", "w");
+    if (f) {
+        std::fprintf(f, "%s\n", now);
+        std::fclose(f);
+    }
+    switchu::FileLog::log("[front] %s (file %d)", now, f ? 1 : 0);
+}
+
 static void mainLoop() {
     checkOverlayProcess();
+    publishFront();
     handleGeneralChannel();
     handleAppletMessages();
     // The holder can start and send its first command in the same iteration.

@@ -159,6 +159,11 @@ struct CardsHomeActivity {
     float sysUpdateProgress() const { return progress; }
     std::string sysUpdateError() const { return updError; }
     int localBuild() { return build; }
+    static inline std::string version = "1.0", newVersion = "1.1";
+    static std::string localVersion() { return version; }
+    static std::string prismaName(const std::string& v) { return v.empty() ? std::string("Prisma HOME") : "Prisma HOME " + v; }
+    std::string sysUpdateVersion() const { return newVersion; }
+    std::uint64_t sysUpdateSize() const { return 30312448; }
     void checkSystemUpdate(bool) { asked.push_back("check"); upd = SysUpdateState::Checking; }
     void startSystemUpdate() { asked.push_back("download"); upd = SysUpdateState::Downloading; }
     int homebrewUpdateCount() const { return 2; }

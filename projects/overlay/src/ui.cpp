@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace ovl {
 
@@ -110,7 +111,8 @@ Texts textsFor(bool spanish) {
         t.tileWifi = "Wi-Fi";
         t.tileSleep = "Suspender";
         t.tileBoost = "Boost";
-        t.tileDockHand = "Base en mano";
+        t.tileVibration = "Vibración";
+        t.tileAwake = "Sin suspender";
         t.tileReceive = "Recibir";
         t.tileMusic = "Música";
         t.tileQuiet = "No molestar";
@@ -118,6 +120,18 @@ Texts textsFor(bool spanish) {
         t.turnOn = "Activar";
         t.turnOff = "Desactivar";
         t.openIt = "Abrir";
+        const char* lv[5] = {"Boost", "Suave", "Medio", "Máximo", "A tu gusto"};
+        for (int i = 0; i < 5; ++i) t.boostLevel[i] = lv[i];
+        t.boostNext = "Nivel";
+        t.boostAdjust = "Ajustar";
+        t.boostCpu = "Procesador";
+        t.boostGpu = "Gráfica";
+        t.boostOff = "Apagar Boost";
+        t.boostDone = "Boost está apagado";
+        t.boostBattery = "Con batería, la gráfica tiene un tope para no forzarla. Con el cargador puede subir más.";
+        t.boostCharger = "Con el cargador puedes usar toda la gráfica.";
+        t.boostDocked = "En la base, la gráfica ya va a toda su velocidad.";
+        t.boostWarm = "Gasta más batería y calienta más la consola. Se apaga al reiniciar.";
         t.padPro = "Mando Pro";
         t.padPair = "Joy-Con (par)";
         t.padLeft = "Joy-Con (izquierdo)";
@@ -158,7 +172,8 @@ Texts textsFor(bool spanish) {
         t.tileWifi = "Wi-Fi";
         t.tileSleep = "Sleep";
         t.tileBoost = "Boost";
-        t.tileDockHand = "Dock to go";
+        t.tileVibration = "Vibration";
+        t.tileAwake = "Stay awake";
         t.tileReceive = "Receive";
         t.tileMusic = "Music";
         t.tileQuiet = "Do not disturb";
@@ -166,6 +181,18 @@ Texts textsFor(bool spanish) {
         t.turnOn = "Turn on";
         t.turnOff = "Turn off";
         t.openIt = "Open";
+        const char* lv[5] = {"Boost", "Light", "Medium", "Maximum", "Your own"};
+        for (int i = 0; i < 5; ++i) t.boostLevel[i] = lv[i];
+        t.boostNext = "Level";
+        t.boostAdjust = "Adjust";
+        t.boostCpu = "Processor";
+        t.boostGpu = "Graphics";
+        t.boostOff = "Turn off Boost";
+        t.boostDone = "Boost is off";
+        t.boostBattery = "On battery the graphics have a limit, so it is not strained. With the charger they can go higher.";
+        t.boostCharger = "With the charger you can use all of the graphics.";
+        t.boostDocked = "In the dock the graphics already run at full speed.";
+        t.boostWarm = "Uses more battery and makes the console warmer. A restart turns it off.";
         t.padPro = "Pro Controller";
         t.padPair = "Joy-Con (pair)";
         t.padLeft = "Joy-Con (left)";
@@ -290,6 +317,7 @@ void PowerMenu::open(float now) {
 void PowerMenu::close(float now) {
     if (!m_open)
         return;
+    m_dim0 = dim(now);
     m_p0 = progress(now);
     m_t0 = now;
     m_open = false;
@@ -297,7 +325,14 @@ void PowerMenu::close(float now) {
 
 bool PowerMenu::visible(float now) const { return m_open || progress(now) > 0.f; }
 
-float PowerMenu::dim(float now) const { return kDim * ease::outCubic(part(progress(now), 0.f, 0.6f)); }
+// In: quick. Out (Ronda 82): evenly with the card, until it is gone; it used to
+// wait and then drop all at once.
+float PowerMenu::dim(float now) const {
+    const float p = progress(now);
+    if (m_open)
+        return kDim * ease::outCubic(part(p, 0.f, 0.6f));
+    return m_p0 > 0.f ? m_dim0 * p / m_p0 : 0.f;
+}
 
 // One timeline, played forward to open and backward to close: the pill drops,
 // opens wide (with a little overshoot), grows down, and the content fades in.
@@ -488,9 +523,7 @@ constexpr float kHeadH = 96.f;
 constexpr float kRowY = 106.f, kRowH = 50.f, kRowGap = 4.f;
 constexpr float kTileY = kRowY + 2.f * (kRowH + kRowGap) + 10.f, kTileH = 62.f, kQuickGap = 8.f;
 constexpr float kTileW = (kPanelW - 32.f - 2.f * kQuickGap) / 3.f;
-constexpr float kPadsY = kTileY + 3.f * kTileH + 2.f * kQuickGap + 20.f; // the "Controllers" line
-constexpr float kPadRowY = kPadsY + 46.f, kPadRowH = 32.f, kPadRowGap = 4.f;
-constexpr int kPadRows = 5; // more than this: the last row says how many more
+constexpr float kPadRowH = 32.f, kPadRowGap = 4.f;
 constexpr float kHintsY = 700.f;
 // How dark the game gets beside the panel, on the layer's own steps.
 constexpr float kPanelDim = 6.f / 15.f;
@@ -535,7 +568,40 @@ Rect grow(Rect r, float by) { return {r.x - by, r.y - by, r.w + by * 2.f, r.h + 
 Rect HomeMenu::panel() { return {kPanelX, 0.f, kPanelW, 720.f}; }
 Rect HomeMenu::header() { return {kPanelX, 0.f, kPanelW, kHeadH}; }
 Rect HomeMenu::hints() { return {kPanelX, kHintsY - 20.f, kPanelW, 40.f}; }
-Rect HomeMenu::padsArea() { return {kPanelX, kPadsY - 6.f, kPanelW, kHintsY - 24.f - (kPadsY - 6.f)}; }
+Rect HomeMenu::padsArea() const { return {kPanelX, padsY() - 6.f, kPanelW, kHintsY - 24.f - (padsY() - 6.f)}; }
+
+// Ronda 82: over a game, nothing here leaves it. Recibir, Música, Ajustes and
+// Buscar open Prisma's HOME, and No molestar is about the HOME's own notices.
+const std::vector<HomeTile>& homeTiles(bool inGame) {
+    using T = HomeTile;
+    static const std::vector<T> game{T::Airplane, T::Wifi, T::Boost, T::Vibration, T::Awake, T::Sleep};
+    static const std::vector<T> home{T::Airplane, T::Wifi, T::Sleep, T::Boost, T::Vibration, T::Quiet,
+                                     T::Receive, T::Music, T::Settings};
+    return inGame ? game : home;
+}
+
+float HomeMenu::padsY() const {
+    const float rows = static_cast<float>((tileCount() + 2) / 3);
+    return kTileY + rows * kTileH + (rows - 1.f) * kQuickGap + 20.f;
+}
+
+// More controllers than this: the last row says how many more.
+int HomeMenu::padRows() const {
+    return static_cast<int>((kHintsY - 24.f - (padsY() + 46.f)) / (kPadRowH + kPadRowGap));
+}
+
+int boostCpuStep(const BoostState& b) {
+    static constexpr int kLevel[4] = {0, 2, 5, 7}; // 1020, 1224, 1581, 1785 MHz
+    return std::clamp(b.level == 4 ? b.cpu : kLevel[std::clamp(b.level, 0, 3)], 0, kCpuSteps - 1);
+}
+
+int boostGpuStep(const BoostState& b) {
+    static constexpr int kBattery[4] = {0, 2, 3, 4}; // 307, 460, 537, 614 MHz
+    static constexpr int kPower[4] = {0, 2, 4, 6};   // with a good charger: 460, 614, 768
+    const int i = std::clamp(b.level, 0, 3);
+    const int want = b.docked ? kGpu768 : b.level == 4 ? b.gpu : b.charging ? kPower[i] : kBattery[i];
+    return std::clamp(want, 0, b.gpuMax);
+}
 
 Rect HomeMenu::row(int i) {
     return {kPanelX + 16.f, kRowY + static_cast<float>(i) * (kRowH + kRowGap), kPanelW - 32.f, kRowH};
@@ -546,9 +612,9 @@ Rect HomeMenu::bar(int i) {
     return {r.x + 58.f, r.y + r.h * 0.5f - 4.f, r.w - 58.f - 80.f, 8.f};
 }
 
-Rect HomeMenu::findButton() {
+Rect HomeMenu::findButton() const {
     const float w = 124.f, h = 36.f;
-    return {1280.f - 16.f - w, kPadsY + 2.f, w, h};
+    return {1280.f - 16.f - w, padsY() + 2.f, w, h};
 }
 
 Rect HomeMenu::tile(int i) {
@@ -557,7 +623,7 @@ Rect HomeMenu::tile(int i) {
             kTileW, kTileH};
 }
 
-Rect HomeMenu::focusRect(int sel) {
+Rect HomeMenu::focusRect(int sel) const {
     if (sel == kFind)
         return findButton();
     if (sel >= kTile0)
@@ -565,8 +631,8 @@ Rect HomeMenu::focusRect(int sel) {
     return row(sel);
 }
 
-Rect HomeMenu::padRow(int i) {
-    return {kPanelX + 16.f, kPadRowY + static_cast<float>(i) * (kPadRowH + kPadRowGap), kPanelW - 32.f, kPadRowH};
+Rect HomeMenu::padRow(int i) const {
+    return {kPanelX + 16.f, padsY() + 46.f + static_cast<float>(i) * (kPadRowH + kPadRowGap), kPanelW - 32.f, kPadRowH};
 }
 
 float HomeMenu::progress(float now) const {
@@ -575,15 +641,20 @@ float HomeMenu::progress(float now) const {
     return std::max(0.f, m_p0 - std::max(0.f, now - m_t0) / kOut);
 }
 
-void HomeMenu::open(float now, const HomeStatus& st) {
+void HomeMenu::open(float now, const HomeStatus& st, bool inGame) {
     if (m_open)
         return;
-    m_p0 = progress(now);
+    // Opening again while it closes continues from where it is.
+    m_p0 = 1.f - std::cbrt(1.f - std::clamp(shownPart(now), 0.f, 1.f));
     m_t0 = now;
     m_open = true;
+    m_inGame = inGame;
     m_sel = kBright;
     m_col = 0;
     m_dragging = -1;
+    m_boostPage = false;
+    m_boostDrag = -1;
+    m_boostTouchAt = -1.f;
     m_st = st;
     m_brightAt = m_volumeAt = -100.f;
     m_allDirty = true;
@@ -592,10 +663,19 @@ void HomeMenu::open(float now, const HomeStatus& st) {
 void HomeMenu::close(float now) {
     if (!m_open)
         return;
-    m_p0 = progress(now);
+    m_from = shownPart(now);
+    m_p0 = 1.f;
     m_t0 = now;
     m_open = false;
-    m_dragging = -1;
+    m_dragging = m_boostDrag = -1;
+    m_boostTouchAt = -1.f;
+}
+
+// In: eases out (fast, then settles). Out (Ronda 82): starts and ends softly.
+// The panel and the darkening both follow it, so they leave together.
+float HomeMenu::shownPart(float now) const {
+    const float p = progress(now);
+    return m_open ? ease::outCubic(p) : m_from * p * p * (3.f - 2.f * p);
 }
 
 bool HomeMenu::visible(float now) const { return m_open || progress(now) > 0.f; }
@@ -605,19 +685,13 @@ bool HomeMenu::animating(float now) const {
     return m_open ? p < 1.f : p > 0.f;
 }
 
-// In: eases out (fast, then settles). Out: straight, quick to leave.
 int HomeMenu::panelX(float now) const {
-    const float p = progress(now);
-    const float f = m_open ? ease::outCubic(p) : p;
-    return 1280 - static_cast<int>(std::lround(kPanelW * f));
+    return 1280 - static_cast<int>(std::lround(kPanelW * shownPart(now)));
 }
 
-// Three steps only: each step fills the whole screen again.
-float HomeMenu::dim(float now) const {
-    const float p = progress(now);
-    const float f = m_open ? ease::outCubic(p) : p;
-    return std::round(f * 3.f) / 3.f * kPanelDim;
-}
+// Every step the layer has (it was three, to save drawing: leaving, the steps
+// were seen. renderFrame rounds it to the layer's own sixteen).
+float HomeMenu::dim(float now) const { return shownPart(now) * kPanelDim; }
 
 bool HomeMenu::takeDirty(std::vector<Rect>& parts) const {
     parts = m_dirty;
@@ -693,11 +767,16 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
             c.image(as.bolt, bx - 16.f, cy, 20.f, Color{0.30f, 0.86f, 0.47f, 1.f});
     }
     c.fillRect({pn.x + 24.f, kHeadH, pn.w - 48.f, 1.f}, kWhite.withAlpha(0.10f));
+    if (m_boostPage) {
+        drawBoost(c, as);
+        drawHints(c, as);
+        return;
+    }
 
     // The focus: a light box and the accent around it.
     {
         const Rect f = focusRect(m_sel);
-        const bool onTile = m_sel >= kTile0 && m_sel < kFind;
+        const bool onTile = m_sel >= kTile0 && m_sel != kFind;
         const float rad = onTile ? kTileRadius : std::min(f.h * 0.5f, 18.f);
         if (!onTile)
             c.fillRoundRect(f, rad, kWhite.withAlpha(0.10f));
@@ -730,10 +809,10 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
             textCentered(c, as.font, "AUTO", 11.f, r.right() - 40.f, cy + 18.f, as.accent);
     }
     // The tiles (Ronda 81, parte 3): on = the accent, off = a light box.
-    for (int i = 0; i < kHomeTiles; ++i) {
+    for (int i = 0; i < tileCount(); ++i) {
         const Rect r = tile(i);
-        const HomeTile k = static_cast<HomeTile>(i);
-        const bool on = homeTileSwitch(k) && m_tileOn[i];
+        const HomeTile k = tiles()[static_cast<std::size_t>(i)];
+        const bool on = k == HomeTile::Boost ? m_boost.on() : homeTileSwitch(k) && tileOn(k);
         c.fillRoundRect(r, kTileRadius, on ? as.accent : kWhite.withAlpha(i + kTile0 == m_sel ? 0.13f : 0.07f));
         const Image* icon = nullptr;
         const std::string* label = nullptr;
@@ -742,8 +821,9 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
         case HomeTile::Airplane: icon = &as.airplane; label = &t.tileAirplane; break;
         case HomeTile::Wifi: icon = &as.wifi; label = &t.tileWifi; size = 34.f; break;
         case HomeTile::Sleep: icon = &as.moonTile; label = &t.tileSleep; size = 28.f; break;
-        case HomeTile::Boost: icon = &as.gauge; label = &t.tileBoost; break;
-        case HomeTile::DockHand: icon = &as.dockHand; label = &t.tileDockHand; size = 32.f; break;
+        case HomeTile::Boost: icon = &as.gauge; label = &t.boostLevel[std::clamp(m_boost.level, 0, 4)]; break;
+        case HomeTile::Vibration: icon = &as.vibration; label = &t.tileVibration; size = 32.f; break;
+        case HomeTile::Awake: icon = &as.screenOn; label = &t.tileAwake; size = 32.f; break;
         case HomeTile::Receive: icon = &as.download; label = &t.tileReceive; size = 28.f; break;
         case HomeTile::Music: icon = &as.music; label = &t.tileMusic; size = 28.f; break;
         case HomeTile::Quiet: icon = &as.bellOff; label = &t.tileQuiet; break;
@@ -755,24 +835,34 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
             c.image(*icon, cx, r.y + 23.f, size, ink);
         const float px = 14.f;
         textCentered(c, as.font, fit(as.font, *label, px, r.w - 12.f), px, cx, r.y + 49.f, ink.withAlpha(on ? 1.f : 0.9f));
+        // Boost: three small bars beside its picture, one more lit per level.
+        if (k == HomeTile::Boost)
+            for (int b = 0; b < 3; ++b) {
+                const float h = 7.f + 5.f * static_cast<float>(b);
+                const bool lit = m_boost.level == 4 || b < m_boost.level;
+                c.fillRoundRect({cx + 24.f + 8.f * static_cast<float>(b), r.y + 31.f - h, 5.f, h}, 2.f,
+                                ink.withAlpha(lit ? 1.f : 0.28f));
+            }
     }
-    c.fillRect({pn.x + 24.f, kPadsY - 8.f, pn.w - 48.f, 1.f}, kWhite.withAlpha(0.10f));
+    c.fillRect({pn.x + 24.f, padsY() - 8.f, pn.w - 48.f, 1.f}, kWhite.withAlpha(0.10f));
 
     // The controllers.
     {
         const Rect fb = findButton();
+        const int kPadRows = padRows();
         const float cy = fb.y + fb.h * 0.5f;
         c.image(as.pad, pn.x + 40.f, cy, 24.f, kWhite);
         c.text(as.font, t.pads, kLabel, pn.x + 64.f, cy, kWhite);
-        if (m_sel != kFind)
+        if (m_sel != kFind && !m_inGame)
             c.fillRoundRect(fb, fb.h * 0.5f, kWhite.withAlpha(0.08f));
-        textCentered(c, as.font, t.find, kSmall + 1.f, fb.x + fb.w * 0.5f, cy, kWhite);
+        if (!m_inGame)
+            textCentered(c, as.font, t.find, kSmall + 1.f, fb.x + fb.w * 0.5f, cy, kWhite);
         if (m_st.pads.empty()) {
             const Rect r = padRow(0);
             c.fillRoundRect(r, 12.f, kWhite.withAlpha(0.05f));
             textCentered(c, as.font, t.nobody, kSmall, r.x + r.w * 0.5f, r.y + r.h * 0.5f, Color{0.80f, 0.83f, 0.90f, 0.8f});
         }
-        const std::size_t shown = m_st.pads.size() > static_cast<std::size_t>(kPadRows) ? kPadRows - 1 : m_st.pads.size();
+        const std::size_t shown = m_st.pads.size() > static_cast<std::size_t>(kPadRows) ? static_cast<std::size_t>(kPadRows - 1) : m_st.pads.size();
         if (shown < m_st.pads.size()) {
             const Rect r = padRow(kPadRows - 1);
             c.fillRoundRect(r, 12.f, kWhite.withAlpha(0.05f));
@@ -802,18 +892,31 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
         }
     }
 
-    // What the buttons do on this row, at the bottom of the panel.
+    drawHints(c, as);
+}
+
+// What the buttons do on this row, at the bottom of the panel.
+void HomeMenu::drawHints(Canvas& c, const Assets& as) const {
+    const Rect pn = panel();
+    const Texts& t = as.text;
     {
         std::vector<std::pair<std::string, const std::string*>> hs;
-        if (m_sel == kFind) {
+        if (m_boostPage) {
+            if (m_boostSel == 2)
+                hs.push_back({"A", &t.boostOff});
+            else if (m_boostSel == 0 || !m_boost.docked)
+                hs.push_back({"\u25C0\u25B6", &t.change});
+        } else if (m_sel == kFind) {
             hs.push_back({"A", &t.find});
         } else if (m_sel >= kTile0) {
-            const int i = m_sel - kTile0;
-            const HomeTile k = static_cast<HomeTile>(i);
-            if (k == HomeTile::Sleep)
+            const HomeTile k = selectedTile();
+            if (k == HomeTile::Boost) {
+                hs.push_back({"A", &t.boostNext});
+                hs.push_back({"X", &t.boostAdjust});
+            } else if (k == HomeTile::Sleep)
                 hs.push_back({"A", &t.tileSleep});
             else if (homeTileSwitch(k))
-                hs.push_back({"A", m_tileOn[i] ? &t.turnOff : &t.turnOn});
+                hs.push_back({"A", tileOn(k) ? &t.turnOff : &t.turnOn});
             else
                 hs.push_back({"A", &t.openIt});
         } else {
@@ -850,10 +953,19 @@ void HomeMenu::select(int i) {
         return;
     dirty(grow(focusRect(m_sel), 6.f));
     dirty(grow(focusRect(i), 6.f));
-    if (i >= kTile0 && i < kFind)
+    if (i >= kTile0 && i != kFind)
         m_col = (i - kTile0) % 3;
     dirty(hints());
     m_sel = i;
+}
+
+void HomeMenu::dirtyTile(HomeTile t) const {
+    for (int i = 0; i < tileCount(); ++i)
+        if (tiles()[static_cast<std::size_t>(i)] == t) {
+            dirty(grow(tile(i), 6.f));
+            if (m_sel == kTile0 + i)
+                dirty(hints());
+        }
 }
 
 void HomeMenu::setTileOn(HomeTile t, bool on) {
@@ -861,20 +973,201 @@ void HomeMenu::setTileOn(HomeTile t, bool on) {
     if (i < 0 || i >= kHomeTiles || m_tileOn[i] == on)
         return;
     m_tileOn[i] = on;
-    dirty(grow(tile(i), 6.f));
-    if (m_sel == kTile0 + i)
-        dirty(hints());
+    dirtyTile(t);
+}
+
+void HomeMenu::setBoost(const BoostState& b) {
+    if (b == m_boost)
+        return;
+    m_boost = b;
+    if (m_boostPage)
+        m_allDirty = true;
+    else
+        dirtyTile(HomeTile::Boost);
+}
+
+void HomeMenu::openBoost(bool on) {
+    m_boostPage = on;
+    m_boostSel = 0;
+    m_boostDrag = -1;
+    m_boostTouchAt = -1.f;
+    m_allDirty = true;
 }
 
 // A switch turns over in the panel at once; main.cpp does it (parte 4).
+// Boost goes up a level with each press, and off after the third.
 HomeAction HomeMenu::pressTile(int i) {
-    m_lastTile = static_cast<HomeTile>(i);
+    m_lastTile = tiles()[static_cast<std::size_t>(i)];
+    if (m_lastTile == HomeTile::Boost) {
+        m_boost.level = m_boost.level >= 3 ? 0 : m_boost.level + 1;
+        dirtyTile(m_lastTile);
+        return HomeAction::Boost;
+    }
     if (homeTileSwitch(m_lastTile)) {
-        m_tileOn[i] = !m_tileOn[i];
-        dirty(grow(tile(i), 6.f));
-        dirty(hints());
+        bool& on = m_tileOn[static_cast<int>(m_lastTile)];
+        on = !on;
+        dirtyTile(m_lastTile);
     }
     return HomeAction::Tile;
+}
+
+// ── Boost's page (Ronda 82) ────────────────────────────────────────────────
+namespace {
+// Words into lines of `width`.
+std::vector<std::string> wrap(const Font& f, const std::string& s, float px, float width) {
+    std::vector<std::string> out(1);
+    std::size_t at = 0;
+    while (at < s.size()) {
+        std::size_t end = s.find(' ', at);
+        if (end == std::string::npos)
+            end = s.size();
+        const std::string word = s.substr(at, end - at);
+        const std::string longer = out.back().empty() ? word : out.back() + " " + word;
+        if (!out.back().empty() && f.measure(longer, px) > width)
+            out.push_back(word);
+        else
+            out.back() = longer;
+        at = end + 1;
+    }
+    return out;
+}
+constexpr float kBoostY = 154.f, kBoostRowH = 84.f;
+} // namespace
+
+Rect HomeMenu::boostRow(int i) {
+    return {kPanelX + 16.f, kBoostY + static_cast<float>(i) * (kBoostRowH + 10.f), kPanelW - 32.f, kBoostRowH};
+}
+Rect HomeMenu::boostBar(int i) {
+    const Rect r = boostRow(i);
+    return {r.x + 26.f, r.y + 54.f, r.w - 52.f, 8.f};
+}
+Rect HomeMenu::boostButton() { return {kPanelX + 16.f, kBoostY + 2.f * (kBoostRowH + 10.f) + 4.f, kPanelW - 32.f, 50.f}; }
+
+void HomeMenu::drawBoost(Canvas& c, const Assets& as) const {
+    const Texts& t = as.text;
+    const float ty = 126.f;
+    c.text(as.font, "\u2039", 28.f, kPanelX + 26.f, ty - 2.f, kWhite.withAlpha(0.7f));
+    c.text(as.font, t.tileBoost, 24.f, kPanelX + 48.f, ty, kWhite);
+    const std::string state = m_boost.on() ? t.boostLevel[std::clamp(m_boost.level, 0, 4)] : t.boostDone;
+    c.text(as.font, state, kSmall, std::round(1280.f - 28.f - as.font.measure(state, kSmall)), ty,
+           m_boost.on() ? as.accent : kWhite.withAlpha(0.6f));
+    for (int i = 0; i < 2; ++i) {
+        const Rect r = boostRow(i);
+        const bool fixed = i == 1 && m_boost.docked; // the dock already gives it all
+        const float k = fixed ? 0.45f : 1.f;
+        c.fillRoundRect(r, 18.f, kWhite.withAlpha(i == m_boostSel ? 0.12f : 0.06f));
+        if (i == m_boostSel)
+            c.strokeRoundRect(grow(r, 2.f), 20.f, 2.5f, as.accent);
+        const int step = i == 0 ? boostCpuStep(m_boost) : boostGpuStep(m_boost);
+        const int last = (i == 0 ? kCpuSteps : kGpuSteps) - 1;
+        const int top = i == 0 ? last : m_boost.gpuMax;
+        c.text(as.font, i == 0 ? t.boostCpu : t.boostGpu, 19.f, r.x + 24.f, r.y + 27.f, kWhite.withAlpha(k));
+        const std::uint32_t hz = i == 0 ? kCpuHz[step] : kGpuHz[step];
+        const std::string value = step == 0 && !fixed ? std::string("Normal") : std::to_string(hz / 1000000u) + " MHz";
+        c.text(as.font, value, 19.f, std::round(r.right() - 24.f - as.font.measure(value, 19.f)), r.y + 27.f,
+               kWhite.withAlpha(0.8f * k));
+        // The bar; past the limit of now it is fainter, with a mark there.
+        const Rect b = boostBar(i);
+        const float topX = b.w * static_cast<float>(top) / static_cast<float>(last);
+        const float x = b.w * static_cast<float>(step) / static_cast<float>(last);
+        c.fillRoundRect(b, 4.f, kWhite.withAlpha(0.09f));
+        if (topX >= b.h)
+            c.fillRoundRect({b.x, b.y, topX, b.h}, 4.f, kWhite.withAlpha(0.16f * k));
+        if (x >= b.h)
+            c.fillRoundRect({b.x, b.y, x, b.h}, 4.f, as.accent.withAlpha(k));
+        if (top < last)
+            c.fillRect({b.x + topX - 1.f, b.y - 5.f, 2.f, b.h + 10.f}, kWhite.withAlpha(0.45f));
+        c.fillCircle(b.x + x, b.y + b.h * 0.5f, i == m_boostSel ? 11.f : 9.f, kWhite.withAlpha(k));
+    }
+    const Rect bt = boostButton();
+    c.fillRoundRect(bt, 18.f, kWhite.withAlpha(m_boostSel == 2 ? 0.12f : 0.06f));
+    if (m_boostSel == 2)
+        c.strokeRoundRect(grow(bt, 2.f), 20.f, 2.5f, as.accent);
+    textCentered(c, as.font, t.boostOff, 19.f, bt.x + bt.w * 0.5f, bt.y + bt.h * 0.5f, kWhite.withAlpha(m_boost.on() ? 1.f : 0.45f));
+    float y = bt.bottom() + 34.f;
+    for (const std::string* text : {m_boost.docked ? &t.boostDocked : m_boost.charging ? &t.boostCharger : &t.boostBattery, &t.boostWarm}) {
+        for (const auto& l : wrap(as.font, *text, kSmall - 1.f, kPanelW - 64.f)) {
+            c.text(as.font, l, kSmall - 1.f, kPanelX + 32.f, y, Color{0.80f, 0.83f, 0.90f, 0.8f});
+            y += 25.f;
+        }
+        y += 12.f;
+    }
+}
+
+void HomeMenu::setBoostStep(int i, int step) {
+    const int cpu = boostCpuStep(m_boost), gpu = boostGpuStep(m_boost);
+    // Docked the graphics are the dock's: what was chosen by hand stays.
+    m_boost.gpu = m_boost.docked ? (m_boost.level == 4 ? m_boost.gpu : 0) : gpu;
+    m_boost.cpu = cpu;
+    if (i == 0)
+        m_boost.cpu = std::clamp(step, 0, kCpuSteps - 1);
+    else
+        m_boost.gpu = std::clamp(step, 0, m_boost.gpuMax);
+    m_boost.level = m_boost.cpu == 0 && m_boost.gpu == 0 ? 0 : 4;
+    m_allDirty = true;
+}
+
+HomeAction HomeMenu::boostInput(const PadInput& in) {
+    auto inside = [&](const Rect& r) { return in.tx >= r.x && in.tx < r.right() && in.ty >= r.y && in.ty < r.bottom(); };
+    const BoostState before = m_boost;
+    auto toFinger = [&](int i) {
+        const Rect b = boostBar(i);
+        const int last = (i == 0 ? kCpuSteps : kGpuSteps) - 1;
+        const int step = static_cast<int>(std::lround(std::clamp((in.tx - b.x) / b.w, 0.f, 1.f) * static_cast<float>(last)));
+        if (step != (i == 0 ? boostCpuStep(m_boost) : boostGpuStep(m_boost)))
+            setBoostStep(i, step);
+        return m_boost == before ? HomeAction::None : HomeAction::Boost;
+    };
+    if (m_boostDrag >= 0) {
+        if (in.touching)
+            return toFinger(m_boostDrag);
+        m_boostDrag = -1;
+        return HomeAction::None;
+    }
+    auto turnOff = [&]() {
+        m_boost.level = 0;
+        m_allDirty = true;
+        return HomeAction::Boost;
+    };
+    if (in.touchDown) {
+        for (int i = 0; i < 2; ++i)
+            if (inside(boostRow(i))) {
+                m_boostSel = i;
+                m_allDirty = true;
+                if (i == 1 && m_boost.docked)
+                    return HomeAction::None;
+                m_boostDrag = i;
+                return toFinger(i);
+            }
+        if (inside(boostButton())) {
+            m_boostSel = 2;
+            return turnOff();
+        }
+        if (inside({kPanelX, kHeadH, kPanelW, kBoostY - kHeadH - 8.f}))
+            openBoost(false);
+        return inside(panel()) ? HomeAction::None : HomeAction::Close;
+    }
+    if (in.b) {
+        openBoost(false);
+        return HomeAction::None;
+    }
+    const int to = std::clamp(m_boostSel + (in.down ? 1 : 0) - (in.up ? 1 : 0), 0, 2);
+    if (to != m_boostSel) {
+        m_boostSel = to;
+        m_allDirty = true;
+    }
+    if (m_boostSel == 2)
+        return in.a ? turnOff() : HomeAction::None;
+    if ((in.left || in.right) && !(m_boostSel == 1 && m_boost.docked)) {
+        const int now = m_boostSel == 0 ? boostCpuStep(m_boost) : boostGpuStep(m_boost);
+        const int top = m_boostSel == 0 ? kCpuSteps - 1 : m_boost.gpuMax;
+        const int want = std::clamp(now + (in.right ? 1 : -1), 0, top);
+        if (want != now) {
+            setBoostStep(m_boostSel, want);
+            return HomeAction::Boost;
+        }
+    }
+    return HomeAction::None;
 }
 
 void HomeMenu::setFromTouch(int i, float x) {
@@ -890,6 +1183,18 @@ void HomeMenu::setFromTouch(int i, float x) {
 HomeAction HomeMenu::input(const PadInput& in, float now) {
     if (!m_open || progress(now) < 0.6f)
         return HomeAction::None;
+    if (m_boostPage)
+        return boostInput(in);
+    // A finger on Boost: let go = the next level, held = its own page.
+    if (m_boostTouchAt >= 0.f) {
+        if (!in.touching) {
+            m_boostTouchAt = -1.f;
+            return pressTile(m_sel - kTile0);
+        }
+        if (now - m_boostTouchAt > 0.45f)
+            openBoost(true);
+        return HomeAction::None;
+    }
     auto inside = [&](const Rect& r) { return in.tx >= r.x && in.tx < r.right() && in.ty >= r.y && in.ty < r.bottom(); };
     if (m_dragging >= 0) {
         if (!in.touching) {
@@ -924,13 +1229,17 @@ HomeAction HomeMenu::input(const PadInput& in, float now) {
             m_volumeAt = now;
             return HomeAction::Volume;
         }
-        for (int i = 0; i < kHomeTiles; ++i) {
+        for (int i = 0; i < tileCount(); ++i) {
             if (inside(tile(i))) {
                 select(kTile0 + i);
+                if (selectedTile() == HomeTile::Boost) {
+                    m_boostTouchAt = now;
+                    return HomeAction::None;
+                }
                 return pressTile(i);
             }
         }
-        if (inside(findButton())) {
+        if (!m_inGame && inside(findButton())) {
             select(kFind);
             return HomeAction::FindPads;
         }
@@ -944,13 +1253,13 @@ HomeAction HomeMenu::input(const PadInput& in, float now) {
         else if (m_sel == kVolume)
             next = in.down ? kTile0 + m_col : kBright;
         else if (m_sel == kFind)
-            next = in.up ? kTile0 + 6 + m_col : kFind;
+            next = in.up ? kTile0 + tileCount() - 3 + m_col : kFind;
         else {
             const int i = m_sel - kTile0, r = i / 3;
             if (in.up)
                 next = r == 0 ? kVolume : m_sel - 3;
             else
-                next = r == 2 ? kFind : m_sel + 3;
+                next = i + 3 < tileCount() ? m_sel + 3 : m_inGame ? m_sel : kFind;
         }
         select(next);
     }
@@ -961,6 +1270,10 @@ HomeAction HomeMenu::input(const PadInput& in, float now) {
         const int i = m_sel - kTile0, c = i % 3;
         if (in.left && c > 0) select(m_sel - 1);
         if (in.right && c < 2) select(m_sel + 1);
+        if (in.x && selectedTile() == HomeTile::Boost) {
+            openBoost(true);
+            return HomeAction::None;
+        }
         return in.a ? pressTile(m_sel - kTile0) : HomeAction::None;
     }
     if (m_sel == kBright) {
@@ -1026,6 +1339,11 @@ bool renderFrame(std::uint16_t* fb, int stride, Canvas& canvas, const Assets& as
         } catch (...) {
             state.panel = nullptr;
         }
+        try {
+            state.panel16.assign(static_cast<std::size_t>(HomeMenu::kWidth) * 720, 0);
+        } catch (...) {
+            state.panel16.clear(); // converted every frame instead, slower
+        }
     }
     if (state.panel && home.visible(now)) {
         Canvas& pc = *state.panel;
@@ -1049,9 +1367,27 @@ bool renderFrame(std::uint16_t* fb, int stride, Canvas& canvas, const Assets& as
             fill4444(fb, stride, 1280, 720, state.panelX, 0, px - state.panelX, 720, dim);
             state.dirty.push_back({state.panelX, 0, px - state.panelX, 720});
         }
-        const int dx = px - static_cast<int>(pn.x);
+        const int left = static_cast<int>(pn.x), dx = px - left;
+        const bool ready16 = !state.panel16.empty();
+        // Its picture in 16 bits: only what was drawn again.
+        if (ready16) {
+            if (all)
+                parts.assign(1, pn);
+            for (const Rect& r : parts) {
+                const int x0 = std::max(left, static_cast<int>(std::floor(r.x))), y0 = std::max(0, static_cast<int>(std::floor(r.y)));
+                const int x1 = std::min(1280, static_cast<int>(std::ceil(r.right())) + 1), y1 = std::min(720, static_cast<int>(std::ceil(r.bottom())) + 1);
+                copyTo4444Shifted(pc, state.panel16.data(), HomeMenu::kWidth, HomeMenu::kWidth, 720, -left, x0, y0, x1 - x0, y1 - y0);
+            }
+        }
         if (all || dimChanged || px != state.panelX) {
-            copyTo4444Shifted(pc, fb, stride, 1280, 720, dx, static_cast<int>(pn.x), 0, HomeMenu::kWidth, 720);
+            if (ready16) {
+                for (int y = 0; y < 720; ++y)
+                    std::memcpy(fb + static_cast<std::size_t>(y) * stride + px,
+                                state.panel16.data() + static_cast<std::size_t>(y) * HomeMenu::kWidth,
+                                static_cast<std::size_t>(1280 - px) * sizeof(std::uint16_t));
+            } else {
+                copyTo4444Shifted(pc, fb, stride, 1280, 720, dx, left, 0, HomeMenu::kWidth, 720);
+            }
             state.dirty.push_back({px, 0, 1280 - px, 720});
         } else {
             for (const Rect& r : parts) {

@@ -2,7 +2,8 @@
 """Icons for the tiles of the menu of holding HOME (Ronda 81, parte 3), drawn
 with cairo at 96 px, white (tinted when drawn):
   gauge.png     Boost (a speedometer, needle to the top end)
-  dock_hand.png Base en mano (the console in the hands, with the TV's waves)
+  vibration.png, screen_on.png  Vibración and Sin suspender (Ronda 82)
+  prisma.png    Prisma HOME itself, in Actualizaciones (Ronda 82)
   bell_off.png  No molestar (the bell, crossed out)"""
 import cairocffi as cairo, math, os, sys
 
@@ -52,25 +53,6 @@ def gauge():
     surf.write_to_png(os.path.join(out, "gauge.png"))
 
 
-def dock_hand():
-    surf, ctx = surface()
-    # The console: a screen between two Joy-Con.
-    x, y, w, h = 8, 44, 80, 40
-    rrect(ctx, x, y, 16, h, 8)
-    ctx.fill()
-    rrect(ctx, x + w - 16, y, 16, h, 8)
-    ctx.fill()
-    ctx.set_line_width(6)
-    ctx.rectangle(x + 21, y + 3, w - 42, h - 6)
-    ctx.stroke()
-    # The TV's picture going out of it: two waves above.
-    ctx.set_line_width(7)
-    for rad in (18, 32):
-        ctx.arc(48, 40, rad, math.radians(235), math.radians(305))
-        ctx.stroke()
-    surf.write_to_png(os.path.join(out, "dock_hand.png"))
-
-
 def bell_off():
     surf, ctx = surface()
     src = cairo.ImageSurface.create_from_png(os.path.join(out, "bell.png"))
@@ -91,6 +73,63 @@ def bell_off():
     surf.write_to_png(os.path.join(out, "bell_off.png"))
 
 
+def vibration():
+    surf, ctx = surface()
+    rrect(ctx, 30, 14, 36, 68, 12)
+    ctx.set_line_width(8)
+    ctx.stroke()
+    ctx.arc(48, 34, 6, 0, 2 * math.pi)
+    ctx.fill()
+    for side in (-1, 1):
+        for d, h in ((29, 17), (41, 9)):
+            ctx.move_to(48 + side * d, 48 - h)
+            ctx.line_to(48 + side * d, 48 + h)
+            ctx.set_line_width(7)
+            ctx.stroke()
+    surf.write_to_png(os.path.join(out, "vibration.png"))
+
+
+def screen_on():
+    surf, ctx = surface()
+    rrect(ctx, 8, 20, 80, 56, 11)
+    ctx.set_line_width(8)
+    ctx.stroke()
+    ctx.arc(48, 48, 8, 0, 2 * math.pi)
+    ctx.fill()
+    ctx.set_line_width(5)
+    for i in range(8):
+        a = i * math.pi / 4
+        ctx.move_to(48 + math.cos(a) * 13.5, 48 + math.sin(a) * 13.5)
+        ctx.line_to(48 + math.cos(a) * 17.5, 48 + math.sin(a) * 17.5)
+        ctx.stroke()
+    surf.write_to_png(os.path.join(out, "screen_on.png"))
+
+
+def prisma():
+    """The tile of Prisma HOME in Actualizaciones: a cut gem on a violet to
+    blue square (in color, 192 px)."""
+    n = 192
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, n, n)
+    ctx = cairo.Context(surf)
+    g = cairo.LinearGradient(0, 0, n, n)
+    g.add_color_stop_rgb(0, 0.55, 0.40, 1.0)
+    g.add_color_stop_rgb(1, 0.13, 0.50, 0.98)
+    rrect(ctx, 0, 0, n, n, 43)
+    ctx.set_source(g)
+    ctx.fill()
+    top, left, right, bottom, mid = (96, 38), (44, 82), (148, 82), (96, 156), (96, 92)
+    for pts, a in (((top, left, mid), 0.95), ((top, right, mid), 0.72), ((left, bottom, mid), 0.62), ((right, bottom, mid), 0.42)):
+        ctx.move_to(*pts[0])
+        for q in pts[1:]:
+            ctx.line_to(*q)
+        ctx.close_path()
+        ctx.set_source_rgba(1, 1, 1, a)
+        ctx.fill()
+    surf.write_to_png(os.path.join(out, "prisma.png"))
+
+
 gauge()
-dock_hand()
 bell_off()
+vibration()
+screen_on()
+prisma()

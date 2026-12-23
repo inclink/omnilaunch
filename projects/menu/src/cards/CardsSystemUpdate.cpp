@@ -4,7 +4,9 @@
 // "b<build number>" with the install ZIP (atmosphere/ + switch/). The menu
 // asks GitHub for the latest one, compares its number with the build it
 // runs (switch/OmniLaunch/build.txt, written into each ZIP by the build), and
-// offers it. The download goes to config/OmniLaunch/update/update.zip; when
+// offers it. The owner sees versions ("1.0", from version.txt of the
+// repository: the ZIP carries it and the release has it in its title); the
+// build number only decides which one is newer. The download goes to config/OmniLaunch/update/update.zip; when
 // it is complete and verified the menu writes the "ready" marker and the
 // console restarts. The daemon puts the files in place at boot, before the
 // menu runs, with its rollback journal (update_apply.cpp). Right before the
@@ -14,6 +16,7 @@
 // in use.
 
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/CardsHomeShared.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
 #include "launcher/AppletLauncher.hpp"
@@ -41,6 +44,7 @@ namespace cards {
 namespace {
 constexpr const char* kLatestUrl = "https://api.github.com/repos/inclink/omnilaunch/releases/latest";
 constexpr const char* kBuildFile = "sdmc:/switch/OmniLaunch/build.txt";
+constexpr const char* kVersionFile = "sdmc:/switch/OmniLaunch/version.txt";
 constexpr const char* kDir = "sdmc:/config/OmniLaunch/update";
 constexpr const char* kPart = "sdmc:/config/OmniLaunch/update/update.zip.part";
 constexpr const char* kAsset = "OmniLaunch.zip"; // what switch.yml publishes
@@ -103,7 +107,7 @@ struct CardsHomeActivity::SysUpdate {
     std::mutex mutex;
     SysUpdateState state = SysUpdateState::Idle;
     int latest = 0;
-    std::string url, sha;
+    std::string url, sha, version;
     std::uint64_t size = 0;
     std::string error;
     std::atomic<float> progress{0.f};
@@ -121,6 +125,35 @@ int CardsHomeActivity::localBuild() {
         std::fclose(f);
     }
     return m_localBuild;
+}
+
+std::string CardsHomeActivity::localVersion() {
+    static const std::string version = [] {
+        char text[16] = {};
+        if (std::FILE* f = std::fopen(kVersionFile, "r")) {
+            if (std::fscanf(f, "%15s", text) != 1)
+                text[0] = 0;
+            std::fclose(f);
+        }
+        return versionOfTitle(text);
+    }();
+    return version;
+}
+
+std::string CardsHomeActivity::prismaName(const std::string& version) {
+    return version.empty() ? std::string("Prisma HOME") : "Prisma HOME " + version;
+}
+
+std::string CardsHomeActivity::sysUpdateVersion() const {
+    if (!m_sysUpd) return {};
+    std::lock_guard<std::mutex> lock(m_sysUpd->mutex);
+    return m_sysUpd->version;
+}
+
+std::uint64_t CardsHomeActivity::sysUpdateSize() const {
+    if (!m_sysUpd) return 0;
+    std::lock_guard<std::mutex> lock(m_sysUpd->mutex);
+    return m_sysUpd->size;
 }
 
 CardsHomeActivity::SysUpdateState CardsHomeActivity::sysUpdateState() const {
@@ -167,7 +200,7 @@ void CardsHomeActivity::checkSystemUpdate(bool manual) {
         m_sysUpdJob = m_core.threadPool().submit([job, service]() {
             SysUpdateState result = SysUpdateState::Failed;
             int latest = 0;
-            std::string url, sha, error;
+            std::string url, sha, version, error;
             std::uint64_t size = 0;
             try {
                 net::Request req;
@@ -182,6 +215,8 @@ void CardsHomeActivity::checkSystemUpdate(bool manual) {
                 } else {
                     const auto json = nlohmann::json::parse(res.body);
                     latest = buildOfTag(json.value("tag_name", ""));
+                    if (json.contains("name") && json["name"].is_string())
+                        version = versionOfTitle(json["name"].get<std::string>());
                     if (json.contains("assets") && json["assets"].is_array())
                         for (const auto& asset : json["assets"]) {
                             if (asset.value("name", "") != kAsset) continue; // no other file will do
@@ -207,6 +242,7 @@ void CardsHomeActivity::checkSystemUpdate(bool manual) {
             job->state = result;
             job->latest = latest;
             job->url = url;
+            job->version = version;
             job->sha = lower(sha);
             job->size = size;
             job->error = error;
@@ -304,15 +340,13 @@ void CardsHomeActivity::askSystemUpdate() {
     if (!m_userSelect)
         return;
     auto& i18n = nxui::I18n::instance();
-    const int latest = sysUpdateLatest();
     std::string body = i18n.tr("cards.sysupd_body",
-                               "Build {new} available (installed: {old}).\n\nThe console will restart when the download ends.");
+                               "{new} is ready to download.\n\nThe console will restart when it ends.");
     auto put = [&](const char* key, const std::string& v) {
         const auto at = body.find(key);
         if (at != std::string::npos) body.replace(at, std::strlen(key), v);
     };
-    put("{new}", std::to_string(latest));
-    put("{old}", localBuild() > 0 ? std::to_string(localBuild()) : std::string("?"));
+    put("{new}", prismaName(sysUpdateVersion()));
     m_audio.playSfx(Sfx::ModalShow);
     m_userSelect->show(i18n.tr("cards.sysupd_title", "Prisma HOME update"), body,
                        {{i18n.tr("cards.sysupd_now", "Update"), [this]() { startSystemUpdate(); }, true},
@@ -374,8 +408,7 @@ void CardsHomeActivity::pollSystemUpdate() {
         }
         DebugLog::log("[sysupd] failed: %s", err.c_str());
         if (m_sysUpdManual || err != "check failed")
-            showToast(i18n.tr("cards.sysupd_failed", "The update could not be downloaded") +
-                      (err.empty() ? std::string() : " (" + err + ")"));
+            showToast(i18n.tr("cards.sysupd_failed", "The update could not be downloaded")); // why: in the log
     } else if (st == SysUpdateState::Ready) {
         DebugLog::log("[sysupd] update downloaded; restarting to install");
         m_audio.playSfx(Sfx::ConfirmPositive);
@@ -477,10 +510,8 @@ std::string CardsHomeActivity::sysUpdateStatusText() const {
     case SysUpdateState::Checked: {
         if (sysUpdateLatest() <= m_localBuild)
             return i18n.tr("cards.sysupd_none", "Prisma HOME is up to date");
-        std::string t = i18n.tr("cards.sysupd_new", "Build {n} available");
-        const auto at = t.find("{n}");
-        if (at != std::string::npos) t.replace(at, 3, std::to_string(sysUpdateLatest()));
-        return t;
+        const std::string v = sysUpdateVersion();
+        return i18n.tr("cards.sysupd_available", "Update available") + (v.empty() ? std::string() : "  \u00B7  " + v);
     }
     default: return i18n.tr("cards.sysupd_idle", "Check now");
     }

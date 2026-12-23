@@ -3,6 +3,7 @@
 //   bash tools/screens_test/test.sh [folder for the pictures]
 #include "fake.hpp"
 #include "draw.hpp"
+#include "cards/CardsHomeShared.hpp"
 #include <cassert>
 #include <chrono>
 #include <cstring>
@@ -15,6 +16,7 @@ static bool g_docked = true;
 static std::atomic<int> g_nfcPolls{0};
 static int g_nfcFoundAfter = 8;  // polls; -1 never
 static bool g_nfcReader = true;
+static bool g_two = false; // two versions to read about
 extern "C" {
 Result setsysGetTvSettings(SetSysTvSettings* out) { *out = g_tv; return 0; }
 Result setsysSetTvSettings(const SetSysTvSettings* in) { g_tv = *in; return 0; }
@@ -111,10 +113,10 @@ int main(int, char** v) {
         pass(100);
         net::Response res; res.status = 200;
         nlohmann::json j = nlohmann::json::array();
-        j.push_back({{"tag_name", "b114"}, {"published_at", "2026-12-17T20:00:00Z"}, {"body", "Ronda 72: Ajustes ordenados"}});
-        j.push_back({{"tag_name", "b117"}, {"published_at", "2026-12-18T03:10:00Z"}, {"body", "Ronda 74: pantallas propias\n\n- Almacenamiento externo: espacio en una barra, expulsar y formatear.\n- SteamGridDB: la clave nunca se ve completa; probarla.\n- Actualizaciones: estas notas.\n\nCo-Authored-By: no debe verse"}});
-        j.push_back({{"tag_name", "b116"}, {"published_at", "2026-12-18T01:00:00Z"}, {"body", "Arreglo pequeño"}});
-        j.push_back({{"tag_name", "b115"}, {"published_at", "2026-12-18T00:39:08Z"}, {"body", "Ronda 73: aspecto de Ajustes"}});
+        j.push_back({{"tag_name", "b114"}, {"published_at", "2026-12-17T20:00:00Z"}, {"name", "Prisma HOME build 114"}, {"body", "Ronda 72: Ajustes ordenados"}});
+        j.push_back({{"tag_name", "b117"}, {"published_at", "2026-12-18T03:10:00Z"}, {"name", "Prisma HOME 1.1"}, {"body", "Prisma HOME 1.1\n\nNuevo:\n- Boost ahora tiene tres niveles y dos barras para ajustarlo a tu gusto.\n- El menú lateral cambia según estés en un juego o en HOME.\n\nMejorado:\n- El menú lateral se va suave, junto con el oscurecido.\n\nCorregido:\n- Un clic de volumen ya sube un solo paso.\nCo-Authored-By: X <x@y>"}});
+        if (g_two) j.push_back({{"tag_name", "b116"}, {"published_at", "2026-12-18T01:00:00Z"}, {"name", "Prisma HOME build 116"}, {"body", "Arreglo pequeño"}});
+        j.push_back({{"tag_name", "b115"}, {"published_at", "2026-12-18T00:39:08Z"}, {"name", "Prisma HOME 1.0"}, {"body", "Ronda 73: aspecto de Ajustes\n- Un punto."}});
         res.body = j.dump(); (void)r; return res; };
     h.openScreen(Kind::Updates, true); CHECK(askedFor("check")); run(0.1f); shot("12-updates-checking"); idle(300);
     h.upd = St::Checked; h.latest = 117; run(0.2f); shot("13-updates-new");
@@ -122,9 +124,11 @@ int main(int, char** v) {
     press(B::DRight); CHECK(true); for (int i = 0; i < 4; ++i) press(B::DDown); shot("15-updates-notes-scrolled"); press(B::DLeft);
     press(B::DDown); press(B::A); CHECK(!h.m_core.c.cards.autoUpdateCheck); press(B::DDown); press(B::A); CHECK(askedFor("homebrew") && !h.screenOpen()); run(0.5f);
     std::printf("13. up to date: the notes of this build; offline: says so\n");
-    h.upd = St::Checked; h.latest = 117; h.build = 117; h.openScreen(Kind::Updates, true); idle(300); shot("16-updates-current"); h.closeScreen(); run(0.5f);
+    h.upd = St::Checked; h.latest = 117; h.build = 117; h.openScreen(Kind::Updates, true); h.upd = St::Checked; idle(300); shot("16-updates-current"); h.closeScreen(); run(0.5f);
+    g_two = true; h.build = 115; h.openScreen(Kind::Updates, true); h.upd = St::Checked; idle(300); shot("16b-updates-two"); h.closeScreen(); run(0.5f); h.build = 117;
     h.m_core.n.answer = [](const net::Request&) { net::Response r; r.status = 0; r.error = "offline"; return r; };
-    h.upd = St::Failed; h.latest = 0; h.updError = "no internet"; h.openScreen(Kind::Updates, true); idle(300); shot("17-updates-offline");
+    h.upd = St::Failed; h.latest = 0; h.updError = "no internet"; h.openScreen(Kind::Updates, true); h.upd = St::Failed; idle(300); shot("17-updates-offline");
+    { using cards::versionOfTitle; CHECK(versionOfTitle("Prisma HOME 1.0") == "1.0" && versionOfTitle("Prisma HOME build 132").empty() && versionOfTitle("1.0.1") == "1.0.1" && versionOfTitle("").empty() && versionOfTitle("x 1.").empty()); }
     std::printf("14. a finger: out of the window closes\n");
     tap(30, 30); CHECK(!h.screenOpen()); run(0.5f);
 

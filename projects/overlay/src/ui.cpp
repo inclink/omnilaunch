@@ -856,7 +856,17 @@ void HomeMenu::select(int i) {
     m_sel = i;
 }
 
-// Only how it looks for now: a switch turns on or off in the panel.
+void HomeMenu::setTileOn(HomeTile t, bool on) {
+    const int i = static_cast<int>(t);
+    if (i < 0 || i >= kHomeTiles || m_tileOn[i] == on)
+        return;
+    m_tileOn[i] = on;
+    dirty(grow(tile(i), 6.f));
+    if (m_sel == kTile0 + i)
+        dirty(hints());
+}
+
+// A switch turns over in the panel at once; main.cpp does it (parte 4).
 HomeAction HomeMenu::pressTile(int i) {
     m_lastTile = static_cast<HomeTile>(i);
     if (homeTileSwitch(m_lastTile)) {

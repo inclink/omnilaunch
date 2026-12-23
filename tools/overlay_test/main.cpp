@@ -250,6 +250,13 @@ int main(int argc, char** argv) {
             std::puts("FAIL: A on the airplane tile");
             ++failures;
         }
+        // Ronda 81, parte 4: main.cpp puts back what the console says.
+        h.setTileOn(HomeTile::Airplane, false);
+        h.setTileOn(HomeTile::Airplane, true);
+        if (!h.tileOn(HomeTile::Airplane) || homeTileSwitch(HomeTile::Receive)) {
+            std::puts("FAIL: setTileOn, or Recibir is still a switch");
+            ++failures;
+        }
         h.input(right, 2.34f);
         h.input(down, 2.36f); // second column, second row = Base en mano
         if (h.selected() != HomeMenu::kTile0 + 4) {

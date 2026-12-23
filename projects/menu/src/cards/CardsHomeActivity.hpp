@@ -523,10 +523,17 @@ private:
     /// Settings); search: start looking for new ones at once (Ronda 76).
     void openPads(bool fromSettings, bool reorder = false, int menuFor = -1, bool search = false);
     // Ronda 81, parte 2: "Buscar" in the overlay's HOME menu leaves
-    // config/OmniLaunch/overlay_ask.txt and presses HOME for it.
-    bool takeOverlayAsk();
+    // config/OmniLaunch/overlay_ask.txt and presses HOME for it. Parte 4:
+    // also its tiles Recibir, Música and Ajustes.
+    enum class OverlayAsk { None, Pads, Receive, Music, Settings };
+    OverlayAsk takeOverlayAsk();
     void pumpOverlayAsk();
-    bool m_overlayPadsPending = false;
+    OverlayAsk m_overlayAsk = OverlayAsk::None;
+    /// Ronda 81, parte 4: "No molestar" from the overlay's HOME menu
+    /// (config/OmniLaunch/quiet.txt): notices without sound, buzz or light.
+    bool quietNow();
+    bool m_quiet = false;
+    float m_quietReadAt = -100.f;
     bool m_overlayAskChecked = false; ///< looked once, right after starting
     /// The controllers connected now, for the rows of Settings › Controllers (Ronda 76).
     struct PadRow { int slot; std::string label, battery; };

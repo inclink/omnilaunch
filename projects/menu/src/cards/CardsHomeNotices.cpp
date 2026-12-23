@@ -2,6 +2,7 @@
 
 #include "cards/CardsHomeActivity.hpp"
 #include "home/HomeCore.hpp"
+#include "core/DebugLog.hpp"
 #include <sys/stat.h>
 #include <cstring>
 #include <algorithm>
@@ -14,6 +15,23 @@
 #include <fstream>
 
 namespace cards {
+
+// Ronda 81, parte 4: "No molestar" in the overlay's HOME menu leaves this
+// file; while it is there the islands still show, without the sound, the
+// controllers' buzz or the HOME light. Looked at every 2 s at most.
+bool CardsHomeActivity::quietNow() {
+    if (m_time - m_quietReadAt >= 2.f || m_quietReadAt > m_time) {
+        m_quietReadAt = m_time;
+        std::FILE* f = std::fopen("sdmc:/config/OmniLaunch/quiet.txt", "rb");
+        const bool quiet = f != nullptr;
+        if (f)
+            std::fclose(f);
+        if (quiet != m_quiet)
+            DebugLog::log("[notices] do not disturb %s", quiet ? "on" : "off");
+        m_quiet = quiet;
+    }
+    return m_quiet;
+}
 
 void CardsHomeActivity::showToast(const std::string& text, const char* icon) {
     const bool showing = m_time < m_toastUntil;
@@ -32,7 +50,7 @@ void CardsHomeActivity::showToast(const std::string& text, const char* icon) {
     m_toastUntil = m_time + std::clamp(1.8f + 0.03f * static_cast<float>(text.size()), 2.2f, 4.5f);
     playNoticeSound(m_toastUntil);
     // Ronda 76: every island also taps the controllers (Ajustes › Vibrar con avisos).
-    if (m_core.config().rumbleNotify && !m_lock.isLocked() && !m_leaving && !m_launching)
+    if (m_core.config().rumbleNotify && !m_lock.isLocked() && !m_leaving && !m_launching && !quietNow())
         m_rumble.notify(m_time);
 }
 
@@ -40,7 +58,7 @@ void CardsHomeActivity::showToast(const std::string& text, const char* icon) {
 // notice that also taps the controller. The music sinks until `until`.
 void CardsHomeActivity::playNoticeSound(float until) {
     const auto& c = m_core.config();
-    if (!c.cards.noticeSound || !m_audioStarted || m_lock.isLocked() || m_leaving || m_launching)
+    if (!c.cards.noticeSound || !m_audioStarted || m_lock.isLocked() || m_leaving || m_launching || quietNow())
         return;
     // A notice often taps and shows its island at once: one sound for both.
     if (m_time - m_noticeSoundAt >= 0.6f) {
@@ -74,7 +92,7 @@ void CardsHomeActivity::updateNoticeSound(float dt) {
 }
 
 void CardsHomeActivity::notifyBuzz() {
-    if (m_core.config().rumbleNotify && !m_lock.isLocked())
+    if (m_core.config().rumbleNotify && !m_lock.isLocked() && !quietNow())
         m_rumble.notify(m_time);
     playNoticeSound(m_time + 2.2f);
 }

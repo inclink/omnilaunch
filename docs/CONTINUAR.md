@@ -152,6 +152,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 81 | ver `git log` («Ronda 81») | Overlay funcionando (builds 124–126); build 127: isla de volumen que ya no entra cortada; menú de apagado que sale de la isla; oscurecido más fuerte; menú de apagado del HOME más suave al entrar y salir |
 | 81 (parte 2) | ver `git log` («Ronda 81, parte 2») | Menú al mantener HOME encima de los juegos, saliendo de la isla: hora y fecha, batería, brillo, volumen, mandos y «Buscar» que abre Mandos de Prisma (build 128) |
 | 81 (parte 3) | ver `git log` («Ronda 81, parte 3») | Menú de HOME como panel a la derecha (build 130, probado bien); build 131: 9 fichas (avión, Wi-Fi, Suspender, Boost, Base en mano, Recibir, Música, No molestar, Ajustes), solo aspecto |
+| 81 (parte 4) | ver `git log` («Ronda 81, parte 4») | Las 9 fichas ya hacen su función (hecha sin el dueño presente: «dale sí a todo»; ver Pendientes) |
 
 ## Pendientes (en orden)
 
@@ -350,7 +351,20 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
       - Mandos: caben 5 renglones; con más, 4 y «+N».
       - Íconos nuevos `gauge.png`, `dock_hand.png`, `bell_off.png` (`tools/make_quick_icons.py`); los demás ya estaban (`airplane`, `wifi`, `moon`, `download`, `music`, `gear`).
       - Prueba en la PC: `bash tools/overlay_test/test.sh <carpeta>` (ahora `home6` fichas, `home7` siete mandos; revisa movimiento, toque y que el dibujo por partes sea igual al completo).
-    - **Siguiente (Ronda 81, parte 4): la función de cada ficha**, cuando el dueño apruebe cómo se ve. Ideas: avión `nifmSetWirelessCommunicationEnabled`/setsys; Wi-Fi como Prisma; Suspender = SAMS 3;
+    - **Ronda 81, parte 4 — hecha** (2026-12-22; el dueño no estaba en la PC: «has lo que puedas y dale sí a todo»). **Sin probar en su consola.** Overlay y menú; el daemon no cambió.
+      - **Modo avión** (`setWireless`, nifm:s cmd 16, como `core/WifiNifm`): apaga la comunicación inalámbrica. **No toca Bluetooth** (los mandos siguen; decisión del asistente, el de Nintendo sí lo apaga).
+      - **Wi-Fi**: `setsysSetWirelessLanEnableFlag`; al encender también nifm 16 = 1 (sale del modo avión, como «Activar Wi-Fi»). **Por confirmar** que apagarlo corte la red en el momento (log `[home] wifi … now wireless= lan=`).
+      - **Suspender**: cierra el panel y SAMS 3.
+      - **Boost** = CPU 1785 MHz; **Base en mano** = en portátil GPU 768 + memoria 1600 MHz (en la base no cambia nada). Solo velocidades de la tabla de la consola (`clkrst`, `Clocks` en `main.cpp`).
+        Se revisan cada 1 s y se suben otra vez (la consola las regresa al abrir o cerrar juegos, con la base, al despertar). Al apagarlas: las de la configuración de apm actual (misma tabla que `restoreNormalPerformance` del daemon, más las 4 de boost).
+        Solo en memoria: reiniciar las apaga. Si está sys-clk (`00FF0000636C6BFF/flags/boot2.flag`) lo anota: puede pisarlas. Riesgo dicho al dueño: más batería y calor (la consola se protege sola).
+      - **No molestar**: archivo `config/OmniLaunch/quiet.txt`; el menú (`quietNow` en `CardsHomeNotices.cpp`, cada 2 s) calla sonido, vibración y luz de HOME de los avisos; la isla sí sale.
+      - **Recibir, Música, Ajustes**: abren el HOME con esa pantalla (como «Buscar»: `askMenu("receive"|"music"|"settings")` → `overlay_ask.txt`; en el menú `OverlayAsk` en `takeOverlayAsk`/`pumpOverlayAsk`).
+        **Recibir dejó de ser interruptor**: el menú no corre mientras hay un juego, así que no puede recibir en segundo plano encima del juego. Si el dueño lo quiere distinto, preguntar.
+      - Al abrir el panel las fichas leen el estado real (`readTiles`, `HomeMenu::setTileOn`) y otra vez tras cada toque.
+      - Log: `[home] airplane mode`, `[home] wifi`, `[home] boost`/`dock to go`, `[clock] …`, `[home] do not disturb`, `[home] asked the menu for '…'`; en el menú `[overlay-ask]` y `[notices] do not disturb`.
+      - Sigue pendiente: en Wi-Fi, red actual y «Cambiar» (abre el Wi-Fi de Prisma).
+    - (Plan anterior de la parte 4:) la función de cada ficha, cuando el dueño apruebe cómo se ve. Ideas: avión `nifmSetWirelessCommunicationEnabled`/setsys; Wi-Fi como Prisma; Suspender = SAMS 3;
       Boost y Base en mano = reloj de CPU/GPU (`clkrst`/`pcv`, como sys-clk; investigar y avisar riesgos antes); Recibir = el interruptor de LocalSend del menú; Música = mini reproductor; No molestar = callar avisos; Ajustes = abrir Ajustes de Prisma (pedido al menú como «Buscar»).
       Wi-Fi con la red actual y «Cambiar» (abre el Wi-Fi de Prisma) seguía pendiente de la parte 2.
     - (Plan original de la 81 parte 2, ya cubierto arriba lo primero:) overlay + brillo, volumen, batería y hora, mandos; luego modo avión, Wi-Fi, Rendimiento, «Ir a Ajustes de Prisma».

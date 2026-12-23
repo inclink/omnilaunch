@@ -73,6 +73,7 @@ void openLog() {
 
 bool g_setReady = false, g_audctlReady = false, g_gpioReady = false, g_hidReady = false;
 bool g_lblReady = false, g_psmReady = false, g_timeReady = false; // the menu of holding HOME
+bool g_setsysReady = false; // Ronda 81, parte 4: the Wi-Fi tile
 Result g_appletRc = 0;
 
 } // namespace
@@ -112,11 +113,12 @@ extern "C" void __appInit(void) {
     if (R_SUCCEEDED(fsRc) && R_SUCCEEDED(fsdevMountSdmc()))
         openLog();
     logf("[start] process up, heap %u KB, fs rc=0x%X", (unsigned)(g_heapSize / 1024), fsRc);
+    // Kept open since Ronda 81, parte 4 (the Wi-Fi tile writes its flag).
     if (R_SUCCEEDED(setsysInitialize())) {
+        g_setsysReady = true;
         SetSysFirmwareVersion fw = {};
         if (R_SUCCEEDED(setsysGetFirmwareVersion(&fw)))
             hosversionSet(MAKEHOSVERSION(fw.major, fw.minor, fw.micro) | BIT(31));
-        setsysExit();
     }
     logf("[start] firmware %u.%u.%u", HOSVER_MAJOR(hosversionGet()), HOSVER_MINOR(hosversionGet()),
          HOSVER_MICRO(hosversionGet()));
@@ -149,6 +151,7 @@ extern "C" void __appExit(void) {
     if (g_gpioReady) gpioExit();
     if (g_audctlReady) audctlExit();
     if (g_setReady) setExit();
+    if (g_setsysReady) setsysExit();
     fsdevUnmountAll();
     fsExit();
     if (g_hidReady) hidExit();
@@ -452,15 +455,189 @@ bool sameStatus(const ovl::HomeStatus& a, const ovl::HomeStatus& b) {
 // "Buscar": Prisma's Mandos, searching. The menu reads this when the HOME it
 // is asked for arrives (CardsHomeSystem.cpp, takeOverlayAsk), and only if it
 // is recent (the tick is the console's, the same in every process).
-void askMenuForPads() {
+// Ronda 81, parte 4: the tiles Recibir ("receive"), Música ("music") and
+// Ajustes ("settings") ask the same way.
+void askMenu(const char* what) {
     std::FILE* f = std::fopen("sdmc:/config/OmniLaunch/overlay_ask.txt", "w");
     if (f) {
-        std::fprintf(f, "pads %llu\n", (unsigned long long)armGetSystemTick());
+        std::fprintf(f, "%s %llu\n", what, (unsigned long long)armGetSystemTick());
         std::fclose(f);
     }
-    logf("[home] find controllers: asked the menu (file %d)", f ? 1 : 0);
+    logf("[home] asked the menu for '%s' (file %d)", what, f ? 1 : 0);
     tellHome(2); // the HOME, as a short press
 }
+
+// ── The tiles (Ronda 81, parte 4) ─────────────────────────────────────────
+// Airplane mode and Wi-Fi: the same nifm:s calls as Prisma's Wi-Fi
+// (core/WifiNifm.cpp). Airplane mode = the console's wireless off (what
+// Prisma's old quick panel did; Bluetooth is left alone, so the controllers
+// stay). Wi-Fi = the console's Wi-Fi flag; turning it on also takes the
+// console out of airplane mode, as "Activar Wi-Fi" does in Prisma.
+struct NifmGeneral {
+    Service srv{}, s{};
+    Result rc;
+    NifmGeneral() {
+        rc = smGetService(&srv, "nifm:s");
+        if (R_SUCCEEDED(rc)) {
+            const u64 reserved = 0;
+            rc = serviceDispatchIn(&srv, 5, reserved, .in_send_pid = true, .out_num_objects = 1, .out_objects = &s);
+        }
+    }
+    ~NifmGeneral() {
+        serviceClose(&s);
+        serviceClose(&srv);
+    }
+    NifmGeneral(const NifmGeneral&) = delete;
+    NifmGeneral& operator=(const NifmGeneral&) = delete;
+};
+
+// wireless: not in airplane mode; lan: the Wi-Fi flag.
+bool readRadios(bool& wireless, bool& lan) {
+    NifmGeneral g;
+    if (R_FAILED(g.rc))
+        return false;
+    u8 value = 0;
+    if (R_FAILED(serviceDispatchOut(&g.s, 17, value)))
+        return false;
+    wireless = (value & 1) != 0;
+    lan = true;
+    if (g_setsysReady)
+        setsysGetWirelessLanEnableFlag(&lan);
+    return true;
+}
+
+Result setWireless(bool on) {
+    NifmGeneral g;
+    if (R_FAILED(g.rc))
+        return g.rc;
+    const u8 value = on ? 1 : 0;
+    return serviceDispatchIn(&g.s, 16, value);
+}
+
+// "No molestar": a file the menu looks at (CardsHomeNotices.cpp, quietNow).
+constexpr const char* kQuietPath = "sdmc:/config/OmniLaunch/quiet.txt";
+bool quietOn() {
+    std::FILE* f = std::fopen(kQuietPath, "rb");
+    if (f)
+        std::fclose(f);
+    return f != nullptr;
+}
+bool setQuiet(bool on) {
+    if (!on)
+        return std::remove(kQuietPath) == 0 || !quietOn();
+    std::FILE* f = std::fopen(kQuietPath, "w");
+    if (f) {
+        std::fputs("Prisma: No molestar (menu de HOME)\n", f);
+        std::fclose(f);
+    }
+    return f != nullptr;
+}
+
+// Boost and "Base en mano": clock speeds from the console's own table, never
+// beyond it (as sys-clk does, through pcv/clkrst):
+//  - Boost: the CPU at 1785 MHz, the speed the console itself uses while a
+//    game loads.
+//  - Base en mano: in handheld, the GPU at 768 MHz and the memory at
+//    1600 MHz, the speeds of the dock. Docked it changes nothing.
+// The console puts its own speeds back on many occasions (a game opening or
+// closing, the dock, waking up), so while one is on they are looked at once
+// a second and raised again. Turned off, the speeds the console's current
+// configuration asks for go back (the daemon's table, power.cpp). Only in
+// memory: a restart leaves both off.
+struct Clocks {
+    bool boost = false, dockHand = false;
+    bool tried = false, ready = false;
+    float checkAt = -100.f;
+    int raised = 0; // log lines, so a console that keeps undoing it does not fill the log
+
+    static constexpr u32 kBoostCpu = 1785000000u, kDockGpu = 768000000u, kDockMem = 1600000000u;
+
+    bool start() {
+        if (!tried) {
+            tried = true;
+            ready = R_SUCCEEDED(clkrstInitialize());
+            std::FILE* f = std::fopen("sdmc:/atmosphere/contents/00FF0000636C6BFF/flags/boot2.flag", "rb");
+            if (f)
+                std::fclose(f);
+            logf("[clock] clkrst=%d sys-clk installed=%d%s", ready ? 1 : 0, f ? 1 : 0,
+                 f ? " (it may put its own speeds back)" : "");
+        }
+        return ready;
+    }
+    bool active() const { return boost || dockHand; }
+    static bool docked() { return appletGetOperationMode() == AppletOperationMode_Console; }
+
+    // Sets `hz` when the clock is not there (exact = also lower it).
+    void setRate(PcvModuleId module, u32 hz, const char* name, bool exact, const char* why) {
+        ClkrstSession session{};
+        if (R_FAILED(clkrstOpenSession(&session, module, 3)))
+            return;
+        u32 cur = 0;
+        clkrstGetClockRate(&session, &cur);
+        const bool low = cur + 1000000u < hz, high = cur > hz + 1000000u;
+        if (low || (exact && high)) {
+            const Result rc = clkrstSetClockRate(&session, hz);
+            u32 now = 0;
+            clkrstGetClockRate(&session, &now);
+            if (raised < 60) {
+                ++raised;
+                logf("[clock] %s %s %u -> %u MHz (want %u, rc=0x%X)", why, name, cur / 1000000u, now / 1000000u,
+                     hz / 1000000u, rc);
+            }
+        }
+        clkrstCloseSession(&session);
+    }
+
+    void apply(float now) {
+        checkAt = now;
+        if (!active() || !start())
+            return;
+        if (boost)
+            setRate(PcvModuleId_CpuBus, kBoostCpu, "CPU", false, "boost");
+        if (dockHand && !docked()) {
+            setRate(PcvModuleId_GPU, kDockGpu, "GPU", false, "dock to go");
+            setRate(PcvModuleId_EMC, kDockMem, "MEM", false, "dock to go");
+        }
+    }
+
+    // The console's own speeds for its configuration now.
+    void restore() {
+        if (!start())
+            return;
+        struct Rates { u32 config, cpu, gpu, mem; };
+        static const Rates kTable[] = {
+            {0x00010000, 1020000000, 384000000, 1600000000}, {0x00010001, 1020000000, 768000000, 1600000000},
+            {0x00010002, 1224000000, 691200000, 1600000000}, {0x00020000, 1020000000, 230400000, 1600000000},
+            {0x00020001, 1020000000, 307200000, 1600000000}, {0x00020002, 1224000000, 230400000, 1600000000},
+            {0x00020003, 1020000000, 307200000, 1331200000}, {0x00020004, 1020000000, 384000000, 1331200000},
+            {0x00020005, 1020000000, 307200000, 1065600000}, {0x00020006, 1020000000, 384000000, 1065600000},
+            {0x92220007, 1020000000, 460800000, 1600000000}, {0x92220008, 1020000000, 460800000, 1331200000},
+            // The console's own boost (loading): CPU 1785, GPU 76.8.
+            {0x92220009, 1785000000, 76800000, 1600000000},  {0x9222000A, 1785000000, 76800000, 1331200000},
+            {0x9222000B, 1020000000, 76800000, 1600000000},  {0x9222000C, 1020000000, 76800000, 1331200000},
+        };
+        u32 config = 0;
+        Result rc = MAKERESULT(Module_Libnx, LibnxError_NotFound);
+        Service apmSys{};
+        if (!hosversionBefore(7, 0, 0) && R_SUCCEEDED(smGetService(&apmSys, "apm:sys"))) {
+            rc = serviceDispatchOut(&apmSys, 7, config); // GetCurrentPerformanceConfiguration
+            serviceClose(&apmSys);
+        }
+        const bool dock = docked();
+        Rates want{0, 1020000000, dock ? 768000000u : 307200000u, dock ? 1600000000u : 1331200000u};
+        bool known = false;
+        for (const Rates& r : kTable)
+            if (R_SUCCEEDED(rc) && r.config == config) {
+                want = r;
+                known = true;
+                break;
+            }
+        logf("[clock] back to the console's speeds: config 0x%08X rc=0x%X%s", config, rc, known ? "" : " (not in the table: the usual ones)");
+        setRate(PcvModuleId_CpuBus, want.cpu, "CPU", true, "restore");
+        setRate(PcvModuleId_GPU, want.gpu, "GPU", true, "restore");
+        setRate(PcvModuleId_EMC, want.mem, "MEM", true, "restore");
+    }
+};
 
 // ── The layer ──────────────────────────────────────────────────────────────
 struct Layer {
@@ -675,6 +852,18 @@ int main(int, char**) {
         power.open(anim);
         startWatching(now);
     };
+    Clocks clocks; // Ronda 81, parte 4: Boost and Base en mano
+    // What the switches really are now, put on the tiles.
+    auto readTiles = [&]() {
+        bool wireless = true, lan = true;
+        if (readRadios(wireless, lan)) {
+            home.setTileOn(ovl::HomeTile::Airplane, !wireless);
+            home.setTileOn(ovl::HomeTile::Wifi, wireless && lan);
+        }
+        home.setTileOn(ovl::HomeTile::Boost, clocks.boost);
+        home.setTileOn(ovl::HomeTile::DockHand, clocks.dockHand);
+        home.setTileOn(ovl::HomeTile::Quiet, quietOn());
+    };
     auto openHome = [&](float now) {
         if (!canDraw) {
             logf("[home] held: nothing can be drawn");
@@ -686,6 +875,7 @@ int main(int, char**) {
         readStatus(now);
         island.hide();
         home.open(anim, homeStatus);
+        readTiles();
         homeChangedAt = anim;
         brightnessMoved = false;
         logf("[home] menu: battery=%d brightness=%d auto=%d volume=%d pads=%d", homeStatus.battery,
@@ -856,13 +1046,63 @@ int main(int, char**) {
             case ovl::HomeAction::FindPads:
                 closeHome();
                 stopWatching(); // the HOME needs the buttons back first
-                askMenuForPads();
+                askMenu("pads");
                 break;
-            case ovl::HomeAction::Tile:
-                // Ronda 81, parte 3: only how the tiles look, nothing done yet.
-                logf("[home] tile %d on=%d (no action yet)", static_cast<int>(home.lastTile()),
-                     home.tileOn(home.lastTile()) ? 1 : 0);
+            case ovl::HomeAction::Tile: {
+                // Ronda 81, parte 4: what each tile does. A switch has already
+                // turned over in the panel; readTiles puts back the truth.
+                const ovl::HomeTile k = home.lastTile();
+                const bool on = home.tileOn(k);
+                switch (k) {
+                case ovl::HomeTile::Airplane: {
+                    const Result rc = setWireless(!on);
+                    logf("[home] airplane mode %d rc=0x%X", on ? 1 : 0, rc);
+                    break;
+                }
+                case ovl::HomeTile::Wifi: {
+                    Result flag = 0, rc = 0;
+                    if (g_setsysReady)
+                        flag = setsysSetWirelessLanEnableFlag(on);
+                    if (on)
+                        rc = setWireless(true); // out of airplane mode too
+                    bool wireless = false, lan = false;
+                    readRadios(wireless, lan);
+                    logf("[home] wifi %d flag=0x%X wireless=0x%X now wireless=%d lan=%d", on ? 1 : 0, flag, rc,
+                         wireless ? 1 : 0, lan ? 1 : 0);
+                    break;
+                }
+                case ovl::HomeTile::Sleep:
+                    closeHome();
+                    stopWatching();
+                    logf("[home] sleep");
+                    tellHome(3);
+                    break;
+                case ovl::HomeTile::Boost:
+                case ovl::HomeTile::DockHand: {
+                    const bool wasActive = clocks.active();
+                    (k == ovl::HomeTile::Boost ? clocks.boost : clocks.dockHand) = on;
+                    logf("[home] %s %d (docked=%d)", k == ovl::HomeTile::Boost ? "boost" : "dock to go", on ? 1 : 0,
+                         Clocks::docked() ? 1 : 0);
+                    if (!on && wasActive)
+                        clocks.restore(); // then the one still on, again
+                    clocks.apply(now);
+                    break;
+                }
+                case ovl::HomeTile::Quiet:
+                    logf("[home] do not disturb %d ok=%d", on ? 1 : 0, setQuiet(on) ? 1 : 0);
+                    break;
+                case ovl::HomeTile::Receive:
+                case ovl::HomeTile::Music:
+                case ovl::HomeTile::Settings:
+                    closeHome();
+                    stopWatching(); // the HOME needs the buttons back first
+                    askMenu(k == ovl::HomeTile::Receive ? "receive" : k == ovl::HomeTile::Music ? "music" : "settings");
+                    break;
+                }
+                if (home.isOpen())
+                    readTiles();
                 break;
+            }
             case ovl::HomeAction::Close:
                 closeHome();
                 break;
@@ -873,6 +1113,11 @@ int main(int, char**) {
             if (!power.isOpen() && !home.isOpen())
                 stopWatching();
         }
+
+        // Boost and Base en mano: the console puts its own speeds back now
+        // and then; looked at once a second while one is on.
+        if (clocks.active() && now - clocks.checkAt >= 1.f)
+            clocks.apply(now);
 
         const bool wantShown = canDraw && (island.visible(anim) || power.visible(anim) || home.visible(anim));
         // The menu of HOME standing still, nothing else moving: the layer

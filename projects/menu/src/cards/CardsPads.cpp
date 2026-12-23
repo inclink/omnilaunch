@@ -627,13 +627,14 @@ void CardsHomeActivity::closePads(bool back) {
 }
 
 // Ronda 81, parte 2: the overlay's HOME menu asked for Mandos, searching.
-// Only a recent ask counts (the tick is the console's, the same in every
-// process): one left behind does not open Mandos on some later HOME.
-bool CardsHomeActivity::takeOverlayAsk() {
+// Parte 4: or, from its tiles, Recibir, Música or Ajustes. Only a recent ask
+// counts (the tick is the console's, the same in every process): one left
+// behind does not open something on some later HOME.
+CardsHomeActivity::OverlayAsk CardsHomeActivity::takeOverlayAsk() {
     constexpr const char* kAsk = "sdmc:/config/OmniLaunch/overlay_ask.txt";
     std::FILE* f = std::fopen(kAsk, "rb");
     if (!f)
-        return false;
+        return OverlayAsk::None;
     char what[16] = {};
     unsigned long long tick = 0;
     const int n = std::fscanf(f, "%15s %llu", what, &tick);
@@ -641,30 +642,53 @@ bool CardsHomeActivity::takeOverlayAsk() {
     std::remove(kAsk);
     const u64 nowTick = armGetSystemTick();
     const bool recent = n == 2 && tick <= nowTick && armTicksToNs(nowTick - tick) < 20'000'000'000ULL;
-    const bool pads = recent && std::strcmp(what, "pads") == 0;
-    DebugLog::log("[pads] overlay asked for '%s' (%s)", what, pads ? "opening" : "too old or unknown");
-    return pads;
+    OverlayAsk ask = OverlayAsk::None;
+    if (recent) {
+        if (std::strcmp(what, "pads") == 0) ask = OverlayAsk::Pads;
+        else if (std::strcmp(what, "receive") == 0) ask = OverlayAsk::Receive;
+        else if (std::strcmp(what, "music") == 0) ask = OverlayAsk::Music;
+        else if (std::strcmp(what, "settings") == 0) ask = OverlayAsk::Settings;
+    }
+    DebugLog::log("[overlay-ask] '%s' (%s)", what, ask != OverlayAsk::None ? "opening" : "too old or unknown");
+    return ask;
 }
 
 void CardsHomeActivity::pumpOverlayAsk() {
     if (!m_overlayAskChecked && m_time > 0.3f) {
         m_overlayAskChecked = true; // started by that HOME, from a game
-        if (takeOverlayAsk())
-            m_overlayPadsPending = true;
+        m_overlayAsk = takeOverlayAsk();
     }
-    if (!m_overlayPadsPending || m_leaving || m_launching)
+    if (m_overlayAsk == OverlayAsk::None || m_leaving || m_launching)
         return;
-    m_overlayPadsPending = false;
+    const OverlayAsk ask = m_overlayAsk;
+    m_overlayAsk = OverlayAsk::None;
     if (m_lock.isLocked()) {
-        DebugLog::log("[pads] overlay ask dropped: locked");
+        DebugLog::log("[overlay-ask] dropped: locked");
         return;
     }
-    if (padsOpen()) {
-        if (m_pads->mode == Pads::Mode::Browse)
-            startPadSearch();
-        return;
+    switch (ask) {
+    case OverlayAsk::Pads:
+        if (padsOpen()) {
+            if (m_pads->mode == Pads::Mode::Browse)
+                startPadSearch();
+            return;
+        }
+        openPads(false, false, -1, true);
+        break;
+    case OverlayAsk::Receive:
+        openReceive();
+        break;
+    case OverlayAsk::Music:
+        if (!m_musicSheet.isOpen())
+            openMusicSheet();
+        break;
+    case OverlayAsk::Settings:
+        if (!m_sheet.isOpen())
+            openSettingsSheet();
+        break;
+    case OverlayAsk::None:
+        break;
     }
-    openPads(false, false, -1, true);
 }
 
 void CardsHomeActivity::startPadSearch() {

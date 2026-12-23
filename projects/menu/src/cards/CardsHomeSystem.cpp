@@ -131,10 +131,13 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             break;
         // Ronda 81, parte 2: this HOME came from "Buscar" in the overlay's
         // HOME menu: Mandos opens searching (not the game again).
-        if (!m_lock.isLocked() && takeOverlayAsk()) {
-            m_overlayAskChecked = true;
-            m_overlayPadsPending = true;
-            break;
+        if (!m_lock.isLocked()) {
+            const OverlayAsk ask = takeOverlayAsk();
+            if (ask != OverlayAsk::None) {
+                m_overlayAskChecked = true;
+                m_overlayAsk = ask;
+                break;
+            }
         }
         // D2: HOME during a frontend switch cancels it.
         if (m_switchQueued || m_switchFade >= 0.f) {

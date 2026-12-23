@@ -133,15 +133,16 @@ struct HomeStatus {
 
 enum class HomeAction { None, Close, Brightness, AutoBrightness, Volume, FindPads, Tile };
 
-// Ronda 81, parte 3: the tiles under the sliders, three by three. For now
-// only how they look: A turns the switches on and off in the panel and
-// does nothing else (HomeAction::Tile, main.cpp only writes it down).
+// Ronda 81, parte 3: the tiles under the sliders, three by three. A on a
+// switch turns it over in the panel and main.cpp does it (parte 4), then
+// puts back what is really true (setTileOn).
 enum class HomeTile { Airplane, Wifi, Sleep, Boost, DockHand, Receive, Music, Quiet, Settings };
 constexpr int kHomeTiles = 9;
-// The tiles that are switches (on or off); the rest open something.
+// The tiles that are switches (on or off); the rest open something. Parte 4:
+// Recibir opens Prisma's Receive (it listens only while the HOME runs).
 constexpr bool homeTileSwitch(HomeTile t) {
     return t == HomeTile::Airplane || t == HomeTile::Wifi || t == HomeTile::Boost || t == HomeTile::DockHand ||
-           t == HomeTile::Receive || t == HomeTile::Quiet;
+           t == HomeTile::Quiet;
 }
 
 // Ronda 81, parte 3: a panel the height of the screen that slides in from
@@ -174,6 +175,8 @@ public:
     // The tile of the last HomeAction::Tile, and whether a switch is on.
     HomeTile lastTile() const { return m_lastTile; }
     bool tileOn(HomeTile t) const { return m_tileOn[static_cast<int>(t)]; }
+    // What the console says (Ronda 81, parte 4): drawn again if it differs.
+    void setTileOn(HomeTile t, bool on);
     int selected() const { return m_sel; }
 
     // The focus: the two sliders, the nine tiles, then Find.

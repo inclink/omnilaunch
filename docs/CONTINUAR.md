@@ -426,7 +426,7 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   - **Por confirmar:** `es` 22/23 y la lista de tickets personales; que el juego recibido salga en HOME y abra; velocidad; que una transferencia siga tras suspender.
     Si falla: `config/OmniLaunch/share/log.txt` de **las dos** consolas (dice el paso y el código).
   - Pruebas en la PC: `bash tools/share_test.sh` (protocolo, cortes, pausas, cancelar) y `bash tools/share_e2e/test.sh` (el módulo entero dos veces, en dos redes; pide root). `Games.cpp` **no** se prueba en la PC.
-- **Ronda 85 — envío directo y aviso de descargas: hecha** (Prisma HOME 1.3; la pidió directo el 2026-12-23, antes de probar la 1.2). **Sin probar en su consola.** El daemon no cambió.
+- **Ronda 85 — envío directo y aviso de descargas: hecha** (Prisma HOME 1.3, build 137, compiló bien; la pidió directo el 2026-12-23, antes de probar la 1.2). **Sin probar en su consola.** El daemon no cambió.
   - **Envío directo** (donde contradiga a la 84, vale esto): en una, **Recibir**; en la otra, + › «Enviar a otra Switch», sin ventana y sin código. Las **dos** necesitan la 1.3 (`kVersion` 3).
     - El módulo corre siempre que Recibir esté encendido (antes, solo ya emparejada) y lo dice en su anuncio (`receiving.txt` → bit 2, más el nombre). Quien envía busca 2 s; con una va directo, con varias (hasta 3) pregunta (`choose` en el módulo, fase `choosing`, orden `to <id>`; `askWhichConsole` en el menú).
     - **Primera vez** (`Meet`, `meetJoin`/`meetHost` en `Link.cpp`): mismo intercambio de claves, sin código. La que recibe **siempre pregunta**, aunque esté «Aceptar automáticamente»; al aceptar quedan emparejadas (`pair.bin`, una sola: la última aceptada). Al rechazar no se guarda nada.

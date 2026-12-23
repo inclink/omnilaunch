@@ -450,7 +450,7 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
     A avisa que todavía llega; + solo ofrece detener. ROMs y homebrew: solo la isla (en la que recibe).
   - **Isla** (`drawCopyRoute`): las consolas estaban a 8 px; ahora 156 de ancho entre consolas y 116 en lo demás, tres piezas con estela. Vale para todas las copias.
   - Pruebas en la PC: `bash tools/send_test/test.sh <carpeta>` (ventana, tarjetas e isla reales), `tools/share_test.sh`, `tools/share_e2e/test.sh`.
-- **Ronda 87 — memoria de imágenes y reporte: hecha** (Prisma HOME 1.5; «avanza» el 2026-12-23). **Sin probar en su consola.** El daemon no cambió.
+- **Ronda 87 — memoria de imágenes y reporte: hecha** (Prisma HOME 1.5, build 141, compiló bien; «avanza» el 2026-12-23). **Sin probar en su consola.** El daemon no cambió.
   1. **Textos e íconos que desaparecían al copiar.** Reproducido en la PC con el `Font.cpp` real (`bash tools/font_test/test.sh`): cada texto distinto es una imagen y `Font` guardaba 384 por fuente sin límite de memoria; el avance de una copia los llenaba.
      Ahora: 5 MB por fuente (`kMaxCacheBytes`, solo lo que ya no se ve), y si a **cualquier** imagen se le niega la memoria, todas las fuentes sueltan lo que no está en pantalla (`GpuDevice::notePressure` → `Font::relieve`).
      Íconos de juegos (`CardsCatalog`), íconos del menú (`CardsChrome::iconTexture`) y portadas (`CardsArt`): una negativa por memoria ya no cuenta como «dañada»; se reintenta. Antes quedaban vacíos hasta volver a abrir el menú.

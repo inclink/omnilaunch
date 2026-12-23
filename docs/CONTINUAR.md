@@ -403,7 +403,7 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   - La ficha Mandos del HOME, la de Actualizaciones y las del menú lateral abren Ajustes en esa sección (`openSettingsSection`).
   - Pruebas en la PC: `overlay_test`, `pads_test`, `screens_test` (también Actualizaciones) y `settings_test`.
 - **1.1 probada por el dueño (2026-12-23): «funcionaron bien».** No dijo por separado si emparejó las dos consolas: preguntarle.
-- **Ronda 83 — avisos encima de los juegos: hecha, menos descargas** (Prisma HOME 1.2, 2026-12-23). **Sin probar en su consola.** Solo overlay (necesita Menús de Prisma activado).
+- **Ronda 83 — avisos encima de los juegos: hecha, menos descargas** (Prisma HOME 1.2, build 136, compiló bien; 2026-12-23). **Sin probar en su consola.** Solo overlay (necesita Menús de Prisma activado).
   - `NoticeIsland` en `ui.cpp` (la misma isla del volumen, 2.6 s, uno a la vez; el volumen o un menú la quitan) y `notice_logic.hpp` (cuándo avisar, sin libnx). `NoticeWatch` en `main.cpp` lee la consola.
   - **Batería:** a 15 % y a 5 %, una vez cada una hasta cargar. Sale también con No molestar.
   - **Mandos:** conectado, desconectado y batería baja (25 % o menos). Solo con un juego o homebrew al frente (en HOME avisa el menú). Lo que cambia debe durar 1.5 s; mover de lugar no avisa; los Joy-Con de la consola tampoco.
@@ -411,7 +411,7 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
     **Por confirmar** cuál de los dos funciona. Si no sale: pedir `overlay.log`, líneas `[notice]`, `[overlay] screenshot notices` y `[msg]` justo después de una captura.
   - **Pendiente:** avisos de descargas (llegan por `ovln`, sin investigar).
   - Prueba en la PC: `tools/overlay_test` (`notice0–4`, `noticein0–2`).
-- **Ronda 84 — enviar a su otra Switch (parte 2 de la Ronda E): hecha** (Prisma HOME 1.2, 2026-12-23; la pidió directo). **Sin probar en su consola.** Las **dos** consolas necesitan la 1.2 (`kVersion` 2).
+- **Ronda 84 — enviar a su otra Switch (parte 2 de la Ronda E): hecha** (Prisma HOME 1.2, build 136; la 135 no compiló; 2026-12-23; la pidió directo). **Sin probar en su consola.** Las **dos** consolas necesitan la 1.2 (`kVersion` 2).
   - **Uso:** en la otra, activar **Recibir** (o abrir Mi otra Switch). En esta, + sobre un juego › «Enviar a mi otra Switch». La otra pregunta y elige micro SD o memoria (con «Aceptar solo», va a la de «Instalar cartuchos en», salvo que se reemplacen archivos).
     Progreso en la isla de instalar. Se detiene desde el mismo menú + o en Mi otra Switch.
   - **Qué se envía:** juegos de Switch **instalados**, con su actualización y DLC; ROMs (con lo que nombren su `.cue`, `.gdi` o `.m3u`); homebrew con su carpeta; `.nro` de 3DS. **No:** datos de guardado, PS Vita (Vista), juegos del disco USB.

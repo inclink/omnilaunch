@@ -167,6 +167,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 91 | ver `git log` («Prisma HOME 1.9») | **Versión 1.9**: enviar varios a la vez, textos de enviar y recibir, isla de música que se va en pausa, Ajustes sin leer la SD al abrir, errores que dicen el archivo |
 | 92 | ver `git log` («Prisma HOME 2.0») | **Versión 2.0**: envío de varios que se detenía en el primero, avisos desde los botones HOME y captura, ventana de Mandos, fondo de Homebrew, sonido al iniciar por pestaña |
 | 93 | ver `git log` («Prisma HOME 2.1») | **Versión 2.1**: avisos como una gota pegada al borde con la luz azul de HOME, su altura y tamaño los pone el dueño, dibujos con sus imágenes, cartucho y caja en 3D |
+| 94 | ver `git log` («Prisma HOME 2.2») | **Versión 2.2**: Ajustes y menú + rediseñados, pantalla propia de botones, regreso del juego sin saltos, galería a pantalla completa, portadas de música guardadas, lazo nuevo, mandos con un solo estilo |
 | 86 | ver `git log` («Prisma HOME 1.4») | **Versión 1.4**: ventana con las consolas cercanas, tarjeta del juego que se llena con su %, animación de la isla nueva, y el envío que no arrancaba |
 
 ## Pendientes (en orden)
@@ -541,6 +542,24 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
      Verlos ahí no hace que se conecten: los de PS4 y Xbox necesitan MissionControl (en pausa, Ronda 68).
   4. **En 3D** (`CardsSolid.cpp`, rebanadas con `drawQuad3D`): el cartucho gira al abrir «Instalar cartucho» y flota sobre la tarjeta cuando está fuera; la caja del juego en el menú + se inclina con el stick derecho.
   - Pruebas en la PC: `tools/solid_test` (nueva), `overlay_test`, `screens_test` (paso 19), `pads_test`, `send_test`. El 3D dentro de sus pantallas solo se compila; se ve en `solid_test`.
+- **Ronda 94 — hecha** (Prisma HOME 2.2, build 149, compiló bien; pedida directo el 2026-12-24, «aplica lo que creas mejor»). **Sin probar en su consola.** Solo el menú; daemon, overlay y envío no cambiaron.
+  Pidió dejar fija la posición de los avisos, pero mandó los números en blanco: **sigue pendiente, pedírselos.**
+  1. **Regreso del juego** (`CardsHomeFrames.cpp`): `settleReturnView` deja el HOME como será al volver (juego primero y elegido, biblioteca cerrada) cuando el arte ya tapa la pantalla (55 %; 82 % con el otro estilo).
+     La imagen de regreso se toma **al final** (`Renderer::keepFrame`, antes de dibujar el arte encima), no al empezar. El fondo sigue desde donde quedó (`driftTime`, guardado en `LeaveFrameCache` v2) y la imagen espera a los íconos (`rowReady`, 2.2 s como máximo).
+     **Por confirmar en su consola:** que no se vea ningún salto. Si lo hay, mirar primero esos tres puntos.
+  2. **Nombre y botones** otra vez arriba, como antes de la 1.8 (`CardsLayout.hpp`).
+  3. **Menú +** (`CardsCardMenuView.cpp`; qué lleva, en `CardsHomeCardMenu.cpp`): pestañas Acciones, Organizar, Imágenes e Información. Ya no hay «Más opciones» ni mantener +. **Una opción nueva: ponerle su grupo**, no agregar otro nivel. Portada plana, sin 3D (la caja se borró de `CardsSolid`).
+  4. **Ajustes** (`CardsSheet`, `kLayout` en `CardsSettings.cpp`): al abrir, categorías (`settingsPlaces`); dentro, las secciones de esa categoría a la izquierda. Fondo sólido; mientras cubre, el HOME no se dibuja (`covers`). La explicación sale solo en la fila elegida. Ya no se reordenan secciones.
+     **Al agregar una fila: ponerla en `kLayout`** (sigue igual).
+  5. **Botones de los mandos** (`CardsRemap.cpp`, `core/PadRemap`): Ajustes › Mandos › Botones. Guarda en la consola, por mando, y aplica en todos los juegos. Desde el firmware 18 los comandos están en `hid:dbg` 601–616 (switchbrew); antes, en `hid:sys`.
+     Los 40 bytes de cada botón no están documentados: **no se inventan**, se copian los de fábrica de otro botón del mismo mando; si lo leído no cuadra, no escribe nada y ofrece la pantalla de Nintendo. Relee lo escrito y, sin confirmar en 15 s, regresa.
+     **Lo menos seguro de la ronda: por confirmar.** Si sale la pantalla de Nintendo, buscar `[remap]` en el registro.
+  6. **Mandos:** Xbox, PS4 y Joy-Con con el estilo del Pro (`tools/make_pad_art.py`), uno de cada uno. Las imágenes que él mandó de mandos ya no se usan.
+  7. **Galería** (`CardsViewer.cpp`, nuevo): foto o video a pantalla completa, sin nombre ni datos; crece desde su miniatura y vuelve a ella; sigue al dedo de una a otra. Botones con toque, con Y, o con A en una foto; se van a los 3 s. Zoom con el stick derecho y mover con el izquierdo.
+     La miniatura de un video es la del Álbum de la consola (`capsaLoadAlbumFileThumbnail`); los videos recibidos no tienen.
+  8. **Portadas de música** (`SongLibrary`): se guardan ya reducidas en `config/OmniLaunch/cache/covers` (una por imagen distinta) y las etiquetas en `cache/songs.txt`. Una canción se abre solo la primera vez o si cambia su archivo. **La primera entrada con canciones nuevas sigue tardando.** Borrar `cache` solo hace que se lean otra vez.
+  9. **Lazo** (`CardsGift.cpp`): listón de tela con luz, se desata y suelta confeti. **Enviar varios:** pila junta que pasa de un juego a otro con su nombre.
+  - Pruebas en la PC: `menu_test`, `remap_test` y `viewer_test` (nuevas); `settings_test`, `send_test` y `music_test` (ampliadas); las demás siguen bien.
 - **Pedido el 2026-12-23, falta su respuesta o sus imágenes:**
   - Imagen del **Mando Pro** y de los de **PS5** (PNG transparente, 512 px o más).
   - **Usar los dibujos de mandos de la consola** en lugar de los propios: leerlos de su consola al arrancar, nunca en el repositorio (regla 3). Falta ver `config/OmniLaunch/pads_images.txt` (Ronda 68, punto 5).
@@ -932,26 +951,26 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
   - `onRender`; `drawHomeBackground`: el fondo como pila de capas, con fijado en `CardsArt::setPinnedBackgrounds`.
   - `drawCard` e `iconFade`: las tarjetas y los íconos que cargan.
 - `CardsHomePanel.cpp`: la fila bajo las tarjetas (Jugar, opciones, accesos fijados).
-- `CardsNoticeBlob.cpp`: la gota de los avisos. `CardsSolid.cpp`: el cartucho y la caja en 3D.
+- `CardsNoticeBlob.cpp`: la gota de los avisos. `CardsSolid.cpp`: el cartucho en 3D.
 - `CardsHomeNotices.cpp`: `showToast` y `drawToast` (la isla), sonido y vibración de avisos, animación de carga.
 - `CardsHomeLaunch.cpp`: abrir, reanudar y cerrar juegos, homebrew y ROMs; `drawLaunch`.
 - `CardsHomeLock.cpp`: bloqueo, PIN y cuándo dormir (`idleSleepAllowed`).
 - `CardsHomeSystem.cpp`: avisos del daemon, botón HOME y USB a la computadora.
 - `CardsHomeFrames.cpp`: primer cuadro, imagen que se guarda al salir y log de rendimiento.
 - `CardsHomePages.cpp`: pestañas (`goToPage`, menú de puntos, en qué pestaña va cada juego), ordenar y mover.
-- `CardsHomeCardMenu.cpp`: menú +. `CardsHomePower.cpp`: apagado (`startPowerOut`). `CardsHomeDelete.cpp`: borrar juegos.
+- `CardsHomeCardMenu.cpp`: qué lleva el menú +; `CardsCardMenuView.cpp`: su ventana. `CardsHomePower.cpp`: apagado (`startPowerOut`). `CardsHomeDelete.cpp`: borrar juegos.
 - `CardsHomeArtwork.cpp`: imágenes de los juegos (elegir, encuadrar, descargar, clave de SteamGridDB).
 - `CardsHomeNet.cpp`: descarga de apps, revisión de conexión y prueba de velocidad.
 - `CardsHomeSheets.cpp`: guardar la configuración, panel rápido, notificaciones, logros, usuarios y texto.
 - `CardsSettings.cpp`: Ajustes. `settingsSections` junta los grupos; `arrangeSettings` los reordena con `move()`/`drop()` y tiene Notificaciones y Pantalla de bloqueo.
   - `CardsSettingsHome.cpp` (pestañas, inicio), `CardsSettingsLook.cpp` (apariencia, sonido, imágenes), `CardsSettingsSystem.cpp` (consola, acerca de, internet, Bluetooth, actualizaciones).
 - `CardsHomeShared.hpp`: lo poco que usan varios de esos archivos.
-- `CardsSheet.cpp`: render de Ajustes (dos columnas, táctil, `Row::onMove`, `setSlider`).
+- `CardsSheet.cpp`: render de Ajustes (categorías, dos columnas, táctil, `Row::onMove`, `setSlider`).
 - `CardsChrome.cpp`: barra superior, islas, batería, Wi-Fi, `drawFramedArt`, `drawConsoleIcon`, `drawMicroSdIcon` y el camino de una copia (`drawCopyRoute`).
-- `CardsMusicSheet.cpp`: reproductor estilo iPad.
+- `CardsMusicSheet.cpp`: reproductor estilo iPad. `SongLibrary.cpp`: etiquetas y portadas de las canciones, y su copia en la SD.
 - `CardsMiniPlayer.cpp`: mini reproductor (L+R) y `drawMusicScreen`.
 - `CardsInstall.cpp`: instalar cartuchos (diálogo y progreso).
-- `CardsPads.cpp`: Mandos (buscar, orden, batería y opciones de cada uno).
+- `CardsPads.cpp`: Mandos (buscar, orden, batería y opciones de cada uno). `CardsRemap.cpp` y `core/PadRemap`: qué hace cada botón.
 - `CardsWifi.cpp`: Wi-Fi (redes, contraseña, conectar); la lógica en `core/WifiControl`.
 - `CardsStorage.cpp`: administrar almacenamiento. `CardsGift.cpp`: el lazo de lo que llega.
 - `CardsSettingsScreens.cpp`: pantallas propias de Ajustes (almacenamiento, SteamGridDB, LocalSend, amiibo y tamaño de pantalla en la TV).
@@ -959,7 +978,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsHomeLaunch.cpp`: también el sonido de inicio por pestaña (`playStartSound`, `watchStartSound`).
 - `CardsReceive.cpp`: Recibir (LocalSend, sin pantalla) y la luz del botón HOME.
 - `CardsSendGame.cpp`: enviar a otra Switch y recibir de ella (menú +); `CardsSendPanel.cpp`: su ventana y sus tarjetas. `CardsOtherSwitch.cpp`: emparejarlas.
-- `CardsShare.cpp`: Galería (álbumes, filtro por juego, borrar) y enviar capturas o canciones.
+- `CardsShare.cpp`: Galería (álbumes, filtro por juego, borrar) y enviar capturas o canciones. `CardsViewer.cpp`: una foto o video a pantalla completa.
 - `CardsReport.cpp`: guardar reporte; `core/Report`: qué lleva y qué detecta.
 - `CardsSystemUpdate.cpp`: actualizador. `CardsUsbModule.cpp`: instalar el módulo USB.
 - `CardsOverlay.cpp`: activar, quitar y actualizar el overlay propio (Ajustes › Sistema › Menús de Prisma).

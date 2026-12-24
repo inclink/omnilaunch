@@ -502,7 +502,7 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
      Entrada propia al empezar: los vecinos abren espacio, crece y salen aros de luz.
   - Prueba en la PC: `tools/send_test/test.sh` (ventanas, lazo y almacenamiento, con imágenes).
 - **1.8 probada (2026-12-23):** «me gustó mucho cómo quedó». Salió lo de la 1.9.
-- **Ronda 91 — hecha** (Prisma HOME 1.9; «sí, hazlo» el 2026-12-23). **Sin probar en su consola.** El daemon no cambió. Las **dos** consolas necesitan la 1.9 (`kVersion` 6).
+- **Ronda 91 — hecha** (Prisma HOME 1.9, build 146, compiló bien; la 145 falló; «sí, hazlo» el 2026-12-23). **Sin probar en su consola.** El daemon no cambió. Las **dos** consolas necesitan la 1.9 (`kVersion` 6).
   1. **Enviar varios** (+ › «Enviar varios»): la biblioteca de la pestaña en modo elegir (`m_pick`, `handlePick` en `CardsSendGame.cpp`): A marca, Y todos o ninguno, + envía, B sale. Máximo 100, de una sola pestaña. De cada juego de Switch va todo lo que se pueda (no pregunta partes).
      - **Módulo:** cada uno es un envío completo y aparte, en su propia conexión (`sendAll` → `sendOne`; `receiveRest` en la que recibe). `Manifest::batch` dice cuál es, cuántos y los bytes. Se acepta una vez (`g_taken`). Uno que falla o que ya estaba no detiene a los demás; cancelar conserva los que ya llegaron enteros.
      - `job.txt`: cada uno empieza con la línea `item`. `status.txt`: `batch=<cuál> <cuántos> <tipo> <enviados> <ya estaban> <fallaron>` y `miss=<motivo> <nombre>`. Lo recibido queda en `arrived.txt`.

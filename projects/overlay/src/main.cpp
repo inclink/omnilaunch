@@ -292,18 +292,6 @@ MenuLook readMenuLook() {
     return look;
 }
 
-// Where the notices come out (Ajustes › Avisos › Posición de los avisos).
-switchu::blob::Place readNoticePlace() {
-    static int s_model = -1;
-    if (s_model < 0) {
-        SetSysProductModel model = SetSysProductModel_Invalid;
-        s_model = g_setsysReady && R_SUCCEEDED(setsysGetProductModel(&model)) ? static_cast<int>(model) : 0;
-    }
-    const std::string text = readSmall("sdmc:/config/OmniLaunch/config.json");
-    return switchu::blob::placeOf(std::atoi(jsonValue(text, "noticeHeight").c_str()),
-                                  std::atoi(jsonValue(text, "noticeSize").c_str()), s_model);
-}
-
 // The menu's accents (CardsChrome::kAccents), in the same order.
 const ovl::Color kAccents[7] = {{1.f, 1.f, 1.f, 1.f},      {0.36f, 0.68f, 1.f, 1.f}, {0.30f, 0.86f, 0.47f, 1.f},
                                 {1.f, 0.46f, 0.72f, 1.f},  {1.f, 0.63f, 0.26f, 1.f}, {0.72f, 0.55f, 1.f, 1.f},
@@ -1352,7 +1340,6 @@ int main(int, char**) {
             if (power.visible(anim) || home.visible(anim))
                 notices.hide();
             if (notices.waiting() && !notices.visible(anim))
-                notices.place(readNoticePlace());
             notices.step(anim, assets, !power.visible(anim) && !home.visible(anim) && !island.visible(anim));
         }
 

@@ -179,7 +179,7 @@ int main(int argc, char** argv) {
         { std::vector<CardsSheet::Row> tv; for (const char* k : {"tv_size", "tv_sound", "tv_cec", "tv_burn_in"}) tv.push_back(row(tr(k).c_str(), 2)); tv[0].opens = true; tv[2] = row(tr("tv_cec").c_str(), 1); tv[3] = row(tr("tv_burn_in").c_str(), 1); tv[3].detail = tr("tv_burn_in_desc"); tv.push_back(row(tr("set_darken").c_str(), 3)); page("display", 2, tr("grp_tv"), tv); }
         page("battery", 2, tr("pg_handheld"), {row("Brillo automático", 1)}); page("lock", 2, tr("pg_lock"), {row("PIN", 1)});
         page("sound", 3, tr("pg_volume"), {row("Música", 1)});
-        page("notices", 4, tr("set_notices"), {row(tr("notice_place").c_str(), 4), row(tr("set_notice_sound").c_str(), 1), row(tr("set_rumble").c_str(), 1)}); all.back().rows[0].detail = tr("notice_place_desc"); all.back().rows[0].opens = true;
+        page("notices", 4, tr("set_notices"), {row(tr("set_notice_sound").c_str(), 1), row(tr("set_rumble").c_str(), 1)}); all.back().rows[0].detail = tr("set_notice_sound_desc");
         page("connections", 5, "Wi-Fi", {row("Wi-Fi", 4)}); page("pads", 6, tr("tile_controllers"), {}); static int got = 0;
         all.back().panel.draw = [](nxui::Renderer& r, const nxui::Rect& a, float k, bool) { r.drawRoundedRect(a, {1, 1, 1, 0.1f * k}, 24); }; all.back().panel.input = [](nxui::Input&) { ++got; return false; };
         page("buttons", 6, tr("map_title"), {row("x", 1)}); page("storage", 7, tr("pg_storage_console"), {row("a", 4)}); page("console", 8, tr("grp_language_time"), {row("b", 4)}); page("updates", 9, tr("set_updates"), {row("c", 4)});

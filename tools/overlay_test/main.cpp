@@ -179,7 +179,7 @@ int main(int argc, char** argv) {
                     namespace bl = switchu::blob;
                     const float at = i < 7 ? 0.05f + i * 0.075f : bl::kIn + NoticeIsland::kHold + (i - 7) * 0.075f;
                     renderFrame(fb.data(), 1280, canvas, as, v, p, h, t + at, st, &n);
-                    const int col = k == 1 ? 0 : 1279, in = k == 1 ? 12 : 1267, y = bl::defaultHeight(0);
+                    const int col = k == 1 ? 0 : 1279, in = k == 1 ? 12 : 1267, y = bl::kHeight;
                     const auto black = [&](int x) { return fb[static_cast<std::size_t>(y) * 1280 + x] >> 12 == 15; };
                     if (black(in) && !black(col)) { std::puts("FAIL: a notice came loose from the edge"); ++failures; }
                     save(fb, out + "/drop" + std::to_string(k) + "_" + char('a' + i) + ".raw");

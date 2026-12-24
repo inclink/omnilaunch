@@ -1338,10 +1338,10 @@ void NoticeIsland::step(float now, const Assets& as, bool free) {
 bool NoticeIsland::visible(float now) const { return now >= m_at && now <= m_at + blob::kIn + kHold + blob::kOut; }
 
 Region NoticeIsland::region() const {
-    const float size = static_cast<float>(m_place.size);
+    const float size = static_cast<float>(switchu::blob::kSize);
     const int w = static_cast<int>(std::max(m_width, size) + blob::gapOf(size) + kNoticeGlow) + 4;
     const int tall = static_cast<int>(std::max(m_height, size) * 0.5f + size * 0.74f + 4.f);
-    return {m_now.icon == Notice::Icon::Picture ? 0 : 1280 - w, m_place.height - tall, w, tall * 2};
+    return {m_now.icon == Notice::Icon::Picture ? 0 : 1280 - w, switchu::blob::kHeight - tall, w, tall * 2};
 }
 
 void NoticeIsland::draw(Canvas& c, const Assets& as, float now) const {
@@ -1349,8 +1349,8 @@ void NoticeIsland::draw(Canvas& c, const Assets& as, float now) const {
         return;
     const bool capture = m_now.icon == Notice::Icon::Picture;
     const blob::Motion mo = blob::motion(now - m_at, kHold);
-    const blob::Shape sh = blob::shape(mo, static_cast<float>(m_place.size), m_width, m_height);
-    const float mid = static_cast<float>(m_place.height);
+    const blob::Shape sh = blob::shape(mo, static_cast<float>(switchu::blob::kSize), m_width, m_height);
+    const float mid = static_cast<float>(switchu::blob::kHeight);
     // Black, and around the one of HOME the light of its button: a line on the
     // edge and a glow that grows with it. The capture button has no light.
     const float light = capture ? 0.f : blob::homeLight(now - m_at, blob::kIn + kHold);
@@ -1385,7 +1385,7 @@ void NoticeIsland::draw(Canvas& c, const Assets& as, float now) const {
     const float h = sh.half * 2.f;
     const Rect box{capture ? sh.d0 : 1280.f - sh.d1, mid - sh.half, sh.d1 - sh.d0, h};
     const float cy = box.y + h * 0.5f, iw = noticeIcon(m_now);
-    const float gap = blob::gapOf(static_cast<float>(m_place.size));
+    const float gap = blob::gapOf(static_cast<float>(switchu::blob::kSize));
     const float left = (capture ? gap : 1280.f - gap - m_width) + 22.f;
     c.clip({box.x + 6.f, box.y, box.w - 12.f, box.h});
     if (m_now.icon == Notice::Icon::Picture && m_now.picture.valid()) {

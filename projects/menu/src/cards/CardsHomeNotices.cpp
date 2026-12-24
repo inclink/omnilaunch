@@ -107,9 +107,7 @@ void CardsHomeActivity::drawToast(nxui::Renderer& ren) {
         m_toastW = 0.f;
         return;
     }
-    const auto& cfg = m_core.config().cards;
-    const blob::Place place = blob::placeOf(cfg.noticeHeight, cfg.noticeSize, CardsChrome::consoleModel());
-    const float size = static_cast<float>(place.size);
+    const float size = static_cast<float>(blob::kSize);
     auto& f = m_chrome.labelFont();
     const bool hasIcon = !m_toastIcon.empty();
     const auto lines = m_chrome.wrap(f, m_toast, 720.f, 2);
@@ -128,7 +126,7 @@ void CardsHomeActivity::drawToast(nxui::Renderer& ren) {
     // The same rhythm as the light itself; without one (a controller that has
     // none, or the light turned off) what it would do.
     const float led = m_homeLed.level(m_time);
-    const float midY = static_cast<float>(place.height);
+    const float midY = static_cast<float>(blob::kHeight);
     drawNoticeBlob(ren, shape, midY, false, std::clamp(led >= 0.f ? led : blob::homeLight(t, blob::kIn + hold), 0.f, 1.f));
     const float open = m.open, chh = shape.half * 2.f;
     const nxui::Rect box{1280.f - shape.d1, midY - shape.half, shape.d1 - shape.d0, chh};

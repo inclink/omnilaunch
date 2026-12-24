@@ -12,22 +12,10 @@
 
 namespace switchu::blob {
 
-// Where the buttons are, beside a screen 720 tall, measured on a front picture
-// of the console (HOME and capture are level). The OLED model's screen is
-// bigger, so on it they fall higher. 6 = SetSysProductModel_Aula.
-constexpr int kDefaultSize = 60, kSizeMin = 36, kSizeMax = 100;
-constexpr int kHeightMin = 90, kHeightMax = 640;
-constexpr int defaultHeight(int productModel) { return productModel == 6 ? 540 : 562; }
-
-struct Place {
-    int height = defaultHeight(0); // the middle of the drop, 0 to 720
-    int size = kDefaultSize;       // its width when it is round
-};
-// What is saved is 0 for "Prisma's own".
-constexpr Place placeOf(int height, int size, int productModel) {
-    return {height > 0 ? std::clamp(height, kHeightMin, kHeightMax) : defaultHeight(productModel),
-            size > 0 ? std::clamp(size, kSizeMin, kSizeMax) : kDefaultSize};
-}
+// Beside a screen 720 tall, set by the owner by eye against the buttons of his
+// console (2.2.1; in 2.1 and 2.2 it was a setting): the middle of the drop, 0
+// to 720, and its width when it is round.
+constexpr int kHeight = 543, kSize = 88;
 
 constexpr float kIn = 0.62f, kOut = 0.56f;
 // From the edge to the drop at rest: the neck between them. Under half of the

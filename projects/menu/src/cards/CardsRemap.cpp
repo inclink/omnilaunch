@@ -111,12 +111,23 @@ struct CardsHomeActivity::Remap {
         const float w = (frame.width - 16.f * static_cast<float>(kActions - 1)) / static_cast<float>(kActions);
         return {frame.x + (w + 16.f) * static_cast<float>(i), frame.bottom() - 54.f, w, 50.f};
     }
+    // The two ways out of a controller that cannot be read (one alone: the middle).
+    nxui::Rect stuckRect(int i, bool two) const {
+        const float w = 300.f, mid = frame.x + frame.width * 0.5f;
+        return {two ? mid - w - 8.f + (w + 16.f) * static_cast<float>(i) : mid - w * 0.5f, frame.y + 290.f, w, 54.f};
+    }
     nxui::Rect padRect() const { return {frame.x + frame.width * 0.5f - 190.f, frame.y, 380.f, 44.f}; }
     void load() {
         session = {};
         saved.clear();
-        if (console && pad < static_cast<int>(pads.size()) && session.load(*console, pads[static_cast<std::size_t>(pad)].units))
-            saved = session.current();
+        if (console && pad < static_cast<int>(pads.size()))
+            session.load(*console, pads[static_cast<std::size_t>(pad)].units);
+        show();
+    }
+    void show() { // what was read
+        saved.clear();
+        if (session.usable()) saved = session.current();
+        answer = 0;
         edit = saved;
         side = list(0).empty() ? 1 : 0;
         row = 0;
@@ -202,11 +213,35 @@ bool CardsHomeActivity::handleRemapInput(nxui::Input& in) {
     const float tx = in.touchX(), ty = in.touchY();
 
     if (!p.session.usable()) {
-        // Nothing to change here: the console's own screen, if it can.
-        if (!p.pads.empty() && (in.isDown(B_::A) || (tap && p.actionRect(1).contains(tx, ty)))) {
+        // Changed before and not understood: as it came, from here (2.2.1).
+        // The console's own screen is the second choice, or the only one.
+        const bool can = p.session.restorable();
+        int run = in.isDown(B_::A) ? (can ? p.answer : 1) : -1;
+        for (int i = can ? 0 : 1; i < 2 && tap; ++i)
+            if (p.stuckRect(i, can).contains(tx, ty)) run = i;
+        if (!p.pads.empty() && run == 0) {
+            const bool ok = p.session.restore();
+            p.show();
+            m_audio.playSfx(ok ? Sfx::ConfirmPositive : Sfx::ToggleOff);
+            showToast(ok ? t.tr("cards.map_factory_done", "Buttons restored") : t.tr("cards.map_failed", "The buttons could not be changed"), "pad");
+            m_waitRelease = true;
+            return true;
+        }
+        if (!p.pads.empty() && run == 1) {
             m_audio.playSfx(Sfx::Activate);
             m_sheet.close();
             m_core.launcher().launchControllerRemapping();
+            return true;
+        }
+        if (in.isDown(B_::X) && p.pads.size() > 1) {
+            p.pad = (p.pad + 1) % static_cast<int>(p.pads.size());
+            p.load();
+            m_audio.playSfx(Sfx::PageChange);
+            return true;
+        }
+        if (can && dx && p.answer + dx >= 0 && p.answer + dx < 2) {
+            p.answer += dx;
+            m_audio.playSfx(Sfx::Navigate);
             return true;
         }
         return tap || dy != 0 || dx > 0;
@@ -433,19 +468,31 @@ void CardsHomeActivity::drawRemap(nxui::Renderer& ren, const nxui::Rect& area, f
     const auto hint = [&](nxui::Button b, const char* key, const char* text) { return ui::glyph::ActionHint{ui::glyph::button(b), t.tr(key, text)}; };
 
     if (!p.session.usable()) {
-        const float y = area.y + 190.f;
-        m_chrome.icon(ren, "pad", mid, y - 60.f, 64.f, CardsChrome::kWhite.withAlpha(0.5f * a));
+        const float y = area.y + 150.f;
+        const bool can = p.session.restorable();
+        m_chrome.icon(ren, "pad", mid, y - 50.f, 64.f, CardsChrome::kWhite.withAlpha(0.5f * a));
         centred(lf, p.pads.empty() ? t.tr("cards.map_none", "No controllers with buttons to change")
+                    : can          ? t.tr("cards.map_changed", "The buttons of this controller were changed")
                                    : t.tr("cards.map_unusable", "The buttons of this controller are changed in the console's settings"),
-                mid, y + 20.f, area.width - 40.f, CardsChrome::kWhite.withAlpha(a));
-        if (!p.pads.empty()) {
-            const nxui::Rect r = p.actionRect(1);
-            ren.drawRoundedRect(r, inIt ? CardsChrome::accent(0.92f * a) : nxui::Color(1.f, 1.f, 1.f, 0.10f * a), 16.f);
-            centred(lf, t.tr("hint.open", "Open"), r.x + r.width * 0.5f, r.y + r.height * 0.5f, r.width - 20.f, CardsChrome::kWhite.withAlpha(a));
-            hints({hint(nxui::Button::A, "hint.open", "Open"), hint(nxui::Button::B, "hint.back", "Back")});
-        } else {
+                mid, y + 30.f, area.width - 40.f, CardsChrome::kWhite.withAlpha(a));
+        if (p.pads.empty()) {
             hints({hint(nxui::Button::B, "hint.back", "Back")});
+            return;
         }
+        centred(sf, can ? t.tr("cards.map_changed_body", "Reset them to change them from here again") : p.name(), mid, y + 68.f, area.width - 40.f,
+                CardsChrome::kWhite.withAlpha(0.65f * a));
+        if (can) centred(sf, p.name(), mid, y + 98.f, area.width - 40.f, CardsChrome::kWhite.withAlpha(0.65f * a));
+        for (int i = can ? 0 : 1; i < 2; ++i) {
+            const nxui::Rect r = p.stuckRect(i, can);
+            const bool focus = inIt && (!can || p.answer == i);
+            ren.drawRoundedRect(r, focus ? CardsChrome::accent(0.92f * a) : nxui::Color(1.f, 1.f, 1.f, 0.10f * a), 16.f);
+            centred(lf, i == 0 ? t.tr("cards.map_factory", "As they came") : t.tr("cards.map_console", "Console settings"),
+                    r.x + r.width * 0.5f, r.y + r.height * 0.5f, r.width - 20.f, CardsChrome::kWhite.withAlpha(a));
+        }
+        std::vector<ui::glyph::ActionHint> list{hint(nxui::Button::A, "hint.select", "Select")};
+        if (p.pads.size() > 1) list.push_back(hint(nxui::Button::X, "cards.map_next_pad", "Another controller"));
+        list.push_back(hint(nxui::Button::B, "hint.back", "Back"));
+        hints(std::move(list));
         return;
     }
     const float ease = 1.f - (1.f - p.in) * (1.f - p.in), la = a * ease;

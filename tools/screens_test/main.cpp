@@ -165,14 +165,5 @@ int main(int, char** v) {
     press(B::B); CHECK(g_tv.underscan == 2 && !h.screenOpen()); run(0.5f);
     h.openScreen(Kind::TvSize, true); idle(); press(B::DUp); press(B::DUp); press(B::DUp); CHECK(g_tv.underscan == 0); press(B::A); CHECK(g_tv.underscan == 0 && !h.screenOpen()); run(0.5f);
     g_docked = false; h.openScreen(Kind::TvSize, true); idle(); press(B::DDown); CHECK(g_tv.underscan == 0); shot("26-tv-handheld"); press(B::B); run(0.5f);
-    std::printf("19. Where the notices come out: tried by eye, B leaves it, Y resets, A keeps it\n");
-    auto& nc = h.m_core.config().cards;
-    h.openScreen(Kind::NoticePlace, true); run(1.4f); shot("27-notices");
-    press(B::DUp); press(B::DUp); press(B::DRight); CHECK(nc.noticeHeight == 0); press(B::B); CHECK(nc.noticeHeight == 0 && nc.noticeSize == 0 && !h.screenOpen()); run(0.5f);
-    h.openScreen(Kind::NoticePlace, true); idle(); press(B::DUp); press(B::DUp); press(B::DRight); press(B::A);
-    CHECK(nc.noticeHeight == 558 && nc.noticeSize == 62 && !h.screenOpen()); run(0.5f);
-    h.openScreen(Kind::NoticePlace, true); idle(); for (int i = 0; i < 300; ++i) press(B::DDown); for (int i = 0; i < 40; ++i) press(B::DLeft); press(B::A);
-    CHECK(nc.noticeHeight == 640 && nc.noticeSize == 36); run(0.5f);
-    h.openScreen(Kind::NoticePlace, true); idle(); press(B::Y); press(B::A); CHECK(nc.noticeHeight == 0 && nc.noticeSize == 0); run(0.5f);
     std::printf("ALL OK\n"); std::fflush(stdout); std::_Exit(0);
 }

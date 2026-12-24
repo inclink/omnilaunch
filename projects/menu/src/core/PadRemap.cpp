@@ -2,6 +2,7 @@
 #include "core/DebugLog.hpp"
 #include <algorithm>
 #include <cstring>
+#include <cstdio>
 #ifdef __SWITCH__
 #include <switch.h>
 #endif
@@ -9,6 +10,21 @@
 namespace padremap {
 namespace {
 constexpr std::size_t kBlock = 40, kStick = 16;
+constexpr int kTries = 10; // with Console::wait between them
+
+// One block for each button, none empty and no two alike: a controller as it
+// came. With a button doing what another does, two are the same.
+bool plain(Kind kind, const std::vector<std::uint8_t>& bytes) {
+    const std::size_t n = buttonsOf(kind).size();
+    if (bytes.size() != bytesOf(kind)) return false;
+    for (std::size_t i = 0; i < n; ++i) {
+        const std::uint8_t* at = bytes.data() + i * kBlock;
+        if (std::all_of(at, at + kBlock, [](std::uint8_t b) { return b == 0; })) return false;
+        for (std::size_t j = 0; j < i; ++j)
+            if (std::memcmp(at, bytes.data() + j * kBlock, kBlock) == 0) return false;
+    }
+    return true;
+}
 } // namespace
 
 const std::vector<int>& buttonsOf(Kind kind) {
@@ -20,53 +36,86 @@ const std::vector<int>& buttonsOf(Kind kind) {
 
 std::size_t bytesOf(Kind kind) { return buttonsOf(kind).size() * kBlock + (kind == Kind::Full ? 2 : 1) * kStick; }
 
-// Turns it on or off with what it has to have, and looks that it took it.
+// Turns it on or off with what it has to have, and looks that it took it (it
+// may take a moment to show).
 bool Session::put(Part& part, const std::vector<std::uint8_t>& bytes, bool custom) {
     if (custom ? !m_console->write(part.unit, bytes) : !m_console->remove(part.unit))
         return false;
-    bool on = false;
-    std::vector<std::uint8_t> back;
-    if (!m_console->enabled(part.unit, on) || on != custom || (custom && (!m_console->read(part.unit, back) || back != bytes))) {
-        DebugLog::log("[remap] not as asked: on=%d want=%d", on ? 1 : 0, custom ? 1 : 0);
-        return false;
+    for (int i = 0; i < kTries; ++i) {
+        if (i > 0) m_console->wait();
+        bool on = false;
+        std::vector<std::uint8_t> back;
+        if (m_console->enabled(part.unit, on) && on == custom && (!custom || (m_console->read(part.unit, back) && back == bytes))) {
+            part.now = custom ? bytes : part.base;
+            part.custom = custom;
+            return true;
+        }
     }
-    part.now = custom ? bytes : part.base;
-    part.custom = custom;
-    return true;
+    DebugLog::log("[remap] not as asked: want=%d", custom ? 1 : 0);
+    return false;
+}
+
+// What each of its buttons does as it came. Kept from the first time it was
+// read (2.2.1): up to then it was taken off for a moment on every visit, and a
+// controller changed before could not be read again.
+bool Session::factoryOf(Part& part) {
+    const Kind kind = part.unit.kind;
+    if (m_console->known(kind, part.base) && plain(kind, part.base)) {
+        if (!part.custom) part.now = part.base; // what is kept but turned off does nothing
+        return true;
+    }
+    if (!part.custom && plain(kind, part.now)) {
+        part.base = part.now;
+        m_console->remember(kind, part.base);
+        return true;
+    }
+    // Changed before and never seen as it came: off for a moment, and back.
+    const std::vector<std::uint8_t> own = part.now;
+    const bool custom = part.custom;
+    bool seen = false;
+    if (m_console->remove(part.unit))
+        for (int i = 0; i < kTries && !seen; ++i) {
+            if (i > 0) m_console->wait();
+            seen = m_console->read(part.unit, part.base) && part.base != own && plain(kind, part.base);
+        }
+    DebugLog::log("[remap] kind %d changed before (on=%d): as it came %s", static_cast<int>(kind), custom ? 1 : 0, seen ? "read" : "not read");
+    if (seen) m_console->remember(kind, part.base);
+    part.now = part.base;
+    part.custom = false;
+    if (custom && !put(part, own, true)) {
+        DebugLog::log("[remap] its own buttons did not come back");
+        if (seen) seen = put(part, part.base, false); // then as it came, which can be changed again
+    }
+    return seen;
 }
 
 bool Session::load(Console& console, std::vector<Unit> units) {
     m_console = &console;
     m_usable = false;
+    m_units.clear();
     m_parts.clear();
     m_does.clear();
     m_before.clear();
-    for (const Unit& unit : units) {
+    m_current.clear();
+    for (const Unit& unit : units)
+        if (!console.supported(unit)) {
+            DebugLog::log("[remap] kind %d: not supported", static_cast<int>(unit.kind));
+            return false;
+        }
+    m_units = std::move(units);
+    for (const Unit& unit : m_units) {
         Part part;
         part.unit = unit;
-        if (!console.supported(unit) || !console.enabled(unit, part.custom) || !console.read(unit, part.now))
+        if (!console.enabled(unit, part.custom) || !console.read(unit, part.now) || !factoryOf(part)) {
+            DebugLog::log("[remap] kind %d: could not be read as it came", static_cast<int>(unit.kind));
             return false;
-        if (part.now.size() != bytesOf(unit.kind))
-            return false;
-        part.base = part.now;
-        if (part.custom) {
-            // Changed before: for a moment as it came, to read that, and back.
-            const std::vector<std::uint8_t> own = part.now;
-            const bool seen = console.remove(unit) && console.read(unit, part.base);
-            if (!put(part, own, true)) {
-                DebugLog::log("[remap] its own buttons did not come back");
-                return false;
-            }
-            if (!seen || part.base.size() != own.size())
-                return false;
         }
         const auto& buttons = buttonsOf(unit.kind);
         for (std::size_t i = 0; i < buttons.size(); ++i) {
             Block block;
             std::memcpy(block.data(), part.base.data() + i * kBlock, kBlock);
-            // One for each and no two alike, or this is not what we think.
-            if (std::all_of(block.begin(), block.end(), [](std::uint8_t b) { return b == 0; }) ||
-                std::any_of(m_does.begin(), m_does.end(), [&](const auto& d) { return d.second == block; })) {
+            // No two alike between both Joy-Con either, or this is not what we think.
+            if (std::any_of(m_does.begin(), m_does.end(), [&](const auto& d) { return d.second == block; })) {
                 DebugLog::log("[remap] unknown layout at button %d", buttons[i]);
                 return false;
             }
@@ -77,6 +126,18 @@ bool Session::load(Console& console, std::vector<Unit> units) {
     m_usable = !m_parts.empty();
     refresh();
     return m_usable;
+}
+
+bool Session::restore() {
+    if (!m_console || m_units.empty())
+        return false;
+    bool ok = true;
+    for (const Unit& unit : m_units)
+        ok = m_console->remove(unit) && ok;
+    m_console->wait();
+    DebugLog::log("[remap] taken back to how it came: %s", ok ? "ok" : "failed");
+    Console& console = *m_console;
+    return load(console, std::vector<Unit>(m_units)) && ok;
 }
 
 std::map<int, int> Session::read(const Part& part) const {
@@ -193,8 +254,29 @@ public:
         const BtdrvAddress a = address(u);
         return good(serviceDispatchIn(&m_srv, m_new ? 603 : 1202, a), "remove");
     }
+    void wait() override { svcSleepThread(20'000'000); }
+    bool known(Kind kind, std::vector<std::uint8_t>& bytes) override {
+        std::FILE* f = std::fopen(file(kind).c_str(), "rb");
+        if (!f) return false;
+        bytes.assign(bytesOf(kind), 0);
+        const bool ok = std::fread(bytes.data(), 1, bytes.size(), f) == bytes.size() && std::fgetc(f) == EOF;
+        std::fclose(f);
+        return ok;
+    }
+    void remember(Kind kind, const std::vector<std::uint8_t>& bytes) override {
+        std::FILE* f = std::fopen(file(kind).c_str(), "wb");
+        if (!f) return;
+        const bool ok = std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
+        if (std::fclose(f) != 0 || !ok) std::remove(file(kind).c_str());
+    }
 
 private:
+    // For each firmware: what is in them is the console's business.
+    static std::string file(Kind kind) {
+        char name[96];
+        std::snprintf(name, sizeof(name), "sdmc:/config/OmniLaunch/buttons_%x_%d.bin", static_cast<unsigned>(hosversionGet()), static_cast<int>(kind));
+        return name;
+    }
     static u32 part(const Unit& u) { return u.kind == Kind::Full ? 0 : u.kind == Kind::Left ? 1 : 2; }
     static BtdrvAddress address(const Unit& u) {
         BtdrvAddress a{};

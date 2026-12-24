@@ -40,6 +40,10 @@ public:
     virtual bool read(const Unit& unit, std::vector<std::uint8_t>& bytes) = 0;
     virtual bool write(const Unit& unit, const std::vector<std::uint8_t>& bytes) = 0; ///< and turns it on
     virtual bool remove(const Unit& unit) = 0;                                       ///< as it came
+    /// The factory bytes of that kind, kept since they were read once.
+    virtual bool known(Kind, std::vector<std::uint8_t>&) { return false; }
+    virtual void remember(Kind, const std::vector<std::uint8_t>&) {}
+    virtual void wait() {} ///< a moment, for what was asked to show
 };
 
 /// The real one; nullptr if the console does not offer it.
@@ -51,6 +55,10 @@ public:
     /// Reads it. False: it cannot be changed from here.
     bool load(Console& console, std::vector<Unit> units);
     bool usable() const { return m_usable; }
+    /// Not usable, but it can go back to how it came (`restore`).
+    bool restorable() const { return !m_usable && !m_units.empty(); }
+    /// Takes off whatever its buttons were changed to and reads it again.
+    bool restore();
     /// What each of its buttons does now (button -> function).
     const std::map<int, int>& current() const { return m_current; }
     /// Everything a button of it could do.
@@ -69,9 +77,11 @@ private:
         bool custom = false;
     };
     bool put(Part& part, const std::vector<std::uint8_t>& bytes, bool custom);
+    bool factoryOf(Part& part);
     std::map<int, int> read(const Part& part) const;
     void refresh();
     Console* m_console = nullptr;
+    std::vector<Unit> m_units; // all of them can be changed, says the console
     std::vector<Part> m_parts;
     std::vector<std::pair<std::vector<std::uint8_t>, bool>> m_before;
     std::map<int, Block> m_does; // function -> its bytes

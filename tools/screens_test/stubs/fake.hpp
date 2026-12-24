@@ -111,7 +111,7 @@ struct CardsChrome {
 struct FakeText { bool active = false; bool isActive() const { return active; } };
 struct Config {
     std::string steamGridDbApiKey, steamGridDbLanguage = "auto";
-    struct { bool autoUpdateCheck = true; int noticeHeight = 0, noticeSize = 0; } cards;
+    struct { bool autoUpdateCheck = true; } cards;
     bool receiveInBackground = false, receiveAutoAccept = false, receiveLed = true;
     int receiveBgMinutes = 0; std::int64_t receiveBgUntil = 0;
 };
@@ -125,12 +125,12 @@ struct CardsHomeActivity {
     static UsbDrive usbDrive() { return s_drive; }
     static bool usb3Enabled() { return s_usb3; }
     enum class SysUpdateState { Idle, Checking, Checked, Downloading, Ready, Failed };
-    enum class SubScreenKind { Storage, SteamGridDb, LocalSend, Nfc, TvSize, NoticePlace };
+    enum class SubScreenKind { Storage, SteamGridDb, LocalSend, Nfc, TvSize };
     struct SubScreen; struct ScreenItem; std::shared_ptr<SubScreen> m_screen;
     bool screenOpen() const; bool screenShows(SubScreenKind) const; void openScreen(SubScreenKind, bool); void closeScreen(bool = false);
     void updateScreen(float); void handleScreenInput(nxui::Input&); void drawScreen(nxui::Renderer&);
     void screenItems(std::vector<ScreenItem>&); void runScreenItem(int, int); void testSgdbKey();
-    void startNfcRead(); void drawTvSize(nxui::Renderer&, float); void handleTvSizeInput(nxui::Input&); void drawNoticePlace(nxui::Renderer&, float); void handleNoticePlaceInput(nxui::Input&);
+    void startNfcRead(); void drawTvSize(nxui::Renderer&, float); void handleTvSizeInput(nxui::Input&);
     struct Receiver { bool on = false; bool running() const { return on; } };
     std::unique_ptr<Receiver> m_receiver = std::make_unique<Receiver>();
     void toggleReceive() { asked.push_back("toggleReceive"); m_core.c.receiveInBackground = !m_core.c.receiveInBackground; m_receiver->on = m_core.c.receiveInBackground; }

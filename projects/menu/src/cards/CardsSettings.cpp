@@ -203,7 +203,6 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
             {"look", "cards.set_wave_opacity", "Wave opacity"},
             {"look", "cards.set_wave_height", "Wave height"}}},
         {"notices", 4, "cards.set_notices", "Notifications", {
-            {"sound", "cards.notice_place", "Notice position"},
             {"sound", "cards.set_notice_sound", "Notice sound"},
             {"sound", "cards.set_notice_file", "Try the sound"},
             {"sound", "cards.set_rumble", "Vibrate for notices"},
@@ -340,7 +339,7 @@ std::vector<CardsSheet::Category> CardsHomeActivity::settingsPlaces() {
             {t.tr("cards.set_look", "Appearance"), t.tr("cards.pl_look", "Colours, backgrounds and game pictures"), "sun"},
             {t.tr("cards.set_display", "Screen"), t.tr("cards.pl_display", "TV, battery and lock screen"), "moon"},
             {t.tr("cards.set_sound", "Sound"), t.tr("cards.pl_sound", "Volume, menu music and visualizer"), "speaker"},
-            {t.tr("cards.set_notices", "Notifications"), t.tr("cards.pl_notices", "Position, sound, vibration and light"), "bell"},
+            {t.tr("cards.set_notices", "Notifications"), t.tr("cards.pl_notices", "Sound, vibration and light"), "bell"},
             {t.tr("cards.set_connections", "Connections"), t.tr("cards.pl_connections", "Wi-Fi, Bluetooth and other devices"), "wifi"},
             {t.tr("cards.tile_controllers", "Controllers"), t.tr("cards.pl_pads", "Connect, order and change buttons"), "pad"},
             {t.tr("cards.grp_storage", "Storage"), t.tr("cards.pl_storage", "Games, micro SD card and external drive"), "usb"},

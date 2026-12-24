@@ -85,8 +85,6 @@ class NoticeIsland {
 public:
     static constexpr float kHold = 2.6f;
     void push(Notice n);
-    // Where the owner put them (Ajustes › Avisos), read before each one.
-    void place(const switchu::blob::Place& p) { m_place = p; }
     bool waiting() const { return !m_next.empty(); }
     // Shows the next one if there is one and `free` (nothing else in its place).
     void step(float now, const Assets& a, bool free);
@@ -100,7 +98,6 @@ public:
 private:
     std::vector<Notice> m_next;
     Notice m_now;
-    switchu::blob::Place m_place;
     float m_at = -100.f, m_width = 0.f, m_height = 0.f;
 };
 // The controller's drawing, in its colour (also in the HOME panel).

@@ -749,7 +749,7 @@ private:
     // external storage, SteamGridDB and updates.
     // Ronda 76: LocalSend and NFC (Settings › Connections), and the screen
     // size on the TV (Settings › Screen), drawn over the whole screen.
-    enum class SubScreenKind { Storage, SteamGridDb, LocalSend, Nfc, TvSize, NoticePlace };
+    enum class SubScreenKind { Storage, SteamGridDb, LocalSend, Nfc, TvSize };
     struct SubScreen;
     struct ScreenItem;
     std::shared_ptr<SubScreen> m_screen;
@@ -766,8 +766,6 @@ private:
     void startNfcRead();
     void drawTvSize(nxui::Renderer& ren, float a);
     void handleTvSizeInput(nxui::Input& in);
-    void drawNoticePlace(nxui::Renderer& ren, float a);
-    void handleNoticePlaceInput(nxui::Input& in);
     // Settings › Updates (CardsSettingsUpdates.cpp, version 1.1): Prisma HOME
     // and the homebrew in one place, inside the section.
     struct Updates;

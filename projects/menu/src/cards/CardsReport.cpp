@@ -4,7 +4,6 @@
 // the overlay copies its own when it sees report_ask.txt.
 
 #include "cards/CardsHomeActivity.hpp"
-#include <switchu/notice_blob.hpp>
 #include "core/DebugLog.hpp"
 #include "core/PrismaFolder.hpp"
 #include "core/Report.hpp"
@@ -77,12 +76,6 @@ void CardsHomeActivity::startReport() {
     fact("Images", text("%llu of %llu MB, texts %zu KB, pinned %d", static_cast<unsigned long long>(gpu.imageMemoryUsed() >> 20),
                         static_cast<unsigned long long>(gpu.imageMemoryBudget() >> 20), nxui::Font::totalCacheBytes() / 1024,
                         nxui::GpuDevice::resourcesPinned() ? 1 : 0));
-    {
-        // Prisma 2.1: his own place for the notices, to make it the usual one.
-        const auto& c = m_core.config().cards;
-        const auto at = switchu::blob::placeOf(c.noticeHeight, c.noticeSize, CardsChrome::consoleModel());
-        fact("Notices", text("height %d, size %d (%s)", at.height, at.size, c.noticeHeight > 0 || c.noticeSize > 0 ? "set by hand" : "usual"));
-    }
     fact("Menu open for", text("%d min", static_cast<int>(m_time / 60.f)));
     fact("Games", std::to_string(m_catalog.installedCount()));
     fact("Overlay", overlayOn() ? "on" : "off");

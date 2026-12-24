@@ -214,8 +214,6 @@ bool AppConfig::load() {
         readJsonOpt(c, "tutorialDone", cards.tutorialDone);
         readJsonOpt(c, "topUser", cards.topUser);
         readJsonOpt(c, "autoUpdateCheck", cards.autoUpdateCheck);
-        readJsonOpt(c, "noticeHeight", cards.noticeHeight);
-        readJsonOpt(c, "noticeSize", cards.noticeSize);
         readJsonOpt(c, "noticeLed", cards.noticeLed);
         readJsonOpt(c, "noticeSound", cards.noticeSound);
         readJsonOpt(c, "musicScreen", cards.musicScreen);
@@ -587,8 +585,6 @@ bool AppConfig::save() const {
         c["tutorialDone"] = cards.tutorialDone;
         c["topUser"] = cards.topUser;
         c["autoUpdateCheck"] = cards.autoUpdateCheck;
-        c["noticeHeight"] = cards.noticeHeight;
-        c["noticeSize"] = cards.noticeSize;
         c["noticeLed"] = cards.noticeLed;
         c["noticeSound"] = cards.noticeSound;
         c["musicScreen"] = cards.musicScreen;

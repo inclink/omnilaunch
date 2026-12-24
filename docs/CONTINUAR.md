@@ -168,6 +168,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 92 | ver `git log` («Prisma HOME 2.0») | **Versión 2.0**: envío de varios que se detenía en el primero, avisos desde los botones HOME y captura, ventana de Mandos, fondo de Homebrew, sonido al iniciar por pestaña |
 | 93 | ver `git log` («Prisma HOME 2.1») | **Versión 2.1**: avisos como una gota pegada al borde con la luz azul de HOME, su altura y tamaño los pone el dueño, dibujos con sus imágenes, cartucho y caja en 3D |
 | 94 | ver `git log` («Prisma HOME 2.2») | **Versión 2.2**: Ajustes y menú + rediseñados, pantalla propia de botones, regreso del juego sin saltos, galería a pantalla completa, portadas de música guardadas, lazo nuevo, mandos con un solo estilo |
+| 95 | ver `git log` («Prisma HOME 2.2.1») | **Versión 2.2.1**: posición de los avisos fija y sin su opción; los botones de un mando ya cambiado se vuelven a poder cambiar o restablecer |
 | 86 | ver `git log` («Prisma HOME 1.4») | **Versión 1.4**: ventana con las consolas cercanas, tarjeta del juego que se llena con su %, animación de la isla nueva, y el envío que no arrancaba |
 
 ## Pendientes (en orden)
@@ -534,16 +535,14 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   1. **Avisos = una gota pegada al borde** (`projects/common/include/switchu/notice_blob.hpp`, la misma forma para los dos; el menú la dibuja con triángulos en `CardsNoticeBlob.cpp` y `Renderer::drawMesh`, el overlay por píxel en `Canvas::field`).
      **Regla del dueño: nunca se separa del borde** (no como la isla dinámica); sale y regresa como un fluido, primero redonda, del tamaño del botón HOME. Las pruebas lo revisan (`solid_test`, `overlay_test`).
      Contorno azul (`lightTint`) al ritmo de la luz: `homeled::level` en el menú; en los juegos la luz del botón no se enciende, solo el dibujo sigue el mismo ritmo. La captura sale por la izquierda, sin luz.
-  2. **Ajustes › Notificaciones › Posición de los avisos** (`SubScreenKind::NoticePlace`): altura y tamaño a mano, con los dos avisos saliendo; `cards.noticeHeight` y `cards.noticeSize` (0 = lo de fábrica). El overlay los lee de `config.json` antes de cada aviso.
+  2. (Quitado en la 2.2.1: ya es fija.) **Ajustes › Notificaciones › Posición de los avisos** (`SubScreenKind::NoticePlace`): altura y tamaño a mano, con los dos avisos saliendo; `cards.noticeHeight` y `cards.noticeSize` (0 = lo de fábrica). El overlay los lee de `config.json` antes de cada aviso.
      De fábrica: altura 562 (medida en la foto de la consola que mandó) o 540 en OLED (calculada), tamaño 60.
-     **Siguiente paso: cuando lo ajuste, pedirle los dos números** (salen en la fila de Ajustes y en `RESUMEN.txt`, línea `Notices`) **y ponerlos fijos en `defaultHeight` / `kDefaultSize`.** Luego preguntarle si la pantalla de ajuste se queda.
   3. **Dibujos con sus imágenes** (`tools/make_owner_art.py`; los originales no están en el repositorio): Joy-Con en dos capas con su color real, consola normal u OLED (`CardsChrome::consoleModel() == 6`: pantalla más grande), micro SD, USB y memoria de la consola.
      «Buscar mandos» muestra sus siete: Joy-Con, soporte, PS4 y Xbox (dos colores cada uno) y el Pro. **El Mando Pro sigue siendo el dibujo propio:** no mandó imagen. PS5 tampoco.
      Verlos ahí no hace que se conecten: los de PS4 y Xbox necesitan MissionControl (en pausa, Ronda 68).
   4. **En 3D** (`CardsSolid.cpp`, rebanadas con `drawQuad3D`): el cartucho gira al abrir «Instalar cartucho» y flota sobre la tarjeta cuando está fuera; la caja del juego en el menú + se inclina con el stick derecho.
   - Pruebas en la PC: `tools/solid_test` (nueva), `overlay_test`, `screens_test` (paso 19), `pads_test`, `send_test`. El 3D dentro de sus pantallas solo se compila; se ve en `solid_test`.
 - **Ronda 94 — hecha** (Prisma HOME 2.2, build 149, compiló bien; pedida directo el 2026-12-24, «aplica lo que creas mejor»). **Sin probar en su consola.** Solo el menú; daemon, overlay y envío no cambiaron.
-  Pidió dejar fija la posición de los avisos, pero mandó los números en blanco: **sigue pendiente, pedírselos.**
   1. **Regreso del juego** (`CardsHomeFrames.cpp`): `settleReturnView` deja el HOME como será al volver (juego primero y elegido, biblioteca cerrada) cuando el arte ya tapa la pantalla (55 %; 82 % con el otro estilo).
      La imagen de regreso se toma **al final** (`Renderer::keepFrame`, antes de dibujar el arte encima), no al empezar. El fondo sigue desde donde quedó (`driftTime`, guardado en `LeaveFrameCache` v2) y la imagen espera a los íconos (`rowReady`, 2.2 s como máximo).
      **Por confirmar en su consola:** que no se vea ningún salto. Si lo hay, mirar primero esos tres puntos.
@@ -560,6 +559,14 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   8. **Portadas de música** (`SongLibrary`): se guardan ya reducidas en `config/OmniLaunch/cache/covers` (una por imagen distinta) y las etiquetas en `cache/songs.txt`. Una canción se abre solo la primera vez o si cambia su archivo. **La primera entrada con canciones nuevas sigue tardando.** Borrar `cache` solo hace que se lean otra vez.
   9. **Lazo** (`CardsGift.cpp`): listón de tela con luz, se desata y suelta confeti. **Enviar varios:** pila junta que pasa de un juego a otro con su nombre.
   - Pruebas en la PC: `menu_test`, `remap_test` y `viewer_test` (nuevas); `settings_test`, `send_test` y `music_test` (ampliadas); las demás siguen bien.
+- **2.2 probada en parte (2026-12-24):** cambiar botones funciona (ZR hizo +), pero al volver decía que se cambian en los ajustes de la consola. Mandó altura 543 y tamaño 88. No está conforme con Ajustes ni con el menú +.
+- **Ronda 95** (Prisma HOME 2.2.1; pedida directo el 2026-12-24). Menú y overlay; el daemon y el envío no cambiaron.
+  1. **Avisos:** `kHeight` 543 y `kSize` 88 en `notice_blob.hpp`, iguales en todas las consolas. Se borraron la pantalla de ajuste, su fila y `cards.noticeHeight` / `noticeSize`.
+  2. **Botones** (`core/PadRemap`): **la causa exacta no se vio en su consola** (falta su registro, líneas `[remap]`). El código quitaba el cambio un instante en cada visita para leer lo de fábrica; si esa lectura no salía limpia, no dejaba seguir.
+     Ahora lo de fábrica se guarda la primera vez (`config/OmniLaunch/buttons_<firmware>_<tipo>.bin`), las lecturas esperan hasta 0.2 s, y si aun así no se puede, sale «Restablecer» (`Session::restore`) antes que la pantalla de la consola.
+     **Por confirmar:** su mando quedó cambiado con la 2.2, así que la primera vez puede pedirle «Restablecer».
+  - Pruebas en la PC: `remap_test` (con una consola que tarda, que no contesta y que deja el cambio apagado).
+- **Siguiente: Ajustes y menú + con la propuesta de ChatGPT.** Se le dio una guía con todas las opciones, imágenes y el código (2026-12-24). **Esperar a que traiga la respuesta; no rediseñar antes.** Compararla con el código y decirle qué se acepta y qué no, antes de aplicar.
 - **Pedido el 2026-12-23, falta su respuesta o sus imágenes:**
   - Imagen del **Mando Pro** y de los de **PS5** (PNG transparente, 512 px o más).
   - **Usar los dibujos de mandos de la consola** en lugar de los propios: leerlos de su consola al arrancar, nunca en el repositorio (regla 3). Falta ver `config/OmniLaunch/pads_images.txt` (Ronda 68, punto 5).

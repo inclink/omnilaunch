@@ -473,7 +473,7 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
      Conservan su movimiento la barra de música de abajo, la biblioteca y los diálogos (no los mencionó).
   3. **Joy-Con puestos en la consola:** se dibujan a los lados de la consola (`drawOnConsole` en `CardsPads.cpp` y en `ui.cpp` del overlay; `pads/console.png`, de `make_pad_art.py`). Solo el lugar «En la consola» (`Handheld`); separados o unidos sin cable, igual que antes. Con uno solo puesto, sale solo ese.
 - **1.6 probada (2026-12-23):** envió un juego de Switch y uno de arcade, y los dos llegaron. No comentó la isla, los Joy-Con ni la velocidad.
-- **Ronda 89 — lo que salió de esa prueba: hecha** (Prisma HOME 1.7; la pidió directo el 2026-12-23). **Sin probar en su consola.** El daemon no cambió. Las **dos** consolas necesitan la 1.7 (`kVersion` 5).
+- **Ronda 89 — lo que salió de esa prueba: hecha** (Prisma HOME 1.7, build 143, compiló bien; la pidió directo el 2026-12-23). **Sin probar en su consola.** El daemon no cambió. Las **dos** consolas necesitan la 1.7 (`kVersion` 5).
   1. **El juego recibido se iba a la biblioteca:** la fila va por último uso y uno recién llegado no tenía. Ahora llegar cuenta como uso (`noteOpened`), igual que los del disco USB.
   2. **HOME va a la pestaña de lo recibido** (`pollArrival` en `CardsSendGame.cpp`): espera a que la consola o el escaneo lo liste y a que la fila esté a la vista (`rowInSight`); no cierra nada. Con la pestaña oculta, no cambia de pestaña.
      Los archivos se buscan por su ruta sin distinguir mayúsculas (`CardsCatalog::findFile`); si el número de la tarjeta sale distinto, sus imágenes se renombran (`movePictures`).

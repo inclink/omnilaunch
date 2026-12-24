@@ -108,6 +108,7 @@ constexpr const char* kIcon = SHARE_DIR "/icon.jpg";
 constexpr const char* kPairFile = SHARE_DIR "/pair.bin";
 constexpr const char* kLog = SHARE_DIR "/log.txt";
 constexpr const char* kJob = SHARE_DIR "/job.txt";
+constexpr const char* kArrived = SHARE_DIR "/arrived.txt";
 constexpr const char* kGame = SHARE_DIR "/game.txt";
 constexpr const char* kBusy = SHARE_DIR "/busy";
 constexpr const char* kParts = SHARE_DIR "/parts.txt";
@@ -155,6 +156,9 @@ struct Job {
     int page = -1;            // and what its owner had set for it there
     bool named = false;
     bool files = false, partial = false;
+    Batch batch;              // of several: which one this is
+    unsigned ok = 0, had = 0; // how many went, how many the other one had
+    std::vector<std::pair<std::string, std::string>> missed; // why and the name
     bool active() const { return way[0] != 0; }
 };
 Job g_job;
@@ -235,7 +239,7 @@ bool readId(const char* hex, std::uint8_t* id) {
 }
 
 void writeStatus() {
-    static char last[3072], now[3072];
+    static char last[6144], now[6144];
     char code[8] = "", near[kNearMax * 80] = "";
     if (std::strcmp(g_job.phase, "choosing") == 0)
         for (int i = 0, at = 0; i < g_nearCount; ++i) {
@@ -243,12 +247,25 @@ void writeStatus() {
             hexId(id, g_near[i].id);
             at += std::snprintf(near + at, sizeof(near) - at, "near=%s %s\n", id, g_near[i].name);
         }
+    // Of several: how it goes; and what could not go, with why.
+    char more[2200] = "";
+    int used = 0;
+    const auto add = [&](const char* fmt, auto... v) {
+        if (used >= 0 && used < static_cast<int>(sizeof(more))) used += std::snprintf(more + used, sizeof(more) - static_cast<std::size_t>(used), fmt, v...);
+    };
+    if (g_job.batch.several())
+        add("batch=%u %u %u %u %u %u\n", g_job.batch.index + 1, g_job.batch.count, static_cast<unsigned>(g_job.batch.kind), g_job.ok, g_job.had,
+            static_cast<unsigned>(g_job.missed.size()));
+    for (std::size_t i = 0; i < g_job.missed.size() && i < 4; ++i)
+        add("miss=%s %.200s\n", g_job.missed[i].first.c_str(), g_job.missed[i].second.c_str());
+    if (*fault.step && !g_job.active())
+        add("fault=%s %d %X %.500s\n", fault.step, fault.err, fault.rc, fault.path.c_str());
     if (g_showing) std::snprintf(code, sizeof(code), "%06u", static_cast<unsigned>(g_code));
     const int n = std::snprintf(now, sizeof(now),
                                 "state=%s\ncode=%s\npeer=%s\nonline=%d\nkbps=%llu\nerror=%s\nlast=%s\nserial=%u\n"
                                 "job=%s\nphase=%s\ntitle=%016llx\nname=%s\ndone=%llu\ntotal=%llu\nneed=%llu %llu\n"
                                 "room=%llu %llu\nreplaces=%u\nfiles=%d\npartial=%d\nwith=%s\nknown=%d\n"
-                                "parts=%llu %llu %llu %u %u %u\npage=%d\nnamed=%d\npath=%s\n%s", g_state, code,
+                                "parts=%llu %llu %llu %u %u %u\npage=%d\nnamed=%d\npath=%s\n%s%s", g_state, code,
                                 g_pair.valid ? g_pair.peer.name : "", peerOnline() ? 1 : 0,
                                 static_cast<unsigned long long>(g_bps / 1000), g_error, g_last, g_serial, g_job.way,
                                 g_job.phase, static_cast<unsigned long long>(g_job.title), g_job.name.c_str(),
@@ -259,7 +276,7 @@ void writeStatus() {
                                 g_job.known ? 1 : 0, static_cast<unsigned long long>(g_job.parts.bytes[0]),
                                 static_cast<unsigned long long>(g_job.parts.bytes[1]),
                                 static_cast<unsigned long long>(g_job.parts.bytes[2]), g_job.parts.dlc, g_job.parts.here,
-                                g_job.parts.can, g_job.page, g_job.named ? 1 : 0, g_job.path.c_str(), near);
+                                g_job.parts.can, g_job.page, g_job.named ? 1 : 0, g_job.path.c_str(), near, more);
     if (n <= 0 || n >= static_cast<int>(sizeof(now)) || (!g_rewrite && std::strcmp(now, last) == 0)) return;
     if (writeFile(kStatus, now, std::strlen(now))) {
         std::memcpy(last, now, std::strlen(now) + 1);
@@ -570,7 +587,10 @@ public:
         m_peer = on;
         show();
     }
-    void progress(std::uint64_t done) override { g_job.done = done; }
+    void progress(std::uint64_t done) override {
+        // Of all of them; what is not in the plan (the pictures) never sends it back.
+        g_job.done = !g_job.batch.several() ? done : std::max(g_job.done, std::min(g_job.total, g_job.batch.before + done));
+    }
     void reset() { m_peer = false; }
 
 private:
@@ -592,6 +612,7 @@ void startJob(const char* way, const char* phase) {
     g_why[0] = 0;
     g_env.reset();
     times = {};
+    fault = {};
     showCode(false);
     if (std::FILE* f = std::fopen(kBusy, "w")) std::fclose(f);
 }
@@ -617,6 +638,12 @@ void logSpeed(const char* what, std::uint64_t bytes, std::uint64_t ms) {
             static_cast<unsigned long long>(ms ? bytes / ms : 0), static_cast<unsigned long long>(ms / 1000),
             static_cast<unsigned long long>(times.card / 1000), static_cast<unsigned long long>(times.waitCard / 1000),
             static_cast<unsigned long long>(times.waitNet / 1000), times.blocks);
+}
+
+// Which file it was, when one could not be read or written.
+void logFault() {
+    if (*fault.step)
+        logLine("file '%s': %s, errno %d, rc 0x%X", fault.path.c_str(), fault.step, fault.err, fault.rc);
 }
 
 // Time spent looking for the other one again. Asleep does not count.
@@ -743,13 +770,24 @@ void readIcon(std::uint64_t title, std::vector<std::uint8_t>& out) {
 }
 
 using Art = std::vector<std::pair<std::string, std::string>>; // the path there, the one here
-const char* readJob(std::uint64_t& title, std::vector<std::string>& files, Art& art) {
+// Item `want` of the job; with several, each begins with a line "item". It is
+// read again for each one: a long list does not fit in this module's memory.
+const char* readJob(unsigned want, std::uint64_t& title, std::vector<std::string>& files, Art& art) {
     std::FILE* f = std::fopen(kJob, "r");
-    if (!f) return "read";
+    if (!f) return "job";
     char line[600];
     bool known = false;
+    int at = -1;
+    g_job.name.clear();
+    g_job.files = g_job.named = false;
+    g_job.page = -1;
     while (std::fgets(line, sizeof(line), f)) {
         line[std::strcspn(line, "\r\n")] = 0;
+        if (std::strcmp(line, "item") == 0) {
+            if (++at > static_cast<int>(want)) break;
+            continue;
+        }
+        if (std::max(at, 0) != static_cast<int>(want)) continue;
         if (std::strncmp(line, "game ", 5) == 0) {
             title = std::strtoull(line + 5, nullptr, 16);
             known = title != 0;
@@ -771,15 +809,52 @@ const char* readJob(std::uint64_t& title, std::vector<std::string>& files, Art& 
         }
     }
     std::fclose(f);
-    std::remove(kJob);
-    return known ? nullptr : "read";
+    return known ? nullptr : "job";
 }
 
-const char* sendAll() {
+// How many there are and the bytes of each, for the percentage.
+std::vector<std::uint64_t> planJob(Kind& kind) {
+    std::vector<std::uint64_t> sizes;
+    unsigned games = 0, roms = 0, apps = 0;
+    std::FILE* f = std::fopen(kJob, "r");
+    if (!f) return sizes;
+    char line[600];
+    bool first = false; // the next file is the one that says what it is
+    while (std::fgets(line, sizeof(line), f)) {
+        line[std::strcspn(line, "\r\n")] = 0;
+        if (std::strcmp(line, "item") == 0) {
+            if (sizes.size() >= kMaxBatch) break;
+            sizes.push_back(0);
+            first = true;
+        } else if (sizes.empty()) {
+            break; // just one
+        } else if (std::strncmp(line, "game ", 5) == 0) {
+            GameSource game;
+            Parts parts;
+            if (!game.look(std::strtoull(line + 5, nullptr, 16), parts))
+                for (int i = 0; i < 3; ++i)
+                    if (parts.can & (1u << i)) sizes.back() += parts.bytes[i];
+            ++games;
+        } else if (std::strncmp(line, "file ", 5) == 0) {
+            struct stat st{};
+            if (::stat((std::string(kRoot) + (line + 5)).c_str(), &st) == 0) sizes.back() += static_cast<std::uint64_t>(st.st_size);
+            if (first) ++((line[5] | 0x20) == 'r' ? roms : apps); // roms/, or switch/ and Nintendo 3DS/
+            first = false;
+        }
+        g_env.tick();
+        if (g_cancel) break;
+    }
+    std::fclose(f);
+    kind = !roms && !apps ? Kind::Games : !games && !apps ? Kind::Roms : !games && !roms ? Kind::Apps : Kind::Mixed;
+    return sizes;
+}
+
+// The one that goes now. The console is chosen the first time only.
+const char* sendOne(unsigned index, bool& chosen, bool& offeredIt) {
     std::uint64_t title = 0;
     std::vector<std::string> files;
     Art art;
-    if (const char* why = readJob(title, files, art)) return why;
+    if (const char* why = readJob(index, title, files, art)) return why;
     g_job.title = title;
     writeStatus();
     static char said[24];
@@ -791,7 +866,8 @@ const char* sendAll() {
     } else {
         unsigned mask = 0;
         const char* why = game.look(title, g_job.parts);
-        if (!why) why = chooseParts(mask);
+        if (!why && g_job.batch.several()) mask = g_job.parts.can; // all of each
+        else if (!why) why = chooseParts(mask);
         if (!why) why = game.build(mask, m);
         if (why) {
             logLine("game %016llx: %s rc=0x%X", static_cast<unsigned long long>(title), why, game.rc);
@@ -808,11 +884,16 @@ const char* sendAll() {
     Source* const from = g_job.files ? static_cast<Source*>(&disk) : &both;
     if (!g_job.files) readIcon(title, m.icon);
     plat::random(m.job, sizeof(m.job));
-    g_job.total = m.bytes();
-    g_job.partial = m.partial;
+    m.batch = g_job.batch;
+    const std::uint64_t bytes = m.bytes();
+    if (!m.batch.several()) g_job.total = bytes;
+    g_job.partial = g_job.partial || m.partial;
     logLine("send '%s': %u pieces (%u pictures), %llu bytes, %u tickets%s", m.name.c_str(), static_cast<unsigned>(m.streams.size()), m.pictures,
-            static_cast<unsigned long long>(g_job.total), static_cast<unsigned>(m.tickets.size()), m.partial ? ", not all of it" : "");
-    if (const char* why = choose()) return why;
+            static_cast<unsigned long long>(bytes), static_cast<unsigned>(m.tickets.size()), m.partial ? ", not all of it" : "");
+    if (!chosen) {
+        if (const char* why = choose()) return why;
+        chosen = true;
+    }
     Socket s;
     Pairing met;
     const Outcome o = reach(s, 15'000, &met);
@@ -820,8 +901,9 @@ const char* sendAll() {
     // Refused: Receive was turned off meanwhile.
     if (o != Outcome::Ok) return o == Outcome::Network || o == Outcome::Refused ? "offline" : outcomeName(o);
     s.timeoutMs = 15'000;
+    offeredIt = true;
     if (!sendOffer(s, m, g_block)) return "network";
-    g_job.phase = "waiting";
+    if (g_job.ok + g_job.had == 0) g_job.phase = "waiting"; // the owner there; the next ones go straight
     Said reply;
     End end = waitAnswer(s, g_env, reply);
     if (end == End::Lost) return "network";
@@ -855,16 +937,97 @@ const char* sendAll() {
             break;
         }
         const std::uint64_t ms = plat::nowMs() - started;
-        if (end == End::Done) logSpeed("sent", g_job.total, ms);
+        if (end == End::Done) logSpeed("sent", bytes, ms);
     }
     if (end == End::Done) {
-        g_job.done = g_job.total;
+        g_job.done = m.batch.several() ? std::min(g_job.total, std::max(g_job.done, m.batch.before + bytes)) : g_job.total;
         return nullptr;
     }
     if (end == End::Cancelled) return "cancel";
     // "cancel" of the other owner is not one of this one.
     std::snprintf(said, sizeof(said), "%s", std::strcmp(reply.text, "cancel") == 0 ? "stopped" : reply.text);
     return said;
+}
+
+// Reasons that end it all; with any other, the next one goes.
+bool endsBatch(const char* why) {
+    for (const char* w : {"cancel", "stopped", "rejected", "noanswer", "network", "offline", "busy", "unpaired", "version", "refused", "job"})
+        if (std::strcmp(why, w) == 0) return true;
+    return false;
+}
+void missed(const char* why) {
+    logLine("'%s' was left out: %s", g_job.name.c_str(), why);
+    logFault();
+    g_job.missed.emplace_back(why, g_job.name);
+}
+
+// Tells the other console that nothing else comes.
+void sendNoMore(const char* why) {
+    Socket s;
+    if (reach(s, 5000, nullptr) == Outcome::Ok) sendStop(s, why);
+}
+
+const char* sendAll() {
+    bool chosen = false, offeredIt = false;
+    Kind kind = Kind::Mixed;
+    const std::vector<std::uint64_t> plan = planJob(kind);
+    if (g_cancel) return "cancel";
+    if (plan.size() <= 1) return sendOne(0, chosen, offeredIt);
+    Batch& b = g_job.batch;
+    plat::random(b.id, sizeof(b.id));
+    b.count = static_cast<std::uint32_t>(plan.size());
+    b.kind = kind;
+    for (const auto n : plan) b.total += n;
+    g_job.total = b.total;
+    logLine("%u together, %llu bytes", b.count, static_cast<unsigned long long>(b.total));
+    static char last[24];
+    last[0] = 0;
+    bool taken = false; // the other console is waiting for the next one
+    for (unsigned i = 0; i < plan.size(); ++i) {
+        b.index = i;
+        g_job.done = std::max(g_job.done, b.before);
+        offeredIt = false;
+        times = {};
+        fault = {};
+        const char* why = g_cancel ? "cancel" : sendOne(i, chosen, offeredIt);
+        if (!why) {
+            ++g_job.ok;
+            taken = true;
+        } else if (endsBatch(why)) {
+            std::snprintf(last, sizeof(last), "%s", why);
+            const bool here = std::strcmp(why, "cancel") == 0;
+            if (taken && here && !offeredIt) {
+                g_cancel = false; // to be able to say it
+                sendNoMore("cancel");
+            }
+            return last;
+        } else {
+            std::snprintf(last, sizeof(last), "%s", why);
+            if (std::strcmp(why, "have") == 0) ++g_job.had;
+            else missed(why);
+        }
+        b.before += plan[i];
+    }
+    if (taken && !offeredIt) sendNoMore("end"); // the last ones could not even be offered
+    if (g_job.ok > 0) return nullptr;
+    return g_job.missed.empty() ? "have" : last;
+}
+
+// Several from the same sender: the owner said yes (or no) to all of them.
+struct Taken {
+    std::uint8_t id[16] = {};
+    int answer = 0;
+};
+Taken g_taken;
+bool sameBatch(const Batch& b) { return b.several() && std::memcmp(b.id, g_taken.id, sizeof(b.id)) == 0; }
+
+// For the menu: what is here now, one line each.
+void noteArrived() {
+    if (std::FILE* f = std::fopen(kArrived, "a")) {
+        std::fprintf(f, "%016llx|%d|%d|%d|%s|%s\n", static_cast<unsigned long long>(g_job.title), g_job.files ? 0 : static_cast<int>(g_job.parts.here),
+                     g_job.page, g_job.named ? 1 : 0, g_job.path.c_str(), g_job.name.c_str());
+        std::fclose(f);
+    }
 }
 
 // `met`: one that is not known yet.
@@ -879,8 +1042,19 @@ const char* receiveAll(Socket& s, Manifest& m, const Pairing* met) {
     g_job.partial = m.partial;
     g_job.page = m.page;
     g_job.named = m.named;
+    g_job.path.clear();
+    g_job.parts = {};
     if (g_job.files) g_job.path = m.streams[0].path;
     else g_job.parts = partsOf(m);
+    g_job.batch = m.batch;
+    g_job.replaces = 0;
+    for (int i = 0; i < 2; ++i) g_job.need[i] = g_job.room[i] = 0;
+    const bool several = m.batch.several();
+    if (sameBatch(m.batch) && g_taken.answer < 0) { // it was cancelled here between two
+        sendAnswer(s, "cancel");
+        return "cancel";
+    }
+    const bool agreed = sameBatch(m.batch) && g_taken.answer > 0;
     static Said reply;
     reply = {};
     GameSink game(g_parts);
@@ -899,6 +1073,12 @@ const char* receiveAll(Socket& s, Manifest& m, const Pairing* met) {
         files.look(m, g_block, pictures, none);
         g_job.need[1] = std::max<std::uint64_t>(g_job.need[1], 1);
     }
+    const std::uint64_t bytes = m.bytes();
+    if (several && !agreed && !why) { // the owner is asked for all of them
+        const std::uint64_t after = m.batch.total - std::min(m.batch.total, m.batch.before + bytes);
+        g_job.need[0] += after;
+        g_job.need[1] += after;
+    }
     constexpr std::uint64_t kSpare = 64ull << 20;
     const auto fits = [&](int i) { return g_job.room[i] >= g_job.need[i] + kSpare; };
     if (!why && !fits(0) && (g_job.files || !fits(1))) why = "space";
@@ -907,7 +1087,9 @@ const char* receiveAll(Socket& s, Manifest& m, const Pairing* met) {
         sendAnswer(s, why);
         return why;
     }
-    g_job.total = m.bytes();
+    g_job.total = several ? m.batch.total : bytes;
+    if (several) g_job.done = std::max(g_job.done, m.batch.before);
+    if (agreed) g_answer = 1;
     // The owner answers in the menu. A game in front: it waits for HOME.
     const std::uint64_t since = plat::nowMs();
     std::uint64_t beat = 0;
@@ -944,10 +1126,14 @@ const char* receiveAll(Socket& s, Manifest& m, const Pairing* met) {
         writeFile(kIcon, m.icon.data(), m.icon.size());
     m.icon.clear();
     m.icon.shrink_to_fit();
+    if (several) {
+        std::memcpy(g_taken.id, m.batch.id, sizeof(g_taken.id));
+        g_taken.answer = 1;
+    }
     if (!g_job.files) game.begin(at ? NcmStorageId_BuiltInUser : NcmStorageId_SdCard);
     if (!sendAnswer(s, nullptr)) return "network";
     logLine("receive '%s' (%s), %llu bytes, %llu missing", m.name.c_str(), g_job.files ? "files" : at ? "memory" : "micro SD",
-            static_cast<unsigned long long>(g_job.total), static_cast<unsigned long long>(g_job.need[at]));
+            static_cast<unsigned long long>(bytes), static_cast<unsigned long long>(g_job.need[at]));
 
     g_job.phase = "copying";
     BothSink both(game, files, m.firstPicture());
@@ -995,7 +1181,7 @@ const char* receiveAll(Socket& s, Manifest& m, const Pairing* met) {
         logLine("stopped: %s rc=0x%X", reply.text, game.rc);
         return std::strcmp(reply.text, "cancel") == 0 ? "stopped" : reply.text;
     }
-    logSpeed("received", g_job.total, plat::nowMs() - started);
+    logSpeed("received", bytes, plat::nowMs() - started);
     // The console's record of a game does not change while that game is open.
     while (!g_job.files && (g_gameFront || (g_gameOpen != 0 && g_gameOpen == m.title))) {
         g_job.phase = "paused";
@@ -1023,8 +1209,72 @@ const char* receiveAll(Socket& s, Manifest& m, const Pairing* met) {
     std::memcpy(g_ended, m.job, sizeof(g_ended));
     fsdevCommitDevice("sdmc");
     sendFinished(*link);
-    g_job.done = g_job.total;
+    g_job.done = several ? std::min(g_job.total, std::max(g_job.done, m.batch.before + bytes)) : g_job.total;
+    if (several) noteArrived();
     return nullptr;
+}
+
+// After the first one of several, the rest: each comes on a connection of its
+// own. Null: at least one is here.
+const char* receiveRest(const char* why) {
+    static char last[24];
+    while (true) {
+        std::remove(kParts); // the sinks have cleaned up by now
+        std::snprintf(last, sizeof(last), "%s", why ? why : "");
+        if (!why) ++g_job.ok;
+        else if (std::strcmp(why, "have") == 0) ++g_job.had;
+        else if (endsBatch(why)) break;
+        else missed(why);
+        last[0] = g_job.ok > 0 ? 0 : last[0];
+        if (g_job.batch.index + 1 >= g_job.batch.count) break;
+        // The next one.
+        g_job.phase = "copying";
+        Socket s;
+        Manifest m;
+        bool here = false;
+        for (Lost lost; !here;) {
+            g_env.tick();
+            if (g_cancel) {
+                g_taken.answer = -1; // told when it comes
+                return "cancel";
+            }
+            if (lost.tooLong()) return "network";
+            if (!listenFor(200)) continue;
+            s.take(::accept(g_listen, nullptr, nullptr));
+            if (!s.ok()) continue;
+            s.timeoutMs = 4000;
+            First first;
+            Msg what{};
+            std::size_t n = 0;
+            if (!acceptFirst(s, first)) continue;
+            if (first.type != Session) {
+                refuse(s, Outcome::Refused);
+                continue;
+            }
+            if (sessionAccept(s, first, g_me, g_pair) != Outcome::Ok || !s.recvSecure(what, g_block, kMaxBlock, n)) continue;
+            if (what == Stop) return n == 6 ? "stopped" : last[0] ? last : nullptr; // "cancel", or "end"
+            if (what == Resume) { // it did not hear that the one before is here
+                sendAnswer(s, n == sizeof(g_ended) && std::memcmp(g_block, g_ended, n) == 0 ? "finished" : "gone");
+                continue;
+            }
+            if (what != OfferPart) continue;
+            s.timeoutMs = 15'000;
+            if (!readOffer(s, g_block, n, m)) {
+                sendAnswer(s, "invalid");
+                continue;
+            }
+            if (!sameBatch(m.batch)) {
+                sendAnswer(s, "busy");
+                return "stopped"; // it gave these up and starts another
+            }
+            here = true;
+        }
+        times = {};
+        fault = {};
+        g_env.reset();
+        why = receiveAll(s, m, nullptr);
+    }
+    return last[0] ? last : nullptr;
 }
 
 void offered(Socket& s, std::size_t firstPart, const Pairing* met) {
@@ -1036,14 +1286,21 @@ void offered(Socket& s, std::size_t firstPart, const Pairing* met) {
         return;
     }
     startJob("receive", "asking");
-    endJob(receiveAll(s, m, met));
+    std::remove(kArrived);
+    const char* why = receiveAll(s, m, met);
+    if (why && !g_job.batch.several()) logFault();
+    if (sameBatch(g_job.batch) && g_taken.answer > 0) why = receiveRest(why);
+    endJob(why);
     std::remove(kParts); // the sinks have cleaned up by now
 }
 
 void send() {
     g_sendAsked = false;
     startJob("send", "preparing");
-    endJob(sendAll());
+    const char* why = sendAll();
+    if (why && g_job.missed.empty()) logFault();
+    std::remove(kJob);
+    endJob(why);
 }
 
 // ── Actions ─────────────────────────────────────────────────────────────────

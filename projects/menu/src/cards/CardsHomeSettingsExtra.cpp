@@ -60,8 +60,11 @@ std::vector<std::string> listWallpapers() {
 void CardsHomeActivity::openSettingsAt(int section, int row) {
     m_subSheetTitle.clear();
     m_btAudioSheet = false;
+    const auto began = std::chrono::steady_clock::now();
     m_sheet.open(nxui::I18n::instance().tr("sidebar.settings", "Settings"), settingsSections(), section, row);
     m_sheet.setProfile(settingsProfile());
+    DebugLog::log("[settings] ready in %d ms",
+                  static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count()));
     m_sheet.onReorderSection([this](int d) { reorderSettingsSection(d); });
 }
 

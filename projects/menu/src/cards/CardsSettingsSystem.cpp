@@ -12,6 +12,8 @@
 #include "smi_commands.hpp"
 #endif
 #include <algorithm>
+#include <mutex>
+#include <memory>
 #include <unordered_set>
 #include <optional>
 #include <atomic>
@@ -460,18 +462,30 @@ void CardsHomeActivity::addAboutSettings(SettingsMap& all) {
 #endif
     Row freeSd;
     freeSd.label = i18n.tr("cards.set_free_sd", "Free on the SD card");
-    std::string freeText = "-";
-    {
-        // Read once per sheet build: the value lambda runs every frame.
-        struct statvfs st{};
-        if (statvfs("sdmc:/", &st) == 0) {
-            char buf[24];
-            std::snprintf(buf, sizeof(buf), "%.1f GB",
-                          static_cast<double>(st.f_bavail) * static_cast<double>(st.f_frsize) / 1e9);
-            freeText = buf;
+    // Ronda 91: counting it here stopped the picture (and the music, read from
+    // the same card) as Settings opened. What is known shows at once, the new
+    // figure when it is ready.
+    struct FreeSd { std::atomic<long long> bytes{-1}; std::atomic<bool> busy{false}; };
+    static const auto freeNow = std::make_shared<FreeSd>();
+    if (m_core.threadPool().acceptingTasks() && !freeNow->busy.exchange(true)) {
+        try {
+            (void)m_core.threadPool().submit([to = freeNow]() {
+                struct statvfs st{};
+                if (statvfs("sdmc:/", &st) == 0)
+                    to->bytes = static_cast<long long>(st.f_bavail) * static_cast<long long>(st.f_frsize);
+                to->busy = false;
+            });
+        } catch (...) {
+            freeNow->busy = false;
         }
     }
-    freeSd.value = [freeText]() { return freeText; };
+    freeSd.value = [from = freeNow]() {
+        const long long bytes = from->bytes;
+        if (bytes < 0) return std::string("...");
+        char buf[24];
+        std::snprintf(buf, sizeof(buf), "%.1f GB", static_cast<double>(bytes) / 1e9);
+        return std::string(buf);
+    };
     freeSd.valueIcon = []() { return std::string("microsd_small"); };
     freeSd.enabled = false;
     s.rows.push_back(std::move(freeSd));
@@ -487,8 +501,12 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
     using Row = CardsSheet::Row;
     CardsSheet::Section s{i18n.tr("cards.set_connections", "Connections"), {}, "wifi", nxui::Color(0.08f, 0.72f, 0.65f)};
 #ifdef SWITCHU_MENU
-    std::string ssid, ipText;
-    if (R_SUCCEEDED(nifmInitialize(NifmServiceType_User))) {
+    // Ronda 91: asked for in the background, as the free space above.
+    struct Net { std::mutex mutex; std::string ssid, ip; std::atomic<bool> busy{false}; };
+    static const auto net = std::make_shared<Net>();
+    const auto readNet = [to = net]() {
+        std::string ssid, ipText;
+        if (R_SUCCEEDED(nifmInitialize(NifmServiceType_User))) {
         u32 ip = 0;
         if (R_SUCCEEDED(nifmGetCurrentIpAddress(&ip)) && ip != 0) {
             char buf[24];
@@ -503,10 +521,24 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
             ssid = s32;
         }
         nifmExit();
+        }
+        std::lock_guard<std::mutex> lock(to->mutex);
+        to->ssid = std::move(ssid);
+        to->ip = std::move(ipText);
+        to->busy = false;
+    };
+    if (m_core.threadPool().acceptingTasks() && !net->busy.exchange(true)) {
+        try {
+            (void)m_core.threadPool().submit(readNet);
+        } catch (...) {
+            net->busy = false;
+        }
     }
     Row network;
     network.label = "Wi-Fi";
-    network.value = [ssid]() {
+    network.value = [from = net]() {
+        std::lock_guard<std::mutex> lock(from->mutex);
+        const std::string& ssid = from->ssid;
         return ssid.empty() ? nxui::I18n::instance().tr("cards.net_none", "None") : ssid;
     };
     network.opens = true; // Ronda 73: drawn with ›
@@ -514,7 +546,9 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
     s.rows.push_back(std::move(network));
     Row ipRow;
     ipRow.label = i18n.tr("cards.net_ip", "IP address");
-    ipRow.value = [ipText]() {
+    ipRow.value = [from = net]() {
+        std::lock_guard<std::mutex> lock(from->mutex);
+        const std::string& ipText = from->ip;
         return ipText.empty() ? nxui::I18n::instance().tr("cards.net_none", "None") : ipText;
     };
     ipRow.enabled = false;

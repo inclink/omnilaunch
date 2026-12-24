@@ -161,20 +161,41 @@ void CardsHomeActivity::drawSendPanel(nxui::Renderer& ren) {
     const nxui::Rect card{190.f, 95.f + motion::rise(s.in, 24.f), 900.f, 530.f};
     drawGlassCard(ren, card, 32.f, a);
 
-    // The game, on the left.
+    // The game, on the left; several, one behind another.
     const nxui::Rect art{card.x + 44.f, card.y + 96.f, 240.f, 240.f};
-    ren.drawRoundedRect({art.x - 3.f, art.y + 8.f, art.width + 6.f, art.height + 6.f}, {0.f, 0.f, 0.f, 0.32f * a}, 27.f);
-    const int at = m_catalog.indexOf(s.id);
-    if (at >= 0 && m_catalog.at(at).icon && m_catalog.at(at).icon->valid())
-        ren.drawTextureRounded(m_catalog.at(at).icon.get(), art, 24.f, white(1.f));
-    else
-        ren.drawRoundedRect(art, {0.28f, 0.31f, 0.40f, 0.88f * a}, 24.f);
+    const bool several = s.ids.size() > 1;
+    const auto picture = [&](std::uint64_t id, const nxui::Rect& r, float rad) {
+        ren.drawRoundedRect({r.x - 3.f, r.y + 8.f, r.width + 6.f, r.height + 6.f}, {0.f, 0.f, 0.f, 0.32f * a}, rad + 3.f);
+        const int at = m_catalog.indexOf(id);
+        if (at >= 0 && m_catalog.at(at).icon && m_catalog.at(at).icon->valid())
+            ren.drawTextureRounded(m_catalog.at(at).icon.get(), r, rad, white(1.f));
+        else
+            ren.drawRoundedRect(r, {0.28f, 0.31f, 0.40f, 0.95f * a}, rad);
+    };
     float ty = art.bottom() + 34.f;
-    for (const auto& line : m_chrome.wrap(lf, s.title, art.width + 20.f, 2)) {
-        centred(lf, line, art.x + art.width * 0.5f, ty, art.width + 20.f, 1.f);
-        ty += 30.f;
+    if (several) {
+        const int k = static_cast<int>(std::min<std::size_t>(3, s.ids.size()));
+        const float side = 240.f - 28.f * static_cast<float>(k - 1);
+        for (int i = k - 1; i >= 0; --i) {
+            const float d = 28.f * static_cast<float>(i);
+            picture(s.ids[static_cast<std::size_t>(i)], {art.x + d, art.y + 28.f * static_cast<float>(k - 1) - d, side, side}, 22.f);
+        }
+        const std::size_t lines = s.names.size() > 4 ? 3 : s.names.size();
+        for (std::size_t i = 0; i < lines; ++i) {
+            centred(sf, s.names[i], art.x + art.width * 0.5f, ty - 6.f, art.width + 20.f, 0.9f);
+            ty += 25.f;
+        }
+        if (lines < s.names.size())
+            centred(sf, "+" + std::to_string(s.names.size() - lines), art.x + art.width * 0.5f, ty - 6.f, art.width, 0.65f);
+    } else {
+        picture(s.id, art, 24.f);
+        for (const auto& line : m_chrome.wrap(lf, s.title, art.width + 20.f, 2)) {
+            centred(lf, line, art.x + art.width * 0.5f, ty, art.width + 20.f, 1.f);
+            ty += 30.f;
+        }
     }
-    m_chrome.textMid(ren, tf, t.tr("cards.send_opt", "Send to another Switch"), card.x + 44.f, card.y + 50.f, white(1.f));
+    const std::string head = t.tr("cards.send_go", "Send") + " " + (several ? s.what : s.title);
+    m_chrome.textMarquee(ren, tf, head, card.x + 44.f, card.y + 50.f, card.width - 88.f, white(1.f));
 
     // The consoles, on the right.
     const float x = art.right() + 48.f, w = card.right() - 44.f - x, mid = x + w * 0.5f;
@@ -399,7 +420,8 @@ void CardsHomeActivity::drawReceivePanel(nxui::Renderer& ren) {
     ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.50f * a});
     const nxui::Rect card{190.f, 95.f + motion::rise(s.in, 24.f), 900.f, 530.f};
     drawGlassCard(ren, card, 32.f, a);
-    m_chrome.textMid(ren, tf, t.tr("cards.send_incoming", "From another Switch"), card.x + 44.f, card.y + 50.f, white(1.f));
+    m_chrome.textMarquee(ren, tf, tr.with + " " + t.tr("cards.send_gives", "is sending you") + " " + transferWhat(), card.x + 44.f, card.y + 50.f,
+                         card.width - 88.f, white(1.f));
 
     // What it is, on the left.
     const nxui::Rect art{card.x + 44.f, card.y + 96.f, 240.f, 240.f};
@@ -415,12 +437,13 @@ void CardsHomeActivity::drawReceivePanel(nxui::Renderer& ren) {
     }
     const float artMid = art.x + art.width * 0.5f;
     float ty = art.bottom() + 34.f;
-    for (const auto& line : m_chrome.wrap(lf, tr.name, art.width + 20.f, 2)) {
+    const std::string more = tr.several() ? " " + t.tr("cards.and_more", "and") + " " + std::to_string(tr.batch - 1) + " " + t.tr("cards.more", "more") : "";
+    for (const auto& line : m_chrome.wrap(lf, tr.name + more, art.width + 20.f, 2)) {
         centred(lf, line, artMid, ty, art.width + 20.f, 1.f);
         ty += 30.f;
     }
     std::string what = size(tr.total);
-    if (!tr.files && tr.partsHere != 1 && tr.partsHere != 0) {
+    if (!tr.several() && !tr.files && tr.partsHere != 1 && tr.partsHere != 0) {
         std::string parts;
         const auto add = [&parts](const std::string& p) { parts += (parts.empty() ? "" : " + ") + p; };
         if (tr.partsHere & 1) add(t.tr("cards.send_part_base", "Base game"));
@@ -581,7 +604,8 @@ void CardsHomeActivity::drawTransferCard(nxui::Renderer& ren, const CardEntry& e
     auto& t = nxui::I18n::instance();
     const std::string text = still ? transferLabel()
                                    : (in ? t.tr("cards.receive_receiving", "Receiving from")
-                                         : t.tr("cards.send_sending_to", "Sending to")) + " " + tr.with;
+                                         : t.tr("cards.send_sending_to", "Sending to")) + " " + tr.with +
+                                            (tr.several() ? "  \u00B7  " + transferCount() : std::string());
     auto& sf = m_chrome.smallFont();
     // Whole: what does not fit goes by.
     const float room = card.width + 40.f, tw2 = std::min(room, sf.measure(text).x);
@@ -592,7 +616,7 @@ void CardsHomeActivity::drawTransferCard(nxui::Renderer& ren, const CardEntry& e
 // The game that arrives takes its place in the row as soon as it is accepted.
 void CardsHomeActivity::showIncomingCard() {
     auto& tr = m_transfer;
-    if (tr.cardShown || tr.way != "receive" || tr.files || !transferOnCard(tr.title))
+    if (tr.cardShown || tr.way != "receive" || tr.files || tr.several() || !transferOnCard(tr.title))
         return;
     if (!rowInSight())
         return;

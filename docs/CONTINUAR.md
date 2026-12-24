@@ -163,6 +163,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 88 | ver `git log` («Prisma HOME 1.6») | **Versión 1.6**: envío entre consolas ajustado y con medición; isla sin rebote; Joy-Con puestos dibujados con la consola |
 | 90 | ver `git log` («Prisma HOME 1.8») | **Versión 1.8**: ventana de recibir nueva, administrar almacenamiento, lazo de regalo, sonidos propios, sin rebotes, botones abajo |
 | 89 | ver `git log` («Prisma HOME 1.7») | **Versión 1.7**: elegir juego base, actualización o DLC al enviar; todo va con su arte; HOME abre la pestaña de lo recibido |
+| 91 | ver `git log` («Prisma HOME 1.9») | **Versión 1.9**: enviar varios a la vez, textos de enviar y recibir, isla de música que se va en pausa, Ajustes sin leer la SD al abrir, errores que dicen el archivo |
 | 86 | ver `git log` («Prisma HOME 1.4») | **Versión 1.4**: ventana con las consolas cercanas, tarjeta del juego que se llena con su %, animación de la isla nueva, y el envío que no arrancaba |
 
 ## Pendientes (en orden)
@@ -499,6 +500,20 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   8. **La tarjeta que se iba y volvía al terminar:** la consola lista el juego un momento antes de que acabe el envío y aún no contaba como usado, así que se iba a la biblioteca. Ahora cuenta desde que entra, y conserva su imagen (`refreshIcon` en vez de `dropIcon`, `CardsArt::forget` en vez de `invalidate`).
      Entrada propia al empezar: los vecinos abren espacio, crece y salen aros de luz.
   - Prueba en la PC: `tools/send_test/test.sh` (ventanas, lazo y almacenamiento, con imágenes).
+- **1.8 probada (2026-12-23):** «me gustó mucho cómo quedó». Salió lo de la 1.9.
+- **Ronda 91 — hecha** (Prisma HOME 1.9; «sí, hazlo» el 2026-12-23). **Sin probar en su consola.** El daemon no cambió. Las **dos** consolas necesitan la 1.9 (`kVersion` 6).
+  1. **Enviar varios** (+ › «Enviar varios»): la biblioteca de la pestaña en modo elegir (`m_pick`, `handlePick` en `CardsSendGame.cpp`): A marca, Y todos o ninguno, + envía, B sale. Máximo 100, de una sola pestaña. De cada juego de Switch va todo lo que se pueda (no pregunta partes).
+     - **Módulo:** cada uno es un envío completo y aparte, en su propia conexión (`sendAll` → `sendOne`; `receiveRest` en la que recibe). `Manifest::batch` dice cuál es, cuántos y los bytes. Se acepta una vez (`g_taken`). Uno que falla o que ya estaba no detiene a los demás; cancelar conserva los que ya llegaron enteros.
+     - `job.txt`: cada uno empieza con la línea `item`. `status.txt`: `batch=<cuál> <cuántos> <tipo> <enviados> <ya estaban> <fallaron>` y `miss=<motivo> <nombre>`. Lo recibido queda en `arrived.txt`.
+     - **Al terminar caen juntos con la animación del disco USB** (`pollArrivals` → `m_usbWaiting`, `m_dropPage`, `m_dropHeld`): una sola animación para los dos. Caen hasta 8; el resto queda en la biblioteca.
+  2. **Textos:** «Sala te envía un juego / 5 ROMs», «Enviar <nombre>», «Enviar a otra consola».
+  3. **Isla de música:** no se muestra en pausa (`CardsChrome::drawIslands`). Se reanuda desde el mini reproductor (L+R) o Música.
+  4. **Ajustes:** el espacio de la SD y el Wi-Fi se leen en segundo plano. **Causa probable, sin medir en su consola.** Log del menú: `[settings] ready in N ms`. Si todavía se corta, pedir el reporte y ver ese número.
+  5. **ROM que no se envía «(read)»: causa sin encontrar.** En la PC no falla. Ahora reintenta la lectura 4 veces y el error dice el archivo y el código (`Fault` en `Files.hpp`, línea `file '…'` de `share/log.txt`). Se le pidió el reporte y de qué consola era la ROM.
+  - Pruebas en la PC: `tools/share_e2e/test.sh` («several at once»: uno repetido, uno que no existe, corte, cancelar, juego y ROM) y `tools/send_test/test.sh` (`several1`, `several2`). Elegir en la biblioteca y la caída solo se compilan, no se ejecutan.
+- **Siguiente, sin aprobar todavía: por internet** (su hermano, en otra casa). Pidió dos cosas; se le propuso empezar por la primera:
+  1. **Jugar en línea sin Nintendo:** `ldn_mitm` con lan-play (juegos con modo local; confirmar versión para Atmosphère 1.12.2; ver también `ryu_ldn_nx`) y el juego en línea de RetroArch.
+  2. **Enviar a otra casa:** necesita un servidor pequeño que presente a las dos consolas y pase los datos si el router no deja la conexión directa. Dijo que solo enviará **juegos hechos por la comunidad** (NSP con sus DLC y actualizaciones), nada comercial: hacerlo solo para eso, revisando la firma del contenido (lo comercial va firmado por Nintendo).
 - Después, lo que ya estaba: Bluetooth de audio se junta con la 76; pulir Wi-Fi, Mandos y PIN.
 
 **Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. La 70 y la 71 quedaron completas; la Ronda H también. Falta que pruebe la build 113.**

@@ -137,6 +137,7 @@ void CardsHomeActivity::closeLibrary() {
     if (!m_libraryOpen)
         return;
     m_libraryOpen = false;
+    m_pick = false;
     m_libraryClosedAt = m_time; // the row springs back in
     m_catalog.setLibraryMode(false);
     m_catalog.setPage(m_libraryPage, m_core.config());
@@ -163,6 +164,10 @@ void CardsHomeActivity::handleLibraryInput() {
     auto& in = app().input();
     using B = nxui::Button;
     const int n = m_catalog.count();
+#ifdef SWITCHU_MENU
+    if (m_pick && handlePick(in))
+        return;
+#endif
     // + : the game's info and main actions; hold + : every option (as on the row).
     if (m_plusPending) {
         if (in.isHeld(B::Plus)) {
@@ -243,6 +248,14 @@ void CardsHomeActivity::handleLibraryInput() {
         for (int i = 0; i < n; ++i) {
             nxui::Rect r;
             if (libraryCellRect(i, r) && r.contains(x, y)) {
+#ifdef SWITCHU_MENU
+                if (m_pick) {
+                    m_selected = i;
+                    m_scroll = static_cast<float>(i);
+                    togglePick(i);
+                    return;
+                }
+#endif
                 if (i == m_selected) {
                     activateSelected();
                 } else {
@@ -279,17 +292,18 @@ void CardsHomeActivity::drawLibrary(nxui::Renderer& ren) {
     const nxui::Color white = CardsChrome::kWhite.withAlpha(in);
     const nxui::Color dim{1.f, 1.f, 1.f, 0.65f * in};
     auto& tf = m_chrome.titleFont();
-    const std::string title = m_libraryPage == AppConfig::CardsPrefs::kGames
+    const std::string title = m_pick ? tr.tr("cards.pick_title", "Choose what to send") : m_libraryPage == AppConfig::CardsPrefs::kGames
         ? tr.tr("cards.library", "Game library")
         : retro::pageName(m_libraryPage) + " " + tr.tr("cards.library_full", "Full library");
     ren.drawText(title, {60.f, 44.f - 10.f * (1.f - in)}, &tf, white);
-    const std::string count = std::to_string(n) + " " +
+    const std::string count = m_pick ? std::to_string(m_picked.size()) + " " + tr.tr("cards.pick_marked", "chosen") : std::to_string(n) + " " +
         tr.tr(m_libraryPage == AppConfig::CardsPrefs::kGames ? "cards.library_games" : "cards.library_items",
               m_libraryPage == AppConfig::CardsPrefs::kGames ? "games" : "items");
     m_chrome.textMid(ren, m_chrome.smallFont(), count, 62.f + tf.measure(title).x + 18.f, 44.f + tf.measure(title).y * 0.5f,
                      dim);
     const int sortMode = m_core.config().cardsSort;
-    const std::string sortName = sortMode == 1 ? tr.tr("cards.sort_title", "Title")
+    const std::string sortName = m_pick ? (m_picked.empty() ? tr.tr("cards.pick_all", "Choose all") : tr.tr("cards.pick_clear", "Clear"))
+                               : sortMode == 1 ? tr.tr("cards.sort_title", "Title")
                                : sortMode == 2 ? tr.tr("cards.sort_played", "Most played")
                                                : tr.tr("cards.sort_recent", "Recently played");
     // Button hints: glyphs from the Switch icon font, labels in the UI font.
@@ -299,7 +313,7 @@ void CardsHomeActivity::drawLibrary(nxui::Renderer& ren) {
     const std::string gb = ui::glyph::button(nxui::Button::B);
     const std::string gp = ui::glyph::button(nxui::Button::Plus);
     const std::string back = tr.tr("hint.back", "Back");
-    const std::string opts = tr.tr("hint.options", "Options");
+    const std::string opts = m_pick ? tr.tr("cards.send_go", "Send") : tr.tr("hint.options", "Options");
     const float total = (m_fontIcons.measure(gy).x + m_fontIcons.measure(gb).x + m_fontIcons.measure(gp).x) * gs +
                         8.f * 3.f + sf.measure(sortName).x + sf.measure(back).x + sf.measure(opts).x + 34.f * 2.f;
     float hx = 1220.f - total;
@@ -353,6 +367,24 @@ void CardsHomeActivity::drawLibrary(nxui::Renderer& ren) {
         }
         const bool focused = i == m_selected;
         drawCard(ren, i, r, focused ? 1.f : 0.5f);
+        if (m_pick) {
+            // The mark, on the corner: a circle, with a tick when it goes.
+            const bool on = std::find(m_picked.begin(), m_picked.end(), m_catalog.at(i).app.titleId) != m_picked.end();
+            if (on)
+                ren.drawRoundedRectOutline(r.expanded(2.f), CardsChrome::accent(0.95f * in), layout::kCardRadius + 2.f, 4.f);
+            const nxui::Vec2 c{r.right() - 22.f, r.y + 22.f};
+            ren.drawCircle(c, 17.f, nxui::Color(0.f, 0.f, 0.f, 0.55f * in), 32);
+            if (on) {
+                ren.drawCircle(c, 14.f, CardsChrome::accent(in), 32);
+                for (int k = 0; k <= 12; ++k) { // two strokes
+                    const float f = static_cast<float>(k) / 12.f;
+                    ren.drawCircle({c.x - 6.f + 4.5f * f, c.y + 0.5f + 4.5f * f}, 1.5f, white, 10);
+                    ren.drawCircle({c.x - 1.5f + 8.f * f, c.y + 5.f - 9.5f * f}, 1.5f, white, 10);
+                }
+            } else {
+                ren.drawRoundedRectOutline({c.x - 13.f, c.y - 13.f, 26.f, 26.f}, white.withAlpha(0.7f * in), 13.f, 2.f);
+            }
+        }
     }
     ren.popClipRect();
 

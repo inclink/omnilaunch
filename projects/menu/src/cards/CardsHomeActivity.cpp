@@ -1884,7 +1884,7 @@ void CardsHomeActivity::handleInput() {
         const bool l = in.isDown(B::DLeft) || (in.isDown(B::LStickL) || in.isDown(B::RStickL));
         const bool r = in.isDown(B::DRight) || (in.isDown(B::LStickR) || in.isDown(B::RStickR));
         // Only User, Power and Settings are shown (OmniLaunch-Mod).
-        const bool miniPlayer = !m_status.localSong.empty();
+        const bool miniPlayer = !m_status.localSong.empty() && !m_status.localPaused; // it leaves while paused
         auto hidden = [miniPlayer](int i) {
             const auto b = static_cast<TopButton>(i);
             return b == TopButton::Menu || b == TopButton::Sort || b == TopButton::Bell ||

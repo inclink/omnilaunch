@@ -343,6 +343,12 @@ private:
         float askedAt = -100.f, polledAt = 0.f, pairAt = -1.f;
         float speed = 0.f, speedAt = -1.f;  // MB/s
         long long speedFrom = 0;
+        // Several at once (Ronda 91): which one goes, how many, and how it ended.
+        int batchAt = 0, batch = 1, kind = 0;        // kind: 0 mixed, 1 games, 2 ROMs, 3 homebrew
+        int ok = 0, had = 0, failed = 0;
+        std::vector<std::pair<std::string, std::string>> missed; // why, name
+        std::string fault;                           // the file, as the module says it
+        bool several() const { return batch > 1; }
     };
     Transfer m_transfer;
     std::future<bool> m_transferList;       // what to send, being listed
@@ -351,16 +357,41 @@ private:
     bool transferActive() const { return m_transfer.asked || !m_transfer.way.empty(); }
     bool canOfferSend(const CardEntry& card) const;
     void askSendToOther(std::uint64_t titleId);
-    void startSend(std::uint64_t titleId, const std::string& title, const std::string& path, bool rom, int page, bool named);
+    struct SendItem {
+        std::uint64_t id = 0;
+        std::string title, path;                     // path: empty for an installed game
+        bool rom = false, named = false;
+        int page = -1;
+    };
+    SendItem sendItem(const CardEntry& card);
+    void startSend(std::vector<SendItem> items);
+    std::string transferReason(const std::string& error, bool sent) const;
+    std::string transferWhat() const;                // "un juego", "5 ROMs"
+    std::string transferCount() const;               // "2 de 5", empty for one alone
+    // Choosing several, on the library of the tab.
+    void startPick(std::uint64_t id);
+    void endPick(bool leave);
+    bool handlePick(nxui::Input& in);
+    void togglePick(int index);
+    void sendPicked();
+    bool m_pick = false, m_pickOwnLibrary = false;   // the library was opened for this
+    std::uint64_t m_pickFrom = 0;
+    std::vector<std::uint64_t> m_picked;
     // What arrived: HOME goes to its tab, with the focus on it (Ronda 89).
     struct Arrival {
         std::uint64_t id = 0; // 0: nothing
         std::string path, name; // path: empty for a game
         int page = -1, frames = 0;
-        bool named = false;
+        bool named = false, gift = true;
     };
     Arrival m_arrival;
     void pollArrival();
+    // Several: they fall into the row together, as the games of a drive do.
+    std::vector<Arrival> m_arrivals;
+    float m_arrivalsAt = 0.f;
+    void readArrivals();
+    void pollArrivals();
+    void settleArrival(const Arrival& came, std::uint64_t id, int romPage);
     bool rowInSight();
     void cancelTransfer();
     void askTransfer();
@@ -370,6 +401,9 @@ private:
         float in = 0.f, at = 0.f, pickedAt = 0.f;
         std::uint64_t id = 0;
         std::string title, picked, selId;
+        std::vector<std::uint64_t> ids;              // several
+        std::vector<std::string> names;
+        std::string what;                            // "5 juegos"
         int sel = 0;
         // What of the game goes (the module's phase "parts"): the rows of the
         // ones it has, and "Continue".
@@ -1036,6 +1070,8 @@ private:
     std::vector<std::uint64_t> m_titlesSeen;  // every title at the last look
     std::vector<std::uint64_t> m_usbGames;    // the ones on a drive
     std::vector<std::uint64_t> m_usbWaiting;  // arrived, not shown yet
+    int m_dropPage = AppConfig::CardsPrefs::kGames; // where they fall
+    bool m_dropHeld = false;                  // not all of them are listed yet
     std::vector<UsbDrop> m_usbDrop;           // falling into place
     std::vector<UsbGhost> m_usbGhosts;        // on their way out
     std::vector<std::uint64_t> m_usbRowBefore; // the row as it was on screen when they arrived

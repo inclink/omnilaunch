@@ -40,7 +40,19 @@ struct TicketItem {
     std::uint8_t rights[16] = {};
     std::vector<std::uint8_t> ticket, cert;
 };
+// Several sent together (Ronda 91): each is a transfer of its own, one after
+// the other, and the owner there is asked once.
+enum class Kind : std::uint32_t { Mixed = 0, Games = 1, Roms = 2, Apps = 3 };
+struct Batch {
+    std::uint8_t id[16] = {};
+    std::uint32_t index = 0, count = 1;       // this one, and how many
+    std::uint64_t before = 0, total = 0;      // bytes: of the ones before, of all
+    Kind kind = Kind::Mixed;
+    bool several() const { return count > 1; }
+};
+constexpr std::uint32_t kMaxBatch = 100;
 struct Manifest {
+    Batch batch;
     JobType type = JobType::Files;
     std::uint8_t job[16] = {};
     std::uint64_t title = 0;

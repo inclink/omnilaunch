@@ -237,6 +237,12 @@ void CardsHomeActivity::openCardOptions(bool full) {
             askSendToOther(titleId);
         });
         m_cardOptItems.back().essential = true;
+        add(i18n.tr("cards.pick_opt", "Send several"), "copy", [this, titleId]() {
+            m_cardOptReturn.valid = false;
+            closeCardOptions();
+            startPick(titleId);
+        });
+        m_cardOptItems.back().essential = true;
     }
 #endif
 

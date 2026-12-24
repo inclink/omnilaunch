@@ -178,6 +178,8 @@ const Sign kSigns[] = {
     {"GPU memory pinned", nullptr, "La gráfica dejó de responder", "The graphics stopped answering"},
     {"[share] ended halfway", nullptr, "Un envío se cerró a la mitad", "A transfer stopped halfway"},
     {"[share] start rc=0x", "rc=0x0 ", "El envío entre consolas no pudo iniciar", "Sending between consoles could not start"},
+    {" was left out: ", "was left out: have", "Un archivo no se pudo enviar (ver share/log.txt)", "A file could not be sent (see share/log.txt)"},
+    {"] file '", nullptr, "Un archivo no se pudo leer o guardar (ver share/log.txt)", "A file could not be read or saved (see share/log.txt)"},
     {"[overlay] 120 s: process NOT running", "not in place", "Los menús de Prisma no están funcionando", "The Prisma menus are not running"},
     {"[sysupd] failed", nullptr, "Una actualización no se pudo descargar", "An update could not be downloaded"},
     {"[cards] config save failed", nullptr, "No se pudo guardar la configuración", "The settings could not be saved"},

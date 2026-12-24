@@ -7,9 +7,30 @@
 #include <new>
 #include <sys/stat.h>
 
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
+
 namespace share {
 
+Fault fault;
+
 namespace {
+void failed(const std::string& path, const char* step) {
+    fault.path = path;
+    fault.step = step;
+    fault.err = errno;
+#ifdef __SWITCH__
+    fault.rc = fsdevGetLastResult();
+#endif
+}
+constexpr int kTries = 4; // the card may be busy with something else for a moment
+bool again(int& tries) {
+    if (++tries >= kTries) return false;
+    plat::sleepMs(150u * static_cast<unsigned>(tries));
+    errno = 0;
+    return true;
+}
 bool sizeOf(const std::string& path, std::uint64_t& size) {
     struct stat st{};
     if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return false;
@@ -30,7 +51,13 @@ Reason FileSource::build(const std::vector<std::string>& paths, std::uint8_t* bu
         Stream s;
         s.path = path;
         if (!safePath(path)) return "path";
-        if (!sizeOf(m_root + path, s.size) || !filePrint((m_root + path).c_str(), s.size, buf, s.print)) return "read";
+        errno = 0;
+        for (int tries = 0;;) {
+            const bool there = sizeOf(m_root + path, s.size);
+            if (there && filePrint((m_root + path).c_str(), s.size, buf, s.print)) break;
+            failed(path, there ? "open" : "size");
+            if (!again(tries)) return "read";
+        }
         m.streams.push_back(s);
         m_paths.push_back(m_root + path);
     }
@@ -55,7 +82,12 @@ void FileSource::addPictures(const std::vector<std::pair<std::string, std::strin
 }
 
 Reason FileSource::read(std::uint32_t stream, std::uint64_t off, std::uint8_t* buf, std::size_t n) {
-    const Reason why = readFile(stream, off, buf, n);
+    errno = 0;
+    Reason why = readFile(stream, off, buf, n);
+    for (int tries = 0; why && stream < m_picture && again(tries);) {
+        close(); // opened again
+        why = readFile(stream, off, buf, n);
+    }
     if (!why || stream < m_picture) return why;
     // The menu changed it meanwhile: the other console sees it is not the one
     // that was offered, and leaves it out.
@@ -68,13 +100,22 @@ Reason FileSource::readFile(std::uint32_t stream, std::uint64_t off, std::uint8_
     if (!m_file || m_open != stream) {
         close();
         m_file = std::fopen(m_paths[stream - m_first].c_str(), "rb");
-        if (!m_file) return "read";
+        if (!m_file) {
+            failed(m_paths[stream - m_first], "open");
+            return "read";
+        }
         std::setvbuf(m_file, nullptr, _IONBF, 0);
         m_open = stream;
         m_at = 0;
     }
-    if (m_at != off && std::fseek(m_file, static_cast<long>(off), SEEK_SET) != 0) return "read";
-    if (std::fread(buf, 1, n, m_file) != n) return "read";
+    if (m_at != off && std::fseek(m_file, static_cast<long>(off), SEEK_SET) != 0) {
+        failed(m_paths[stream - m_first], "seek");
+        return "read";
+    }
+    if (std::fread(buf, 1, n, m_file) != n) {
+        failed(m_paths[stream - m_first], "read");
+        return "read";
+    }
     m_at = off + n;
     return nullptr;
 }
@@ -136,7 +177,10 @@ Reason FileSink::open(std::uint32_t stream, bool& skip) {
         skip = true;
         return nullptr;
     }
-    if (!m_file) return "write";
+    if (!m_file) {
+        failed(m_streams[stream].path, "open");
+        return "write";
+    }
     std::setvbuf(m_file, nullptr, _IONBF, 0);
     m_parts.push_back(stream);
     return nullptr;
@@ -148,7 +192,10 @@ Reason FileSink::write(std::uint32_t stream, std::uint64_t off, const std::uint8
         return nullptr;
     }
     // FAT32 takes files of up to 4 GB.
-    if (std::fwrite(buf, 1, n, m_file) != n) return off + n > 0xFFFF0000ull && off < 0x100000000ull ? "fat32" : "write";
+    if (std::fwrite(buf, 1, n, m_file) != n) {
+        failed(m_streams[stream].path, "write");
+        return off + n > 0xFFFF0000ull && off < 0x100000000ull ? "fat32" : "write";
+    }
     return nullptr;
 }
 
@@ -180,7 +227,10 @@ Reason FileSink::finish() {
         const bool had = std::rename(to.c_str(), old.c_str()) == 0;
         if (std::rename(from.c_str(), to.c_str()) != 0) {
             if (had) std::rename(old.c_str(), to.c_str());
-            if (i < m_picture) return "write";
+            if (i < m_picture) {
+                failed(m_streams[i].path, "name");
+                return "write";
+            }
             std::remove(from.c_str());
         } else if (had) std::remove(old.c_str());
         m_parts.pop_back();

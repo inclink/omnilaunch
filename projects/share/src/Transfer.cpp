@@ -87,6 +87,12 @@ bool pack(const Manifest& m, std::vector<std::uint8_t>& out) {
     w.u32(m.pictures);
     w.u32(static_cast<std::uint32_t>(m.page));
     w.u32(m.named ? 1 : 0);
+    w.raw(m.batch.id, 16);
+    w.u32(m.batch.index);
+    w.u32(m.batch.count);
+    w.u64(m.batch.before);
+    w.u64(m.batch.total);
+    w.u32(static_cast<std::uint32_t>(m.batch.kind));
     w.u32(static_cast<std::uint32_t>(m.streams.size()));
     for (const auto& s : m.streams) {
         w.u64(s.size);
@@ -129,6 +135,16 @@ bool unpack(const std::uint8_t* p, std::size_t n, Manifest& m) {
     m.page = static_cast<std::int32_t>(r.u32());
     if (m.page < -1 || m.page > 9999) return false;
     m.named = r.u32() != 0;
+    r.raw(m.batch.id, 16);
+    m.batch.index = r.u32();
+    m.batch.count = r.u32();
+    m.batch.before = r.u64();
+    m.batch.total = r.u64();
+    const std::uint32_t kind = r.u32();
+    if (kind > 3 || m.batch.count < 1 || m.batch.count > kMaxBatch || m.batch.index >= m.batch.count ||
+        m.batch.total > (std::uint64_t{1} << 42) || m.batch.before > m.batch.total)
+        return false;
+    m.batch.kind = static_cast<Kind>(kind);
     m.streams.resize(r.count(4096, 60));
     if (!r.ok || m.pictures >= m.streams.size()) return false; // something besides them
     const std::size_t firstPicture = m.firstPicture();

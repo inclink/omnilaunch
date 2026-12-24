@@ -21,7 +21,7 @@ namespace share {
 
 constexpr std::uint16_t kPort = 53318;         // next to LocalSend's 53317
 constexpr const char* kGroup = "224.0.0.167";  // LocalSend's group: known to cross his router
-constexpr std::uint8_t kVersion = 5;          // 2: also sends games and files (Transfer.hpp). 3: Meet, without a code. 4: the picture of the game. 5: its art, name and tab; an update or DLC alone
+constexpr std::uint8_t kVersion = 6;          // 2: also sends games and files (Transfer.hpp). 3: Meet, without a code. 4: the picture of the game. 5: its art, name and tab; an update or DLC alone. 6: several at once
 constexpr std::size_t kIdSize = 16, kKeySize = 32, kMacSize = 32, kNameSize = 32;
 constexpr std::size_t kMaxBlock = 256 * 1024;
 

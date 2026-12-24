@@ -15,6 +15,16 @@ public:
     virtual void note(const std::string& line) = 0;
 };
 
+/// The last file that could not be read or written, for the log and the menu:
+/// a short word alone does not say which one nor why.
+struct Fault {
+    std::string path;
+    const char* step = "";    // "size" "open" "read" "seek" "write" "name"
+    int err = 0;              // errno
+    unsigned rc = 0;          // the console's own
+};
+extern Fault fault;
+
 class FileSource : public Source {
 public:
     explicit FileSource(std::string root) : m_root(std::move(root)) {}

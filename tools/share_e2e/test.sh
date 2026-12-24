@@ -72,6 +72,22 @@ job 'files\ntitle 00000000000000aa\nname Uno\nfile roms/snes/Uno.sfc\n'; wait_fo
 game 3; wait_for b phase asking; cmd b "accept 5"; wait_for b phase copying; cmd a cancel; wait_for a error cancel; wait_for b error stopped; echo "cancelled"
 game 2; wait_for b phase asking; cmd b reject; wait_for a error rejected; raw 'game 0100abcd00010000\nname Un juego\n'; wait_for a phase parts; cmd a cancel; wait_for a error cancel; touch "$W/a/solo"; job 'game 0100abcd00010000\nname Un juego\n'; wait_for b phase asking; [ "$(val b parts | cut -d' ' -f5)" = 1 ]; cmd b reject; wait_for a error rejected; rm "$W/a/solo"; echo "parts: some, none, and a game alone is not asked about"
 raw 'files\nname Malo\nfile atmosphere/package3\n'; wait_for a error path; echo "not that folder"
+raw 'files\nname Falta\nfile roms/snes/no está.sfc\n'; wait_for a error read; [[ "$(val a fault)" == size*"no está.sfc" ]]; echo "a file that is not there: which one"
+echo "-- several at once"
+P="$W/a/sdmc:/roms/gba"; mkdir -p "$P"; for i in 1 2 3 4 5; do head -c $((i * 700000)) /dev/urandom > "$P/Juego é $i.gba"; done
+item() { printf 'item\nfiles\ntitle %016x\nname Juego %s\nfile roms/gba/Juego é %s.gba\n' "$1" "$1" "$1"; }
+list() { { for i in "$@"; do item $i; done; } > "$W/a/$D/job.txt"; cmd a send; wait_for a phase choosing; pick Cuarto; }
+bsame() { for i in "$@"; do cmp "$W"/{a,b}"/sdmc:/roms/gba/Juego é $i.gba"; done; }
+idle() { wait_for a job ''; wait_for b job ''; }
+idle; s=$(val a serial); list 1 2 3; wait_for b phase asking; [ "$(val b batch)" = "1 3 2 0 0 0" ]; [ "$(val b total)" = 4200000 ]; [ "$(val b need | cut -d' ' -f1)" = 4200000 ]; cmd b "accept 0"
+wait_for a serial $((s+1)); idle; [ -z "$(val a error)" ]; [ -z "$(val b error)" ]; bsame 1 2 3; [ "$(wc -l < "$W/b/$D/arrived.txt")" = 3 ]; [ "$(val a batch)" = "3 3 2 3 0 0" ]; echo "three, one yes"
+list 1 2 9 4 9; wait_for b phase asking; [ "$(val b name)" = "Juego 4" ]; cmd b "accept 0"; wait_for a serial $((s+2)); idle; [ -z "$(val a error)" ]; bsame 4; [ "$(val a batch)" = "5 5 2 1 2 2" ]; [ "$(val a miss)" = "read Juego 9" ]; echo "two were there, two do not exist: the other one goes"
+list 1 2; wait_for a serial $((s+3)); [ "$(val a error)" = have ]; idle; echo "all were there"
+rm "$W"/b/sdmc:/roms/gba/*; list 1 2; wait_for b phase asking; cmd b reject; wait_for a serial $((s+4)); [ "$(val a error)" = rejected ]; idle; sleep 1; [ -z "$(ls "$W/b/sdmc:/roms/gba")" ]; echo "one no for all"
+head -c 500000000 /dev/urandom > "$P/Juego é 7.gba"; list 1 7 2; wait_for b phase asking; cmd b "accept 0"; wait_for b name "Juego 7"; ip -n $NA link set va down; wait_for b phase lost 250; ip -n $NA link set va up; ip -n $NA route add default dev va 2>/dev/null || true
+wait_for a serial $((s+5)) 400; idle; [ -z "$(val a error)" ]; bsame 1 7 2; echo "cut in the middle"
+rm "$W"/b/sdmc:/roms/gba/*; list 1 7 2; wait_for b phase asking; cmd b "accept 0"; wait_for b name "Juego 7"; cmd b cancel; wait_for a serial $((s+6)); idle; [ "$(val a error)" = stopped ]; [ "$(val b error)" = cancel ]; bsame 1; [ "$(ls "$W/b/sdmc:/roms/gba" | wc -l)" = 1 ]; [ "$(wc -l < "$W/b/$D/arrived.txt")" = 1 ]; echo "stopped there: what was whole stays"
+{ printf 'item\ngame 0100abcd00010000\nname Un juego\n'; item 2; } > "$W/a/$D/job.txt"; rm -f "$W/b/game0" "$W/b/game1"; cmd a send; wait_for a phase choosing; pick Cuarto; wait_for b phase asking; [ "$(val b batch | cut -d' ' -f3)" = 0 ]; cmd b "accept 5"; wait_for a serial $((s+7)) 400; idle; [ -z "$(val a error)" ]; cmp "$W/a/game0" "$W/b/game0"; bsame 2; echo "a game and a rom"
 [ ! -e "$W/b/$D/busy" ]; [ ! -e "$W/a/$D/busy" ]; [ ! -e "$W/b/$D/parts.txt" ]
 cmd a speed; wait_for a last speed; [ -z "$(val a error)" ]; echo "speed"
 # A transfer longer than the idle time: the module is still there to say how it went.

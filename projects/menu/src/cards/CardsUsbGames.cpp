@@ -130,6 +130,8 @@ void CardsHomeActivity::trackUsbGames(bool firstLoad, const std::vector<std::uin
     for (auto it = arrived.rbegin(); it != arrived.rend(); ++it)
         config.noteOpened(*it, config.nextLastOpenedAt());
     m_configSaveDirty = true;
+    if (m_usbWaiting.empty())
+        m_dropPage = AppConfig::CardsPrefs::kGames;
     for (auto id : arrived)
         if (!has(m_usbWaiting, id))
             m_usbWaiting.push_back(id);
@@ -165,15 +167,15 @@ void CardsHomeActivity::startUsbArrival() {
         if (!m_lock.isLocked() && !m_launching && !m_leaving)
             playCartSound(true);
     }
-    if (m_usbWaiting.empty() || m_lock.isLocked() || m_launching || m_leaving || m_catalog.loading())
+    if (m_usbWaiting.empty() || m_dropHeld || m_lock.isLocked() || m_launching || m_leaving || m_catalog.loading())
         return;
     if (overlayActive() || m_sheet.isOpen() || m_musicSheet.isOpen() || m_newsSheet.isOpen() || m_moving)
         return;
-    const bool wasHere = m_page == AppConfig::CardsPrefs::kGames && !m_libraryOpen; // the row was on screen
+    const bool wasHere = m_page == m_dropPage && !m_libraryOpen; // the row was on screen
     if (m_libraryOpen)
         closeLibrary();
-    if (m_page != AppConfig::CardsPrefs::kGames)
-        goToPage(AppConfig::CardsPrefs::kGames, -1);
+    if (m_page != m_dropPage)
+        goToPage(m_dropPage, m_dropPage == AppConfig::CardsPrefs::kGames ? -1 : 0);
     m_topZone = false;
     m_panelZone = false;
 

@@ -635,7 +635,7 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
     const float dt = std::clamp(time - m_islandTime, 0.f, 0.05f);
     m_islandTime = time;
     enum { kReceive = 0, kMusic = 1, kUsb = 2, kInstall = 3 };
-    const bool want[4] = {st.receiveProgress >= 0.f || st.receiveListening, !st.localSong.empty(), st.usbConnected,
+    const bool want[4] = {st.receiveProgress >= 0.f || st.receiveListening, !st.localSong.empty() && !st.localPaused, st.usbConnected,
                           st.installProgress >= 0.f};
     const bool receiving = st.receiveProgress >= 0.f;
     constexpr float kBadge = 40.f, kGap = 10.f;
@@ -738,9 +738,9 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
         {
         const float a = content; // the drawings inside fade with the opening
         if (i == kMusic) {
-            m_musicHit = cap;
+            if (want[kMusic]) m_musicHit = cap;
             for (int k = 0; k < 3; ++k) {
-                const float hh = st.localPaused ? 5.f
+                const float hh = !want[kMusic] ? 5.f // leaving
                     : 4.f + 9.f * (0.5f + 0.5f * std::sin(time * (5.f + k * 1.7f) + k));
                 r.drawRoundedRect({cx - 8.f + k * 6.f, y + 7.f - hh, 4.f, hh}, kGreen.withAlpha(a), 2.f);
             }

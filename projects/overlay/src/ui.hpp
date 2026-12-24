@@ -5,6 +5,7 @@
 // state and drawing, no libnx: tools/overlay_test draws these on the PC.
 #pragma once
 #include "draw.hpp"
+#include "switchu/notice_blob.hpp"
 
 #include <cstdint>
 #include <string>
@@ -84,6 +85,9 @@ class NoticeIsland {
 public:
     static constexpr float kHold = 2.6f;
     void push(Notice n);
+    // Where the owner put them (Ajustes › Avisos), read before each one.
+    void place(const switchu::blob::Place& p) { m_place = p; }
+    bool waiting() const { return !m_next.empty(); }
     // Shows the next one if there is one and `free` (nothing else in its place).
     void step(float now, const Assets& a, bool free);
     bool visible(float now) const;
@@ -96,7 +100,8 @@ public:
 private:
     std::vector<Notice> m_next;
     Notice m_now;
-    float m_at = -100.f, m_width = 0.f;
+    switchu::blob::Place m_place;
+    float m_at = -100.f, m_width = 0.f, m_height = 0.f;
 };
 // The controller's drawing, in its colour (also in the HOME panel).
 void drawPadArt(Canvas& c, const Assets& as, PadKind kind, Color body, Color bodyR, float cx, float cy, float alpha,

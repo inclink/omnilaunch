@@ -8,7 +8,7 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 out="${1:-/tmp/overlay_test}"
 bg="${2:-}"
 mkdir -p "$out"
-g++ -std=gnu++20 -O2 -Wall -Wextra -I"$root/projects/overlay/src" -I"$root/lib/nxui/include/nxui/third_party" \
+g++ -std=gnu++20 -O2 -Wall -Wextra -I"$root/projects/overlay/src" -I"$root/projects/common/include" -I"$root/lib/nxui/include/nxui/third_party" \
     "$root/projects/overlay/src/draw.cpp" "$root/projects/overlay/src/ui.cpp" "$root/tools/overlay_test/main.cpp" \
     -o "$out/overlay_test"
 "$out/overlay_test" "$root" "$out"

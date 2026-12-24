@@ -1,6 +1,7 @@
 // CardsHomeActivity, notices (the island, their sound and vibration) and the charging animation.
 
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/CardsNoticeBlob.hpp"
 #include "home/HomeCore.hpp"
 #include "core/DebugLog.hpp"
 #include <sys/stat.h>
@@ -96,15 +97,19 @@ void CardsHomeActivity::notifyBuzz() {
     playNoticeSound(m_time + 2.2f);
 }
 
-// Notices (OmniLaunch-Mod): a black island. Since 2.0 it comes out of the edge
-// of the screen where the HOME button is, opens to fit its text (one or two
-// lines), and goes back in there. Its edge shines as the light of that button.
+// Notices (OmniLaunch-Mod). Since 2.1 a drop: a circle as big as the HOME
+// button swells out of the edge of the screen beside it, opens to fit its text
+// (one or two lines) and goes back in, always joined to the edge. Its outline
+// shines blue, as the light of that button and with it.
 void CardsHomeActivity::drawToast(nxui::Renderer& ren) {
-    const float out = m_toastUntil + 0.38f;
-    if (m_toast.empty() || m_time > out) {
+    namespace blob = switchu::blob;
+    if (m_toast.empty() || m_time > m_toastUntil + blob::kOut) {
         m_toastW = 0.f;
         return;
     }
+    const auto& cfg = m_core.config().cards;
+    const blob::Place place = blob::placeOf(cfg.noticeHeight, cfg.noticeSize, CardsChrome::consoleModel());
+    const float size = static_cast<float>(place.size);
     auto& f = m_chrome.labelFont();
     const bool hasIcon = !m_toastIcon.empty();
     const auto lines = m_chrome.wrap(f, m_toast, 720.f, 2);
@@ -117,38 +122,21 @@ void CardsHomeActivity::drawToast(nxui::Renderer& ren) {
     const float ch = std::clamp((m_time - m_toastChangedAt) / 0.35f, 0.f, 1.f);
     const float w = m_toastFromW > 0.f && ch < 1.f ? m_toastFromW + (fullW - m_toastFromW) * nxui::Easing::outCubic(ch) : fullW;
     m_toastW = w;
-    // It comes in as a small round one and opens; at the end it closes and
-    // goes back. The text is inside it: shown as the island opens, never on
-    // its own path.
-    const float tin = std::clamp((m_time - m_toastAt) / 0.45f, 0.f, 1.f);
-    const float tout = std::clamp((m_time - m_toastUntil) / 0.38f, 0.f, 1.f);
-    const float drop = nxui::Easing::outCubic(std::min(1.f, tin * 1.6f)) * (1.f - nxui::Easing::inCubic(std::clamp(tout * 1.6f - 0.6f, 0.f, 1.f)));
-    const float open = nxui::Easing::outCubic(std::clamp(tin * 1.4f - 0.3f, 0.f, 1.f)) * (1.f - nxui::Easing::outCubic(std::min(1.f, tout * 1.6f)));
-    const float pillW = 44.f, pillH = 44.f; // round, as the button
-    const float cw = pillW + (w - pillW) * open;
-    const float chh = pillH + (fullH - pillH) * std::clamp(open, 0.f, 1.f);
-    constexpr float kHomeY = 608.f, kSide = 16.f; // the HOME button, beside the screen
-    const nxui::Rect box{1280.f + 14.f - (cw + 14.f + kSide) * drop, kHomeY - chh * 0.5f, cw, chh};
-    if (box.x >= 1280.f)
-        return;
-    const float rad = std::min(chh, 46.f) * 0.5f;
+    const float t = m_time - m_toastAt, hold = std::max(0.f, m_toastUntil - m_toastAt - blob::kIn);
+    const blob::Motion m = blob::motion(t, hold);
+    const blob::Shape shape = blob::shape(m, size, w, fullH);
     // The same rhythm as the light itself; without one (a controller that has
-    // none, or the light turned off) it comes and goes with the island.
+    // none, or the light turned off) what it would do.
     const float led = m_homeLed.level(m_time);
-    const float shine = std::clamp(led >= 0.f ? led : 0.8f * drop, 0.f, 1.f) * std::min(1.f, drop * 1.5f);
-    ren.drawRoundedRect({box.x, box.y + 6.f, box.width, box.height}, {0.f, 0.f, 0.f, 0.30f}, rad);
-    const nxui::Color light{0.84f, 0.92f, 1.f, 1.f}; // the button's: a cold white
-    for (int i = 4; i >= 1; --i) {
-        const float g = 2.f * static_cast<float>(i);
-        ren.drawRoundedRect(box.expanded(g), light.withAlpha(0.085f * shine), rad + g);
-    }
-    ren.drawRoundedRect(box, {0.f, 0.f, 0.f, 1.f}, rad);
-    ren.drawRoundedRectOutline(box, light.withAlpha(0.95f * shine), rad, 2.f);
+    const float midY = static_cast<float>(place.height);
+    drawNoticeBlob(ren, shape, midY, false, std::clamp(led >= 0.f ? led : blob::homeLight(t, blob::kIn + hold), 0.f, 1.f));
+    const float open = m.open, chh = shape.half * 2.f;
+    const nxui::Rect box{1280.f - shape.d1, midY - shape.half, shape.d1 - shape.d0, chh};
     const float ta = std::clamp((open - 0.5f) / 0.5f, 0.f, 1.f);
     if (ta <= 0.f)
         return;
     // Laid out for the open island, clipped by the island as it is.
-    const float fx = 1280.f - kSide - fullW;
+    const float fx = 1280.f - blob::gapOf(size) - fullW;
     const float fy = box.y + (chh - fullH) * 0.5f;
     ren.pushClipRect(box.shrunk(4.f));
     float x = fx + 28.f;

@@ -172,10 +172,17 @@ int main(int argc, char** argv) {
             n.step(t, as, false);
             if (n.visible(t)) { std::puts("FAIL: a notice over something else"); ++failures; }
             n.step(t, as, true);
-            if (k == 1)
-                for (int i = 0; i < 3; ++i) {
-                    renderFrame(fb.data(), 1280, canvas, as, v, p, h, t + 0.1f + i * 0.12f, st, &n);
-                    save(fb, out + "/noticein" + std::to_string(i) + ".raw");
+            // Coming in and going back: the capture button's and HOME's. It is
+            // never loose: every frame has it on the edge of the screen.
+            if (k == 1 || k == 3)
+                for (int i = 0; i < 14; ++i) {
+                    namespace bl = switchu::blob;
+                    const float at = i < 7 ? 0.05f + i * 0.075f : bl::kIn + NoticeIsland::kHold + (i - 7) * 0.075f;
+                    renderFrame(fb.data(), 1280, canvas, as, v, p, h, t + at, st, &n);
+                    const int col = k == 1 ? 0 : 1279, in = k == 1 ? 12 : 1267, y = bl::defaultHeight(0);
+                    const auto black = [&](int x) { return fb[static_cast<std::size_t>(y) * 1280 + x] >> 12 == 15; };
+                    if (black(in) && !black(col)) { std::puts("FAIL: a notice came loose from the edge"); ++failures; }
+                    save(fb, out + "/drop" + std::to_string(k) + "_" + char('a' + i) + ".raw");
                 }
             renderFrame(fb.data(), 1280, canvas, as, v, p, h, t + 1.f, st, &n);
             save(fb, out + "/notice" + std::to_string(k++) + ".raw");

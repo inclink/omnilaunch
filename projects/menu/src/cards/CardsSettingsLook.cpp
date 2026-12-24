@@ -1,6 +1,7 @@
 // CardsHomeActivity, Settings: appearance, sound and pictures.
 
 #include "cards/CardsHomeActivity.hpp"
+#include <switchu/notice_blob.hpp>
 #include "cards/CardsHomeShared.hpp"
 #include "home/HomeCore.hpp"
 #include "widgets/OverlayDialog.hpp"
@@ -393,6 +394,18 @@ void CardsHomeActivity::addSoundSettings(SettingsMap& all) {
         saveConfig("cards notice led");
     };
     s.rows.push_back(std::move(led));
+    // Where they come out, to line them up with the console's own buttons.
+    Row place;
+    place.label = i18n.tr("cards.notice_place", "Notice position");
+    place.detail = i18n.tr("cards.notice_place_desc", "Height and size, next to HOME and the Capture Button");
+    place.value = [this]() {
+        const auto& c = m_core.config().cards;
+        const auto at = switchu::blob::placeOf(c.noticeHeight, c.noticeSize, CardsChrome::consoleModel());
+        return std::to_string(at.height) + "  \u00B7  " + std::to_string(at.size);
+    };
+    place.opens = true;
+    place.onA = [this]() { openScreen(SubScreenKind::NoticePlace, true); };
+    s.rows.push_back(std::move(place));
     // The owner's notice sound: one file in Prisma HOME/Sonidos.
     m_core.audioServices().refreshNotice(m_core.threadPool());
     Row tone;

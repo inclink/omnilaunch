@@ -178,7 +178,7 @@ void drawOnConsole(CardsChrome& chrome, nxui::Renderer& ren, const PadLook& k, f
         drawPicture(chrome, ren, "joy_left", cx - side, cy, h, k.body, a);
     if (k.kind != PadKind::Left)
         drawPicture(chrome, ren, "joy_right", cx + side, cy, h, k.bodyR, a);
-    chrome.iconWide(ren, "pads/console", cx, cy, h, nxui::Color(1.f, 1.f, 1.f, a));
+    chrome.iconWide(ren, CardsChrome::consoleIsOled() ? "pads/console_oled" : "pads/console", cx, cy, h, nxui::Color(1.f, 1.f, 1.f, a));
 }
 
 // The console only gives five steps, so four bars and no number.
@@ -218,26 +218,34 @@ void drawSyncLights(nxui::Renderer& ren, float cx, float cy, float now, float a)
     }
 }
 
-// The search shows what can be paired: a Pro Controller and a pair of Joy-Con
-// take turns, one slides out as the other comes in.
+// The search shows what can be paired, one after another (2.1: the owner's own
+// pictures, tools/make_owner_art.py): one slides out as the next comes in.
 void drawPairing(CardsChrome& chrome, nxui::Renderer& ren, float cx, float cy, float now, float a) {
-    constexpr float kEach = 3.2f, kSwap = 0.55f;
-    PadLook pro, pair;
-    pro.kind = PadKind::Pro;
-    pro.body = {0.40f, 0.42f, 0.48f, 1.f};
-    pair.kind = PadKind::Pair;
-    pair.body = {0.10f, 0.72f, 0.90f, 1.f};
-    pair.bodyR = {1.f, 0.36f, 0.32f, 1.f};
+    constexpr float kEach = 2.6f, kSwap = 0.55f;
+    static constexpr const char* kShown[] = {"pads/find_joycon", nullptr, "pads/find_grip", "pads/find_ps4", // null: a Pro Controller
+                                             "pads/find_xbox", "pads/find_ps4_white", "pads/find_xbox_blue"};
+    constexpr int kCount = static_cast<int>(std::size(kShown));
     now = std::max(now, 0.f);
-    const bool first = static_cast<int>(now / kEach) % 2 == 0;
+    const int turn = static_cast<int>(now / kEach);
     const float in = std::fmod(now, kEach) - (kEach - kSwap);
     const float k = std::clamp(in / kSwap, 0.f, 1.f), e = k * k * (3.f - 2.f * k);
     const float y = cy + 3.f * std::sin(now * 1.9f);
-    constexpr float kSize = 1.42f; // 136 px tall
+    auto one = [&](int i, float x, float size, float alpha) {
+        if (const char* name = kShown[i % kCount]) {
+            chrome.iconWide(ren, name, x, y, 182.f * size, nxui::Color(1.f, 1.f, 1.f, alpha));
+            return;
+        }
+        PadLook pro;
+        pro.kind = PadKind::Pro;
+        pro.body = {0.40f, 0.42f, 0.48f, 1.f};
+        drawLook(chrome, ren, pro, x, y, 1.62f * size, alpha);
+    };
     if (e < 1.f)
-        drawLook(chrome, ren, first ? pro : pair, cx - 70.f * e, y, kSize * (1.f - 0.10f * e), a * (1.f - e));
+        one(turn, cx - 90.f * e, 1.f - 0.10f * e, a * (1.f - e));
     if (e > 0.f)
-        drawLook(chrome, ren, first ? pair : pro, cx + 70.f * (1.f - e), y, kSize * (0.90f + 0.10f * e), a * e);
+        one(turn + 1, cx + 90.f * (1.f - e), 0.90f + 0.10f * e, a * e);
+    else if (const char* next = kShown[(turn + 1) % kCount])
+        chrome.picture(next); // ready before it is its turn
 }
 
 } // namespace

@@ -211,6 +211,7 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
                 {"sound", "cards.set_sounds", "Sounds"},
                 {"sound", "cards.set_sfx_volume", "Sound volume"}}},
             {"cards.set_notices", "Notifications", {
+                {"sound", "cards.notice_place", "Notice position"},
                 {"sound", "cards.set_notice_sound", "Notice sound"},
                 {"sound", "cards.set_notice_file", "Try the sound"},
                 {"sound", "cards.set_rumble", "Vibrate for notices"},

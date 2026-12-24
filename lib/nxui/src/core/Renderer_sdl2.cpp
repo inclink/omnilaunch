@@ -359,6 +359,15 @@ void Renderer::drawTriangle(const Vec2& p1, const Vec2& p2, const Vec2& p3, cons
     addVertex(p3.x, p3.y, 0, 0, c);
 }
 
+void Renderer::drawMesh(const Vec2* points, const Color* colors, int count) {
+    flush();
+    m_texturing = false;
+    m_boundTex = nullptr;
+    for (int i = 0; i + 2 < count; i += 3)
+        for (int k = 0; k < 3; ++k)
+            addVertex(points[i + k].x, points[i + k].y, 0, 0, colors[i + k]);
+}
+
 void Renderer::drawLine(const Vec2& from, const Vec2& to, const Color& c, float thickness) {
     Vec2 d = (to - from).normalized();
     Vec2 n = {-d.y, d.x};

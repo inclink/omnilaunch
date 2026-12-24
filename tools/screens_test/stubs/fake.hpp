@@ -45,6 +45,10 @@ struct Renderer {
     void pushClipRect(const Rect& r) { cairo_save(c); cairo_rectangle(c, r.x, r.y, r.width, r.height); cairo_clip(c); } void popClipRect() { cairo_restore(c); }
     void drawCircle(const Vec2& p, float rad, const Color& k, int = 32) { cairo_new_path(c); cairo_arc(c, p.x, p.y, rad, 0, 2 * M_PI); ink(k); cairo_fill(c); }
     void drawRectOutline(const Rect& r, const Color& k, float t = 1.f) { cairo_rectangle(c, r.x, r.y, r.width, r.height); ink(k); cairo_set_line_width(c, t); cairo_stroke(c); }
+    void drawMesh(const Vec2* p, const Color* k, int n) { auto* m = cairo_pattern_create_mesh();
+        for (int i = 0; i + 2 < n; i += 3) { cairo_mesh_pattern_begin_patch(m); cairo_mesh_pattern_move_to(m, p[i].x, p[i].y); cairo_mesh_pattern_line_to(m, p[i + 1].x, p[i + 1].y); cairo_mesh_pattern_line_to(m, p[i + 2].x, p[i + 2].y);
+            for (int j = 0; j < 3; ++j) cairo_mesh_pattern_set_corner_color_rgba(m, j, k[i + j].r, k[i + j].g, k[i + j].b, k[i + j].a); cairo_mesh_pattern_end_patch(m); }
+        cairo_set_source(c, m); cairo_paint(c); cairo_pattern_destroy(m); }
     void drawTriangle(const Vec2& a, const Vec2& b, const Vec2& d, const Color& k) { cairo_move_to(c, a.x, a.y); cairo_line_to(c, b.x, b.y); cairo_line_to(c, d.x, d.y); cairo_close_path(c); ink(k); cairo_fill(c); }
     void drawLine(const Vec2& a, const Vec2& b, const Color& k, float t = 1.f) { cairo_move_to(c, a.x, a.y); cairo_line_to(c, b.x, b.y); ink(k); cairo_set_line_width(c, t); cairo_stroke(c); }
 };
@@ -90,6 +94,7 @@ struct OverlayDialog {
 
 namespace cards {
 struct CardsChrome {
+    static int consoleModel() { return 1; }
     static inline const nxui::Color kWhite{1, 1, 1, 1};
     static inline const nxui::Color kGreen{0.30f, 0.85f, 0.42f, 1};
     nxui::Font t{30}, l{22}, s{18};
@@ -106,7 +111,7 @@ struct CardsChrome {
 struct FakeText { bool active = false; bool isActive() const { return active; } };
 struct Config {
     std::string steamGridDbApiKey, steamGridDbLanguage = "auto";
-    struct { bool autoUpdateCheck = true; } cards;
+    struct { bool autoUpdateCheck = true; int noticeHeight = 0, noticeSize = 0; } cards;
     bool receiveInBackground = false, receiveAutoAccept = false, receiveLed = true;
     int receiveBgMinutes = 0; std::int64_t receiveBgUntil = 0;
 };
@@ -120,12 +125,12 @@ struct CardsHomeActivity {
     static UsbDrive usbDrive() { return s_drive; }
     static bool usb3Enabled() { return s_usb3; }
     enum class SysUpdateState { Idle, Checking, Checked, Downloading, Ready, Failed };
-    enum class SubScreenKind { Storage, SteamGridDb, LocalSend, Nfc, TvSize };
+    enum class SubScreenKind { Storage, SteamGridDb, LocalSend, Nfc, TvSize, NoticePlace };
     struct SubScreen; struct ScreenItem; std::shared_ptr<SubScreen> m_screen;
     bool screenOpen() const; bool screenShows(SubScreenKind) const; void openScreen(SubScreenKind, bool); void closeScreen(bool = false);
     void updateScreen(float); void handleScreenInput(nxui::Input&); void drawScreen(nxui::Renderer&);
     void screenItems(std::vector<ScreenItem>&); void runScreenItem(int, int); void testSgdbKey();
-    void startNfcRead(); void drawTvSize(nxui::Renderer&, float); void handleTvSizeInput(nxui::Input&);
+    void startNfcRead(); void drawTvSize(nxui::Renderer&, float); void handleTvSizeInput(nxui::Input&); void drawNoticePlace(nxui::Renderer&, float); void handleNoticePlaceInput(nxui::Input&);
     struct Receiver { bool on = false; bool running() const { return on; } };
     std::unique_ptr<Receiver> m_receiver = std::make_unique<Receiver>();
     void toggleReceive() { asked.push_back("toggleReceive"); m_core.c.receiveInBackground = !m_core.c.receiveInBackground; m_receiver->on = m_core.c.receiveInBackground; }

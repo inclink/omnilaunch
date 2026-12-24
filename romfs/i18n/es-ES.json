@@ -2845,7 +2845,17 @@
     "sto_change": "Filtrar",
     "sto_to_memory": "Mover a la consola",
     "sto_to_sd": "Mover a la micro SD",
-    "sto_moved": "Movido"
+    "sto_moved": "Movido",
+    "notice_place": "Posición de los avisos",
+    "notice_place_desc": "Altura y tamaño, junto a HOME y al botón de captura",
+    "notice_place_hint": "Alinea cada círculo con el botón de al lado",
+    "notice_place_height": "Altura",
+    "notice_place_size": "Tamaño",
+    "notice_place_shot": "Captura",
+    "notice_place_home": "HOME",
+    "notice_place_move": "Altura y tamaño",
+    "notice_place_reset": "Restablecer",
+    "box_turn": "Girar"
   },
   "news": {
     "empty_title": "Sin noticias",

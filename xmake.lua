@@ -525,6 +525,7 @@ target("prisma-overlay")
     add_rules("switch")
     add_files("projects/overlay/src/*.cpp")
     add_includedirs("lib/nxui/include/nxui/third_party", {public = false})
+    add_includedirs("projects/common/include", {public = false}) -- notice_blob.hpp
     add_syslinks("nx")
     add_cxxflags("-fno-rtti", "-fexceptions", {force = true})
     if is_mode("release") then

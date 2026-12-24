@@ -4,6 +4,7 @@
 // top) and tells how it ended.
 
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/CardsSolid.hpp"
 #include "cards/CardsMotion.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
@@ -92,6 +93,7 @@ void CardsHomeActivity::askCartInstall(std::uint64_t titleId, const std::string&
     m_installDlgUsb = fromUsb;
     m_installDlgSel = 0;
     m_installDlgIn = 0.f;
+    m_installDlgAt = m_time;
     m_installDlgOpen = true;
     m_audio.playSfx(Sfx::ModalShow);
 }
@@ -154,28 +156,37 @@ void CardsHomeActivity::drawInstallDialog(nxui::Renderer& ren) {
 
     // The game's cover, like the + menu.
     const nxui::Rect art{card.x + 40.f, card.y + 40.f, 220.f, 308.f};
+    const int at = m_catalog.indexOf(m_installDlgId);
+    const nxui::Texture* icon = at >= 0 && m_catalog.at(at).icon && m_catalog.at(at).icon->valid() ? m_catalog.at(at).icon.get() : nullptr;
+    if (!m_installDlgUsb) {
+        // The game card itself (2.1), with the game on its label: it goes round
+        // twice as it comes in and stays swaying.
+        const float t = std::max(0.f, m_time - m_installDlgAt), k = std::clamp(t / 1.5f, 0.f, 1.f), left = 1.f - k;
+        const float spin = -6.2831853f * 2.f * left * left * left;
+        const solid::Turn turn{spin - 0.42f + 0.16f * std::sin(t * 1.1f), 0.10f + 0.05f * std::sin(t * 0.8f)};
+        const nxui::Texture* cover = m_art.cover(m_installDlgId);
+        const float cx = art.x + art.width * 0.5f, cy = art.y + art.height * 0.5f - 60.f * left * left * left;
+        ren.drawRoundedRect({cx - 84.f, art.bottom() + 6.f, 168.f, 14.f}, {0.f, 0.f, 0.f, 0.30f * k * a}, 7.f);
+        solid::drawGameCard(m_chrome, ren, icon ? icon : cover, cx, cy, 292.f, turn, a);
+    } else {
     ren.drawRoundedRect({art.x - 3.f, art.y + 8.f, art.width + 6.f, art.height + 6.f}, {0.f, 0.f, 0.f, 0.32f * a}, 27.f);
     if (const nxui::Texture* cover = m_art.cover(m_installDlgId)) {
         CardsChrome::drawCover(ren, cover, art, 24.f, CardsChrome::kWhite.withAlpha(a));
     } else {
         ren.drawRoundedRect(art, {0.28f, 0.31f, 0.40f, 0.88f * a}, 24.f);
-        const int at = m_catalog.indexOf(m_installDlgId);
-        if (at >= 0 && m_catalog.at(at).icon && m_catalog.at(at).icon->valid()) {
+        if (icon) {
             const float side = 170.f;
-            ren.drawTextureRounded(m_catalog.at(at).icon.get(),
+            ren.drawTextureRounded(icon,
                                    {art.x + (art.width - side) * 0.5f, art.y + (art.height - side) * 0.42f, side, side},
                                    24.f, CardsChrome::kWhite.withAlpha(a));
         }
     }
-    // A game card badge on the cover's corner.
+    // What it comes from, on the cover's corner.
     {
         const nxui::Rect badge{art.right() - 54.f, art.bottom() - 54.f, 42.f, 42.f};
         ren.drawCircle({badge.x + 21.f, badge.y + 21.f}, 21.f, {0.05f, 0.06f, 0.09f, 0.85f * a}, 32);
-        if (m_installDlgUsb) {
-            m_chrome.icon(ren, "usb", badge.x + 21.f, badge.y + 21.f, 26.f, CardsChrome::kInstallInk.withAlpha(a));
-        } else {
-            m_chrome.icon(ren, "gamecard", badge.x + 21.f, badge.y + 21.f, 31.f, CardsChrome::kWhite.withAlpha(a));
-        }
+        m_chrome.icon(ren, "usb", badge.x + 21.f, badge.y + 21.f, 26.f, CardsChrome::kInstallInk.withAlpha(a));
+    }
     }
 
     const float tx = art.right() + 40.f;
@@ -217,17 +228,20 @@ void CardsHomeActivity::drawInstallDialog(nxui::Renderer& ren) {
             // The same drawings as the install island (OmniLaunch-Mod).
             const nxui::Color ink = CardsChrome::kWhite.withAlpha(a);
             if (c.storage == kInstallOnDrive)
-                m_chrome.icon(ren, "usb", ix, iy, 34.f, ink);
+                m_chrome.icon(ren, "usb_color", ix, iy, 40.f, ink);
             else if (c.storage == 5)
                 m_chrome.drawMicroSdIcon(ren, ix, iy, 40.f, a);
             else
-                CardsChrome::drawConsoleIcon(ren, ix, iy, 24.f, -1.f, a);
+                m_chrome.drawConsoleIcon(ren, ix, iy, 24.f, -1.f, a);
             const float lx = r.x + 72.f, room = r.width - 90.f;
             const bool sd = c.storage == 5;
             if (sd) // its logo, where the row has room for it
                 m_chrome.iconWide(ren, "microsd_logo", r.right() - 18.f - 29.f, r.y + 23.f, 27.f,
                                   CardsChrome::kWhite.withAlpha(0.85f * a));
-            m_chrome.textMarquee(ren, lf, c.label, lx, r.y + (c.detail.empty() ? h * 0.5f : 24.f), room - (sd ? 72.f : 0.f),
+            const bool usb = c.storage == kInstallOnDrive;
+            if (usb)
+                m_chrome.iconWide(ren, "usb_logo", r.right() - 18.f - 23.f, r.y + 23.f, 21.f, CardsChrome::kWhite.withAlpha(a));
+            m_chrome.textMarquee(ren, lf, c.label, lx, r.y + (c.detail.empty() ? h * 0.5f : 24.f), room - (sd || usb ? 72.f : 0.f),
                                  CardsChrome::kWhite.withAlpha(a));
             if (!c.detail.empty()) {
                 m_chrome.textMarquee(ren, sf, c.detail, lx, r.y + 48.f, room * 0.55f,

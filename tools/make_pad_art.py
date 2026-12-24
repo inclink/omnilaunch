@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Draws the controllers of the Controllers screen (CardsPads.cpp).
 
+Since Prisma HOME 2.1 the Joy-Con and the console come from
+tools/make_owner_art.py: run that one after this one, or keep only the others.
+
 Our own simplified drawings, no console pictures and no logos. Two layers per
 controller: `<name>_body.png` is light grey with its shading, and the menu
 multiplies it by the controller's real colour; `<name>_top.png` goes over it

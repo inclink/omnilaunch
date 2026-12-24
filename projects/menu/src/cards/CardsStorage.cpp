@@ -494,7 +494,7 @@ void CardsHomeActivity::drawStorage(nxui::Renderer& ren) {
         const nxui::Rect r = lowered({92.f + static_cast<float>(k) * 556.f, 104.f, 540.f, 82.f});
         ren.drawRoundedRect(r, white(0.07f), 20.f);
         if (k == 0) m_chrome.drawMicroSdIcon(ren, r.x + 42.f, r.y + 41.f, 44.f, a);
-        else CardsChrome::drawConsoleIcon(ren, r.x + 42.f, r.y + 41.f, 27.f, -1.f, a);
+        else m_chrome.drawConsoleIcon(ren, r.x + 42.f, r.y + 41.f, 27.f, -1.f, a);
         const float x0 = r.x + 86.f, x1 = r.right() - 24.f;
         m_chrome.textMid(ren, lf, k == 0 ? t.tr("cards.install_sd", "micro SD card") : t.tr("cards.install_nand", "System memory"),
                          x0, r.y + 27.f, white(1.f));
@@ -565,7 +565,7 @@ void CardsHomeActivity::drawStorage(nxui::Renderer& ren) {
         rightText(lf, size, r.right() - 22.f, cy, white(1.f));
         float x1 = r.right() - 150.f;
         if (item.memory > 0) {
-            CardsChrome::drawConsoleIcon(ren, x1, cy, 17.f, -1.f, 0.85f * a);
+            m_chrome.drawConsoleIcon(ren, x1, cy, 17.f, -1.f, 0.85f * a);
             x1 -= 46.f;
         }
         if (item.sd > 0) {

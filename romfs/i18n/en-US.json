@@ -2865,7 +2865,17 @@
     "sto_change": "Filter",
     "sto_to_memory": "Move to the console",
     "sto_to_sd": "Move to the micro SD",
-    "sto_moved": "Moved"
+    "sto_moved": "Moved",
+    "notice_place": "Notice position",
+    "notice_place_desc": "Height and size, next to HOME and the Capture Button",
+    "notice_place_hint": "Line up each circle with the button beside it",
+    "notice_place_height": "Height",
+    "notice_place_size": "Size",
+    "notice_place_shot": "Screenshot",
+    "notice_place_home": "HOME",
+    "notice_place_move": "Height and size",
+    "notice_place_reset": "Reset",
+    "box_turn": "Turn"
   },
   "news": {
     "empty_title": "No news",

@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -289,6 +290,18 @@ MenuLook readMenuLook() {
             look.spanish = sl == SetLanguage_ES || sl == SetLanguage_ES419;
     }
     return look;
+}
+
+// Where the notices come out (Ajustes › Avisos › Posición de los avisos).
+switchu::blob::Place readNoticePlace() {
+    static int s_model = -1;
+    if (s_model < 0) {
+        SetSysProductModel model = SetSysProductModel_Invalid;
+        s_model = g_setsysReady && R_SUCCEEDED(setsysGetProductModel(&model)) ? static_cast<int>(model) : 0;
+    }
+    const std::string text = readSmall("sdmc:/config/OmniLaunch/config.json");
+    return switchu::blob::placeOf(std::atoi(jsonValue(text, "noticeHeight").c_str()),
+                                  std::atoi(jsonValue(text, "noticeSize").c_str()), s_model);
 }
 
 // The menu's accents (CardsChrome::kAccents), in the same order.
@@ -1037,7 +1050,9 @@ void loadAssets(ovl::Assets& as) {
     icon("gear", 28, as.gear);
     icon("moon", 28, as.moonTile);
     icon("pad", 32, as.padTile);
-    icon("pads/console", ovl::kConsoleArtSize, as.console);
+    SetSysProductModel model = SetSysProductModel_Invalid;
+    const bool oled = g_setsysReady && R_SUCCEEDED(setsysGetProductModel(&model)) && model == SetSysProductModel_Aula;
+    icon(oled ? "pads/console_oled" : "pads/console", ovl::kConsoleArtSize, as.console);
     for (int i = 0; i < 7; ++i) {
         icon((std::string("pads/") + ovl::kPadArt[i] + "_body").c_str(), ovl::padArtSize(i), as.padBody[i]);
         icon((std::string("pads/") + ovl::kPadArt[i] + "_top").c_str(), ovl::padArtSize(i), as.padTop[i]);
@@ -1336,6 +1351,8 @@ int main(int, char**) {
             }
             if (power.visible(anim) || home.visible(anim))
                 notices.hide();
+            if (notices.waiting() && !notices.visible(anim))
+                notices.place(readNoticePlace());
             notices.step(anim, assets, !power.visible(anim) && !home.visible(anim) && !island.visible(anim));
         }
 

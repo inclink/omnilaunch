@@ -9,6 +9,7 @@
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsHomeShared.hpp"
 #include "cards/CardsMotion.hpp"
+#include "cards/CardsNoticeBlob.hpp"
 #include "core/ButtonGlyph.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
@@ -227,6 +228,10 @@ struct CardsHomeActivity::SubScreen {
     int tvStart = 0, tvNow = 0;
     int focusCountNfc = -1;       // NFC: the reader's phase last seen
     float tvChangedAt = -100.f;
+    // Where the notices come out: as saved, and as it is being tried.
+    int placeHeight = 0, placeSize = 0, placeWasHeight = 0, placeWasSize = 0;
+    float placeAt = 0.f;
+    bool placeDrag = false;
 
     void say(const std::string& s, float now) { note = s; noteAt = now; }
 };
@@ -272,6 +277,11 @@ void CardsHomeActivity::openScreen(SubScreenKind kind, bool fromSettings) {
         break;
     case SubScreenKind::TvSize:
         s.tvStart = s.tvNow = tvUnderscan();
+        break;
+    case SubScreenKind::NoticePlace:
+        s.placeHeight = s.placeWasHeight = m_core.config().cards.noticeHeight;
+        s.placeSize = s.placeWasSize = m_core.config().cards.noticeSize;
+        s.placeAt = m_time + 0.25f;
         break;
     }
 }
@@ -395,6 +405,7 @@ void CardsHomeActivity::updateScreen(float /*dt*/) {
     }
     case SubScreenKind::LocalSend:
     case SubScreenKind::TvSize:
+    case SubScreenKind::NoticePlace:
         break;
     }
 }
@@ -631,6 +642,7 @@ void CardsHomeActivity::screenItems(std::vector<ScreenItem>& out) {
         break;
     }
     case SubScreenKind::TvSize:
+    case SubScreenKind::NoticePlace:
         break;
     }
 }
@@ -840,6 +852,98 @@ void CardsHomeActivity::drawTvSize(nxui::Renderer& ren, float a) {
     (void)lf;
 }
 
+// Prisma HOME 2.1: where the notices come out and how big their circle is, by
+// eye against the console's own buttons: both of them come and go meanwhile.
+// Zero is Prisma's own place for this console.
+void CardsHomeActivity::handleNoticePlaceInput(nxui::Input& in) {
+    using B = nxui::Button;
+    namespace blob = switchu::blob;
+    SubScreen& s = *m_screen;
+    const blob::Place at = blob::placeOf(s.placeHeight, s.placeSize, CardsChrome::consoleModel());
+    int dy = 0, ds = 0;
+    if (in.isStep(B::DUp) || in.isStep(B::LStickU)) dy = -2;
+    if (in.isStep(B::DDown) || in.isStep(B::LStickD)) dy = 2;
+    if (in.isStep(B::DLeft) || in.isStep(B::LStickL)) ds = -2;
+    if (in.isStep(B::DRight) || in.isStep(B::LStickR)) ds = 2;
+    if (dy != 0 || ds != 0) {
+        const int height = std::clamp(at.height + dy, blob::kHeightMin, blob::kHeightMax);
+        const int size = std::clamp(at.size + ds, blob::kSizeMin, blob::kSizeMax);
+        m_audio.playSfx(height != at.height || size != at.size ? Sfx::Navigate : Sfx::ToggleOff);
+        s.placeHeight = height;
+        s.placeSize = size;
+    }
+    // A finger on either side of the screen takes them up and down with it.
+    if (in.touchDown())
+        s.placeDrag = in.touchX() < 260.f || in.touchX() > 1020.f;
+    if (s.placeDrag && in.isTouching())
+        s.placeHeight = std::clamp(static_cast<int>(std::lround(in.touchY())), blob::kHeightMin, blob::kHeightMax);
+    if (in.isDown(B::Y)) {
+        s.placeHeight = s.placeSize = 0;
+        m_audio.playSfx(Sfx::Activate);
+    }
+    if (in.isDown(B::A)) {
+        auto& c = m_core.config().cards;
+        c.noticeHeight = s.placeHeight;
+        c.noticeSize = s.placeSize;
+        saveConfig("cards notice place");
+        const blob::Place now = blob::placeOf(s.placeHeight, s.placeSize, CardsChrome::consoleModel());
+        DebugLog::log("[notices] place saved: height %d, size %d (model %d)", now.height, now.size, CardsChrome::consoleModel());
+        m_audio.playSfx(Sfx::ConfirmPositive);
+        closeScreen(true);
+    } else if (in.isDown(B::B)) {
+        closeScreen(true);
+    }
+}
+
+void CardsHomeActivity::drawNoticePlace(nxui::Renderer& ren, float a) {
+    namespace blob = switchu::blob;
+    SubScreen& s = *m_screen;
+    auto& t = nxui::I18n::instance();
+    auto& tf = m_chrome.titleFont();
+    auto& lf = m_chrome.labelFont();
+    auto& sf = m_chrome.smallFont();
+    const nxui::Color white = CardsChrome::kWhite;
+    const blob::Place at = blob::placeOf(s.placeHeight, s.placeSize, CardsChrome::consoleModel());
+    auto centred = [&](nxui::Font& f, const std::string& str, float cx, float cy, const nxui::Color& c) {
+        m_chrome.textMid(ren, f, str, cx - f.measure(str).x * 0.5f, cy, c);
+    };
+    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.10f, 0.12f, 0.18f, 0.97f * a});
+    // Their height across the screen, faint: to line it up with the buttons.
+    const float y = static_cast<float>(at.height);
+    ren.drawRect({0.f, y - 0.5f, 1280.f, 1.f}, white.withAlpha(0.16f * a));
+    centred(tf, t.tr("cards.notice_place", "Notice position"), 640.f, 170.f, white.withAlpha(a));
+    centred(sf, t.tr("cards.notice_place_hint", "Line up each circle with the button beside it"), 640.f, 212.f, white.withAlpha(0.8f * a));
+    const std::string facts[2][2] = {{t.tr("cards.notice_place_height", "Height"), std::to_string(at.height)},
+                                     {t.tr("cards.notice_place_size", "Size"), std::to_string(at.size)}};
+    for (int i = 0; i < 2; ++i) {
+        const nxui::Rect r{640.f - 170.f + static_cast<float>(i) * 180.f, 262.f, 160.f, 84.f};
+        ren.drawRoundedRect(r, white.withAlpha(0.08f * a), 20.f);
+        centred(sf, facts[i][0], r.x + r.width * 0.5f, r.y + 24.f, white.withAlpha(0.7f * a));
+        centred(lf, facts[i][1], r.x + r.width * 0.5f, r.y + 56.f, white.withAlpha(a));
+    }
+    // Both, over and over: as they come, a while round, open, and back.
+    constexpr float kHold = 1.5f, kRest = 0.5f;
+    const float cycle = blob::kIn + kHold + blob::kOut + kRest;
+    const float now = std::fmod(std::max(0.f, m_time - s.placeAt), cycle);
+    const float led = m_time < s.placeAt ? 0.f : blob::homeLight(now, blob::kIn + kHold);
+    for (const bool left : {true, false}) {
+        const std::string name = left ? t.tr("cards.notice_place_shot", "Screenshot") : t.tr("cards.notice_place_home", "HOME");
+        const float gap = blob::gapOf(static_cast<float>(at.size)), w = lf.measure(name).x + 64.f;
+        const blob::Motion m = m_time < s.placeAt ? blob::Motion{} : blob::motion(now, kHold);
+        const blob::Shape shape = blob::shape(m, static_cast<float>(at.size), w, 56.f);
+        drawNoticeBlob(ren, shape, y, left, left ? -1.f : led, a);
+        const float ta = std::clamp((m.open - 0.6f) / 0.4f, 0.f, 1.f) * a;
+        if (ta > 0.f)
+            centred(lf, name, left ? gap + shape.d1 * 0.5f - gap * 0.5f : 1280.f - gap * 0.5f - shape.d1 * 0.5f, y, white.withAlpha(ta));
+    }
+    const std::vector<ui::glyph::ActionHint> hints = {
+        {ui::glyph::dpad(), t.tr("cards.notice_place_move", "Height and size")},
+        {ui::glyph::button(nxui::Button::Y), t.tr("cards.notice_place_reset", "Reset")},
+        {ui::glyph::button(nxui::Button::A), t.tr("hint.save", "Save")},
+        {ui::glyph::button(nxui::Button::B), t.tr("button.cancel", "Cancel")}};
+    ui::glyph::drawHintBar(ren, m_fontIcons, sf, hints, 1200.f, 690.f, a);
+}
+
 void CardsHomeActivity::handleScreenInput(nxui::Input& in) {
     using B = nxui::Button;
     const auto keep = m_screen;
@@ -857,6 +961,10 @@ void CardsHomeActivity::handleScreenInput(nxui::Input& in) {
     }
     if (s.kind == SubScreenKind::TvSize) {
         handleTvSizeInput(in);
+        return;
+    }
+    if (s.kind == SubScreenKind::NoticePlace) {
+        handleNoticePlaceInput(in);
         return;
     }
     std::vector<ScreenItem> items;
@@ -926,6 +1034,10 @@ void CardsHomeActivity::drawScreen(nxui::Renderer& ren) {
     };
     if (s.kind == SubScreenKind::TvSize) {
         drawTvSize(ren, a);
+        return;
+    }
+    if (s.kind == SubScreenKind::NoticePlace) {
+        drawNoticePlace(ren, a);
         return;
     }
     const nxui::Rect panel = lowered(kPanel);
@@ -1028,12 +1140,12 @@ void CardsHomeActivity::drawScreen(nxui::Renderer& ren) {
             break;
         }
         if (drive.count <= 0 && !drive.needsFormat) {
-            m_chrome.icon(ren, "usb", mid, card.y + 170.f, 96.f, white.withAlpha(0.40f * a));
+            m_chrome.icon(ren, "usb_big", mid, card.y + 170.f, 96.f, white.withAlpha(0.40f * a));
             centred(sf, t.tr("cards.usb_not_there", "External storage not connected."), mid, card.y + 260.f,
                     white.withAlpha(0.65f * a));
             break;
         }
-        m_chrome.icon(ren, "usb", x0 + 30.f, card.y + 56.f, 56.f, white.withAlpha(a));
+        m_chrome.icon(ren, "usb_color", x0 + 30.f, card.y + 56.f, 60.f, white.withAlpha(a));
         // Its size as printed on it (and its name, when the module knows one), then its format.
         const unsigned long long total = drive.needsFormat ? drive.formatSize
                                                            : static_cast<unsigned long long>(std::max(0LL, drive.size));
@@ -1237,6 +1349,7 @@ void CardsHomeActivity::drawScreen(nxui::Renderer& ren) {
         break;
     }
     case SubScreenKind::TvSize:
+    case SubScreenKind::NoticePlace:
         break;
     }
 

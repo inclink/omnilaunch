@@ -6,6 +6,7 @@
 // copied into the layer's 16-bit framebuffer. Nothing here touches libnx, so
 // the same code is drawn on the PC by tools/overlay_test.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -85,6 +86,33 @@ public:
     void fillCircle(float cx, float cy, float radius, Color c);
     // Top to bottom, from `top` to `bottom`.
     void gradientRect(Rect r, float radius, Color top, Color bottom);
+    // A shape stuck to the right edge of the screen (the left one if `left`):
+    // `color` says what is at a distance `d` inwards and `y` from `midY`.
+    // From `same0` to `same1` it is the same all along: worked out once a row.
+    template <typename F> void field(float reach, float tall, float midY, bool left, float same0, float same1, F color) {
+        const int y0 = std::max(m_y, static_cast<int>(midY - tall)), y1 = std::min(m_y + m_h, static_cast<int>(midY + tall) + 1);
+        const int w = static_cast<int>(reach) + 1;
+        const int x0 = std::max(m_x, left ? 0 : 1280 - w), x1 = std::min(m_x + m_w, left ? w : 1280);
+        const int s0 = static_cast<int>(same0) + 1, s1 = static_cast<int>(same1);
+        const int r0 = std::clamp(left ? s0 : 1280 - s1, x0, x1), r1 = std::clamp(left ? s1 : 1280 - s0, x0, x1);
+        for (int y = y0; y < y1; ++y) {
+            if (r1 > r0) {
+                const Color c = color((same0 + same1) * 0.5f, static_cast<float>(y) + 0.5f - midY);
+                if (c.a > 0.f)
+                    blendSpan(r0, r1, y, c);
+            }
+            for (int x = x0; x < x1; ++x) {
+                if (x == r0 && r1 > r0) {
+                    x = r1 - 1;
+                    continue;
+                }
+                const float at = static_cast<float>(x) + 0.5f;
+                const Color c = color(left ? at : 1280.f - at, static_cast<float>(y) + 0.5f - midY);
+                if (c.a > 0.f)
+                    blend(x, y, c, 1.f);
+            }
+        }
+    }
     // White pictures take the tint's color.
     void image(const Image& img, float cx, float cy, float size, Color tint);
     void text(const Font& f, const std::string& s, float px, float x, float midY, Color c);

@@ -1312,24 +1312,9 @@ void drawPadArt(Canvas& c, const Assets& as, PadKind kind, Color body, Color bod
 }
 
 namespace {
-// Out of the edge where its button is: the capture button on the left, HOME on
-// the right, both at this height.
-constexpr float kNoticeY = 608.f, kNoticeSide = 16.f, kNoticePill = 44.f;
+namespace blob = switchu::blob; // the drop they are, shared with the menu
 constexpr float kNoticeText = 20.f, kNoticeMaxW = 560.f, kNoticePicture = 78.f;
-// How bright the light is `t` seconds after it began; it goes out from `out`.
-// The levels and times of the menu's patterns (HomeLed.cpp: NoticeIn, Hold, Out).
-float homeLight(float t, float out) {
-    struct Step { float at, level; };
-    static constexpr Step kIn[] = {{0.f, 0.f}, {0.075f, 7.f}, {0.175f, 15.f}, {0.275f, 10.f}, {0.40f, 12.f}};
-    static constexpr Step kGone[] = {{0.f, 12.f}, {0.125f, 9.f}, {0.25f, 6.f}, {0.375f, 3.f}, {0.50f, 1.f}, {0.625f, 0.f}};
-    const auto along = [](const Step* s, int n, float x) {
-        for (int i = 1; i < n; ++i)
-            if (x < s[i].at)
-                return (s[i - 1].level + (s[i].level - s[i - 1].level) * (x - s[i - 1].at) / (s[i].at - s[i - 1].at)) / 15.f;
-        return s[n - 1].level / 15.f;
-    };
-    return t < out ? along(kIn, 5, std::max(0.f, t)) : along(kGone, 6, t - out);
-}
+constexpr float kNoticeGlow = 16.f; // how far the light reaches around it
 float noticeIcon(const Notice& n) { return n.icon == Notice::Icon::Picture && n.picture.valid() ? kNoticePicture : 46.f; }
 } // namespace
 
@@ -1346,51 +1331,62 @@ void NoticeIsland::step(float now, const Assets& as, bool free) {
     const float room = kNoticeMaxW - noticeIcon(m_now) - 58.f;
     m_now.text = fit(as.font, m_now.text, kNoticeText, room);
     m_width = std::round(noticeIcon(m_now) + 58.f + as.font.measure(m_now.text, kNoticeText));
+    m_height = kIslandH;
     m_at = now;
 }
 
-bool NoticeIsland::visible(float now) const { return now >= m_at && now <= m_at + kIn + kHold + kOut; }
+bool NoticeIsland::visible(float now) const { return now >= m_at && now <= m_at + blob::kIn + kHold + blob::kOut; }
 
 Region NoticeIsland::region() const {
-    const int w = static_cast<int>(m_width) + 48;
-    return {m_now.icon == Notice::Icon::Picture ? 0 : 1280 - w, static_cast<int>(kNoticeY) - 44, w, 88};
+    const float size = static_cast<float>(m_place.size);
+    const int w = static_cast<int>(std::max(m_width, size) + blob::gapOf(size) + kNoticeGlow) + 4;
+    const int tall = static_cast<int>(std::max(m_height, size) * 0.5f + size * 0.74f + 4.f);
+    return {m_now.icon == Notice::Icon::Picture ? 0 : 1280 - w, m_place.height - tall, w, tall * 2};
 }
 
 void NoticeIsland::draw(Canvas& c, const Assets& as, float now) const {
     if (!visible(now))
         return;
-    // The timing of the volume's island, sideways: it comes in round and opens.
-    const float tin = std::clamp((now - m_at) / kIn, 0.f, 1.f);
-    const float tout = std::clamp((now - m_at - kIn - kHold) / kOut, 0.f, 1.f);
-    const float drop = ease::outCubic(std::min(1.f, tin * 1.6f)) *
-                       (1.f - ease::inCubic(std::clamp(tout * 1.6f - 0.6f, 0.f, 1.f)));
-    const float open = ease::outCubic(std::clamp(tin * 1.4f - 0.3f, 0.f, 1.f)) *
-                       (1.f - ease::outCubic(std::min(1.f, tout * 1.6f)));
     const bool capture = m_now.icon == Notice::Icon::Picture;
-    const float w = kNoticePill + (m_width - kNoticePill) * open;
-    const float h = kNoticePill + (kIslandH - kNoticePill) * std::clamp(open, 0.f, 1.f);
-    const float in = (w + 14.f + kNoticeSide) * drop; // how far inside it is
-    const Rect box{capture ? -w - 14.f + in : 1280.f + 14.f - in, kNoticeY - h * 0.5f, w, h};
-    if (box.x >= 1280.f || box.x + box.w <= 0.f)
-        return;
-    const float rad = std::min(h, 46.f) * 0.5f;
-    c.clip({box.x - 2.f, box.bottom() - rad, box.w + 4.f, rad + 8.f});
-    c.fillRoundRect({box.x, box.y + 6.f, box.w, box.h}, rad, {0.f, 0.f, 0.f, 0.30f});
-    c.unclip();
-    if (!capture) { // its edge shines as the light of the HOME button does
-        const float shine = homeLight(now - m_at, kIn + kHold);
-        const Color light{0.84f, 0.92f, 1.f, 1.f};
-        c.strokeRoundRect({box.x - 4.f, box.y - 4.f, box.w + 8.f, box.h + 8.f}, rad + 4.f, 4.f, light.withAlpha(0.22f * shine));
-        c.fillRoundRect(box, rad, {0.f, 0.f, 0.f, 1.f});
-        c.strokeRoundRect(box, rad, 2.f, light.withAlpha(0.95f * shine));
-    } else {
-        c.fillRoundRect(box, rad, {0.f, 0.f, 0.f, 1.f});
-    }
+    const blob::Motion mo = blob::motion(now - m_at, kHold);
+    const blob::Shape sh = blob::shape(mo, static_cast<float>(m_place.size), m_width, m_height);
+    const float mid = static_cast<float>(m_place.height);
+    // Black, and around the one of HOME the light of its button: a line on the
+    // edge and a glow that grows with it. The capture button has no light.
+    const float light = capture ? 0.f : blob::homeLight(now - m_at, blob::kIn + kHold);
+    const blob::Tint tint = blob::lightTint(light);
+    const Color rim{tint.r, tint.g, tint.b, 1.f}, black{0.f, 0.f, 0.f, 1.f};
+    const float glow = light > 0.01f ? 7.f + (kNoticeGlow - 7.f) * light : 0.f;
+    const float high = sh.halfAt(0.f);
+    c.field(sh.reach() + glow + 2.f, sh.tall() + 2.f, mid, capture, std::max(sh.join, sh.d0 + sh.radius) + 2.f, sh.d1 - sh.radius - 2.f, [&](float d, float y) -> Color {
+        const float rough = sh.at(d, y);
+        if (rough < -3.f)
+            return black;
+        if (rough > glow + 1.f)
+            return {0.f, 0.f, 0.f, 0.f};
+        const float at = sh.distance(d, y);
+        const float in = std::clamp(0.5f - at, 0.f, 1.f);
+        if (glow <= 0.f)
+            return black.withAlpha(in);
+        const float line = std::clamp(1.6f - std::fabs(at + 0.9f), 0.f, 1.f) * light;
+        const float far = std::clamp(1.f - at / glow, 0.f, 1.f);
+        // Less of it along the bare edge of the screen.
+        const float shine = std::max(line, (1.f - in) * far * far * 0.55f * light) * sh.light(y, high);
+        const float a = in + (1.f - in) * shine;
+        if (a <= 0.f)
+            return {0.f, 0.f, 0.f, 0.f};
+        const float k = std::min(1.f, shine / a);
+        return {rim.r * k, rim.g * k, rim.b * k, a};
+    });
+    const float open = mo.open;
     const float ta = std::clamp((open - 0.6f) / 0.4f, 0.f, 1.f);
     if (ta <= 0.f)
         return;
+    const float h = sh.half * 2.f;
+    const Rect box{capture ? sh.d0 : 1280.f - sh.d1, mid - sh.half, sh.d1 - sh.d0, h};
     const float cy = box.y + h * 0.5f, iw = noticeIcon(m_now);
-    const float left = (capture ? kNoticeSide : 1280.f - kNoticeSide - m_width) + 22.f;
+    const float gap = blob::gapOf(static_cast<float>(m_place.size));
+    const float left = (capture ? gap : 1280.f - gap - m_width) + 22.f;
     c.clip({box.x + 6.f, box.y, box.w - 12.f, box.h});
     if (m_now.icon == Notice::Icon::Picture && m_now.picture.valid()) {
         c.image(m_now.picture, left + iw * 0.5f, cy, iw - 6.f, kWhite.withAlpha(ta));

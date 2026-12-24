@@ -1,6 +1,7 @@
 // CardsHomeActivity, the + menu of a card.
 
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/CardsSolid.hpp"
 #include "cards/CardsMotion.hpp"
 #include "localsend/LocalSendServer.hpp"
 #include "cards/CardsPages.hpp"
@@ -533,6 +534,9 @@ void CardsHomeActivity::finishCardOptions(bool full, const std::string& playLabe
         return;
     }
     m_cardOptIn = 0.f;
+    m_boxLean[0] = -1.25f; // it comes in from its side
+    m_boxLean[1] = 0.f;
+    m_boxPush[0] = m_boxPush[1] = 0.f;
     m_popupBackdropValid = false;
     m_cardOptOpen = true;
     m_audio.playSfx(Sfx::ModalShow);
@@ -542,6 +546,9 @@ bool CardsHomeActivity::handleCardOptionsInput(nxui::Input& in) {
     if (!m_cardOptOpen) return false;
     using B = nxui::Button;
     const int n = static_cast<int>(m_cardOptItems.size());
+    // The game's box turns with the right stick (2.1).
+    m_boxPush[0] = std::fabs(in.rightStickX()) > 0.12f ? in.rightStickX() : 0.f;
+    m_boxPush[1] = std::fabs(in.rightStickY()) > 0.12f ? in.rightStickY() : 0.f;
     if (in.touchDown() || in.touchUp()) {
         const float x = in.touchX(), y = in.touchY();
         if (!kOptCard.contains(x, y)) {
@@ -625,10 +632,17 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
     const nxui::Rect art = squareTile
         ? nxui::Rect{card.x + 40.f + (kLeftW - 200.f) * 0.5f, card.y + 40.f, 200.f, 200.f}
         : nxui::Rect{card.x + 40.f + (kLeftW - 180.f) * 0.5f, card.y + 40.f, 180.f, 252.f};
-    ren.drawRoundedRect({art.x - 3.f, art.y + 8.f, art.width + 6.f, art.height + 6.f},
-                        {0.f, 0.f, 0.f, 0.32f * a}, 27.f);
+    if (squareTile)
+        ren.drawRoundedRect({art.x - 3.f, art.y + 8.f, art.width + 6.f, art.height + 6.f},
+                            {0.f, 0.f, 0.f, 0.32f * a}, 27.f);
     if (!squareTile) {
-        CardsChrome::drawCover(ren, m_art.cover(id), art, 24.f, CardsChrome::kWhite.withAlpha(a));
+        // Its box, with volume: it sways a little and leans with the right stick.
+        const float to[2] = {-0.30f + 0.07f * std::sin(m_time * 0.9f) + m_boxPush[0] * 0.85f,
+                             0.05f + 0.03f * std::sin(m_time * 0.7f) - m_boxPush[1] * 0.45f};
+        for (int i = 0; i < 2; ++i)
+            m_boxLean[i] += (to[i] - m_boxLean[i]) * 0.13f;
+        ren.drawRoundedRect({art.x + 6.f, art.bottom() + 4.f, art.width - 12.f, 12.f}, {0.f, 0.f, 0.f, 0.30f * a}, 6.f);
+        solid::drawCase(m_chrome, ren, m_art.cover(id), art, {m_boxLean[0], m_boxLean[1]}, a);
     } else if (m_cardOptIndex >= 0 && m_cardOptIndex < m_catalog.count()) {
         // The tile of the row, drawn with the window's own fade from the
         // first frame to the last, as the cover on the Games page (it used
@@ -870,6 +884,8 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
         {ui::glyph::button(nxui::Button::A), i18n.tr("hint.select", "Select")},
         {ui::glyph::button(nxui::Button::B), i18n.tr("hint.back", "Back")},
     };
+    if (!squareTile)
+        hints.insert(hints.begin(), {ui::glyph::button(nxui::Button::RStick), i18n.tr("cards.box_turn", "Turn")});
     ui::glyph::drawHintBar(ren, m_fontIcons, sf, hints, card.right() - 24.f, card.bottom() - 12.f, a);
 }
 

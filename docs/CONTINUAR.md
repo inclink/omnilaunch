@@ -166,6 +166,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 89 | ver `git log` («Prisma HOME 1.7») | **Versión 1.7**: elegir juego base, actualización o DLC al enviar; todo va con su arte; HOME abre la pestaña de lo recibido |
 | 91 | ver `git log` («Prisma HOME 1.9») | **Versión 1.9**: enviar varios a la vez, textos de enviar y recibir, isla de música que se va en pausa, Ajustes sin leer la SD al abrir, errores que dicen el archivo |
 | 92 | ver `git log` («Prisma HOME 2.0») | **Versión 2.0**: envío de varios que se detenía en el primero, avisos desde los botones HOME y captura, ventana de Mandos, fondo de Homebrew, sonido al iniciar por pestaña |
+| 93 | ver `git log` («Prisma HOME 2.1») | **Versión 2.1**: avisos como una gota pegada al borde con la luz azul de HOME, su altura y tamaño los pone el dueño, dibujos con sus imágenes, cartucho y caja en 3D |
 | 86 | ver `git log` («Prisma HOME 1.4») | **Versión 1.4**: ventana con las consolas cercanas, tarjeta del juego que se llena con su %, animación de la isla nueva, y el envío que no arrancaba |
 
 ## Pendientes (en orden)
@@ -527,10 +528,22 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   5. **Sonido al iniciar, uno por pestaña:** `Prisma HOME/Sonidos/Inicio/<pestaña>.wav|ogg|mp3` (nombres en `LEEME.txt`, que Prisma crea ahí; tabla `kTabNames`). El arte se queda hasta que termina, 10 s como máximo; A o B lo salta. No suena al reanudar.
      Los sonidos los pone el dueño: **nunca en el repositorio** (regla 1).
   - Pruebas en la PC: `share_e2e`, `overlay_test`, `pads_test`, `settings_test`. El aviso del HOME, el sonido y `transferStuck` solo se compilan ahí.
+- **2.0 probada en parte (2026-12-23):** pidió los avisos más arriba, con brillo azul y salida fluida, y mandó las imágenes. No dijo si probó el envío de varios.
+- **Ronda 93 — hecha** (Prisma HOME 2.1; pedida directo el 2026-12-23). **Sin probar en su consola.** Menú y overlay; el daemon y el envío no cambiaron.
+  1. **Avisos = una gota pegada al borde** (`projects/common/include/switchu/notice_blob.hpp`, la misma forma para los dos; el menú la dibuja con triángulos en `CardsNoticeBlob.cpp` y `Renderer::drawMesh`, el overlay por píxel en `Canvas::field`).
+     **Regla del dueño: nunca se separa del borde** (no como la isla dinámica); sale y regresa como un fluido, primero redonda, del tamaño del botón HOME. Las pruebas lo revisan (`solid_test`, `overlay_test`).
+     Contorno azul (`lightTint`) al ritmo de la luz: `homeled::level` en el menú; en los juegos la luz del botón no se enciende, solo el dibujo sigue el mismo ritmo. La captura sale por la izquierda, sin luz.
+  2. **Ajustes › Notificaciones › Posición de los avisos** (`SubScreenKind::NoticePlace`): altura y tamaño a mano, con los dos avisos saliendo; `cards.noticeHeight` y `cards.noticeSize` (0 = lo de fábrica). El overlay los lee de `config.json` antes de cada aviso.
+     De fábrica: altura 562 (medida en la foto de la consola que mandó) o 540 en OLED (calculada), tamaño 60.
+     **Siguiente paso: cuando lo ajuste, pedirle los dos números** (salen en la fila de Ajustes y en `RESUMEN.txt`, línea `Notices`) **y ponerlos fijos en `defaultHeight` / `kDefaultSize`.** Luego preguntarle si la pantalla de ajuste se queda.
+  3. **Dibujos con sus imágenes** (`tools/make_owner_art.py`; los originales no están en el repositorio): Joy-Con en dos capas con su color real, consola normal u OLED (`CardsChrome::consoleModel() == 6`: pantalla más grande), micro SD, USB y memoria de la consola.
+     «Buscar mandos» muestra sus siete: Joy-Con, soporte, PS4 y Xbox (dos colores cada uno) y el Pro. **El Mando Pro sigue siendo el dibujo propio:** no mandó imagen. PS5 tampoco.
+     Verlos ahí no hace que se conecten: los de PS4 y Xbox necesitan MissionControl (en pausa, Ronda 68).
+  4. **En 3D** (`CardsSolid.cpp`, rebanadas con `drawQuad3D`): el cartucho gira al abrir «Instalar cartucho» y flota sobre la tarjeta cuando está fuera; la caja del juego en el menú + se inclina con el stick derecho.
+  - Pruebas en la PC: `tools/solid_test` (nueva), `overlay_test`, `screens_test` (paso 19), `pads_test`, `send_test`. El 3D dentro de sus pantallas solo se compila; se ve en `solid_test`.
 - **Pedido el 2026-12-23, falta su respuesta o sus imágenes:**
-  - **Íconos propios** de micro SD, Switch y memoria interna, y mandos de PS4/PS5/Xbox para la animación de buscar: él manda las imágenes (PNG transparente, 512 px o más).
+  - Imagen del **Mando Pro** y de los de **PS5** (PNG transparente, 512 px o más).
   - **Usar los dibujos de mandos de la consola** en lugar de los propios: leerlos de su consola al arrancar, nunca en el repositorio (regla 3). Falta ver `config/OmniLaunch/pads_images.txt` (Ronda 68, punto 5).
-  - **Cartucho 3D:** propuesto en Instalar cartucho (gira al detectarlo) y como tarjeta de cartucho sin su juego. **Portada 3D en el menú +:** propuesta como caja que se inclina con el stick (`Renderer_quad3d` ya existe).
 - **Siguiente, sin aprobar todavía: por internet** (su hermano, en otra casa). Pidió dos cosas; se le propuso empezar por la primera:
   1. **Jugar en línea sin Nintendo:** `ldn_mitm` con lan-play (juegos con modo local; confirmar versión para Atmosphère 1.12.2; ver también `ryu_ldn_nx`) y el juego en línea de RetroArch.
   2. **Enviar a otra casa:** necesita un servidor pequeño que presente a las dos consolas y pase los datos si el router no deja la conexión directa. Dijo que solo enviará **juegos hechos por la comunidad** (NSP con sus DLC y actualizaciones), nada comercial: hacerlo solo para eso, revisando la firma del contenido (lo comercial va firmado por Nintendo).
@@ -919,6 +932,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
   - `onRender`; `drawHomeBackground`: el fondo como pila de capas, con fijado en `CardsArt::setPinnedBackgrounds`.
   - `drawCard` e `iconFade`: las tarjetas y los íconos que cargan.
 - `CardsHomePanel.cpp`: la fila bajo las tarjetas (Jugar, opciones, accesos fijados).
+- `CardsNoticeBlob.cpp`: la gota de los avisos. `CardsSolid.cpp`: el cartucho y la caja en 3D.
 - `CardsHomeNotices.cpp`: `showToast` y `drawToast` (la isla), sonido y vibración de avisos, animación de carga.
 - `CardsHomeLaunch.cpp`: abrir, reanudar y cerrar juegos, homebrew y ROMs; `drawLaunch`.
 - `CardsHomeLock.cpp`: bloqueo, PIN y cuándo dormir (`idleSleepAllowed`).

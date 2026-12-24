@@ -1346,6 +1346,15 @@ void Renderer::drawTriangle(const Vec2& p1, const Vec2& p2, const Vec2& p3, cons
     addVertex(p3.x, p3.y, 0, 0, c);
 }
 
+void Renderer::drawMesh(const Vec2* points, const Color* colors, int count) {
+    count -= count % 3;
+    if (count <= 0 || m_vtxCount + static_cast<uint32_t>(count) > GpuDevice::MAX_VERTICES) return;
+    bindTexture(-1);
+    const EmitSiteScope site{*this, EmitSite::Triangle};
+    for (int i = 0; i < count; ++i)
+        addVertex(points[i].x, points[i].y, 0, 0, colors[i]);
+}
+
 void Renderer::drawLine(const Vec2& from, const Vec2& to, const Color& c, float thickness) {
     if (m_vtxCount + 6 > GpuDevice::MAX_VERTICES) return;
     Vec2 d = (to - from).normalized();

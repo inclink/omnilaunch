@@ -298,6 +298,7 @@ private:
     std::vector<InstallChoice> m_installDlgChoices;
     int m_installDlgSel = 0;
     float m_installDlgIn = 0.f;
+    float m_installDlgAt = -100.f; // when it opened: its game card spins in
     std::vector<nxui::Rect> m_installDlgRects;
     bool handleInstallDialogInput(nxui::Input& in);
     void drawInstallDialog(nxui::Renderer& ren);
@@ -717,7 +718,7 @@ private:
     // external storage, SteamGridDB and updates.
     // Ronda 76: LocalSend and NFC (Settings › Connections), and the screen
     // size on the TV (Settings › Screen), drawn over the whole screen.
-    enum class SubScreenKind { Storage, SteamGridDb, LocalSend, Nfc, TvSize };
+    enum class SubScreenKind { Storage, SteamGridDb, LocalSend, Nfc, TvSize, NoticePlace };
     struct SubScreen;
     struct ScreenItem;
     std::shared_ptr<SubScreen> m_screen;
@@ -734,6 +735,8 @@ private:
     void startNfcRead();
     void drawTvSize(nxui::Renderer& ren, float a);
     void handleTvSizeInput(nxui::Input& in);
+    void drawNoticePlace(nxui::Renderer& ren, float a);
+    void handleNoticePlaceInput(nxui::Input& in);
     // Settings › Updates (CardsSettingsUpdates.cpp, version 1.1): Prisma HOME
     // and the homebrew in one place, inside the section.
     struct Updates;
@@ -1190,6 +1193,7 @@ private:
     bool m_plusPending = false;  // + went down: tap = info, hold = all options
     float m_plusAt = 0.f;
     float m_cardOptIn = 0.f;
+    float m_boxLean[2] = {0.f, 0.f}, m_boxPush[2] = {0.f, 0.f}; // the game's box: how it leans, and the right stick
     int m_cardOptSel = 0;
     std::vector<CardOptionItem> m_cardOptItems;
     int m_cardOptIndex = -1;

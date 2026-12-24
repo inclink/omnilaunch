@@ -236,6 +236,10 @@ public:
                           const Color& highlight, float radius, float opacity = 1.f);
     void drawCircle(const Vec2& center, float radius, const Color& c, int segments = 32);
     void drawTriangle(const Vec2& p1, const Vec2& p2, const Vec2& p3, const Color& c);
+    // Triangles with a colour of their own at each corner: three points and
+    // three colours per triangle (OmniLaunch-Mod: soft edges and glows on
+    // shapes that are not a rectangle). All of it or, without room, nothing.
+    void drawMesh(const Vec2* points, const Color* colors, int count);
     void drawLine(const Vec2& from, const Vec2& to, const Color& c, float thickness = 1.f);
     void drawGradientRect(const Rect& r, const Color& top, const Color& bottom);
     void drawTexture(const Texture* tex, const Rect& dest, const Color& tint = Color::white());

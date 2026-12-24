@@ -257,8 +257,8 @@ void CardsHomeActivity::drawSendPanel(nxui::Renderer& ren) {
             ren.drawCircle({ax + 66.f + (bx - ax - 132.f) * k, y}, 2.6f + 2.2f * wave * wave,
                            CardsChrome::kInstallInk.withAlpha((0.22f + 0.75f * wave * wave) * a * in), 18);
         }
-        CardsChrome::drawConsoleIcon(ren, ax, y, 46.f, 1.f, a);
-        CardsChrome::drawConsoleIcon(ren, bx, y, 46.f, 0.f, a * in);
+        m_chrome.drawConsoleIcon(ren, ax, y, 46.f, 1.f, a);
+        m_chrome.drawConsoleIcon(ren, bx, y, 46.f, 0.f, a * in);
         centred(sf, t.tr("cards.send_this", "This console"), ax, y + 50.f, 230.f, 0.65f);
         centred(sf, s.picked, bx, y + 50.f, 230.f, 0.95f * in);
         centred(lf, m_transfer.phase == "waiting" ? t.tr("cards.send_waiting", "Waiting for an answer")
@@ -274,7 +274,7 @@ void CardsHomeActivity::drawSendPanel(nxui::Renderer& ren) {
                 ren.drawRoundedRectOutline({c.x - r, c.y - r, r * 2.f, r * 2.f},
                                            CardsChrome::kInstallInk.withAlpha(0.55f * std::sin(k * 3.14159f) * a), r, 2.5f);
             }
-        CardsChrome::drawConsoleIcon(ren, c.x, c.y, 38.f, 0.f, a);
+        m_chrome.drawConsoleIcon(ren, c.x, c.y, 38.f, 0.f, a);
         const bool starting = m_transfer.asked || m_transfer.phase == "preparing" || m_transfer.phase == "parts";
         centred(lf, !m_transfer.net ? t.tr("cards.other_nonet", "No Wi-Fi")
                     : starting      ? t.tr("cards.other_starting", "Starting...")
@@ -300,7 +300,7 @@ void CardsHomeActivity::drawSendPanel(nxui::Renderer& ren) {
             ren.drawRoundedRect(r, white((chosen ? 0.20f : 0.08f) * in), 18.f);
             if (chosen)
                 ren.drawRoundedRectOutline(r.expanded(3.f), CardsChrome::accent(a * in), 21.f, 2.5f);
-            CardsChrome::drawConsoleIcon(ren, r.x + 50.f, r.y + r.height * 0.5f, 26.f, 0.f, a * in);
+            m_chrome.drawConsoleIcon(ren, r.x + 50.f, r.y + r.height * 0.5f, 26.f, 0.f, a * in);
             m_chrome.textMarquee(ren, lf, near[i].second, r.x + 98.f, r.y + r.height * 0.5f, r.width - 116.f, white(in));
             y += r.height + 10.f;
         }
@@ -463,8 +463,8 @@ void CardsHomeActivity::drawReceivePanel(nxui::Renderer& ren) {
         ren.drawCircle({ax + 66.f + (bx - ax - 132.f) * k, y}, 2.6f + 2.2f * wave * wave,
                        CardsChrome::kInstallInk.withAlpha((0.22f + 0.75f * wave * wave) * a), 18);
     }
-    CardsChrome::drawConsoleIcon(ren, ax, y, 46.f, 1.f, a);
-    CardsChrome::drawConsoleIcon(ren, bx, y, 46.f, 0.f, a);
+    m_chrome.drawConsoleIcon(ren, ax, y, 46.f, 1.f, a);
+    m_chrome.drawConsoleIcon(ren, bx, y, 46.f, 0.f, a);
     centred(sf, tr.with, ax, y + 48.f, 250.f, 0.95f);
     centred(sf, t.tr("cards.send_this", "This console"), bx, y + 48.f, 230.f, 0.65f);
 
@@ -495,7 +495,7 @@ void CardsHomeActivity::drawReceivePanel(nxui::Renderer& ren) {
             if (p.storage == 5)
                 m_chrome.drawMicroSdIcon(ren, r.x + 42.f, r.y + 35.f, 40.f, a * k);
             else
-                CardsChrome::drawConsoleIcon(ren, r.x + 42.f, r.y + 35.f, 25.f, -1.f, a * k);
+                m_chrome.drawConsoleIcon(ren, r.x + 42.f, r.y + 35.f, 25.f, -1.f, a * k);
             m_chrome.textMid(ren, lf, p.storage == 5 ? t.tr("cards.install_sd", "micro SD card") : t.tr("cards.install_nand", "System memory"),
                              r.x + 84.f, r.y + 25.f, white(k));
             m_chrome.textMid(ren, sf, p.fits ? size(tr.room[i]) + " " + t.tr("cards.install_free", "free")

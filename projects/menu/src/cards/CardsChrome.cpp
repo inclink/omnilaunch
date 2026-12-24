@@ -8,6 +8,7 @@
 #include <cmath>
 #include <chrono>
 #include <cstdio>
+#include <switch.h>
 
 namespace cards {
 
@@ -151,6 +152,14 @@ const nxui::Texture* CardsChrome::iconTexture(const char* name) {
         it = m_icons.emplace(name, std::move(tex)).first;
     }
     return it->second && it->second->valid() ? it->second.get() : nullptr;
+}
+
+int CardsChrome::consoleModel() {
+    static const int s_model = []() {
+        SetSysProductModel model = SetSysProductModel_Invalid;
+        return R_SUCCEEDED(setsysGetProductModel(&model)) ? static_cast<int>(model) : 0;
+    }();
+    return s_model;
 }
 
 void CardsChrome::icon(nxui::Renderer& r, const char* name, float cx, float cy, float size, const nxui::Color& tint) {
@@ -331,18 +340,17 @@ void CardsChrome::drawDefaultBackground(nxui::Renderer& r, float time, bool moti
 // Music wave along the bottom of the HOME (OmniLaunch-Mod): one rounded bar
 // per band, rising with the music, fading upward, with a soft base glow.
 void CardsChrome::drawConsoleIcon(nxui::Renderer& r, float cx, float cy, float h, float fill, float a) {
-    const float k = h / 17.f;
-    const float jw = 7.f * k, bw = 27.f * k, rr = 3.5f * k;
-    const float x0 = cx - (bw + jw * 2.f) * 0.5f, y0 = cy - h * 0.5f;
-    const nxui::Rect body{x0 + jw, y0, bw, h};
-    r.drawRoundedRect({x0, y0, jw + 3.f * k, h}, {0.f, 0.74f, 0.89f, a}, rr);
-    r.drawRoundedRect({body.right() - 3.f * k, y0, jw + 3.f * k, h}, {1.f, 0.36f, 0.33f, a}, rr);
-    r.drawCircle({x0 + 3.2f * k, y0 + 4.5f * k}, 1.5f * k, {0.f, 0.f, 0.f, 0.6f * a}, 10);
-    r.drawCircle({body.right() + 2.8f * k, y0 + h - 4.5f * k}, 1.5f * k, {0.f, 0.f, 0.f, 0.6f * a}, 10);
-    r.drawRect(body, {0.27f, 0.28f, 0.31f, a});
-    r.drawRect({body.x + k, body.y + k, body.width - 2.f * k, body.height - 2.f * k}, {0.02f, 0.02f, 0.03f, a});
-    const nxui::Rect screen{body.x + 3.f * k, body.y + 2.5f * k, body.width - 6.f * k, body.height - 5.f * k};
-    r.drawRect(screen, {0.13f, 0.14f, 0.16f, a});
+    // Textures have no mipmaps: the small sizes use a picture already reduced.
+    const bool oled = consoleIsOled();
+    const char* name = h < 34.f ? (oled ? "console_oled_small" : "console_small") : (oled ? "console_oled" : "console");
+    iconWide(r, name, cx, cy, h, kWhite.withAlpha(a));
+    if (fill < 0.f)
+        return;
+    // Its screen, where tools/make_owner_art.py has it (fractions of the picture).
+    const float w = h * 1334.f / 568.f, k = oled ? 7.0f / 6.2f : 1.f;
+    const float sw = w * 0.577f * k, sh = h * 0.766f * k;
+    const nxui::Rect screen{cx + w * 0.0000f - sw * 0.5f, cy + h * 0.0044f - sh * 0.5f, sw, sh};
+    r.drawRect(screen, {0.10f, 0.11f, 0.13f, a});
     if (fill > 0.f)
         r.drawRect({screen.x, screen.y, screen.width * std::min(1.f, fill), screen.height}, kInstallInk.withAlpha(0.9f * a));
 }

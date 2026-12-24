@@ -80,8 +80,9 @@ public:
     /// `peaks` (may be null) are the caps; `vis` (0..1) fades the whole wave.
     /// OmniLaunch-Mod: the console (tablet between two Joy-Con) for "system
     /// memory", its screen filled to `fill` (0..1, <0 = plain); and a micro
-    /// SD card. Centred on (cx, cy); h is the height.
-    static void drawConsoleIcon(nxui::Renderer& r, float cx, float cy, float h, float fill, float a);
+    /// SD card. Centred on (cx, cy); h is the height. The OLED model is drawn
+    /// with its bigger screen.
+    void drawConsoleIcon(nxui::Renderer& r, float cx, float cy, float h, float fill, float a);
     void drawMicroSdIcon(nxui::Renderer& r, float cx, float cy, float h, float a);
     /// The place's own drawing, about 24 high at scale 1; `fill` fills the console's screen.
     void drawCopyPlace(nxui::Renderer& r, CopyPlace place, float cx, float cy, float scale, float fill, float a);
@@ -105,6 +106,11 @@ public:
     void glassCircle(nxui::Renderer& r, float cx, float cy, float d, bool focused, const char* icon,
                      float iconSize, float time);
     void icon(nxui::Renderer& r, const char* name, float cx, float cy, float size, const nxui::Color& tint);
+    /// The picture itself (null while there is no room for it).
+    const nxui::Texture* picture(const char* name) { return iconTexture(name); }
+    /// This console, as setsys says it (6 = OLED), read once.
+    static int consoleModel();
+    static bool consoleIsOled() { return consoleModel() == 6; }
     /// The same for a picture that is not square, by its height.
     void iconWide(nxui::Renderer& r, const char* name, float cx, float cy, float h, const nxui::Color& tint);
     void textMid(nxui::Renderer& r, nxui::Font& f, const std::string& s, float x, float cy, const nxui::Color& c);

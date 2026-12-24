@@ -3,6 +3,7 @@
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsHomeShared.hpp"
 #include "cards/CardsPages.hpp"
+#include "cards/CardsSolid.hpp"
 #include "core/ButtonGlyph.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
@@ -169,6 +170,16 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
             m_chrome.textMid(ren, f, name, card.x + (card.width - w) * 0.5f,
                              hasIcon ? card.bottom() - 18.f : card.y + card.height * 0.5f, CardsChrome::kWhite);
         }
+    }
+    if (here < 1.f && entry.app.isGameCard()) {
+        // Its game card, out of the console (2.1): it floats over the dimmed
+        // tile, moving more on the chosen one. Put in, it goes round and down.
+        const float s = here * here * (3.f - 2.f * here);
+        const solid::Turn turn{-0.38f + 0.75f * chosen * std::sin(m_time * 1.2f) + 6.2831853f * s, 0.12f + 0.05f * std::sin(m_time * 0.9f)};
+        const float lift = 3.f * chosen * std::sin(m_time * 1.7f);
+        solid::drawGameCard(m_chrome, ren, hasIcon ? entry.icon.get() : nullptr, card.x + card.width * 0.5f,
+                            card.y + card.height * (0.5f + 0.34f * s) + lift, card.height * 0.70f * (1.f - 0.35f * s), turn,
+                            (1.f - s) * cardA);
     }
     // Neighbours dimmed.
     if (chosen < 1.f)

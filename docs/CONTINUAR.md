@@ -560,7 +560,7 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   9. **Lazo** (`CardsGift.cpp`): listón de tela con luz, se desata y suelta confeti. **Enviar varios:** pila junta que pasa de un juego a otro con su nombre.
   - Pruebas en la PC: `menu_test`, `remap_test` y `viewer_test` (nuevas); `settings_test`, `send_test` y `music_test` (ampliadas); las demás siguen bien.
 - **2.2 probada en parte (2026-12-24):** cambiar botones funciona (ZR hizo +), pero al volver decía que se cambian en los ajustes de la consola. Mandó altura 543 y tamaño 88. No está conforme con Ajustes ni con el menú +.
-- **Ronda 95** (Prisma HOME 2.2.1; pedida directo el 2026-12-24). Menú y overlay; el daemon y el envío no cambiaron.
+- **Ronda 95 — hecha** (Prisma HOME 2.2.1, build 150, compiló bien; pedida directo el 2026-12-24). Menú y overlay; el daemon y el envío no cambiaron.
   1. **Avisos:** `kHeight` 543 y `kSize` 88 en `notice_blob.hpp`, iguales en todas las consolas. Se borraron la pantalla de ajuste, su fila y `cards.noticeHeight` / `noticeSize`.
   2. **Botones** (`core/PadRemap`): **la causa exacta no se vio en su consola** (falta su registro, líneas `[remap]`). El código quitaba el cambio un instante en cada visita para leer lo de fábrica; si esa lectura no salía limpia, no dejaba seguir.
      Ahora lo de fábrica se guarda la primera vez (`config/OmniLaunch/buttons_<firmware>_<tipo>.bin`), las lecturas esperan hasta 0.2 s, y si aun así no se puede, sale «Restablecer» (`Session::restore`) antes que la pantalla de la consola.

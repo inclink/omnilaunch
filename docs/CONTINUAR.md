@@ -566,7 +566,12 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
      Ahora lo de fábrica se guarda la primera vez (`config/OmniLaunch/buttons_<firmware>_<tipo>.bin`), las lecturas esperan hasta 0.2 s, y si aun así no se puede, sale «Restablecer» (`Session::restore`) antes que la pantalla de la consola.
      **Por confirmar:** su mando quedó cambiado con la 2.2, así que la primera vez puede pedirle «Restablecer».
   - Pruebas en la PC: `remap_test` (con una consola que tarda, que no contesta y que deja el cambio apagado).
-- **Siguiente: Ajustes y menú + con la propuesta de ChatGPT.** Se le dio una guía con todas las opciones, imágenes y el código (2026-12-24). **Esperar a que traiga la respuesta; no rediseñar antes.** Compararla con el código y decirle qué se acepta y qué no, antes de aplicar.
+- **Siguiente: Ronda 96, rediseño de Ajustes y menú +** (propuesta de ChatGPT recibida el 2026-12-24, comparada con el código y dibujada en dos bocetos). **Falta el «sí» del dueño; no aplicar antes.** Solo aspecto y orden: ninguna opción se quita ni cambia lo que hace.
+  - **Colores:** fondo `#0B1220`, panel `#111D30`, filas `#172438`, texto `#F3F6FC` / `#9AABC4`. La selección usa el color de resalte del dueño (con azul: `#244B85` y borde `#3985FF`).
+  - **Ajustes:** sin pantalla de cuadros. Panel de 290 con las 10 categorías siempre a la vista (x 24, filas de 58); a la derecha (x 338, ancho 906) una sola lista por categoría, con sus páginas de hoy como títulos de grupo (`Row::header`) en tarjetas de filas de 60; explicación fija abajo (y 650).
+    L/R categoría, ZL/ZR salta de apartado, B a las categorías y luego sale. Mandos, Botones y Actualizaciones conservan su diseño propio; Mandos | Botones con un selector arriba.
+  - **Menú +:** ventana de 1040 x 600; panel izquierdo de 300 con portada, nombre, tiempo y tipo o estado; pestañas con raya abajo; botón principal grande (76), lo demás en filas de 58 o de dos en dos, borrar abajo y separado; Información en bloques. Las condiciones de cada ficha no se tocan.
+  - **Corregido de la propuesta:** 1080p ya usa el mismo lienzo de 1280 x 720 (sin segunda distribución); las medidas del menú + no sumaban (260 + 740 + 24 no cabe en 1040); filas de 60 y no de 68–76 para que quepan 7 u 8; sin descripción en las categorías.
 - **Pedido el 2026-12-23, falta su respuesta o sus imágenes:**
   - Imagen del **Mando Pro** y de los de **PS5** (PNG transparente, 512 px o más).
   - **Usar los dibujos de mandos de la consola** en lugar de los propios: leerlos de su consola al arrancar, nunca en el repositorio (regla 3). Falta ver `config/OmniLaunch/pads_images.txt` (Ronda 68, punto 5).

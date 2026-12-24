@@ -567,7 +567,7 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
      Ahora lo de fábrica se guarda la primera vez (`config/OmniLaunch/buttons_<firmware>_<tipo>.bin`), las lecturas esperan hasta 0.2 s, y si aun así no se puede, sale «Restablecer» (`Session::restore`) antes que la pantalla de la consola.
      **Por confirmar:** su mando quedó cambiado con la 2.2, así que la primera vez puede pedirle «Restablecer».
   - Pruebas en la PC: `remap_test` (con una consola que tarda, que no contesta y que deja el cambio apagado).
-- **Ronda 96** (Prisma HOME 2.3; «sí todo» el 2026-12-24 a los bocetos de la propuesta de ChatGPT). **Sin probar en su consola.** Solo el menú, solo aspecto y orden: ninguna opción se quitó ni cambió lo que hace.
+- **Ronda 96 — hecha** (Prisma HOME 2.3, build 151, compiló bien; «sí todo» el 2026-12-24 a los bocetos de la propuesta de ChatGPT). **Sin probar en su consola.** Solo el menú, solo aspecto y orden: ninguna opción se quitó ni cambió lo que hace.
   - **Código:** `CardsPalette.hpp` (colores de las dos pantallas); `CardsSheet` (`renderSide`, `renderPage`, `showPlace`, `jumpGroup`; la lista se mueve en px con `m_scrollY`); `settingsSections` junta las páginas de `kLayout` en una sección por categoría, con títulos. **Al agregar una fila: ponerla en `kLayout`** (sigue igual).
     `CardsCardMenuView.cpp`: medidas arriba del archivo, `layoutCardOptions` acomoda y `CardOptionItem::about` es la línea bajo el nombre.
   - La foto del usuario quedó junto al título de Ajustes; el nombre de la consola ya no sale ahí.

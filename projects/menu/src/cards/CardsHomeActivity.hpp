@@ -365,7 +365,7 @@ private:
     };
     SendItem sendItem(const CardEntry& card);
     void startSend(std::vector<SendItem> items);
-    std::string transferReason(const std::string& error, bool sent) const;
+    std::string transferReason(const std::string& error, bool sent);
     std::string transferWhat() const;                // "un juego", "5 ROMs"
     std::string transferCount() const;               // "2 de 5", empty for one alone
     // Choosing several, on the library of the tab.

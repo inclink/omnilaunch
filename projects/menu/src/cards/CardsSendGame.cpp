@@ -468,7 +468,7 @@ void CardsHomeActivity::transferSound(Sfx id) {
 }
 
 // Why it did not go, for its owner.
-std::string CardsHomeActivity::transferReason(const std::string& error, bool sent) const {
+std::string CardsHomeActivity::transferReason(const std::string& error, bool sent) {
     auto& t = nxui::I18n::instance();
     std::string why;
     if (error == "offline" || error == "network")

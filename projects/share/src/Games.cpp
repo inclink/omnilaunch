@@ -155,6 +155,21 @@ Result listRecord(Service* srv, u64 title, std::vector<ContentStorageRecord>& ou
         offset += read;
     }
 }
+// The console knows the game itself, also from its card.
+bool recorded(u64 title) {
+    if (R_FAILED(nsInitialize())) return false;
+    Service am{};
+    std::vector<ContentStorageRecord> list;
+    bool there = false;
+    if (R_SUCCEEDED(nsGetApplicationManagerInterface(&am))) {
+        if (R_SUCCEEDED(listRecord(&am, title, list)))
+            there = std::any_of(list.begin(), list.end(), [](const ContentStorageRecord& r) {
+                return r.key.type == NcmContentMetaType_Application; });
+        serviceClose(&am);
+    }
+    nsExit();
+    return there;
+}
 Result deleteRecord(Service* srv, u64 title) { return serviceDispatchIn(srv, 27, title); }
 Result pushRecord(Service* srv, u64 title, const std::vector<ContentStorageRecord>& records) {
     const struct { u8 lastModifiedEvent; u8 pad[7]; u64 id; } in = {3, {}, title};
@@ -185,9 +200,11 @@ Storages::~Storages() {
 }
 
 // ── From here ───────────────────────────────────────────────────────────────
-Reason GameSource::build(std::uint64_t title, Manifest& m) {
-    m.type = JobType::Game;
-    m.title = title;
+Reason GameSource::look(std::uint64_t title, Parts& parts) {
+    m_title = title;
+    parts = {};
+    m_pieces.clear();
+    m_lacking = 0;
     if (!m_st.open()) return "storage";
     struct Found { NcmContentMetaKey key; int where; };
     std::vector<Found> found;
@@ -207,7 +224,8 @@ Reason GameSource::build(std::uint64_t title, Manifest& m) {
     std::vector<FsRightsId> personal;
     Es es;
     const bool knowPersonal = R_SUCCEEDED(es.rc) && R_SUCCEEDED(es.listPersonal(personal));
-    bool game = false, bought = false;
+    bool game = false;
+    Reason noBase = nullptr;
     for (const auto& f : found) {
         const bool app = f.key.type == NcmContentMetaType_Application;
         if (!app && f.key.type != NcmContentMetaType_Patch && f.key.type != NcmContentMetaType_AddOnContent &&
@@ -251,7 +269,7 @@ Reason GameSource::build(std::uint64_t title, Manifest& m) {
                     return std::any_of(list.begin(), list.end(), [&](const TicketItem& t) {
                         return std::memcmp(t.rights, &rights.rights_id, sizeof(t.rights)) == 0; });
                 };
-                if (!known(tickets) && !known(m.tickets)) {
+                if (!known(tickets)) {
                     TicketItem t;
                     if (rc = es.common(rights.rights_id, t); R_FAILED(rc)) { why = "ticket"; break; }
                     tickets.push_back(std::move(t));
@@ -263,37 +281,68 @@ Reason GameSource::build(std::uint64_t title, Manifest& m) {
             ids.push_back(info.content_id);
         }
         if (!why && !dropDeltas(item.blob)) why = "list";
+        const unsigned part = app ? PartBase : f.key.type == NcmContentMetaType_Patch ? PartUpdate : PartDlc;
+        const int at = app ? 0 : part == PartUpdate ? 1 : 2;
+        game = game || app;
+        parts.here |= part;
         if (why) {
-            // Without the game there is nothing to send; without its update or
-            // one DLC the rest goes, and the owner is told.
-            if (app) return why;
-            bought = true;
+            // Bought in the eShop, mostly: the rest can go, and the owner is told.
+            if (app && std::strcmp(why, "eshop") != 0) return why;
+            if (app) noBase = why;
+            m_lacking |= part;
             continue;
         }
+        parts.can |= part;
+        if (f.key.type == NcmContentMetaType_AddOnContent) ++parts.dlc;
+        for (const auto& s : streams) parts.bytes[at] += s.size;
+        Piece piece;
         if (app || f.key.type == NcmContentMetaType_Patch) {
             // Both kinds have the firmware they need in the same place.
             u32 needs = 0;
-            const std::size_t at = sizeof(NcmContentMetaHeader) + 8;
-            if (item.blob.size() >= at + 4) std::memcpy(&needs, item.blob.data() + at, 4);
-            m.system = std::max(m.system, needs);
+            const std::size_t from = sizeof(NcmContentMetaHeader) + 8;
+            if (item.blob.size() >= from + 4) std::memcpy(&needs, item.blob.data() + from, 4);
+            piece.system = needs;
         }
-        for (std::size_t i = 0; i < streams.size(); ++i) {
-            std::uint32_t n = 0;
-            while (n < m_ids.size() && !same(m_ids[n], ids[i])) ++n;
-            if (n == m_ids.size()) {
-                m.streams.push_back(streams[i]);
-                m_ids.push_back(ids[i]);
-                m_where.push_back(f.where);
-            }
-            item.streams.push_back(n);
-        }
-        for (auto& t : tickets) m.tickets.push_back(std::move(t));
-        m.metas.push_back(std::move(item));
-        game = game || app;
+        piece.item = std::move(item);
+        piece.streams = std::move(streams);
+        piece.ids = std::move(ids);
+        piece.tickets = std::move(tickets);
+        piece.where = f.where;
+        piece.part = part;
+        m_pieces.push_back(std::move(piece));
     }
-    m.partial = bought;
     rc = 0;
-    return !game ? "nogame" : m.streams.size() > 4096 || m.metas.size() > 1024 ? "toomany" : nullptr;
+    return !game ? "nogame" : parts.can == 0 ? noBase : nullptr;
+}
+
+Reason GameSource::build(unsigned mask, Manifest& m) {
+    m.type = JobType::Game;
+    m.title = m_title;
+    unsigned can = 0;
+    for (auto& p : m_pieces) {
+        can |= p.part;
+        if (!(p.part & mask)) continue;
+        m.system = std::max(m.system, p.system);
+        for (std::size_t i = 0; i < p.streams.size(); ++i) {
+            std::uint32_t n = 0;
+            while (n < m_ids.size() && !same(m_ids[n], p.ids[i])) ++n;
+            if (n == m_ids.size()) {
+                m.streams.push_back(p.streams[i]);
+                m_ids.push_back(p.ids[i]);
+                m_where.push_back(p.where);
+            }
+            p.item.streams.push_back(n);
+        }
+        for (auto& t : p.tickets)
+            if (std::none_of(m.tickets.begin(), m.tickets.end(), [&](const TicketItem& o) {
+                    return std::memcmp(o.rights, t.rights, sizeof(t.rights)) == 0; }))
+                m.tickets.push_back(std::move(t));
+        m.metas.push_back(std::move(p.item));
+    }
+    m_pieces.clear();
+    // Left out though it was wanted: not what the owner took away.
+    m.partial = (m_lacking & (mask | ~can)) != 0;
+    return m.metas.empty() ? "nogame" : m.streams.size() > 4096 || m.metas.size() > 1024 ? "toomany" : nullptr;
 }
 
 Reason GameSource::read(std::uint32_t stream, std::uint64_t off, std::uint8_t* buf, std::size_t n) {
@@ -306,6 +355,19 @@ bool GameSink::here(int storage, const NcmContentId& id) {
     bool there = false;
     return m_st.ok[storage] && R_SUCCEEDED(ncmContentStorageHas(&m_st.cs[storage], &there, &id)) && there &&
            !(storage == 0 && has(m_served, id));
+}
+
+Parts partsOf(const Manifest& m) {
+    Parts p;
+    for (const auto& i : m.metas) {
+        const auto type = keyOf(i).type;
+        const int at = type == NcmContentMetaType_Application ? 0 : type == NcmContentMetaType_Patch ? 1 : 2;
+        p.here |= 1u << at;
+        if (type == NcmContentMetaType_AddOnContent) ++p.dlc;
+        for (const auto n : i.streams) p.bytes[at] += m.streams[n].size;
+    }
+    p.can = p.here;
+    return p;
 }
 
 Reason GameSink::look(const Manifest& m, std::uint64_t missing[2], std::uint64_t free[2]) {
@@ -332,7 +394,7 @@ Reason GameSink::look(const Manifest& m, std::uint64_t missing[2], std::uint64_t
             return "invalid";
         app = app || isApp;
     }
-    if (!app) return "invalid";
+    m_base = app;
     m_served = servedOf(m.title);
     m_use.assign(m.metas.size(), true);
     m_need.assign(m.streams.size(), false);
@@ -342,6 +404,10 @@ Reason GameSink::look(const Manifest& m, std::uint64_t missing[2], std::uint64_t
         if (m_st.ok[i] && R_SUCCEEDED(listKeys(m_st.db[i], m.title, keys)))
             mineKeys.insert(mineKeys.end(), keys.begin(), keys.end());
     }
+    // An update or DLC alone is of use only with the game here.
+    if (!app && std::none_of(mineKeys.begin(), mineKeys.end(), [](const NcmContentMetaKey& k) {
+            return k.type == NcmContentMetaType_Application; }) && !recorded(m.title))
+        return "nobase";
     for (std::size_t i = 0; i < m.metas.size(); ++i) {
         const auto k = keyOf(m.metas[i]);
         for (const auto& o : mineKeys)
@@ -442,7 +508,7 @@ Reason GameSink::record() {
             return false;
         };
         for (const auto& r : old)
-            if (!replaced(r.key) && r.storageId != NcmStorageId_GameCard) now.push_back(r);
+            if (!replaced(r.key) && (!m_base || r.storageId != NcmStorageId_GameCard)) now.push_back(r);
         for (std::size_t i = 0; i < m_m.metas.size(); ++i)
             if (m_use[i]) {
                 ContentStorageRecord r{};
@@ -450,8 +516,10 @@ Reason GameSink::record() {
                 r.storageId = static_cast<u8>(Storages::kIds[m_to]);
                 now.push_back(r);
             }
-        deleteRecord(&am, m_m.title);
-        if (rc = pushRecord(&am, m_m.title, now); R_FAILED(rc)) {
+        // An update alone never takes the place of the game's own record.
+        if (!m_base && old.empty()) {
+            why = "record";
+        } else if (deleteRecord(&am, m_m.title); R_FAILED(rc = pushRecord(&am, m_m.title, now))) {
             const Result failed = rc;
             if (!old.empty()) pushRecord(&am, m_m.title, old);
             rc = failed;

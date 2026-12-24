@@ -15,6 +15,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 struct AppEntry;
@@ -77,6 +78,13 @@ public:
     static bool saveCover(std::uint64_t titleId, const std::vector<std::uint8_t>& bytes);
     static bool saveHero(std::uint64_t titleId, const std::vector<std::uint8_t>& bytes);
     static bool saveLogo(std::uint64_t titleId, const std::vector<std::uint8_t>& bytes);
+
+    /// The pictures of a card that go with it to another console: the path
+    /// there and the file here, both from the card's root.
+    static std::vector<std::pair<std::string, std::string>> picturesOf(std::uint64_t titleId);
+    /// The ones that came for `from` are of `to` here (its path is written with
+    /// other letters). What `to` already has stays.
+    static void movePictures(std::uint64_t from, std::uint64_t to);
 
     /// Deletes local cover, hero, logo and associated decode caches for title.
     static void forgetArt(std::uint64_t titleId);

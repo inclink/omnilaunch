@@ -2829,7 +2829,13 @@
     "report_done": "Report saved",
     "report_close": "Close",
     "report_low_space": "Little space left on the micro SD card",
-    "send_go": "Send"
+    "send_go": "Send",
+    "send_what": "Choose what to send",
+    "send_part_base": "Base game",
+    "send_part_update": "Update",
+    "send_part_no": "Cannot be sent",
+    "send_e_nobase": "The other console does not have the base game. Send it too.",
+    "send_e_nobase_here": "This console does not have the base game."
   },
   "news": {
     "empty_title": "No news",

@@ -537,6 +537,26 @@ std::vector<std::uint64_t> CardsCatalog::pageIds() const {
     return ids;
 }
 
+bool CardsCatalog::findFile(const std::string& path, FileCard& out) const {
+    const auto same = [&path](const std::string& other) {
+        return path.size() == other.size() && std::equal(path.begin(), path.end(), other.begin(), [](char a, char b) {
+            return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); });
+    };
+    for (const auto& [page, list] : m_files.roms)
+        for (const auto& rom : list)
+            if (same(rom.path)) {
+                out = {retro::romId(rom.path), rom.path, rom.title, page};
+                return true;
+            }
+    for (const auto* list : {&m_files.homebrew, &m_files.threeDs, &m_files.psVita})
+        for (const HomebrewApp& hb : *list)
+            if (same(hb.path)) {
+                out = {pages::homebrewId(hb.path), hb.path, hb.name, -1};
+                return true;
+            }
+    return false;
+}
+
 void CardsCatalog::swapEntries(int i, int j) {
     if (i < 0 || j < 0 || i >= count() || j >= count() || i == j)
         return;

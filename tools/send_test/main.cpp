@@ -34,11 +34,21 @@ int main(int, char** v) {
     h.m_transfer.phase = "waiting"; run(.7f); shot("panel3-waiting");
     press(B::B); CHECK(h.canceled == 1 && !h.m_send.open);
     { nxui::Input in; h.m_waitRelease = false; h.openSendPanel(1, "Juego"); h.m_transfer.near = {{"aa", "A"}, {"bb", "B"}}; run(.4f); in.up = true; in.x = h.m_send.rows[1].x + 9; in.y = h.m_send.rows[1].y + 9; h.handleSendPanelInput(in); CHECK(h.commands.back() == "to bb"); h.closeSendPanel(false); CHECK(h.canceled == 1); }
+    // What of the game goes: all of it chosen, what was bought cannot be.
+    { auto& t = h.m_transfer; h.commands.clear(); h.canceled = 0; t.asked = false; t.phase = "parts"; t.near.clear(); t.partsHere = t.partsCan = 7; t.dlc = 3; t.partBytes[0] = 7ll << 30; t.partBytes[1] = 900ll << 20; t.partBytes[2] = 2ll << 30;
+      h.openSendPanel(1, "The Legend of the Long Mountain: Definitive Edition"); run(.6f); press(B::X); press(B::DUp); CHECK(h.m_send.part == 2 && h.m_send.mask == 7); shot("panel4-parts");
+      press(B::DUp); press(B::DUp); press(B::A); CHECK(h.m_send.mask == 6); press(B::DUp); CHECK(h.m_send.part == 0); shot("panel5-parts-some");
+      for (int i = 0; i < 3; ++i) press(B::DDown); press(B::A); CHECK(h.commands.size() == 1 && h.commands[0] == "parts 6"); press(B::A); CHECK(h.commands.size() == 1); shot("panel6-after");
+      t.partsCan = 6; h.openSendPanel(1, "Juego"); run(.4f); press(B::X); CHECK(h.m_send.mask == 6); shot("panel7-bought"); for (int i = 0; i < 3; ++i) press(B::DUp); press(B::A); CHECK(h.m_send.mask == 6);
+      press(B::DDown); press(B::A); press(B::DDown); press(B::A); CHECK(h.m_send.mask == 0); press(B::DDown); press(B::A); CHECK(h.commands.size() == 1 && !h.m_send.partsSent); shot("panel8-none");
+      nxui::Input in; in.up = true; in.x = h.m_send.partRows[1].x + 9; in.y = h.m_send.partRows[1].y + 9; h.handleSendPanelInput(in); CHECK(h.m_send.mask == 2); press(B::B); CHECK(h.canceled == 1 && !h.m_send.open); }
     // The one that arrives takes the first place, with the focus on it.
     auto& t = h.m_transfer; t = {}; t.way = "receive"; t.phase = "asking"; t.title = 9; t.total = 1000; t.with = "Sala"; t.name = "Juego";
     h.m_selected = 2; h.showIncomingCard(); CHECK(h.m_catalog.count() == 3);
     t.phase = "copying"; h.showIncomingCard(); CHECK(h.m_catalog.count() == 4 && h.m_catalog.at(h.m_selected).app.titleId == 9 && h.reflows == 1); h.showIncomingCard(); CHECK(h.reflows == 1);
     h.m_selected = 2; h.dropIncomingCard(); CHECK(h.m_catalog.count() == 3 && h.m_catalog.at(h.m_selected).app.titleId == 2);
+    // One that is here already (its update comes) is brought to the front.
+    t.title = 3; t.cardShown = false; h.m_selected = 0; h.m_core.c.opened.clear(); h.showIncomingCard(); CHECK(h.m_catalog.incoming() == 0 && h.m_catalog.at(h.m_selected).app.titleId == 3 && h.m_core.c.opened.size() == 1); t.title = 9;
     // The cards, large and small.
     CardEntry e; e.app.titleId = 9; e.icon = std::make_unique<nxui::Texture>(art()); CardEntry plain; plain.app.titleId = 9;
     picture("cards", [&](auto& r) { int k = 0;

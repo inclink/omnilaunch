@@ -161,6 +161,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 85 | ver `git log` («Prisma HOME 1.3») | **Versión 1.3**: enviar sin emparejar (Recibir en una, + en la otra); aviso de descarga completa |
 | 87 | ver `git log` («Prisma HOME 1.5») | **Versión 1.5**: textos e íconos que desaparecían al copiar; «Guardar reporte» |
 | 88 | ver `git log` («Prisma HOME 1.6») | **Versión 1.6**: envío entre consolas ajustado y con medición; isla sin rebote; Joy-Con puestos dibujados con la consola |
+| 89 | ver `git log` («Prisma HOME 1.7») | **Versión 1.7**: elegir juego base, actualización o DLC al enviar; todo va con su arte; HOME abre la pestaña de lo recibido |
 | 86 | ver `git log` («Prisma HOME 1.4») | **Versión 1.4**: ventana con las consolas cercanas, tarjeta del juego que se llena con su %, animación de la isla nueva, y el envío que no arrancaba |
 
 ## Pendientes (en orden)
@@ -471,6 +472,18 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   2. **Sin rebote en las islas de arriba** (regla del dueño: «no me gusta»): avisos, volumen, menú de apagado del overlay y las islas de la barra (`CardsChrome`). `outCubic` en lugar de `outBack`. Un aviso repetido ya no salta, solo dura más. **No usar rebote en islas nuevas.**
      Conservan su movimiento la barra de música de abajo, la biblioteca y los diálogos (no los mencionó).
   3. **Joy-Con puestos en la consola:** se dibujan a los lados de la consola (`drawOnConsole` en `CardsPads.cpp` y en `ui.cpp` del overlay; `pads/console.png`, de `make_pad_art.py`). Solo el lugar «En la consola» (`Handheld`); separados o unidos sin cable, igual que antes. Con uno solo puesto, sale solo ese.
+- **1.6 probada (2026-12-23):** envió un juego de Switch y uno de arcade, y los dos llegaron. No comentó la isla, los Joy-Con ni la velocidad.
+- **Ronda 89 — lo que salió de esa prueba: hecha** (Prisma HOME 1.7; la pidió directo el 2026-12-23). **Sin probar en su consola.** El daemon no cambió. Las **dos** consolas necesitan la 1.7 (`kVersion` 5).
+  1. **El juego recibido se iba a la biblioteca:** la fila va por último uso y uno recién llegado no tenía. Ahora llegar cuenta como uso (`noteOpened`), igual que los del disco USB.
+  2. **HOME va a la pestaña de lo recibido** (`pollArrival` en `CardsSendGame.cpp`): espera a que la consola o el escaneo lo liste y a que la fila esté a la vista (`rowInSight`); no cierra nada. Con la pestaña oculta, no cambia de pestaña.
+     Los archivos se buscan por su ruta sin distinguir mayúsculas (`CardsCatalog::findFile`); si el número de la tarjeta sale distinto, sus imágenes se renombran (`movePictures`).
+  3. **Arte** (`CardsArtSources::picturesOf` → líneas `art` de `job.txt` → `Manifest::pictures`, siempre al final de `streams`): portada, fondo, logo, ícono y `metadata.json`. También van la pestaña a la que se movió y el nombre puesto a mano.
+     Lo que la otra consola ya tenga se queda. Una imagen que falla se omite, nunca detiene el envío. Solo se aceptan esas rutas y solo de esa tarjeta (`artPath`).
+     Volver a enviar una ROM que ya está allá manda solo el arte que falte; con un juego de Switch dice que ya lo tiene. **No viajan** el encuadre hecho a mano ni la música.
+  4. **Qué enviar** (juegos de Switch con actualización o DLC): fase `parts`, orden `parts <1 base + 2 actualización + 4 DLC>`, en la misma ventana, antes de elegir consola. Todo marcado al abrir. Los DLC van juntos, no uno por uno.
+     Sin el juego base solo se acepta si la otra ya lo tiene (`nobase`). Lo comprado en la eShop sale apagado.
+  - **Por confirmar en su consola:** una actualización o un DLC solos (`GameSink::record` conserva el registro que había), sobre todo si allá el juego está en cartucho. Si falla: el reporte de las dos.
+  - Pruebas en la PC: `tools/share_test.sh`, `tools/share_e2e/test.sh` y `tools/send_test/test.sh`. `Games.cpp` y `pollArrival` solo se compilan ahí, no se ejecutan.
 - Después, lo que ya estaba: Bluetooth de audio se junta con la 76; pulir Wi-Fi, Mandos y PIN.
 
 **Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. La 70 y la 71 quedaron completas; la Ronda H también. Falta que pruebe la build 113.**

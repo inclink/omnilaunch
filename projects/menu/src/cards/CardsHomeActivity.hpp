@@ -325,6 +325,11 @@ private:
         std::uint64_t title = 0;
         long long done = 0, total = 0, need[2] = {}, room[2] = {}; // micro SD, memory
         unsigned replaces = 0, serial = 0;
+        long long partBytes[3] = {};        // of a game: base, update, DLC
+        unsigned dlc = 0, partsHere = 0, partsCan = 0; // bits: 1 base, 2 update, 4 DLC
+        std::string path;                   // of what arrives, its first file
+        int page = -1;                      // and the tab its owner had it on there
+        bool named = false;                 // its name was written by its owner
         bool files = false, partial = false, known = true;
         std::string with;                   // the other console
         std::vector<std::pair<std::string, std::string>> near; // to choose from: id, name
@@ -346,7 +351,17 @@ private:
     bool transferActive() const { return m_transfer.asked || !m_transfer.way.empty(); }
     bool canOfferSend(const CardEntry& card) const;
     void askSendToOther(std::uint64_t titleId);
-    void startSend(std::uint64_t titleId, const std::string& title, const std::string& path, bool rom);
+    void startSend(std::uint64_t titleId, const std::string& title, const std::string& path, bool rom, int page, bool named);
+    // What arrived: HOME goes to its tab, with the focus on it (Ronda 89).
+    struct Arrival {
+        std::uint64_t id = 0; // 0: nothing
+        std::string path, name; // path: empty for a game
+        int page = -1, frames = 0;
+        bool named = false;
+    };
+    Arrival m_arrival;
+    void pollArrival();
+    bool rowInSight();
     void cancelTransfer();
     void askTransfer();
     // What is seen of it (CardsSendPanel.cpp).
@@ -356,6 +371,12 @@ private:
         std::uint64_t id = 0;
         std::string title, picked, selId;
         int sel = 0;
+        // What of the game goes (the module's phase "parts"): the rows of the
+        // ones it has, and "Continue".
+        int part = -1;                  // the focus; -1: not shown yet
+        unsigned mask = 0;
+        bool partsSent = false;
+        std::vector<nxui::Rect> partRows;
         std::vector<std::pair<std::string, float>> seen; // when each console came
         std::vector<nxui::Rect> rows;
         nxui::Rect cancel;
@@ -364,6 +385,7 @@ private:
     float m_incomingEndedAt = -1.f;         // it arrived: its card waits for the console's list
     void openSendPanel(std::uint64_t titleId, const std::string& title);
     void closeSendPanel(bool cancel);
+    bool choosingParts() const;
     bool handleSendPanelInput(nxui::Input& in);
     void drawSendPanel(nxui::Renderer& ren);
     bool transferOnCard(std::uint64_t id) const;

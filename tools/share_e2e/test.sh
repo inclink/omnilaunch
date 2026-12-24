@@ -27,6 +27,7 @@ raw() { printf "$1" > "$W/a/$D/job.txt"; cmd a send; }
 near() { grep "^near=.* $1\$" "$W/a/$D/status.txt" 2>/dev/null | cut -d= -f2 | cut -d' ' -f1; }
 pick() { for i in $(seq 1 60); do [ -n "$(near $1)" ] && break; sleep 0.2; done; [ -n "$(near $1)" ] || { echo "FAILED: $1 not listed"; exit 1; }; cmd a "to $(near $1)"; }
 job() { raw "$1"; wait_for a phase choosing; pick ${TO:-Cuarto}; } # listed, then chosen
+game() { raw 'game 0100abcd00010000\nname Un juego\npage 3\n'"$2"; wait_for a phase parts; cmd a "parts $1"; wait_for a phase choosing; pick Cuarto; } # what of it goes, then where
 wait_for a state ready; wait_for b state ready
 R=sdmc:/config/OmniLaunch
 mkdir -p "$W/a/sdmc:/roms/gb"
@@ -53,20 +54,23 @@ cmd a show; wait_for a code '??????'; cmd b "join $(val a code)"; wait_for b pee
 head -c 400000000 /dev/urandom > "$W/a/game0"; head -c 5000000 /dev/urandom > "$W/a/game1"
 mkdir -p "$W/a/sdmc:/config/OmniLaunch/control_cache"; { printf "\xff\xd8"; head -c 60000 /dev/urandom; } > "$W/a/sdmc:/config/OmniLaunch/control_cache/0100ABCD00010000.jpg"
 s=$(val a serial)
-job 'game 0100abcd00010000\nname Un juego\n'
+game 3
 wait_for b phase asking; [ "$(val b name)" = "Un juego" ]; wait_for a phase waiting
 cmd b "accept 5"; wait_for b phase copying
 sleep 0.4; ip -n $NA link set va down; echo "cut"; wait_for b phase lost 250; ip -n $NA link set va up; ip -n $NA route add default dev va 2>/dev/null || true
 wait_for b phase copying; echo "back"
 echo "1 0100000000000001" > "$W/b/$D/game.txt"; wait_for a phase paused; echo "waits for the game"; sleep 3
 echo "0 0" > "$W/b/$D/game.txt"
-wait_for a serial $((s+1)) 400; wait_for b job ''; [ -z "$(val a error)" ]; cmp "$W/a/game0" "$W/b/game0"; cmp "$W/a/game1" "$W/b/game1"; cmp "$W/a/sdmc:/config/OmniLaunch/control_cache/0100ABCD00010000.jpg" "$W/b/$D/icon.jpg"; echo "game sent, with its picture"
+wait_for a serial $((s+1)) 400; wait_for b job ''; [ -z "$(val a error)" ]; cmp "$W/a/game0" "$W/b/game0"; cmp "$W/a/game1" "$W/b/game1"; cmp "$W/a/sdmc:/config/OmniLaunch/control_cache/0100ABCD00010000.jpg" "$W/b/$D/icon.jpg"; [ "$(val b page)" = 3 ]; echo "game sent, with its picture"
 mkdir -p "$W/a/sdmc:/roms/snes"; head -c 3000000 /dev/urandom > "$W/a/sdmc:/roms/snes/Uno.sfc"
-job 'files\ntitle 00000000000000aa\nname Uno\nfile roms/snes/Uno.sfc\n'; wait_for b phase asking; cmd b "accept 0"; wait_for a serial $((s+2)); cmp "$W"/{a,b}/sdmc:/roms/snes/Uno.sfc; [ -z "$(val a error)" ]; echo "rom sent"
+job 'files\ntitle 00000000000000aa\nname Uno\nfile roms/snes/Uno.sfc\n'; wait_for b phase asking; cmd b "accept 0"; wait_for a serial $((s+2)); cmp "$W"/{a,b}/sdmc:/roms/snes/Uno.sfc; [ -z "$(val a error)" ]; [ "$(val b path)" = roms/snes/Uno.sfc ]; echo "rom sent"
+G=sdmc:/config/OmniLaunch/covers; mkdir -p "$W/a/$G"; head -c 70000 /dev/urandom > "$W/a/$G/00000000000000AA.jpg"; mkdir -p "$W/a/sdmc:/slaunch"; cp "$W/a/$G/00000000000000AA.jpg" "$W/a/sdmc:/slaunch/x.jpg"
+job 'files\ntitle 00000000000000aa\nname Uno\nfile roms/snes/Uno.sfc\nart config/OmniLaunch/covers/00000000000000AA.jpg|slaunch/x.jpg\nart config/OmniLaunch/config.json|slaunch/x.jpg\n'; wait_for b phase asking; [ "$(val b replaces)" = 0 ]; cmd b "accept 0"; wait_for a serial $((s+3)); [ -z "$(val a error)" ]; cmp "$W"/{a,b}/$G/00000000000000AA.jpg; [ ! -e "$W/b/sdmc:/config/OmniLaunch/config.json" ]; echo "only its picture was missing"
 job 'files\ntitle 00000000000000aa\nname Uno\nfile roms/snes/Uno.sfc\n'; wait_for a error have; echo "already there"
 echo otro > "$W/a/sdmc:/roms/snes/Uno.sfc"
 job 'files\ntitle 00000000000000aa\nname Uno\nfile roms/snes/Uno.sfc\n'; wait_for b phase asking; [ "$(val b replaces)" = 1 ]; cmd b reject; wait_for a error rejected; echo "refused"
-job 'game 0100abcd00010000\nname Un juego\n'; wait_for b phase asking; cmd b "accept 5"; wait_for b phase copying; cmd a cancel; wait_for a error cancel; wait_for b error stopped; echo "cancelled"
+game 3; wait_for b phase asking; cmd b "accept 5"; wait_for b phase copying; cmd a cancel; wait_for a error cancel; wait_for b error stopped; echo "cancelled"
+game 2; wait_for b phase asking; cmd b reject; wait_for a error rejected; raw 'game 0100abcd00010000\nname Un juego\n'; wait_for a phase parts; cmd a cancel; wait_for a error cancel; touch "$W/a/solo"; job 'game 0100abcd00010000\nname Un juego\n'; wait_for b phase asking; [ "$(val b parts | cut -d' ' -f5)" = 1 ]; cmd b reject; wait_for a error rejected; rm "$W/a/solo"; echo "parts: some, none, and a game alone is not asked about"
 raw 'files\nname Malo\nfile atmosphere/package3\n'; wait_for a error path; echo "not that folder"
 [ ! -e "$W/b/$D/busy" ]; [ ! -e "$W/a/$D/busy" ]; [ ! -e "$W/b/$D/parts.txt" ]
 cmd a speed; wait_for a last speed; [ -z "$(val a error)" ]; echo "speed"
@@ -76,7 +80,7 @@ for x in a b; do cmd $x quit; done; sleep 2; rm -f "$W/b/game0" "$W/b/game1"; to
 for x in "a $NA Sala 10.9.0.1" "b $NB Cuarto 10.9.0.2"; do set -- $x; (cd "$W/$1"; exec ip netns exec $2 env NICK=$3 IP=$4 "$W/quick") & done
 (for i in $(seq 1 60); do touch "$W/b/$D/start"; sleep 1; done) &
 wait_for a state ready; wait_for b state ready; s=$(val a serial); began=$(date +%s)
-job 'game 0100abcd00010000\nname Un juego\n'; wait_for b phase asking; cmd b "accept 5"; wait_for a serial $((s+1)) 400
+game 3; wait_for b phase asking; cmd b "accept 5"; wait_for a serial $((s+1)) 400
 [ $(($(date +%s) - began)) -ge 5 ]; sleep 1.5; [ "$(val a serial)" = $((s+1)) ]; [ -z "$(val a error)" ]; cmp "$W/a/game0" "$W/b/game0"; echo "a long one: its end is still told"
 rm "$W/b/$R/receiving.txt"
 # The files of one console copied to another: it is another one.

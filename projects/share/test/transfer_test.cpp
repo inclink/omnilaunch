@@ -97,5 +97,38 @@ int main() {
     r = run("sender cancels", 0, 0, 1, src); assert(std::get<0>(r) == End::Cancelled && std::get<3>(r) == "cancel");
     r = run("receiver cancels", 0, 0, 2, src); assert(std::get<1>(r) == End::Cancelled && std::get<2>(r) == "cancel");
     Bad bad; r = run("read error", 0, 0, 0, bad); assert(std::get<3>(r) == "read");
+    // The menu's pictures: only those of its card, never over the owner's, and
+    // one that changed on the way is left out without stopping the rest.
+    {
+        constexpr std::uint64_t T = 0xFD0000000000ABCDull; const std::string C = "config/OmniLaunch/", H = "FD0000000000ABCD";
+        const std::string cover = C + "covers/" + H + ".jpg", dir = C + "steamgriddb/" + H + "/";
+        assert(artPath(cover, T) && artPath(dir + "hero.img", T) && !artPath(cover, T + 1) && !artPath(C + "config.json", T) && !artPath(dir + "../x", T) && !artPath(cover, 0));
+        fill(A + "roms/arcade/mslug.zip", 500'000, 11); fill(A + "otro/portada.png", 300'000, 12); fill(A + dir + "hero.img", 900'000, 13); fill(A + dir + "logo.img", 40'000, 14); fill(A + dir + "metadata.json", 90, 15);
+        auto send = [&](bool game, bool changed) {
+            FileSource from(A); Manifest m; m.title = T; plat::random(m.job, 16);
+            struct G : Source { Reason read(std::uint32_t, std::uint64_t, std::uint8_t* b, std::size_t n) override { std::memset(b, 7, n); return nullptr; } } g;
+            struct GS : Sink { std::uint64_t n = 0; Reason open(std::uint32_t, bool&) override { return nullptr; } Reason write(std::uint32_t, std::uint64_t, const std::uint8_t* b, std::size_t k) override { assert(b[0] == 7); n += k; return nullptr; } Reason close(std::uint32_t) override { return nullptr; } } gs;
+            if (game) { m.type = JobType::Game; Stream s; s.size = 3'000'000; m.streams.push_back(s); MetaItem i; i.blob = {1}; i.streams = {0}; m.metas.push_back(i); }
+            else assert(!from.build({"roms/arcade/mslug.zip"}, ba, m));
+            m.page = 7; m.named = true;
+            from.addPictures({{cover, "otro/portada.png"}, {dir + "hero.img", dir + "hero.img"}, {dir + "logo.img", dir + "logo.img"}, {dir + "metadata.json", dir + "metadata.json"}, {C + "config.json", "otro/portada.png"}, {dir + "icon.img", "no/esta"}}, ba, m);
+            assert(m.pictures == 4 && m.firstPicture() == 1);
+            { std::vector<std::uint8_t> r; Manifest e = m; pack(e, r); assert(unpack(r.data(), r.size(), e) && e.pictures == 4 && e.page == 7 && e.named); e.title++; pack(e, r); assert(!unpack(r.data(), r.size(), e)); e = m; e.pictures = 5; pack(e, r); assert(!unpack(r.data(), r.size(), e)); }
+            if (changed) fill(A + dir + "logo.img", 100, 99);
+            Socket c; std::unique_ptr<Socket> r; link(c, r); J j; FileSink sink(B, j); Place at; E es, er; Said ss, sr; Manifest got; unsigned rep = 9;
+            std::thread rx([&] {
+                Msg ty; std::size_t n; assert(r->recvSecure(ty, bb, kMaxBlock, n) && readOffer(*r, bb, n, got)); std::uint64_t miss; sink.look(got, bb, miss, rep); assert(sendAnswer(*r, nullptr));
+                struct Two : Sink { Sink &a, &b; std::uint32_t f; Two(Sink& x, Sink& y, std::uint32_t k) : a(x), b(y), f(k) {} Sink& at(std::uint32_t s) { return s < f ? a : b; } Reason open(std::uint32_t s, bool& k) override { return at(s).open(s, k); } Reason write(std::uint32_t s, std::uint64_t o, const std::uint8_t* p, std::size_t k) override { return at(s).write(s, o, p, k); } Reason close(std::uint32_t s) override { return at(s).close(s); } } two(gs, sink, game ? 1 : 0);
+                assert(receive(*r, er, two, got, at, bb, sr) == End::Done); assert(!sink.finish()); sendFinished(*r); });
+            struct TwoS : Source { Source &a, &b; std::uint32_t f; TwoS(Source& x, Source& y, std::uint32_t k) : a(x), b(y), f(k) {} Reason read(std::uint32_t s, std::uint64_t o, std::uint8_t* p, std::size_t k) override { return (s < f ? a : b).read(s, o, p, k); } } two(g, from, game ? 1 : 0);
+            assert(sendOffer(c, m, ba) && waitAnswer(c, es, ss) == End::Done && serve(c, es, two, m, ba, ss) == End::Done); rx.join();
+            assert(rep == 0 && (!game || gs.n == 3'000'000));
+        };
+        send(false, false); assert(slurp(B + "roms/arcade/mslug.zip") == slurp(A + "roms/arcade/mslug.zip")); assert(slurp(B + cover) == slurp(A + "otro/portada.png")); for (auto n : {"hero.img", "logo.img", "metadata.json"}) assert(slurp(B + dir + n) == slurp(A + dir + n));
+        fill(B + cover, 10, 1); fs::remove_all(B + dir); const auto mine = slurp(B + cover);
+        send(true, true); assert(slurp(B + cover) == mine && slurp(B + dir + "hero.img") == slurp(A + dir + "hero.img") && !fs::exists(B + dir + "logo.img"));
+        for (auto& e : fs::recursive_directory_iterator(B)) assert(e.path().string().find(".prisma") == std::string::npos);
+        puts("pictures ok");
+    }
     fs::remove_all(base); puts("TRANSFER OK");
 }

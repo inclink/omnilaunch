@@ -7,6 +7,8 @@
 // one always asks.
 
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/CardsArtSources.hpp"
+#include "cards/CardsPages.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
 #include "widgets/OverlayDialog.hpp"
@@ -153,11 +155,18 @@ void CardsHomeActivity::askSendToOther(std::uint64_t titleId) {
     const std::string title = card.app.title;
     const std::string path = card.isRom ? card.romPath : files ? card.homebrewPath : std::string();
     const bool rom = card.isRom;
-    startSend(titleId, title, path, rom);
+    // The tab, only when it is not its own; the name, only when it was written.
+    int page = -1;
+    if (!rom) {
+        page = homePage(titleId, title, card.app.englishTitle, path);
+        if (page == naturalPage(titleId, title, card.app.englishTitle, path)) page = -1;
+    }
+    startSend(titleId, title, path, rom, page, m_core.config().hasCustomTitle(titleId));
     openSendPanel(titleId, title);
 }
 
-void CardsHomeActivity::startSend(std::uint64_t titleId, const std::string& title, const std::string& path, bool rom) {
+void CardsHomeActivity::startSend(std::uint64_t titleId, const std::string& title, const std::string& path, bool rom,
+                                  int page, bool named) {
     if (transferActive())
         return;
     const bool kept = m_transfer.synced; // the module runs and its count is known
@@ -174,7 +183,7 @@ void CardsHomeActivity::startSend(std::uint64_t titleId, const std::string& titl
     m_transfer.name = title;
     m_audio.playSfx(Sfx::ConfirmPositive);
     // Listing a big folder takes a while: not on this thread.
-    m_transferList = std::async(std::launch::async, [titleId, title, path, rom]() {
+    m_transferList = std::async(std::launch::async, [titleId, title, path, rom, page, named]() {
         std::error_code ec;
         fs::create_directories(kDir, ec);
         std::vector<std::string> files;
@@ -195,6 +204,10 @@ void CardsHomeActivity::startSend(std::uint64_t titleId, const std::string& titl
         std::fprintf(f, "name %.250s\n", name.c_str());
         for (const auto& p : files)
             std::fprintf(f, "file %s\n", fromRoot(p).c_str());
+        for (const auto& [there, here] : CardsArtSources::picturesOf(titleId))
+            std::fprintf(f, "art %s|%s\n", there.c_str(), here.c_str());
+        if (page >= 0) std::fprintf(f, "page %d\n", page);
+        if (named) std::fprintf(f, "named 1\n");
         return std::fclose(f) == 0;
     });
     DebugLog::log("[send] asked %016llX", static_cast<unsigned long long>(titleId));
@@ -287,6 +300,15 @@ void CardsHomeActivity::askTransfer() {
     if (tr.files) {
         buttons.push_back({t.tr("cards.receive_accept", "Accept"), [answer]() { answer("accept 0"); }, true});
     } else {
+        // What of it comes, when it is not the game alone.
+        if (tr.partsHere != 1 && tr.partsHere != 0) {
+            std::string what;
+            const auto add = [&what](const std::string& s) { what += (what.empty() ? "" : ", ") + s; };
+            if (tr.partsHere & 1) add(t.tr("cards.send_part_base", "Base game"));
+            if (tr.partsHere & 2) add(t.tr("cards.send_part_update", "Update"));
+            if (tr.partsHere & 4) add(tr.dlc > 1 ? std::to_string(tr.dlc) + " DLC" : std::string("DLC"));
+            body += "\n" + what;
+        }
         body += "\n" + t.tr("cards.send_no_saves", "Save data is not included.");
         body += "\n\n" + t.tr("cards.send_where", "Where do you want to install it?");
         if (sd)
@@ -318,6 +340,15 @@ void CardsHomeActivity::sayTransferEnd(const std::string& way, const std::string
         m_audio.playSfx(Sfx::ConfirmPositive);
         notifyBuzz();
         showToast((sent ? t.tr("cards.send_done", "Sent") : t.tr("cards.receive_done", "Received")) + ": " + name, "download");
+        if (!sent) {
+            // The row is by last use: what just arrived counts as that, or it
+            // would go straight to the library.
+            auto& config = m_core.config();
+            m_arrival = {m_transfer.title, m_transfer.files ? kRoot + m_transfer.path : std::string(), name,
+                         m_transfer.page, 0, m_transfer.named};
+            config.noteOpened(m_transfer.title, config.nextLastOpenedAt());
+            m_configSaveDirty = true;
+        }
         if (!sent && m_transfer.files) {
             m_catalog.refreshPageFiles(m_core.threadPool(), m_core.config());
         } else if (!sent) {
@@ -353,6 +384,8 @@ void CardsHomeActivity::sayTransferEnd(const std::string& way, const std::string
     else if (error == "rejected") why = t.tr("cards.send_e_rejected", "The other console declined.");
     else if (error == "noanswer") why = t.tr("cards.send_e_noanswer", "The other console did not answer.");
     else if (error == "have") why = t.tr("cards.send_e_have", "The other console already has it.");
+    else if (error == "nobase") why = sent ? t.tr("cards.send_e_nobase", "The other console does not have the base game. Send it too.")
+                                           : t.tr("cards.send_e_nobase_here", "This console does not have the base game.");
     else if (error == "space") why = sent ? t.tr("cards.send_e_space", "The other console does not have enough free space.")
                                           : t.tr("cards.install_no_space", "Not enough free space");
     else if (error == "firmware") why = sent ? t.tr("cards.send_e_firmware", "The other console needs a system update to play it.")
@@ -373,6 +406,63 @@ void CardsHomeActivity::sayTransferEnd(const std::string& way, const std::string
     } else {
         showToast(why);
     }
+}
+
+// HOME shows its row and nothing is over it or moving.
+bool CardsHomeActivity::rowInSight() {
+    return !(overlayActive() || m_sheet.isOpen() || m_musicSheet.isOpen() || m_newsSheet.isOpen() || m_moving || m_shareOpen ||
+             m_libraryOpen || m_cardOptOpen || m_lock.isLocked() || m_launching || m_leaving || m_catalog.loading() || m_switchFade >= 0.f);
+}
+
+// What arrived is on its tab: HOME goes there, with the focus on it. It waits
+// for the console (or the reading of the folders) to list it, and for the row
+// to be in sight: nothing the owner is doing is closed.
+void CardsHomeActivity::pollArrival() {
+    auto& a = m_arrival;
+    if (a.id == 0 || !rowInSight() || m_refreshQueued || m_catalog.scanningFiles() || (m_userSelect && m_userSelect->isActive()))
+        return;
+    auto& config = m_core.config();
+    CardsCatalog::FileCard file;
+    const auto& all = m_catalog.all();
+    const auto game = a.path.empty() ? std::find_if(all.begin(), all.end(), [&a](const AppEntry& e) { return e.titleId == a.id; }) : all.end();
+    if (a.path.empty() ? game == all.end() : !m_catalog.findFile(a.path, file)) {
+        if (++a.frames > 30 * 60) { // never listed: it stays where it is
+            DebugLog::log("[send] what arrived is not listed");
+            a = {};
+        }
+        return;
+    }
+    const Arrival came = a;
+    a = {};
+    const std::uint64_t id = came.path.empty() ? came.id : file.id;
+    if (id != came.id)
+        CardsArtSources::movePictures(came.id, id);
+    // As it was on the other console, unless the owner of this one had said.
+    if (came.named && !config.hasCustomTitle(id))
+        config.setCustomTitle(id, came.name);
+    if (came.page >= 0 && file.romPage < 0 && config.cards.movedPage(id) < 0)
+        config.cards.setMovedPage(id, came.page);
+    config.noteOpened(id, config.nextLastOpenedAt());
+    m_configSaveDirty = true;
+    m_art.invalidate(); // its pictures came too
+    m_catalog.dropIcon(id);
+    const auto before = m_catalog.pageIds();
+    m_catalog.rebuild(config); // also makes a tab that had nothing available
+    const int page = file.romPage >= 0 ? file.romPage
+                   : came.path.empty() ? homePage(id, game->title, game->englishTitle, {})
+                                       : homePage(id, file.title, file.title, file.path);
+    const auto shown = pages::shown(config.cards);
+    const bool there = std::find(shown.begin(), shown.end(), page) != shown.end();
+    DebugLog::log("[send] arrived %016llX, page %d%s", static_cast<unsigned long long>(id), page, there ? "" : " (hidden)");
+    if (there && page != m_page)
+        goToPage(page, 0);
+    else
+        beginReflow(before);
+    const int at = there ? m_catalog.indexOf(id) : -1;
+    m_selected = at >= 0 ? at : std::clamp(m_selected, 0, std::max(0, m_catalog.count() - 1));
+    m_scroll = static_cast<float>(m_selected);
+    m_detailChangedAt = m_time;
+    if (at >= 0) m_topZone = m_panelZone = false;
 }
 
 // After pollCartInstall: both use the same island, one at a time.
@@ -427,6 +517,7 @@ void CardsHomeActivity::pollTransfer() {
         readTransfer();
     }
     showIncomingCard();
+    pollArrival();
     if (m_incomingEndedAt >= 0.f && (!m_catalog.incoming() || m_time - m_incomingEndedAt > 30.f)) {
         m_incomingEndedAt = -1.f;
         dropIncomingCard(); // the console never listed it
@@ -485,10 +576,13 @@ void CardsHomeActivity::readTransfer() {
     unsigned long long title = 0, done = 0, total = 0;
     long long need[2] = {}, room[2] = {};
     unsigned replaces = 0;
-    bool files = false, partial = false, known = true, net = true;
-    std::string with;
+    bool files = false, partial = false, known = true, net = true, named = false;
+    long long bytes[3] = {};
+    unsigned dlc = 0, partsHere = 0, partsCan = 0;
+    int page = -1;
+    std::string with, path;
     std::vector<std::pair<std::string, std::string>> near;
-    char line[400];
+    char line[700];
     while (std::fgets(line, sizeof(line), f)) {
         line[std::strcspn(line, "\r\n")] = 0;
         char* eq = std::strchr(line, '=');
@@ -512,6 +606,10 @@ void CardsHomeActivity::readTransfer() {
         else if (key == "partial") partial = *v == '1';
         else if (key == "state") net = std::strcmp(v, "nonet") != 0;
         else if (key == "with") with = v;
+        else if (key == "parts") std::sscanf(v, "%lld %lld %lld %u %u %u", &bytes[0], &bytes[1], &bytes[2], &dlc, &partsHere, &partsCan);
+        else if (key == "page") page = std::atoi(v);
+        else if (key == "named") named = *v == '1';
+        else if (key == "path") path = v;
         else if (key == "known") known = *v == '1';
         else if (key == "near" && std::strlen(v) > 33) near.emplace_back(std::string(v, 32), v + 33);
     }
@@ -550,6 +648,13 @@ void CardsHomeActivity::readTransfer() {
     tr.net = net;
     tr.near = std::move(near);
     tr.replaces = replaces;
+    tr.named = named;
+    tr.page = page;
+    tr.path = path;
+    tr.dlc = dlc;
+    tr.partsHere = partsHere;
+    tr.partsCan = partsCan;
+    std::copy(bytes, bytes + 3, tr.partBytes);
     for (int i = 0; i < 2; ++i) { tr.need[i] = need[i]; tr.room[i] = room[i]; }
     tr.total = static_cast<long long>(total);
     tr.done = static_cast<long long>(done);
@@ -574,7 +679,7 @@ void CardsHomeActivity::readTransfer() {
     tr.asked = false;
     tr.way = way;
     tr.phase = phase;
-    if (phase == "choosing" && !m_send.open && !overlayActive()) // the menu was closed meanwhile
+    if ((phase == "choosing" || phase == "parts") && !m_send.open && !overlayActive()) // the menu was closed meanwhile
         openSendPanel(title, name);
     else if (m_send.open && (phase == "copying" || phase == "paused"))
         closeSendPanel(false); // accepted: now its card says it

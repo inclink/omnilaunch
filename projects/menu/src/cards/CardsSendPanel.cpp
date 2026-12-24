@@ -4,6 +4,7 @@
 
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsMotion.hpp"
+#include "cards/CardsPages.hpp"
 #include "home/HomeCore.hpp"
 #include "core/ButtonGlyph.hpp"
 #include <nxui/Application.hpp>
@@ -11,6 +12,7 @@
 #include <nxui/core/I18n.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace cards {
 
@@ -51,6 +53,53 @@ bool CardsHomeActivity::handleSendPanelInput(nxui::Input& in) {
         return true;
     }
     auto& s = m_send;
+    if (choosingParts()) {
+        // Rows of what the game has, then "Continue".
+        const unsigned here = m_transfer.partsHere, can = m_transfer.partsCan;
+        std::vector<unsigned> parts;
+        for (const unsigned p : {1u, 2u, 4u})
+            if (here & p) parts.push_back(p);
+        const int last = static_cast<int>(parts.size());
+        if (s.part < 0) {
+            s.mask = can; // all of it, as before
+            s.part = last;
+        }
+        const auto press = [&](int i) {
+            if (i < last) {
+                const unsigned p = parts[static_cast<std::size_t>(i)];
+                if (!(can & p)) {
+                    m_audio.playSfx(Sfx::ToggleOff);
+                    return;
+                }
+                s.mask ^= p;
+                m_audio.playSfx((s.mask & p) ? Sfx::Activate : Sfx::ToggleOff);
+            } else if (s.mask != 0) {
+                s.partsSent = true;
+                otherSwitchCommand("parts " + std::to_string(s.mask));
+                m_audio.playSfx(Sfx::ConfirmPositive);
+            } else {
+                m_audio.playSfx(Sfx::ToggleOff);
+            }
+        };
+        if (in.touchUp())
+            for (int i = 0; i <= last && i < static_cast<int>(s.partRows.size()); ++i)
+                if (s.partRows[static_cast<std::size_t>(i)].contains(in.touchX(), in.touchY())) {
+                    s.part = i;
+                    press(i);
+                    return true;
+                }
+        const int to = s.part + (in.isStep(B::DUp) || in.isStep(B::LStickU) ? -1
+                                : in.isStep(B::DDown) || in.isStep(B::LStickD) ? 1 : 0);
+        if (to != s.part && to >= 0 && to <= last) {
+            s.part = to;
+            m_audio.playSfx(Sfx::Navigate);
+        }
+        if (in.isDown(B::A))
+            press(s.part);
+        else if (in.isDown(B::B) || (in.touchUp() && s.cancel.contains(in.touchX(), in.touchY())))
+            closeSendPanel(true);
+        return true;
+    }
     const auto& near = m_transfer.near;
     const int n = s.picked.empty() ? static_cast<int>(near.size()) : 0;
     auto pick = [&](int i) {
@@ -86,6 +135,10 @@ bool CardsHomeActivity::handleSendPanelInput(nxui::Input& in) {
     if (in.isDown(B::B) || (in.touchUp() && s.cancel.contains(in.touchX(), in.touchY())))
         closeSendPanel(true);
     return true;
+}
+
+bool CardsHomeActivity::choosingParts() const {
+    return !m_transfer.asked && m_transfer.phase == "parts" && !m_send.partsSent;
 }
 
 void CardsHomeActivity::drawSendPanel(nxui::Renderer& ren) {
@@ -126,7 +179,53 @@ void CardsHomeActivity::drawSendPanel(nxui::Renderer& ren) {
     const float x = art.right() + 48.f, w = card.right() - 44.f - x, mid = x + w * 0.5f;
     const auto& near = m_transfer.near;
     s.rows.clear();
-    if (!s.picked.empty()) {
+    if (choosingParts()) {
+        const auto size = [](long long b) {
+            char text[32];
+            if (b >= 1ll << 30) std::snprintf(text, sizeof(text), "%.1f GB", static_cast<double>(b) / (1ll << 30));
+            else std::snprintf(text, sizeof(text), "%.0f MB", std::max(1.0, static_cast<double>(b) / (1ll << 20)));
+            return std::string(text);
+        };
+        m_chrome.textMid(ren, sf, t.tr("cards.send_what", "Choose what to send"), x + 4.f, art.y - 6.f, white(0.65f));
+        s.partRows.clear();
+        float y = art.y + 14.f;
+        long long sum = 0;
+        for (int k = 0; k < 3; ++k) {
+            const unsigned p = 1u << k;
+            if (!(m_transfer.partsHere & p)) continue;
+            const bool can = (m_transfer.partsCan & p) != 0, on = can && (s.part < 0 || (s.mask & p));
+            const nxui::Rect r{x, y, w, 64.f};
+            const bool chosen = static_cast<int>(s.partRows.size()) == s.part;
+            s.partRows.push_back(r);
+            if (on) sum += m_transfer.partBytes[k];
+            ren.drawRoundedRect(r, white(chosen ? 0.20f : 0.08f), 18.f);
+            if (chosen) ren.drawRoundedRectOutline(r.expanded(3.f), CardsChrome::accent(a), 21.f, 2.5f);
+            // The mark: a circle, filled with a tick when it goes.
+            const nxui::Vec2 c{r.x + 36.f, r.y + 32.f};
+            if (on) {
+                ren.drawCircle(c, 14.f, CardsChrome::accent(a), 32);
+                for (int i = 0; i <= 12; ++i) { // two strokes
+                    const float f = static_cast<float>(i) / 12.f;
+                    ren.drawCircle({c.x - 6.f + 4.5f * f, c.y + 0.5f + 4.5f * f}, 1.5f, white(1.f), 10);
+                    ren.drawCircle({c.x - 1.5f + 8.f * f, c.y + 5.f - 9.5f * f}, 1.5f, white(1.f), 10);
+                }
+            } else {
+                ren.drawRoundedRectOutline({c.x - 14.f, c.y - 14.f, 28.f, 28.f}, white(can ? 0.55f : 0.2f), 14.f, 2.f);
+            }
+            std::string name = k == 0 ? t.tr("cards.send_part_base", "Base game") : k == 1 ? t.tr("cards.send_part_update", "Update") : std::string("DLC");
+            if (k == 2 && m_transfer.dlc > 1) name += " (" + std::to_string(m_transfer.dlc) + ")";
+            const std::string right = can ? size(m_transfer.partBytes[k]) : t.tr("cards.send_part_no", "Cannot be sent");
+            m_chrome.textMid(ren, lf, name, r.x + 66.f, r.y + 32.f, white(can ? 1.f : 0.45f));
+            m_chrome.textMid(ren, sf, right, r.right() - 20.f - sf.measure(right).x, r.y + 32.f, white(can ? 0.65f : 0.45f));
+            y += r.height + 10.f;
+        }
+        const nxui::Rect go{x, y + 8.f, w, 54.f};
+        const bool chosen = static_cast<int>(s.partRows.size()) == s.part;
+        s.partRows.push_back(go);
+        ren.drawRoundedRect(go, sum > 0 ? CardsChrome::accent((chosen ? 0.95f : 0.55f) * a) : white(0.08f), 27.f);
+        if (chosen) ren.drawRoundedRectOutline(go.expanded(3.f), white(0.9f), 30.f, 2.5f);
+        centred(lf, t.tr("cards.receive_go_on", "Continue") + (sum > 0 ? "  \u00B7  " + size(sum) : std::string()), mid, go.y + 27.f, w, sum > 0 ? 1.f : 0.4f);
+    } else if (!s.picked.empty()) {
         // This one and the chosen one, well apart, with something on its way.
         const float in = smooth((m_time - s.pickedAt) / 0.35f), y = art.y + 92.f;
         const float ax = mid - 150.f, bx = mid + 150.f;
@@ -154,7 +253,7 @@ void CardsHomeActivity::drawSendPanel(nxui::Renderer& ren) {
                                            CardsChrome::kInstallInk.withAlpha(0.55f * std::sin(k * 3.14159f) * a), r, 2.5f);
             }
         CardsChrome::drawConsoleIcon(ren, c.x, c.y, 38.f, 0.f, a);
-        const bool starting = m_transfer.asked;
+        const bool starting = m_transfer.asked || m_transfer.phase == "preparing" || m_transfer.phase == "parts";
         centred(lf, !m_transfer.net ? t.tr("cards.other_nonet", "No Wi-Fi")
                     : starting      ? t.tr("cards.other_starting", "Starting...")
                                     : t.tr("cards.send_searching", "Searching for consoles"),
@@ -283,10 +382,33 @@ void CardsHomeActivity::showIncomingCard() {
     auto& tr = m_transfer;
     if (tr.cardShown || tr.way != "receive" || tr.files || !transferOnCard(tr.title))
         return;
-    if (overlayActive() || m_sheet.isOpen() || m_musicSheet.isOpen() || m_newsSheet.isOpen() || m_moving || m_shareOpen ||
-        m_libraryOpen || m_cardOptOpen || m_lock.isLocked() || m_launching || m_leaving || m_catalog.loading() || m_switchFade >= 0.f)
-        return; // when the row is in sight
+    if (!rowInSight())
+        return;
     tr.cardShown = true;
+    const auto& all = m_catalog.all();
+    if (const auto own = std::find_if(all.begin(), all.end(), [&tr](const AppEntry& e) { return e.titleId == tr.title; }); own != all.end()) {
+        // It is here already (an update or DLC): its own card, brought to the
+        // front of its tab.
+        auto& config = m_core.config();
+        config.noteOpened(tr.title, config.nextLastOpenedAt());
+        m_configSaveDirty = true;
+        const int page = homePage(tr.title, own->title, own->englishTitle, {});
+        const auto shown = pages::shown(config.cards);
+        if (std::find(shown.begin(), shown.end(), page) == shown.end())
+            return;
+        const auto before = m_catalog.pageIds();
+        if (page != m_page) {
+            goToPage(page, 0);
+        } else {
+            m_catalog.rebuild(config);
+            beginReflow(before);
+        }
+        m_selected = std::max(0, m_catalog.indexOf(tr.title));
+        m_scroll = static_cast<float>(m_selected);
+        m_detailChangedAt = m_time;
+        m_topZone = m_panelZone = false;
+        return;
+    }
     m_catalog.setIncoming(tr.title, tr.name, "sdmc:/config/OmniLaunch/share/icon.jpg");
     if (m_page != AppConfig::CardsPrefs::kGames)
         goToPage(AppConfig::CardsPrefs::kGames, -1);

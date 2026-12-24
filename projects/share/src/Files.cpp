@@ -3,6 +3,8 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <memory>
+#include <new>
 #include <sys/stat.h>
 
 namespace share {
@@ -36,10 +38,36 @@ Reason FileSource::build(const std::vector<std::string>& paths, std::uint8_t* bu
     return m.streams.size() > 4096 ? "toomany" : nullptr;
 }
 
+void FileSource::addPictures(const std::vector<std::pair<std::string, std::string>>& list, std::uint8_t* buf, Manifest& m) {
+    if (m_paths.empty()) m_first = static_cast<std::uint32_t>(m.streams.size()); // a game: the rest is not of files
+    m_picture = static_cast<std::uint32_t>(m.streams.size());
+    for (const auto& [to, from] : list) {
+        Stream s;
+        s.path = to;
+        const std::string here = m_root + from;
+        if (m.streams.size() >= 4096 || !artPath(to, m.title) || !sizeOf(here, s.size) || s.size == 0 || s.size > kMaxPicture ||
+            !filePrint(here.c_str(), s.size, buf, s.print))
+            continue;
+        m.streams.push_back(s);
+        m_paths.push_back(here);
+        ++m.pictures;
+    }
+}
+
 Reason FileSource::read(std::uint32_t stream, std::uint64_t off, std::uint8_t* buf, std::size_t n) {
+    const Reason why = readFile(stream, off, buf, n);
+    if (!why || stream < m_picture) return why;
+    // The menu changed it meanwhile: the other console sees it is not the one
+    // that was offered, and leaves it out.
+    close();
+    std::memset(buf, 0, n);
+    return nullptr;
+}
+
+Reason FileSource::readFile(std::uint32_t stream, std::uint64_t off, std::uint8_t* buf, std::size_t n) {
     if (!m_file || m_open != stream) {
         close();
-        m_file = std::fopen(m_paths[stream].c_str(), "rb");
+        m_file = std::fopen(m_paths[stream - m_first].c_str(), "rb");
         if (!m_file) return "read";
         std::setvbuf(m_file, nullptr, _IONBF, 0);
         m_open = stream;
@@ -57,7 +85,31 @@ void FileSink::look(const Manifest& m, std::uint8_t* buf, std::uint64_t& missing
     m_here.assign(m_streams.size(), false);
     missing = 0;
     replaces = 0;
+    m_picture = m.firstPicture();
+    // What this console's owner chose for the game stays: its cover, its tile
+    // icon and the rest (which go together) are only taken where there is none.
+    const auto kindOf = [](const std::string& path) {
+        return path.find("/covers/") != std::string::npos ? 0 : path.find("/tile_icons/") != std::string::npos ? 1 : 2;
+    };
+    bool own[3] = {};
+    for (std::size_t i = m_picture; i < m_streams.size(); ++i) {
+        const int kind = kindOf(m_streams[i].path);
+        std::uint64_t size = 0;
+        if (kind != 2) own[kind] = own[kind] || sizeOf(m_root + m_streams[i].path, size);
+        else
+            for (const char* name : {"hero.img", "logo.img", "icon.img"})
+                own[2] = own[2] || sizeOf(m_root + m_streams[i].path.substr(0, m_streams[i].path.rfind('/') + 1) + name, size);
+    }
     for (std::size_t i = 0; i < m_streams.size(); ++i) {
+        if (i >= m_picture) {
+            m_here[i] = own[kindOf(m_streams[i].path)];
+            if (!m_here[i]) missing += m_streams[i].size;
+            continue;
+        }
+        if (m.type == JobType::Game) { // not of files
+            m_here[i] = true;
+            continue;
+        }
         const auto& s = m_streams[i];
         std::uint64_t size = 0;
         std::uint8_t print[32];
@@ -80,13 +132,21 @@ Reason FileSink::open(std::uint32_t stream, bool& skip) {
         ::mkdir(to.substr(0, at).c_str(), 0777);
     m_journal.note("F " + to);
     m_file = std::fopen(to.c_str(), "wb");
+    if (!m_file && stream >= m_picture) {
+        skip = true;
+        return nullptr;
+    }
     if (!m_file) return "write";
     std::setvbuf(m_file, nullptr, _IONBF, 0);
     m_parts.push_back(stream);
     return nullptr;
 }
 
-Reason FileSink::write(std::uint32_t, std::uint64_t off, const std::uint8_t* buf, std::size_t n) {
+Reason FileSink::write(std::uint32_t stream, std::uint64_t off, const std::uint8_t* buf, std::size_t n) {
+    if (stream >= m_picture) { // what went wrong is seen when it closes
+        std::fwrite(buf, 1, n, m_file);
+        return nullptr;
+    }
     // FAT32 takes files of up to 4 GB.
     if (std::fwrite(buf, 1, n, m_file) != n) return off + n > 0xFFFF0000ull && off < 0x100000000ull ? "fat32" : "write";
     return nullptr;
@@ -96,6 +156,18 @@ Reason FileSink::close(std::uint32_t stream) {
     const bool ok = std::fclose(m_file) == 0;
     m_file = nullptr;
     std::uint64_t size = 0;
+    if (stream >= m_picture) {
+        const auto& s = m_streams[stream];
+        std::uint8_t print[32];
+        const std::unique_ptr<std::uint8_t[]> buf(new (std::nothrow) std::uint8_t[2 * 64 * 1024 + 8]); // as filePrint
+        const bool good = ok && buf && sizeOf(part(stream), size) && size == s.size &&
+                          filePrint(part(stream).c_str(), size, buf.get(), print) && std::memcmp(print, s.print, sizeof(print)) == 0;
+        if (!good) {
+            std::remove(part(stream).c_str());
+            m_parts.pop_back();
+        }
+        return nullptr;
+    }
     return ok && sizeOf(part(stream), size) && size == m_streams[stream].size ? nullptr : "write";
 }
 
@@ -108,9 +180,9 @@ Reason FileSink::finish() {
         const bool had = std::rename(to.c_str(), old.c_str()) == 0;
         if (std::rename(from.c_str(), to.c_str()) != 0) {
             if (had) std::rename(old.c_str(), to.c_str());
-            return "write";
-        }
-        if (had) std::remove(old.c_str());
+            if (i < m_picture) return "write";
+            std::remove(from.c_str());
+        } else if (had) std::remove(old.c_str());
         m_parts.pop_back();
     }
     return nullptr;

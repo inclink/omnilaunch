@@ -8,10 +8,13 @@
 //   command.txt  from the menu: show | hide | join <code> | speed | forget |
 //                quit | send (what job.txt says) | accept <storage: 5 micro SD,
 //                4 memory, 0 files> | reject | cancel | to <id in hex: the
-//                console chosen of the "near" ones>
+//                console chosen of the "near" ones> | parts <1 base + 2 update +
+//                4 DLC: what of the game goes>
 //   job.txt      what to send: "game <title id>" or "files", "title <its card's
 //                id>", "name <text>" and
-//                one "file <path from the card's root>" for each
+//                one "file <path from the card's root>" for each; also "art
+//                <path there>|<path here>" for each picture, "page <tab>" and
+//                "named 1"
 //   game.txt     from the daemon while something is sent: "<1 a game is in
 //                front> <the game that is open, 0 none>"
 //   busy         here while something is sent or received: the daemon does not
@@ -147,6 +150,10 @@ struct Job {
     std::uint64_t title = 0, done = 0, total = 0;
     std::uint64_t need[2] = {}, room[2] = {}; // micro SD, memory (receiving)
     unsigned replaces = 0;
+    Parts parts;              // of a game
+    std::string path;         // of what arrives, its first file
+    int page = -1;            // and what its owner had set for it there
+    bool named = false;
     bool files = false, partial = false;
     bool active() const { return way[0] != 0; }
 };
@@ -155,6 +162,7 @@ char g_why[24] = "";           // why the last one ended, when not well
 bool g_cancel = false;         // the menu said so
 int g_answer = 0;              // the owner's: 1 yes, -1 no
 int g_storage = 0;             // and where
+int g_partsAsked = 0;          // the parts of the game chosen
 bool g_sendAsked = false;
 bool g_gameFront = false;
 std::uint64_t g_gameOpen = 0;
@@ -227,7 +235,7 @@ bool readId(const char* hex, std::uint8_t* id) {
 }
 
 void writeStatus() {
-    static char last[2048], now[2048];
+    static char last[3072], now[3072];
     char code[8] = "", near[kNearMax * 80] = "";
     if (std::strcmp(g_job.phase, "choosing") == 0)
         for (int i = 0, at = 0; i < g_nearCount; ++i) {
@@ -239,7 +247,8 @@ void writeStatus() {
     const int n = std::snprintf(now, sizeof(now),
                                 "state=%s\ncode=%s\npeer=%s\nonline=%d\nkbps=%llu\nerror=%s\nlast=%s\nserial=%u\n"
                                 "job=%s\nphase=%s\ntitle=%016llx\nname=%s\ndone=%llu\ntotal=%llu\nneed=%llu %llu\n"
-                                "room=%llu %llu\nreplaces=%u\nfiles=%d\npartial=%d\nwith=%s\nknown=%d\n%s", g_state, code,
+                                "room=%llu %llu\nreplaces=%u\nfiles=%d\npartial=%d\nwith=%s\nknown=%d\n"
+                                "parts=%llu %llu %llu %u %u %u\npage=%d\nnamed=%d\npath=%s\n%s", g_state, code,
                                 g_pair.valid ? g_pair.peer.name : "", peerOnline() ? 1 : 0,
                                 static_cast<unsigned long long>(g_bps / 1000), g_error, g_last, g_serial, g_job.way,
                                 g_job.phase, static_cast<unsigned long long>(g_job.title), g_job.name.c_str(),
@@ -247,7 +256,10 @@ void writeStatus() {
                                 static_cast<unsigned long long>(g_job.need[0]), static_cast<unsigned long long>(g_job.need[1]),
                                 static_cast<unsigned long long>(g_job.room[0]), static_cast<unsigned long long>(g_job.room[1]),
                                 g_job.replaces, g_job.files ? 1 : 0, g_job.partial ? 1 : 0, g_job.with.c_str(),
-                                g_job.known ? 1 : 0, near);
+                                g_job.known ? 1 : 0, static_cast<unsigned long long>(g_job.parts.bytes[0]),
+                                static_cast<unsigned long long>(g_job.parts.bytes[1]),
+                                static_cast<unsigned long long>(g_job.parts.bytes[2]), g_job.parts.dlc, g_job.parts.here,
+                                g_job.parts.can, g_job.page, g_job.named ? 1 : 0, g_job.path.c_str(), near);
     if (n <= 0 || n >= static_cast<int>(sizeof(now)) || (!g_rewrite && std::strcmp(now, last) == 0)) return;
     if (writeFile(kStatus, now, std::strlen(now))) {
         std::memcpy(last, now, std::strlen(now) + 1);
@@ -576,6 +588,7 @@ void startJob(const char* way, const char* phase) {
     g_cancel = false;
     g_answer = 0;
     g_chosen = -1;
+    g_partsAsked = 0;
     g_why[0] = 0;
     g_env.reset();
     times = {};
@@ -672,6 +685,47 @@ const char* choose() {
     return nullptr;
 }
 
+// What of the game goes. A game alone is not asked about.
+const char* chooseParts(unsigned& mask) {
+    const Parts& p = g_job.parts;
+    mask = p.can;
+    if (p.here == PartBase) return nullptr;
+    g_job.phase = "parts";
+    const std::uint64_t since = plat::nowMs();
+    while ((mask = static_cast<unsigned>(g_partsAsked) & p.can) == 0) {
+        g_env.tick();
+        if (g_cancel || plat::nowMs() - since > 5 * 60 * 1000) return "cancel";
+        plat::sleepMs(60);
+    }
+    g_job.phase = "preparing";
+    return nullptr;
+}
+
+// A game and, after it, its pictures: each from (or to) its own place.
+class BothSource : public Source {
+public:
+    BothSource(Source& game, Source& files, std::uint32_t first) : m_game(game), m_files(files), m_first(first) {}
+    Reason read(std::uint32_t s, std::uint64_t off, std::uint8_t* buf, std::size_t n) override {
+        return (s < m_first ? m_game : m_files).read(s, off, buf, n);
+    }
+
+private:
+    Source &m_game, &m_files;
+    std::uint32_t m_first;
+};
+class BothSink : public Sink {
+public:
+    BothSink(Sink& game, Sink& files, std::uint32_t first) : m_game(game), m_files(files), m_first(first) {}
+    Reason open(std::uint32_t s, bool& skip) override { return at(s).open(s, skip); }
+    Reason write(std::uint32_t s, std::uint64_t off, const std::uint8_t* buf, std::size_t n) override { return at(s).write(s, off, buf, n); }
+    Reason close(std::uint32_t s) override { return at(s).close(s); }
+
+private:
+    Sink& at(std::uint32_t s) { return s < m_first ? m_game : m_files; }
+    Sink &m_game, &m_files;
+    std::uint32_t m_first;
+};
+
 // The picture the daemon keeps of the game (switchu/control_cache.hpp).
 void readIcon(std::uint64_t title, std::vector<std::uint8_t>& out) {
     char path[96];
@@ -688,7 +742,8 @@ void readIcon(std::uint64_t title, std::vector<std::uint8_t>& out) {
     std::fclose(f);
 }
 
-const char* readJob(std::uint64_t& title, std::vector<std::string>& files) {
+using Art = std::vector<std::pair<std::string, std::string>>; // the path there, the one here
+const char* readJob(std::uint64_t& title, std::vector<std::string>& files, Art& art) {
     std::FILE* f = std::fopen(kJob, "r");
     if (!f) return "read";
     char line[600];
@@ -706,6 +761,13 @@ const char* readJob(std::uint64_t& title, std::vector<std::string>& files) {
             g_job.name = line + 5;
         } else if (std::strncmp(line, "file ", 5) == 0) {
             files.emplace_back(line + 5);
+        } else if (std::strncmp(line, "art ", 4) == 0) {
+            if (const char* cut = std::strchr(line + 4, '|'); cut && art.size() < 16)
+                art.emplace_back(std::string(line + 4, static_cast<std::size_t>(cut - line - 4)), cut + 1);
+        } else if (std::strncmp(line, "page ", 5) == 0) {
+            g_job.page = std::atoi(line + 5);
+        } else if (std::strcmp(line, "named 1") == 0) {
+            g_job.named = true;
         }
     }
     std::fclose(f);
@@ -716,32 +778,39 @@ const char* readJob(std::uint64_t& title, std::vector<std::string>& files) {
 const char* sendAll() {
     std::uint64_t title = 0;
     std::vector<std::string> files;
-    if (const char* why = readJob(title, files)) return why;
+    Art art;
+    if (const char* why = readJob(title, files, art)) return why;
     g_job.title = title;
     writeStatus();
     static char said[24];
     Manifest m;
-    std::unique_ptr<Source> from;
+    FileSource disk(kRoot);
+    GameSource game;
     if (g_job.files) {
-        auto src = std::make_unique<FileSource>(kRoot);
-        if (const char* why = src->build(files, g_block, m)) return why;
-        from = std::move(src);
+        if (const char* why = disk.build(files, g_block, m)) return why;
     } else {
-        auto src = std::make_unique<GameSource>();
-        const char* why = src->build(title, m);
+        unsigned mask = 0;
+        const char* why = game.look(title, g_job.parts);
+        if (!why) why = chooseParts(mask);
+        if (!why) why = game.build(mask, m);
         if (why) {
-            logLine("game %016llx: %s rc=0x%X", static_cast<unsigned long long>(title), why, src->rc);
+            logLine("game %016llx: %s rc=0x%X", static_cast<unsigned long long>(title), why, game.rc);
             return why;
         }
-        from = std::move(src);
+        logLine("parts %u of %u (%u here)", mask, g_job.parts.can, g_job.parts.here);
     }
     m.title = title;
     m.name = g_job.name;
+    m.page = std::clamp(g_job.page, -1, 9999);
+    m.named = g_job.named;
+    disk.addPictures(art, g_block, m);
+    BothSource both(game, disk, m.firstPicture());
+    Source* const from = g_job.files ? static_cast<Source*>(&disk) : &both;
     if (!g_job.files) readIcon(title, m.icon);
     plat::random(m.job, sizeof(m.job));
     g_job.total = m.bytes();
     g_job.partial = m.partial;
-    logLine("send '%s': %u pieces, %llu bytes, %u tickets%s", m.name.c_str(), static_cast<unsigned>(m.streams.size()),
+    logLine("send '%s': %u pieces (%u pictures), %llu bytes, %u tickets%s", m.name.c_str(), static_cast<unsigned>(m.streams.size()), m.pictures,
             static_cast<unsigned long long>(g_job.total), static_cast<unsigned>(m.tickets.size()), m.partial ? ", not all of it" : "");
     if (const char* why = choose()) return why;
     Socket s;
@@ -808,6 +877,10 @@ const char* receiveAll(Socket& s, Manifest& m, const Pairing* met) {
     g_job.title = m.title;
     g_job.files = m.type == JobType::Files;
     g_job.partial = m.partial;
+    g_job.page = m.page;
+    g_job.named = m.named;
+    if (g_job.files) g_job.path = m.streams[0].path;
+    else g_job.parts = partsOf(m);
     static Said reply;
     reply = {};
     GameSink game(g_parts);
@@ -821,6 +894,9 @@ const char* receiveAll(Socket& s, Manifest& m, const Pairing* met) {
         if (g_job.need[0] == 0) why = "have";
     } else {
         why = game.look(m, g_job.need, g_job.room);
+        std::uint64_t pictures = 0;
+        unsigned none = 0;
+        files.look(m, g_block, pictures, none);
         g_job.need[1] = std::max<std::uint64_t>(g_job.need[1], 1);
     }
     constexpr std::uint64_t kSpare = 64ull << 20;
@@ -874,7 +950,8 @@ const char* receiveAll(Socket& s, Manifest& m, const Pairing* met) {
             static_cast<unsigned long long>(g_job.total), static_cast<unsigned long long>(g_job.need[at]));
 
     g_job.phase = "copying";
-    Sink& to = g_job.files ? static_cast<Sink&>(files) : static_cast<Sink&>(game);
+    BothSink both(game, files, m.firstPicture());
+    Sink& to = g_job.files ? static_cast<Sink&>(files) : both;
     Place place;
     Socket again;
     Socket* link = &s;
@@ -942,6 +1019,7 @@ const char* receiveAll(Socket& s, Manifest& m, const Pairing* met) {
         sendStop(*link, why);
         return why;
     }
+    if (!g_job.files) (void)files.finish(); // its pictures: the game is in either way
     std::memcpy(g_ended, m.job, sizeof(g_ended));
     fsdevCommitDevice("sdmc");
     sendFinished(*link);
@@ -1115,6 +1193,7 @@ bool command() {
     if (g_job.active()) { // nothing else is listened to until it ends
         if (is("cancel")) g_cancel = true;
         if (is("reject")) g_answer = -1;
+        if (is("parts")) g_partsAsked = std::atoi(arg);
         if (is("accept")) {
             g_storage = std::atoi(arg);
             g_answer = 1;
@@ -1125,7 +1204,7 @@ bool command() {
                 if (std::memcmp(g_near[i].id, id, kIdSize) == 0) g_chosen = i;
         return true;
     }
-    if (is("cancel") || is("accept") || is("reject") || is("to")) return true; // it ended meanwhile
+    if (is("cancel") || is("accept") || is("reject") || is("to") || is("parts")) return true; // it ended meanwhile
     g_error = "";
     if (is("quit")) return false;
     if (is("send")) {

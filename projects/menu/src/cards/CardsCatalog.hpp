@@ -83,6 +83,11 @@ public:
     bool onlyInLibrary(std::uint64_t titleId) const { return m_onlyInLibrary.count(titleId) != 0; }
     /// Rebuilds the current page (after a rename or a move to/from Media).
     void rebuild(const AppConfig& config) { setPage(m_page, config); }
+    /// A ROM or homebrew of the last scan by its path, however its letters are
+    /// written. `romPage` is -1 for a homebrew.
+    struct FileCard { std::uint64_t id = 0; std::string path, title; int romPage = -1; };
+    bool findFile(const std::string& path, FileCard& out) const;
+    bool scanningFiles() const { return m_fileFuture.valid(); }
     /// The retro pages with games from the last run, read once (OmniLaunch-Mod):
     /// needed before the first page is chosen, so a ROM's page can be reopened.
     void ensureRetroPages() {

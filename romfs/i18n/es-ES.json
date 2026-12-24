@@ -2809,7 +2809,13 @@
     "report_done": "Reporte guardado",
     "report_close": "Cerrar",
     "report_low_space": "Queda poco espacio en la micro SD",
-    "send_go": "Enviar"
+    "send_go": "Enviar",
+    "send_what": "Elige qué enviar",
+    "send_part_base": "Juego base",
+    "send_part_update": "Actualización",
+    "send_part_no": "No se puede enviar",
+    "send_e_nobase": "La otra consola no tiene el juego base. Envíalo también.",
+    "send_e_nobase_here": "Esta consola no tiene el juego base."
   },
   "news": {
     "empty_title": "Sin noticias",

@@ -29,6 +29,13 @@ struct MetaItem {
     std::vector<std::uint8_t> blob;
     std::vector<std::uint32_t> streams;
 };
+/// What a game is made of, for its owner to say what goes.
+enum Part : unsigned { PartBase = 1, PartUpdate = 2, PartDlc = 4 };
+struct Parts {
+    std::uint64_t bytes[3] = {};  // base, update, DLC
+    unsigned dlc = 0;             // how many
+    unsigned here = 0, can = 0;   // of Part: the ones it has, the ones that can go
+};
 struct TicketItem {
     std::uint8_t rights[16] = {};
     std::vector<std::uint8_t> ticket, cert;
@@ -43,6 +50,12 @@ struct Manifest {
     std::vector<Stream> streams;
     std::vector<MetaItem> metas;
     std::vector<TicketItem> tickets;
+    // The last of `streams`: what the menu shows of it (artPath). Never a reason
+    // to stop: the rest is what matters.
+    std::uint32_t pictures = 0;
+    std::int32_t page = -1;       // the tab its owner moved it to, -1 none
+    bool named = false;           // `name` was written by its owner
+    std::uint32_t firstPicture() const { return static_cast<std::uint32_t>(streams.size()) - pictures; }
     std::vector<std::uint8_t> icon; // of a game, a JPEG: for its card while it arrives
     std::uint64_t bytes() const {
         std::uint64_t n = 0;
@@ -51,6 +64,7 @@ struct Manifest {
     }
 };
 constexpr std::size_t kMaxIcon = 128 * 1024;
+constexpr std::uint64_t kMaxPicture = 16ull << 20;
 constexpr std::size_t kMaxManifest = 512 * 1024 + kMaxIcon;
 bool pack(const Manifest& m, std::vector<std::uint8_t>& out);
 /// False on anything out of bounds.
@@ -59,6 +73,10 @@ bool unpack(const std::uint8_t* p, std::size_t n, Manifest& out);
 /// A path the other console may write: inside the folders of ROMs and
 /// homebrew, with nothing odd in it, and never Prisma itself.
 bool safePath(const std::string& path);
+
+/// A file of the menu's pictures of the card `title`, the only ones that go
+/// along: its cover, background, logo and icon, and what is known of them.
+bool artPath(const std::string& path, std::uint64_t title);
 
 /// Why a job ended or was not taken: goes to the other console and the menu.
 /// Short words: "space", "firmware", "have", "rejected", "cancel", "card"...

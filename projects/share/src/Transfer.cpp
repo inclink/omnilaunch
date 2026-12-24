@@ -84,6 +84,9 @@ bool pack(const Manifest& m, std::vector<std::uint8_t>& out) {
     w.bytes(m.name.data(), std::min<std::size_t>(m.name.size(), 255));
     w.u32(m.system);
     w.u32(m.partial ? 1 : 0);
+    w.u32(m.pictures);
+    w.u32(static_cast<std::uint32_t>(m.page));
+    w.u32(m.named ? 1 : 0);
     w.u32(static_cast<std::uint32_t>(m.streams.size()));
     for (const auto& s : m.streams) {
         w.u64(s.size);
@@ -122,7 +125,13 @@ bool unpack(const std::uint8_t* p, std::size_t n, Manifest& m) {
         if (static_cast<unsigned char>(c) < 0x20) c = ' ';
     m.system = r.u32();
     m.partial = r.u32() != 0;
+    m.pictures = r.u32();
+    m.page = static_cast<std::int32_t>(r.u32());
+    if (m.page < -1 || m.page > 9999) return false;
+    m.named = r.u32() != 0;
     m.streams.resize(r.count(4096, 60));
+    if (!r.ok || m.pictures >= m.streams.size()) return false; // something besides them
+    const std::size_t firstPicture = m.firstPicture();
     std::uint64_t total = 0;
     for (auto& s : m.streams) {
         s.size = r.u64();
@@ -131,7 +140,9 @@ bool unpack(const std::uint8_t* p, std::size_t n, Manifest& m) {
         r.bytes(s.path, 512);
         if (s.size > (std::uint64_t{1} << 40)) return false;
         total += s.size;
-        if (m.type == JobType::Files && r.ok && !safePath(s.path)) return false;
+        const bool picture = static_cast<std::size_t>(&s - m.streams.data()) >= firstPicture;
+        if (picture && r.ok && (s.size == 0 || s.size > kMaxPicture || !artPath(s.path, m.title))) return false;
+        if (!picture && m.type == JobType::Files && r.ok && !safePath(s.path)) return false;
     }
     m.metas.resize(r.count(1024, 24));
     for (auto& i : m.metas) {
@@ -139,7 +150,7 @@ bool unpack(const std::uint8_t* p, std::size_t n, Manifest& m) {
         r.bytes(i.blob, 256 * 1024);
         i.streams.resize(r.count(4096, 4));
         for (auto& k : i.streams)
-            if ((k = r.u32()) >= m.streams.size()) return false;
+            if ((k = r.u32()) >= firstPicture) return false;
     }
     m.tickets.resize(r.count(1024, 24));
     for (auto& t : m.tickets) {
@@ -173,6 +184,17 @@ bool safePath(const std::string& path) {
         return low.find('/', 7) != std::string::npos || ext == ".nro";
     }
     return low.rfind("roms/", 0) == 0 || low.rfind("nintendo 3ds/", 0) == 0;
+}
+
+bool artPath(const std::string& path, std::uint64_t title) {
+    char id[17];
+    std::snprintf(id, sizeof(id), "%016llX", static_cast<unsigned long long>(title));
+    const std::string root = "config/OmniLaunch/", art = root + "steamgriddb/" + id + "/", tile = root + "tile_icons/" + id;
+    if (title == 0) return false;
+    for (const auto& ok : {root + "covers/" + id + ".jpg", art + "hero.img", art + "logo.img", art + "icon.img", art + "metadata.json",
+                           tile + ".png", tile + ".jpg", tile + ".jpeg"})
+        if (path == ok) return true;
+    return false;
 }
 
 bool filePrint(const char* path, std::uint64_t size, std::uint8_t* buf, std::uint8_t* out) {

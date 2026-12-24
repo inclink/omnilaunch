@@ -3,6 +3,7 @@
 #include <nxui/third_party/stb/stb_image.h>
 #include "cards/CardsArtSources.hpp"
 
+#include "cards/CardsArt.hpp"
 #include "cards/CardsCatalog.hpp"
 #include "cards/GameTdbIndex.hpp"
 #include "cards/RetroSystems.hpp"
@@ -244,6 +245,43 @@ bool CardsArtSources::saveLogo(std::uint64_t titleId, const std::vector<std::uin
     });
     SteamGridDbManager::advanceBindingGeneration(titleId);
     return true;
+}
+
+std::vector<std::pair<std::string, std::string>> CardsArtSources::picturesOf(std::uint64_t titleId) {
+    std::vector<std::pair<std::string, std::string>> out;
+    constexpr std::size_t kRoot = 6; // "sdmc:/"
+    const auto add = [&out](const std::string& there, const std::string& here) {
+        std::error_code ec;
+        if (here.size() > kRoot && std::filesystem::is_regular_file(here, ec))
+            out.emplace_back(there.substr(kRoot), here.substr(kRoot));
+    };
+    if (titleId == 0)
+        return out;
+    add(coverDestination(titleId), CardsArt::coverPath(titleId)); // also one beside the ROM
+    const std::string dir = titleDir(titleId);
+    for (const char* name : {"/hero.img", "/logo.img", "/icon.img"})
+        add(dir + name, dir + name);
+    const bool pictures = std::any_of(out.begin(), out.end(), [](const auto& p) { return p.first.find("/steamgriddb/") != std::string::npos; });
+    if (pictures)
+        add(dir + "/metadata.json", dir + "/metadata.json");
+    const std::string tile = CardsCatalog::customTileIcon(titleId);
+    add(tile, tile);
+    return out;
+}
+
+void CardsArtSources::movePictures(std::uint64_t from, std::uint64_t to) {
+    if (from == 0 || to == 0 || from == to)
+        return;
+    std::error_code ec;
+    const auto move = [&ec](const std::string& a, const std::string& b) {
+        if (std::filesystem::exists(a, ec) && !std::filesystem::exists(b, ec))
+            std::filesystem::rename(a, b, ec);
+        ec.clear();
+    };
+    move(coverDestination(from), coverDestination(to));
+    move(titleDir(from), titleDir(to));
+    if (const std::string tile = CardsCatalog::customTileIcon(from); !tile.empty() && CardsCatalog::customTileIcon(to).empty())
+        move(tile, std::string(CardsCatalog::tileIconDir()) + "/" + hexId(to) + tile.substr(tile.rfind('.')));
 }
 
 void CardsArtSources::forgetArt(std::uint64_t titleId) {

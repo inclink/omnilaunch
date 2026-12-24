@@ -151,5 +151,17 @@ int main(int argc, char** argv) {
         sheet.open("otra", {{"x", {row("a", 4)}}}); sheet.open("Ajustes", with, 9, 0); sheet.enterContent(); picture("directo"); assert(inIt);
         press(nxui::Button::B); assert(sheet.isClosing()); // opened straight on it: B goes out
     }
+    // 2.0: a sheet that is only that section: a window, with nothing beside it.
+    {
+        static int got = 0; static bool stays = true;
+        CardsSheet::Section s; s.title = "Mandos"; s.key = "pads";
+        s.panel.draw = [](nxui::Renderer& r, const nxui::Rect& a, float k, bool focus) { assert(focus); r.drawRoundedRect(a, {1, 1, 1, 0.1f * k}, 24); };
+        s.panel.input = [](nxui::Input&) { ++got; return stays; };
+        sheet.close(); sheet.open("Mandos", {s});
+        assert(sheet.sectionKey() == "pads"); assert(sheet.panelArea().x == 202.f && sheet.panelArea().width == 876.f);
+        press(nxui::Button::DDown); assert(got > 0); picture("ventana");
+        stays = false; press(nxui::Button::DLeft); press(nxui::Button::L); assert(sheet.isOpen() && !sheet.isClosing());
+        press(nxui::Button::B); assert(sheet.isClosing());
+    }
     std::printf("OK\n");
 }

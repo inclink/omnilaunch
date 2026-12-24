@@ -328,64 +328,6 @@ void CardsChrome::drawDefaultBackground(nxui::Renderer& r, float time, bool moti
     r.drawGradientRect({0.f, 520.f, 1280.f, 200.f}, {0.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 0.40f * alpha});
 }
 
-// --- Homebrew tab background (Ronda 77) ---
-// A light sky and a few wide, soft ribbons that wave and drift slowly to the
-// left. Each ribbon is a strip of thin bands whose opacity rises to its middle
-// and falls again, so the edges look soft without blending per pixel. About
-// 3000 vertices a frame, no circles (they cost fill rate).
-void CardsChrome::drawHomebrewBackground(nxui::Renderer& r, float time, bool motion, float alpha) {
-    if (s_defaultPicture && s_defaultPicture->valid()) {
-        drawDefaultBackground(r, time, motion, alpha); // the owner's own picture wins
-        return;
-    }
-    const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
-    r.drawGradientRect(screen, {0.93f, 0.95f, 0.975f, alpha}, {0.78f, 0.84f, 0.90f, alpha});
-    const float t = motion ? time : 0.f;
-    struct Ribbon {
-        float y, amp, wave, speed, thick, phase;
-        nxui::Color color;
-    };
-    static const Ribbon kRibbons[] = {
-        {250.f, 34.f, 1150.f, 0.16f, 120.f, 0.0f, {0.58f, 0.70f, 0.86f, 0.40f}},
-        {330.f, 26.f, 900.f, 0.22f, 70.f, 2.1f, {0.70f, 0.79f, 0.90f, 0.44f}},
-        {430.f, 40.f, 1350.f, 0.12f, 150.f, 4.0f, {0.52f, 0.64f, 0.80f, 0.34f}},
-        {520.f, 22.f, 780.f, 0.27f, 60.f, 1.2f, {0.84f, 0.89f, 0.95f, 0.55f}},
-        {610.f, 30.f, 1050.f, 0.18f, 110.f, 5.3f, {0.60f, 0.70f, 0.84f, 0.36f}},
-    };
-    constexpr int kBands = 5;
-    constexpr float kStep = 48.f;
-    constexpr int kPoints = static_cast<int>(1392.f / kStep) + 1; // -40 .. 1352
-    constexpr float kTau = 6.2831853f;
-    for (const auto& rb : kRibbons) {
-        // Middle line of the ribbon at each x: a long wave plus a shorter one.
-        float mid[kPoints];
-        for (int i = 0; i < kPoints; ++i) {
-            const float x = -40.f + kStep * static_cast<float>(i);
-            mid[i] = rb.y + rb.amp * std::sin(kTau * x / rb.wave + rb.phase + t * rb.speed) +
-                     rb.amp * 0.35f * std::sin(kTau * x / (rb.wave * 0.47f) - rb.phase * 0.7f - t * rb.speed * 0.6f);
-        }
-        // The ribbon breathes a little: thicker and thinner over time.
-        const float thick = rb.thick * (0.85f + 0.15f * std::sin(t * rb.speed * 0.8f + rb.phase));
-        for (int b = 0; b < kBands; ++b) {
-            const float k0 = static_cast<float>(b) / kBands - 0.5f;
-            const float k1 = static_cast<float>(b + 1) / kBands - 0.5f;
-            const float a = rb.color.a * std::sin(3.1415927f * (static_cast<float>(b) + 0.5f) / kBands) * alpha;
-            const nxui::Color c{rb.color.r, rb.color.g, rb.color.b, a};
-            for (int i = 0; i + 1 < kPoints; ++i) {
-                const float x0 = -40.f + kStep * static_cast<float>(i), x1 = x0 + kStep;
-                const nxui::Vec2 tl{x0, mid[i] + thick * k0}, bl{x0, mid[i] + thick * k1};
-                const nxui::Vec2 tr{x1, mid[i + 1] + thick * k0}, br{x1, mid[i + 1] + thick * k1};
-                r.drawTriangle(tl, tr, br, c);
-                r.drawTriangle(tl, br, bl, c);
-            }
-        }
-    }
-    // A slightly darker veil at the bottom, under the name and the buttons
-    // (the HOME's own scrims do the top).
-    r.drawGradientRect({0.f, 470.f, 1280.f, 250.f}, {0.10f, 0.16f, 0.26f, 0.f}, {0.10f, 0.16f, 0.26f, 0.30f * alpha});
-}
-// --- end of the Homebrew tab background ---
-
 // Music wave along the bottom of the HOME (OmniLaunch-Mod): one rounded bar
 // per band, rising with the music, fading upward, with a soft base glow.
 void CardsChrome::drawConsoleIcon(nxui::Renderer& r, float cx, float cy, float h, float fill, float a) {

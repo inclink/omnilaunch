@@ -1312,7 +1312,24 @@ void drawPadArt(Canvas& c, const Assets& as, PadKind kind, Color body, Color bod
 }
 
 namespace {
+// Out of the edge where its button is: the capture button on the left, HOME on
+// the right, both at this height.
+constexpr float kNoticeY = 608.f, kNoticeSide = 16.f, kNoticePill = 44.f;
 constexpr float kNoticeText = 20.f, kNoticeMaxW = 560.f, kNoticePicture = 78.f;
+// How bright the light is `t` seconds after it began; it goes out from `out`.
+// The levels and times of the menu's patterns (HomeLed.cpp: NoticeIn, Hold, Out).
+float homeLight(float t, float out) {
+    struct Step { float at, level; };
+    static constexpr Step kIn[] = {{0.f, 0.f}, {0.075f, 7.f}, {0.175f, 15.f}, {0.275f, 10.f}, {0.40f, 12.f}};
+    static constexpr Step kGone[] = {{0.f, 12.f}, {0.125f, 9.f}, {0.25f, 6.f}, {0.375f, 3.f}, {0.50f, 1.f}, {0.625f, 0.f}};
+    const auto along = [](const Step* s, int n, float x) {
+        for (int i = 1; i < n; ++i)
+            if (x < s[i].at)
+                return (s[i - 1].level + (s[i].level - s[i - 1].level) * (x - s[i - 1].at) / (s[i].at - s[i - 1].at)) / 15.f;
+        return s[n - 1].level / 15.f;
+    };
+    return t < out ? along(kIn, 5, std::max(0.f, t)) : along(kGone, 6, t - out);
+}
 float noticeIcon(const Notice& n) { return n.icon == Notice::Icon::Picture && n.picture.valid() ? kNoticePicture : 46.f; }
 } // namespace
 
@@ -1335,34 +1352,45 @@ void NoticeIsland::step(float now, const Assets& as, bool free) {
 bool NoticeIsland::visible(float now) const { return now >= m_at && now <= m_at + kIn + kHold + kOut; }
 
 Region NoticeIsland::region() const {
-    const int w = static_cast<int>(m_width) + 80;
-    return {640 - w / 2, 0, w, 96};
+    const int w = static_cast<int>(m_width) + 48;
+    return {m_now.icon == Notice::Icon::Picture ? 0 : 1280 - w, static_cast<int>(kNoticeY) - 44, w, 88};
 }
 
 void NoticeIsland::draw(Canvas& c, const Assets& as, float now) const {
     if (!visible(now))
         return;
-    // The way in and out of the volume's island.
+    // The timing of the volume's island, sideways: it comes in round and opens.
     const float tin = std::clamp((now - m_at) / kIn, 0.f, 1.f);
     const float tout = std::clamp((now - m_at - kIn - kHold) / kOut, 0.f, 1.f);
     const float drop = ease::outCubic(std::min(1.f, tin * 1.6f)) *
                        (1.f - ease::inCubic(std::clamp(tout * 1.6f - 0.6f, 0.f, 1.f)));
     const float open = ease::outCubic(std::clamp(tin * 1.4f - 0.3f, 0.f, 1.f)) *
                        (1.f - ease::outCubic(std::min(1.f, tout * 1.6f)));
-    const float w = kPillW + (m_width - kPillW) * open;
-    const float h = kPillH + (kIslandH - kPillH) * std::clamp(open, 0.f, 1.f);
-    const Rect box{640.f - w * 0.5f, -h - 8.f + (h + 8.f + 12.f) * drop, w, h};
-    if (box.bottom() <= 0.f)
+    const bool capture = m_now.icon == Notice::Icon::Picture;
+    const float w = kNoticePill + (m_width - kNoticePill) * open;
+    const float h = kNoticePill + (kIslandH - kNoticePill) * std::clamp(open, 0.f, 1.f);
+    const float in = (w + 14.f + kNoticeSide) * drop; // how far inside it is
+    const Rect box{capture ? -w - 14.f + in : 1280.f + 14.f - in, kNoticeY - h * 0.5f, w, h};
+    if (box.x >= 1280.f || box.x + box.w <= 0.f)
         return;
     const float rad = std::min(h, 46.f) * 0.5f;
     c.clip({box.x - 2.f, box.bottom() - rad, box.w + 4.f, rad + 8.f});
     c.fillRoundRect({box.x, box.y + 6.f, box.w, box.h}, rad, {0.f, 0.f, 0.f, 0.30f});
     c.unclip();
-    c.fillRoundRect(box, rad, {0.f, 0.f, 0.f, 1.f});
+    if (!capture) { // its edge shines as the light of the HOME button does
+        const float shine = homeLight(now - m_at, kIn + kHold);
+        const Color light{0.84f, 0.92f, 1.f, 1.f};
+        c.strokeRoundRect({box.x - 4.f, box.y - 4.f, box.w + 8.f, box.h + 8.f}, rad + 4.f, 4.f, light.withAlpha(0.22f * shine));
+        c.fillRoundRect(box, rad, {0.f, 0.f, 0.f, 1.f});
+        c.strokeRoundRect(box, rad, 2.f, light.withAlpha(0.95f * shine));
+    } else {
+        c.fillRoundRect(box, rad, {0.f, 0.f, 0.f, 1.f});
+    }
     const float ta = std::clamp((open - 0.6f) / 0.4f, 0.f, 1.f);
     if (ta <= 0.f)
         return;
-    const float cy = box.y + h * 0.5f, left = 640.f - m_width * 0.5f + 22.f, iw = noticeIcon(m_now);
+    const float cy = box.y + h * 0.5f, iw = noticeIcon(m_now);
+    const float left = (capture ? kNoticeSide : 1280.f - kNoticeSide - m_width) + 22.f;
     c.clip({box.x + 6.f, box.y, box.w - 12.f, box.h});
     if (m_now.icon == Notice::Icon::Picture && m_now.picture.valid()) {
         c.image(m_now.picture, left + iw * 0.5f, cy, iw - 6.f, kWhite.withAlpha(ta));

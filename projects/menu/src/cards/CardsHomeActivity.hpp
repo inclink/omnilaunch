@@ -348,6 +348,8 @@ private:
         int ok = 0, had = 0, failed = 0;
         std::vector<std::pair<std::string, std::string>> missed; // why, name
         std::string fault;                           // the file, as the module says it
+        unsigned long long beat = 0;                 // the module counts while it is alive
+        float beatAt = -1.f, cancelAt = -1.f;        // when it last did; when it was told to stop
         bool several() const { return batch > 1; }
     };
     Transfer m_transfer;
@@ -473,6 +475,7 @@ private:
     std::string transferLabel() const;
     void pollTransfer();
     void readTransfer();
+    bool transferStuck(unsigned long long beat);
     bool cartInstallActive() const { return m_cartInstall.pending || m_cartInstall.state == 1; }
     float cartInstallFraction() const {
         return m_cartInstall.total > 0 ? static_cast<float>(static_cast<double>(m_cartInstall.done) / m_cartInstall.total) : 0.f;
@@ -495,7 +498,7 @@ private:
     float m_libraryClosedAt = -10.f;
     float m_bgGoneAt = -1.f, m_bgGoneFor = -1.f; // when the art was known to go (its fade start)
     // The background's layers, bottom to top (OmniLaunch-Mod, drawHomeBackground).
-    struct BgLayer { std::uint64_t id; bool plain; float t; bool homebrew = false; }; // homebrew: the Homebrew tab's own plain one
+    struct BgLayer { std::uint64_t id; bool plain; float t; };
     std::vector<BgLayer> m_bgLayers;
     float m_bgLayerClock = 0.f;
     void drawHomeBackground(nxui::Renderer& ren);
@@ -681,7 +684,8 @@ private:
     std::shared_ptr<PadWatch> m_padWatch;
     void watchPadArrivals();
     bool padsOpen() const;
-    void openPads();   ///< Settings on Controllers
+    void openPads();   ///< Controllers alone, in a window
+    CardsSheet::Section padsSection();
     void startPads();  ///< that section came on screen
     void endPads();    ///< and left it
     // Ronda 81, parte 2: "Buscar" in the overlay's HOME menu leaves
@@ -1212,6 +1216,11 @@ private:
     bool m_leaveIsResume = false;
     float m_leaveT = 0.f;
     float m_leaveDur = 0.45f;
+    float m_leaveHold = 0.f;    // seconds more with the art, for the tab's sound
+    bool m_leaveSound = false;  // that sound plays
+    int m_startSoundPage = -1;  // the tab whose sound is loaded
+    void playStartSound();
+    void watchStartSound();
     int m_leaveIndex = -1;
     std::uint64_t m_leaveTitleId = 0;
     AccountUid m_leaveUid = {};

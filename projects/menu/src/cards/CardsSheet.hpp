@@ -109,6 +109,9 @@ public:
     int section() const { return m_section; }
     int row() const { return m_row; }
     const std::string& title() const { return m_title; }
+    /// Where a section's own content goes: beside the sections, or in the
+    /// window of a sheet that is only that.
+    nxui::Rect panelArea() const;
 
     /// Main thread. Returns true when the sheet consumed the frame's input.
     bool handleInput(nxui::Input& in, float dt);
@@ -119,6 +122,7 @@ public:
 private:
     int visibleRows() const;
     bool twoColumns() const;
+    bool window() const; // a single section with its own content
     // Row heights: a detail that does not fit one line wraps to a second, and
     // that row is taller. Line counts are measured while drawing (fonts live
     // there) and cached; until then every row counts as one line.
@@ -144,7 +148,6 @@ private:
     bool m_direct = false;     // opened on its content (enterContent)
     bool m_panelTouch = false; // a finger that began in a section's own content
     bool handlePanel(nxui::Input& in);
-    static nxui::Rect panelArea();
     float m_in = 0.f;          // 0 -> 1 open animation
     mutable int m_secShown = -1;  // the section whose content is easing in
     mutable float m_secK = 1.f;

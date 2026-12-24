@@ -134,6 +134,8 @@ bool Socket::connect(std::uint32_t ip, std::uint16_t port, int waitMs) {
     m_fd = ::socket(AF_INET, SOCK_STREAM, 0);
     if (m_fd < 0) return false;
     prepare();
+    // The one that calls sends the big part; what comes back is short.
+    ::setsockopt(m_fd, SOL_SOCKET, SO_RCVBUF, &kSmallBuffer, sizeof(kSmallBuffer));
     sockaddr_in to{};
     to.sin_family = AF_INET;
     to.sin_port = htons(port);

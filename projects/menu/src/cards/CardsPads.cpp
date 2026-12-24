@@ -256,7 +256,7 @@ struct CardsHomeActivity::Pads {
     };
     struct Item { std::string label; int act; };
 
-    // Settings' content (CardsSheet::panelArea): a line, the controllers, the buttons.
+    // CardsSheet::panelArea: a line, the controllers, the buttons.
     nxui::Rect frame{368.f, 96.f, 876.f, 548.f};
     nxui::Rect places() const { return {frame.x, frame.y + 36.f, frame.width, frame.height - 112.f}; }
     nxui::Rect button(int i, int count) const {
@@ -532,16 +532,30 @@ void CardsHomeActivity::watchPadArrivals() {
               "pad");
 }
 
-// Settings on this section, the controller already in it.
+CardsSheet::Section CardsHomeActivity::padsSection() {
+    CardsSheet::Section s{nxui::I18n::instance().tr("cards.tile_controllers", "Controllers"), {}, "pad", nxui::Color(0.5f, 0.5f, 0.5f)};
+    s.key = "pads";
+    s.panel.draw = [this](nxui::Renderer& r, const nxui::Rect& area, float a, bool focus) { drawPads(r, area, a, focus); };
+    s.panel.input = [this](nxui::Input& in) { return handlePadsInput(in); };
+    s.panel.busy = [this]() { return padsBusy(); };
+    return s;
+}
+
+// From its tile: a window over HOME, without Settings behind (2.0). The same
+// content is also a section of Settings.
 void CardsHomeActivity::openPads() {
     m_audio.playSfx(Sfx::ModalShow);
-    openSettingsSection("pads");
+    CardsSheet::Section s = padsSection();
+    const std::string title = s.title;
+    m_sheet.close();
+    m_sheet.open(title, {std::move(s)});
 }
 
 // The section came on screen.
 void CardsHomeActivity::startPads() {
     m_pads = std::make_shared<Pads>();
     Pads& p = *m_pads;
+    p.frame = m_sheet.panelArea();
     for (int i = 0; i < kPlaces; ++i)
         padInitialize(&p.slots[static_cast<std::size_t>(i)].pad, idOf(i));
     p.read(m_time, true);
@@ -1283,7 +1297,7 @@ void CardsHomeActivity::drawPads(nxui::Renderer& ren, const nxui::Rect& area, fl
     else
         hints = {{ui::glyph::button(nxui::Button::A), t.tr("hint.select", "Select")},
                  {ui::glyph::button(nxui::Button::B), t.tr("hint.back", "Back")}};
-    ui::glyph::drawHintBar(ren, m_fontIcons, sf, hints, 1244.f, 700.f, a);
+    ui::glyph::drawHintBar(ren, m_fontIcons, sf, hints, area.right(), area.bottom() + 56.f, a);
 }
 
 } // namespace cards

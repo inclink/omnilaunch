@@ -135,6 +135,44 @@ void Controller::apply(Mode mode) {
     m_applied = mode;
 }
 
+float Controller::level(float now) const {
+    if (!m_ready || m_applied == Mode::Off || m_pads.empty())
+        return -1.f;
+#ifdef __SWITCH__
+    const HidsysNotificationLedPattern p = pattern(m_applied);
+    const float unit = 0.0125f * static_cast<float>(p.baseMiniCycleDuration);
+    const int n = p.totalMiniCycles + 1;
+    float whole = 0.f;
+    for (int k = 0; k < n; ++k)
+        whole += unit * static_cast<float>(p.miniCycles[k].transitionSteps + p.miniCycles[k].finalStepDuration);
+    float t = std::max(0.f, now - m_appliedAt);
+    float from = static_cast<float>(p.startIntensity) / 15.f;
+    const float last = static_cast<float>(p.miniCycles[n - 1].ledIntensity) / 15.f;
+    if (whole <= 0.f)
+        return last;
+    const int turn = static_cast<int>(t / whole);
+    if (p.totalFullCycles != 0 && turn >= p.totalFullCycles)
+        return last;
+    if (turn > 0)
+        from = last;
+    t -= whole * static_cast<float>(turn);
+    for (int k = 0; k < n; ++k) {
+        const float to = static_cast<float>(p.miniCycles[k].ledIntensity) / 15.f;
+        const float fade = unit * static_cast<float>(p.miniCycles[k].transitionSteps);
+        if (t < fade)
+            return from + (to - from) * t / fade;
+        t -= fade + unit * static_cast<float>(p.miniCycles[k].finalStepDuration);
+        from = to;
+        if (t < 0.f)
+            break;
+    }
+    return from;
+#else
+    (void)now;
+    return -1.f;
+#endif
+}
+
 void Controller::update(Mode want, float now) {
     if (m_failed)
         return;
@@ -158,8 +196,10 @@ void Controller::update(Mode want, float now) {
         want = Mode::Done;
     }
     const bool padsChanged = refreshPads(now);
-    if (want != m_applied || (padsChanged && want != Mode::Off))
+    if (want != m_applied || (padsChanged && want != Mode::Off)) {
         apply(want);
+        m_appliedAt = now;
+    }
 }
 
 void Controller::off() {

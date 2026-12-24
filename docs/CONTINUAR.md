@@ -165,6 +165,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 90 | ver `git log` («Prisma HOME 1.8») | **Versión 1.8**: ventana de recibir nueva, administrar almacenamiento, lazo de regalo, sonidos propios, sin rebotes, botones abajo |
 | 89 | ver `git log` («Prisma HOME 1.7») | **Versión 1.7**: elegir juego base, actualización o DLC al enviar; todo va con su arte; HOME abre la pestaña de lo recibido |
 | 91 | ver `git log` («Prisma HOME 1.9») | **Versión 1.9**: enviar varios a la vez, textos de enviar y recibir, isla de música que se va en pausa, Ajustes sin leer la SD al abrir, errores que dicen el archivo |
+| 92 | ver `git log` («Prisma HOME 2.0») | **Versión 2.0**: envío de varios que se detenía en el primero, avisos desde los botones HOME y captura, ventana de Mandos, fondo de Homebrew, sonido al iniciar por pestaña |
 | 86 | ver `git log` («Prisma HOME 1.4») | **Versión 1.4**: ventana con las consolas cercanas, tarjeta del juego que se llena con su %, animación de la isla nueva, y el envío que no arrancaba |
 
 ## Pendientes (en orden)
@@ -512,6 +513,24 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   4. **Ajustes:** el espacio de la SD y el Wi-Fi se leen en segundo plano. **Causa probable, sin medir en su consola.** Log del menú: `[settings] ready in N ms`. Si todavía se corta, pedir el reporte y ver ese número.
   5. **ROM que no se envía «(read)»: causa sin encontrar.** En la PC no falla. Ahora reintenta la lectura 4 veces y el error dice el archivo y el código (`Fault` en `Files.hpp`, línea `file '…'` de `share/log.txt`). Se le pidió el reporte y de qué consola era la ROM.
   - Pruebas en la PC: `tools/share_e2e/test.sh` («several at once»: uno repetido, uno que no existe, corte, cancelar, juego y ROM) y `tools/send_test/test.sh` (`several1`, `several2`). Elegir en la biblioteca y la caída solo se compilan, no se ejecutan.
+- **1.9 probada (2026-12-23):** el envío de unas 10 ROMs se quedó en 2 %; la que envía marcó error y la otra siguió «recibiendo». De ahí salió la 2.0.
+- **Ronda 92 — hecha** (Prisma HOME 2.0, build pendiente de compilar; pedida directo el 2026-12-23). **Sin probar en su consola.** Las **dos** consolas necesitan la 2.0 (el protocolo sigue en `kVersion` 6: con una en 1.9 vuelve a pasar lo mismo).
+  1. **Envío de varios.** Causa, reproducida en la PC con el mismo síntoma: la red de la consola solo guarda memoria para una conexión más la de escucha, y la que recibe no cerraba la del primer juego antes de esperar el segundo. `tools/share_e2e/limit.cpp` pone ese límite en la PC (`TCP_MOST=2`): **toda prueba del envío debe pasar con él.**
+     - `offered` cierra la conexión antes de `receiveRest`; búfer chico en el sentido que solo lleva mensajes cortos (`kSmallBuffer`).
+     - `offerNext`: entre uno y otro reintenta 3 min y pregunta (`Resume`) antes de volver a ofrecer. Recuerda la dirección (`g_toIp`) aunque se pierdan los anuncios.
+     - Nadie espera a quien ya se rindió: la que envía avisa (`sendNoMore`) y su anuncio dice si está ocupada (bit 4, `Lost::gaveUp`, 6 s). Entre dos juegos se espera 2 min como máximo; si vuelve después, el «sí» sigue valiendo.
+     - `beat=` en `status.txt` cambia cada 5 s. Si se detiene (30 s tras cancelar, 120 s normal, 240 s en «finishing»), el menú lo da por terminado y pide al daemon cerrarlo (`share/kill`, `transferStuck`).
+  2. **Avisos:** salen del borde, a la altura de los botones (y = 608, aproximada; **por confirmar** con su consola): a la derecha, junto a HOME, con el contorno al brillo de la luz (`homeled::Controller::level` lee el mismo patrón); las capturas, a la izquierda y sin contorno (overlay).
+     En la pantalla de música salen a la derecha de la canción, sobre la ola.
+  3. **Mandos** desde su ficha (Sistema o menú lateral): ventana propia sobre HOME (`openPads`, hoja de una sola sección con `panel`: `CardsSheet::window`). También sigue como sección de Ajustes.
+  4. **Homebrew** usa el fondo predeterminado de HOME; se quitó el claro con cintas de la 77.
+  5. **Sonido al iniciar, uno por pestaña:** `Prisma HOME/Sonidos/Inicio/<pestaña>.wav|ogg|mp3` (nombres en `LEEME.txt`, que Prisma crea ahí; tabla `kTabNames`). El arte se queda hasta que termina, 10 s como máximo; A o B lo salta. No suena al reanudar.
+     Los sonidos los pone el dueño: **nunca en el repositorio** (regla 1).
+  - Pruebas en la PC: `share_e2e`, `overlay_test`, `pads_test`, `settings_test`. El aviso del HOME, el sonido y `transferStuck` solo se compilan ahí.
+- **Pedido el 2026-12-23, falta su respuesta o sus imágenes:**
+  - **Íconos propios** de micro SD, Switch y memoria interna, y mandos de PS4/PS5/Xbox para la animación de buscar: él manda las imágenes (PNG transparente, 512 px o más).
+  - **Usar los dibujos de mandos de la consola** en lugar de los propios: leerlos de su consola al arrancar, nunca en el repositorio (regla 3). Falta ver `config/OmniLaunch/pads_images.txt` (Ronda 68, punto 5).
+  - **Cartucho 3D:** propuesto en Instalar cartucho (gira al detectarlo) y como tarjeta de cartucho sin su juego. **Portada 3D en el menú +:** propuesta como caja que se inclina con el stick (`Renderer_quad3d` ya existe).
 - **Siguiente, sin aprobar todavía: por internet** (su hermano, en otra casa). Pidió dos cosas; se le propuso empezar por la primera:
   1. **Jugar en línea sin Nintendo:** `ldn_mitm` con lan-play (juegos con modo local; confirmar versión para Atmosphère 1.12.2; ver también `ryu_ldn_nx`) y el juego en línea de RetroArch.
   2. **Enviar a otra casa:** necesita un servidor pequeño que presente a las dos consolas y pase los datos si el router no deja la conexión directa. Dijo que solo enviará **juegos hechos por la comunidad** (NSP con sus DLC y actualizaciones), nada comercial: hacerlo solo para eso, revisando la firma del contenido (lo comercial va firmado por Nintendo).
@@ -923,6 +942,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsStorage.cpp`: administrar almacenamiento. `CardsGift.cpp`: el lazo de lo que llega.
 - `CardsSettingsScreens.cpp`: pantallas propias de Ajustes (almacenamiento, SteamGridDB, LocalSend, amiibo y tamaño de pantalla en la TV).
 - `CardsSettingsUpdates.cpp`: Ajustes › Actualizaciones (Prisma HOME y homebrew).
+- `CardsHomeLaunch.cpp`: también el sonido de inicio por pestaña (`playStartSound`, `watchStartSound`).
 - `CardsReceive.cpp`: Recibir (LocalSend, sin pantalla) y la luz del botón HOME.
 - `CardsSendGame.cpp`: enviar a otra Switch y recibir de ella (menú +); `CardsSendPanel.cpp`: su ventana y sus tarjetas. `CardsOtherSwitch.cpp`: emparejarlas.
 - `CardsShare.cpp`: Galería (álbumes, filtro por juego, borrar) y enviar capturas o canciones.

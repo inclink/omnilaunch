@@ -1,6 +1,7 @@
 // CardsHomeActivity, opening, resuming and closing games, homebrew and ROMs.
 
 #include "cards/CardsHomeActivity.hpp"
+#include "core/PrismaFolder.hpp"
 #include "cards/CardsPages.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
@@ -179,8 +180,40 @@ void CardsHomeActivity::startLaunchHomebrew(const std::string& path) {
                          : 0;
     m_leaveUid = {};
     m_leaveDur = m_core.config().cardsLaunchStyle == 1 ? 0.90f : 1.4f; // PS5 style: the art stays up longer
-    m_audio.playSfx(Sfx::LaunchGame);
+    playStartSound();
     armEarlyLeaveCapture();
+}
+
+// The tab's own sound (Prisma HOME/Sonidos/Inicio): the art stays on screen
+// until it ends, 10 seconds at most; A or B goes on at once. Without one, as
+// always.
+void CardsHomeActivity::playStartSound() {
+    m_leaveHold = 0.f;
+    const float length = m_audioStarted && m_startSoundPage == m_page ? m_audio.playStart(m_core.config().sfxVolume) : 0.f;
+    m_leaveSound = length > 0.f;
+    if (!m_leaveSound) {
+        m_audio.playSfx(Sfx::LaunchGame);
+        return;
+    }
+    m_leaveHold = std::clamp(length - m_leaveDur * 0.85f, 0.f, 10.f);
+    DebugLog::log("[launch] tab %d, its sound: %.1f s", m_page, static_cast<double>(length));
+}
+
+// Decoded beforehand, off this thread: it has to sound the moment a game opens.
+void CardsHomeActivity::watchStartSound() {
+    if (!m_audioStarted || m_leaving || m_launching || m_startSoundPage == m_page || m_time < 1.f || !m_core.threadPool().acceptingTasks())
+        return;
+    const int page = m_startSoundPage = m_page;
+    const unsigned ticket = m_audio.startSoundTicket();
+    try {
+        (void)m_core.threadPool().submit([&audio = m_audio, ticket, page]() {
+            try {
+                audio.loadStart(ticket, prisma::startSound(page));
+            } catch (...) {}
+        });
+    } catch (...) {
+        // Pool shutting down: no sound this time.
+    }
 }
 
 // A ROM (OmniLaunch-Mod): its system's RetroArch core opens straight into it.
@@ -394,7 +427,7 @@ void CardsHomeActivity::startLaunch(std::uint64_t titleId, AccountUid uid) {
     m_leaveUid = uid;
     const int style = m_core.config().cardsLaunchStyle;
     m_leaveDur = (style == 1) ? 0.60f : 1.4f; // 0: PS5-style launch, art held longer
-    m_audio.playSfx(Sfx::LaunchGame);
+    playStartSound();
     armEarlyLeaveCapture();
 #else
     (void)titleId;
@@ -559,6 +592,8 @@ void CardsHomeActivity::resumeSuspended() {
     m_leaveTitleId = suspendedId;
     m_leaveUid = {};
     m_leaveDur = 0.45f;
+    m_leaveHold = 0.f;
+    m_leaveSound = false;
     if (m_resumeFromLock) {
         // From the wake lock: the unlock sound already played, and the lock
         // must not become the frame shown on the next HOME.

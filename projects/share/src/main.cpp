@@ -175,11 +175,13 @@ struct Seen {
     std::uint8_t id[kIdSize];
     std::uint32_t ip;
     bool showing, open;       // a code; Receive
+    bool busy;                // it is sending or receiving
     std::uint64_t at;
     char name[kNameSize];
 };
 Seen g_seen[8] = {};
 std::uint8_t g_to[kIdSize] = {}; // the console this one sends to
+std::uint32_t g_toIp = 0;      // where it was last: its announcements get lost in a busy Wi-Fi
 constexpr int kNearMax = 5;    // as many as the menu's window has room for
 Seen g_near[kNearMax] = {};    // to choose from
 int g_nearCount = 0, g_chosen = -1;
@@ -258,6 +260,8 @@ void writeStatus() {
             static_cast<unsigned>(g_job.missed.size()));
     for (std::size_t i = 0; i < g_job.missed.size() && i < 4; ++i)
         add("miss=%s %.200s\n", g_job.missed[i].first.c_str(), g_job.missed[i].second.c_str());
+    // Alive, also when nothing else changes: the menu ends one that is not.
+    if (g_job.active()) add("beat=%llu\n", static_cast<unsigned long long>(plat::nowMs() / 5000));
     if (*fault.step && !g_job.active())
         add("fault=%s %d %X %.500s\n", fault.step, fault.err, fault.rc, fault.path.c_str());
     if (g_showing) std::snprintf(code, sizeof(code), "%06u", static_cast<unsigned>(g_code));
@@ -377,6 +381,10 @@ bool openNet() {
         ::fcntl(g_listen, F_SETFL, ::fcntl(g_listen, F_GETFL, 0) | O_NONBLOCK);
         ::setsockopt(g_listen, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
         ::setsockopt(g_udp, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+        // Every connection holds its buffers from the same small memory. The
+        // one that is called only answers: with a small one to send there is
+        // room for a second connection while the first is closing.
+        ::setsockopt(g_listen, SOL_SOCKET, SO_SNDBUF, &kSmallBuffer, sizeof(kSmallBuffer));
         ::setsockopt(g_udp, SOL_SOCKET, SO_BROADCAST, &one, sizeof(one));
         if (::bind(g_listen, reinterpret_cast<sockaddr*>(&any), sizeof(any)) == 0 && ::listen(g_listen, 2) == 0 &&
             ::bind(g_udp, reinterpret_cast<sockaddr*>(&any), sizeof(any)) == 0) {
@@ -416,8 +424,8 @@ bool receiveOn() {
     return stat(kReceiving, &st) == 0;
 }
 
-// "PRISMA1 <id in hex> <1 showing a code + 2 Receive is on> <name>"; before
-// version 3, without the name.
+// "PRISMA1 <id in hex> <1 showing a code + 2 Receive is on + 4 sending or
+// receiving> <name>"; before version 3, without the name.
 void announce() {
     static std::uint64_t next = 0;
     const std::uint64_t now = plat::nowMs();
@@ -426,7 +434,7 @@ void announce() {
     const bool open = !g_job.active() && receiveOn();
     char msg[96] = "PRISMA1 ";
     hexId(msg + 8, g_me.id);
-    std::snprintf(msg + 8 + kIdSize * 2, sizeof(msg) - 8 - kIdSize * 2, " %d %s", (g_showing ? 1 : 0) + (open ? 2 : 0), g_me.name);
+    std::snprintf(msg + 8 + kIdSize * 2, sizeof(msg) - 8 - kIdSize * 2, " %d %s", (g_showing ? 1 : 0) + (open ? 2 : 0) + (g_job.active() ? 4 : 0), g_me.name);
     for (const std::uint32_t to : {static_cast<std::uint32_t>(inet_addr(kGroup)), static_cast<std::uint32_t>(INADDR_BROADCAST)}) {
         sockaddr_in a{};
         a.sin_family = AF_INET;
@@ -446,7 +454,7 @@ void hear() {
     msg[n] = 0;
     std::uint8_t id[kIdSize];
     const char flags = msg[kPlain - 1];
-    if (!readId(msg + 8, id) || flags < '0' || flags > '3') return;
+    if (!readId(msg + 8, id) || flags < '0' || flags > '7') return;
     if (std::memcmp(id, g_me.id, kIdSize) == 0) return; // ourselves
     Seen* slot = &g_seen[0];
     for (auto& s : g_seen) {
@@ -457,6 +465,7 @@ void hear() {
     slot->ip = from.sin_addr.s_addr;
     slot->showing = ((flags - '0') & 1) != 0;
     slot->open = ((flags - '0') & 2) != 0;
+    slot->busy = ((flags - '0') & 4) != 0;
     std::snprintf(slot->name, sizeof(slot->name), "%s", n > kPlain + 1 ? msg + kPlain + 1 : "Nintendo Switch");
     for (char& c : slot->name) // it goes to a text file and the screen
         if (c && static_cast<unsigned char>(c) < 0x20) c = ' ';
@@ -649,11 +658,23 @@ void logFault() {
 // Time spent looking for the other one again. Asleep does not count.
 struct Lost {
     std::uint64_t spent = 0, last = plat::nowMs();
-    bool tooLong() {
+    std::uint64_t idleSince = 0;
+    bool tooLong(std::uint64_t most = kLostForMs) {
         const std::uint64_t now = plat::nowMs();
         spent += std::min<std::uint64_t>(now - last, 10'000);
         last = now;
-        return spent > kLostForMs;
+        return spent > most;
+    }
+    // The other one is there and says it is not sending: it gave up and could
+    // not tell this one. It is not waited for.
+    bool gaveUp() {
+        const Seen* p = peerOnline();
+        if (!p || p->busy) {
+            idleSince = 0;
+            return false;
+        }
+        if (idleSince == 0) idleSince = plat::nowMs();
+        return plat::nowMs() - idleSince > 6000;
     }
 };
 
@@ -669,9 +690,11 @@ Outcome reach(Socket& s, std::uint64_t ms, Pairing* met) {
         g_env.tick();
         if (g_cancel) return Outcome::Network;
         const Seen* to = online(g_to);
-        const std::uint32_t ip = to ? to->ip : 0;
+        const std::uint32_t ip = to ? to->ip : stranger ? 0 : g_toIp;
         if (ip && !stranger && s.connect(ip, kPort, 4000)) {
             o = sessionOpen(s, g_me, g_pair);
+            if (o == Outcome::Ok) g_toIp = ip;
+            else if (!to) o = Outcome::Network; // that address may be of another one now
             if (o == Outcome::Unpaired && met) stranger = true;
             else if (o != Outcome::Network) return o;
         }
@@ -679,6 +702,7 @@ Outcome reach(Socket& s, std::uint64_t ms, Pairing* met) {
             *met = {};
             o = meetJoin(s, g_me, g_to, *met);
             if (o == Outcome::Ok) o = sessionOpen(s, g_me, *met);
+            if (o == Outcome::Ok) g_toIp = ip;
             if (o != Outcome::Network) return o;
         }
         plat::sleepMs(200);
@@ -705,6 +729,7 @@ const char* choose() {
         plat::sleepMs(60);
     }
     std::memcpy(g_to, g_near[g_chosen].id, kIdSize);
+    g_toIp = g_near[g_chosen].ip;
     g_job.with = g_near[g_chosen].name;
     g_job.known = isPeer(g_to);
     g_job.phase = "looking";
@@ -849,8 +874,58 @@ std::vector<std::uint64_t> planJob(Kind& kind) {
     return sizes;
 }
 
-// The one that goes now. The console is chosen the first time only.
-const char* sendOne(unsigned index, bool& chosen, bool& offeredIt) {
+// Tells the other console that nothing else comes ("end"), or that this ends
+// here: without it, it would wait for the rest.
+void sendNoMore(const char* why, std::uint64_t ms) {
+    const bool was = g_cancel;
+    g_cancel = false; // to be able to say it
+    Socket s;
+    if (reach(s, ms, nullptr) == Outcome::Ok) sendStop(s, why);
+    g_cancel = g_cancel || was;
+}
+
+// One of several, once the other console said yes: a connection that fails is
+// tried again, for a while. Null: it waits for the pieces (or `whole`: it has
+// all of them already).
+constexpr std::uint64_t kNextForMs = 3 * 60 * 1000;
+const char* offerNext(Socket& s, const Manifest& m, Said& reply, End& end, bool& whole) {
+    bool heard = false; // it may have the offer: asked before it is made again
+    for (Lost lost;;) {
+        if (g_cancel) return "cancel";
+        if (lost.tooLong(kNextForMs)) return "network";
+        s.close();
+        const Outcome o = reach(s, 3000, nullptr);
+        if (o != Outcome::Ok) {
+            if (o != Outcome::Network && !g_cancel) return outcomeName(o);
+            g_job.phase = "lost";
+            continue;
+        }
+        s.timeoutMs = 15'000;
+        reply = {};
+        const bool again = heard;
+        if (again ? !s.sendSecure(Resume, m.job, sizeof(m.job)) : !sendOffer(s, m, g_block)) {
+            heard = true;
+            continue;
+        }
+        end = waitAnswer(s, g_env, reply);
+        if (end == End::Lost) {
+            logLine("no answer to the offer%s", again ? ", again" : "");
+            heard = true;
+            plat::sleepMs(300);
+            continue;
+        }
+        if (again && end == End::Stopped && std::strcmp(reply.text, "gone") == 0) {
+            heard = false;
+            continue;
+        }
+        if (again && end == End::Stopped && std::strcmp(reply.text, "finished") == 0) end = End::Done, whole = true;
+        return nullptr;
+    }
+}
+
+// The one that goes now. The console is chosen the first time only. `taken`:
+// its owner already said yes to all of them.
+const char* sendOne(unsigned index, bool& chosen, bool taken) {
     std::uint64_t title = 0;
     std::vector<std::string> files;
     Art art;
@@ -896,17 +971,22 @@ const char* sendOne(unsigned index, bool& chosen, bool& offeredIt) {
     }
     Socket s;
     Pairing met;
-    const Outcome o = reach(s, 15'000, &met);
-    if (g_cancel) return "cancel";
-    // Refused: Receive was turned off meanwhile.
-    if (o != Outcome::Ok) return o == Outcome::Network || o == Outcome::Refused ? "offline" : outcomeName(o);
-    s.timeoutMs = 15'000;
-    offeredIt = true;
-    if (!sendOffer(s, m, g_block)) return "network";
-    if (g_job.ok + g_job.had == 0) g_job.phase = "waiting"; // the owner there; the next ones go straight
     Said reply;
-    End end = waitAnswer(s, g_env, reply);
-    if (end == End::Lost) return "network";
+    End end = End::Lost;
+    bool whole = false;
+    if (taken) {
+        if (const char* why = offerNext(s, m, reply, end, whole)) return why;
+    } else {
+        const Outcome o = reach(s, 15'000, &met);
+        if (g_cancel) return "cancel";
+        // Refused: Receive was turned off meanwhile.
+        if (o != Outcome::Ok) return o == Outcome::Network || o == Outcome::Refused ? "offline" : outcomeName(o);
+        s.timeoutMs = 15'000;
+        if (!sendOffer(s, m, g_block)) return "network";
+        g_job.phase = "waiting"; // for the owner there
+        end = waitAnswer(s, g_env, reply);
+        if (end == End::Lost) return "network";
+    }
     if (end == End::Done) {
         if (met.valid) { // its owner said yes: known from now on
             g_pair = met;
@@ -915,7 +995,7 @@ const char* sendOne(unsigned index, bool& chosen, bool& offeredIt) {
         }
         g_job.phase = "copying";
         const std::uint64_t started = plat::nowMs();
-        while (true) {
+        while (!whole) {
             end = serve(s, g_env, *from, m, g_block, reply);
             if (end != End::Lost) break;
             // Asleep, out of reach or without Wi-Fi for a while.
@@ -923,8 +1003,10 @@ const char* sendOne(unsigned index, bool& chosen, bool& offeredIt) {
             s.close();
             g_job.phase = "lost";
             for (Lost lost;;) {
-                if (g_cancel) return "cancel";
-                if (lost.tooLong()) return "network";
+                if (g_cancel || lost.tooLong()) { // the other one is waiting for this one
+                    sendNoMore("cancel", 1500);
+                    return g_cancel ? "cancel" : "network";
+                }
                 if (reach(s, 2000, nullptr) == Outcome::Ok && s.sendSecure(Resume, m.job, sizeof(m.job))) {
                     s.timeoutMs = 15'000;
                     end = waitAnswer(s, g_env, reply);
@@ -961,18 +1043,19 @@ void missed(const char* why) {
     g_job.missed.emplace_back(why, g_job.name);
 }
 
-// Tells the other console that nothing else comes.
-void sendNoMore(const char* why) {
-    Socket s;
-    if (reach(s, 5000, nullptr) == Outcome::Ok) sendStop(s, why);
+// Worth another try, from its beginning.
+bool worthAgain(const char* why) {
+    for (const char* w : {"gone", "invalid", "write"})
+        if (std::strcmp(why, w) == 0) return true;
+    return false;
 }
 
 const char* sendAll() {
-    bool chosen = false, offeredIt = false;
+    bool chosen = false;
     Kind kind = Kind::Mixed;
     const std::vector<std::uint64_t> plan = planJob(kind);
     if (g_cancel) return "cancel";
-    if (plan.size() <= 1) return sendOne(0, chosen, offeredIt);
+    if (plan.size() <= 1) return sendOne(0, chosen, false);
     Batch& b = g_job.batch;
     plat::random(b.id, sizeof(b.id));
     b.count = static_cast<std::uint32_t>(plan.size());
@@ -983,32 +1066,35 @@ const char* sendAll() {
     static char last[24];
     last[0] = 0;
     bool taken = false; // the other console is waiting for the next one
+    bool leftOut = false;
     for (unsigned i = 0; i < plan.size(); ++i) {
         b.index = i;
         g_job.done = std::max(g_job.done, b.before);
-        offeredIt = false;
-        times = {};
-        fault = {};
-        const char* why = g_cancel ? "cancel" : sendOne(i, chosen, offeredIt);
+        const char* why = nullptr;
+        for (int tries = 0;; ++tries) {
+            times = {};
+            fault = {};
+            why = g_cancel ? "cancel" : sendOne(i, chosen, taken);
+            if (!why || tries >= 2 || !worthAgain(why)) break;
+            logLine("'%s': %s, once more", g_job.name.c_str(), why);
+            plat::sleepMs(1000);
+        }
         if (!why) {
             ++g_job.ok;
             taken = true;
         } else if (endsBatch(why)) {
             std::snprintf(last, sizeof(last), "%s", why);
-            const bool here = std::strcmp(why, "cancel") == 0;
-            if (taken && here && !offeredIt) {
-                g_cancel = false; // to be able to say it
-                sendNoMore("cancel");
-            }
+            if (taken && std::strcmp(why, "stopped") != 0) sendNoMore("cancel", std::strcmp(why, "cancel") == 0 ? 1500 : 5000);
             return last;
         } else {
             std::snprintf(last, sizeof(last), "%s", why);
             if (std::strcmp(why, "have") == 0) ++g_job.had;
             else missed(why);
         }
+        leftOut = why && std::strcmp(why, "have") != 0;
         b.before += plan[i];
     }
-    if (taken && !offeredIt) sendNoMore("end"); // the last ones could not even be offered
+    if (taken && leftOut) sendNoMore("end", 5000); // the last ones may not even have been offered
     if (g_job.ok > 0) return nullptr;
     return g_job.missed.empty() ? "have" : last;
 }
@@ -1131,7 +1217,7 @@ const char* receiveAll(Socket& s, Manifest& m, const Pairing* met) {
         g_taken.answer = 1;
     }
     if (!g_job.files) game.begin(at ? NcmStorageId_BuiltInUser : NcmStorageId_SdCard);
-    if (!sendAnswer(s, nullptr)) return "network";
+    if (!sendAnswer(s, nullptr) && !agreed) return "network"; // of several: it comes back for it
     logLine("receive '%s' (%s), %llu bytes, %llu missing", m.name.c_str(), g_job.files ? "files" : at ? "memory" : "micro SD",
             static_cast<unsigned long long>(bytes), static_cast<unsigned long long>(g_job.need[at]));
 
@@ -1152,6 +1238,7 @@ const char* receiveAll(Socket& s, Manifest& m, const Pairing* met) {
         for (Lost lost; !back;) {
             g_env.tick();
             if (g_cancel) return "cancel";
+            if (lost.gaveUp()) return "stopped";
             if (lost.tooLong()) return "network";
             if (!listenFor(200)) continue;
             again.take(::accept(g_listen, nullptr, nullptr));
@@ -1168,6 +1255,7 @@ const char* receiveAll(Socket& s, Manifest& m, const Pairing* met) {
             if (sessionAccept(again, first, g_me, g_pair) != Outcome::Ok || !again.recvSecure(what, g_block, kMaxBlock, n)) continue;
             back = what == Resume && n == sizeof(m.job) && std::memcmp(g_block, m.job, n) == 0 && sendAnswer(again, nullptr);
             if (back) continue;
+            if (what == Stop) return "stopped"; // it does not go on
             sendAnswer(again, "busy");
             if (what == OfferPart) return "stopped"; // it gave this one up and starts another
         }
@@ -1221,8 +1309,10 @@ const char* receiveRest(const char* why) {
     while (true) {
         std::remove(kParts); // the sinks have cleaned up by now
         std::snprintf(last, sizeof(last), "%s", why ? why : "");
-        if (!why) ++g_job.ok;
-        else if (std::strcmp(why, "have") == 0) ++g_job.had;
+        if (!why) {
+            ++g_job.ok;
+            std::erase_if(g_job.missed, [](const auto& m) { return m.second == g_job.name; }); // at the second try
+        } else if (std::strcmp(why, "have") == 0) ++g_job.had;
         else if (endsBatch(why)) break;
         else missed(why);
         last[0] = g_job.ok > 0 ? 0 : last[0];
@@ -1234,11 +1324,11 @@ const char* receiveRest(const char* why) {
         bool here = false;
         for (Lost lost; !here;) {
             g_env.tick();
-            if (g_cancel) {
-                g_taken.answer = -1; // told when it comes
-                return "cancel";
-            }
-            if (lost.tooLong()) return "network";
+            if (g_cancel) return "cancel"; // told when it comes (offered)
+            // Ending here loses nothing: if it comes back later, the yes stands.
+            if (lost.gaveUp()) return "stopped";
+            if (lost.tooLong(2 * 60 * 1000)) return "network";
+            if (lost.spent > 5000) g_job.phase = "lost";
             if (!listenFor(200)) continue;
             s.take(::accept(g_listen, nullptr, nullptr));
             if (!s.ok()) continue;
@@ -1289,7 +1379,13 @@ void offered(Socket& s, std::size_t firstPart, const Pairing* met) {
     std::remove(kArrived);
     const char* why = receiveAll(s, m, met);
     if (why && !g_job.batch.several()) logFault();
-    if (sameBatch(g_job.batch) && g_taken.answer > 0) why = receiveRest(why);
+    // Closed before the next one comes: two at a time do not fit in the memory
+    // of the console's network, and the second one was refused (1.9).
+    s.close();
+    if (sameBatch(g_job.batch) && g_taken.answer > 0) {
+        why = receiveRest(why);
+        if (why && std::strcmp(why, "cancel") == 0) g_taken.answer = -1; // and not again if it insists
+    }
     endJob(why);
     std::remove(kParts); // the sinks have cleaned up by now
 }

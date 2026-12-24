@@ -96,8 +96,9 @@ void CardsHomeActivity::notifyBuzz() {
     playNoticeSound(m_time + 2.2f);
 }
 
-// Notices (OmniLaunch-Mod): a black island drops from the top centre, grows
-// to fit its text (one or two lines), and draws back up when it is done.
+// Notices (OmniLaunch-Mod): a black island. Since 2.0 it comes out of the edge
+// of the screen where the HOME button is, opens to fit its text (one or two
+// lines), and goes back in there. Its edge shines as the light of that button.
 void CardsHomeActivity::drawToast(nxui::Renderer& ren) {
     const float out = m_toastUntil + 0.38f;
     if (m_toast.empty() || m_time > out) {
@@ -116,27 +117,38 @@ void CardsHomeActivity::drawToast(nxui::Renderer& ren) {
     const float ch = std::clamp((m_time - m_toastChangedAt) / 0.35f, 0.f, 1.f);
     const float w = m_toastFromW > 0.f && ch < 1.f ? m_toastFromW + (fullW - m_toastFromW) * nxui::Easing::outCubic(ch) : fullW;
     m_toastW = w;
-    // It drops in as a small pill and opens; at the end it closes and goes
-    // back up. The text is inside it: shown as the island opens, never on
+    // It comes in as a small round one and opens; at the end it closes and
+    // goes back. The text is inside it: shown as the island opens, never on
     // its own path.
     const float tin = std::clamp((m_time - m_toastAt) / 0.45f, 0.f, 1.f);
     const float tout = std::clamp((m_time - m_toastUntil) / 0.38f, 0.f, 1.f);
     const float drop = nxui::Easing::outCubic(std::min(1.f, tin * 1.6f)) * (1.f - nxui::Easing::inCubic(std::clamp(tout * 1.6f - 0.6f, 0.f, 1.f)));
     const float open = nxui::Easing::outCubic(std::clamp(tin * 1.4f - 0.3f, 0.f, 1.f)) * (1.f - nxui::Easing::outCubic(std::min(1.f, tout * 1.6f)));
-    const float pillW = 110.f, pillH = 34.f;
+    const float pillW = 44.f, pillH = 44.f; // round, as the button
     const float cw = pillW + (w - pillW) * open;
     const float chh = pillH + (fullH - pillH) * std::clamp(open, 0.f, 1.f);
-    const nxui::Rect box{640.f - cw * 0.5f, -chh - 8.f + (chh + 8.f + 12.f) * drop, cw, chh};
-    if (box.bottom() <= 0.f)
+    constexpr float kHomeY = 608.f, kSide = 16.f; // the HOME button, beside the screen
+    const nxui::Rect box{1280.f + 14.f - (cw + 14.f + kSide) * drop, kHomeY - chh * 0.5f, cw, chh};
+    if (box.x >= 1280.f)
         return;
     const float rad = std::min(chh, 46.f) * 0.5f;
+    // The same rhythm as the light itself; without one (a controller that has
+    // none, or the light turned off) it comes and goes with the island.
+    const float led = m_homeLed.level(m_time);
+    const float shine = std::clamp(led >= 0.f ? led : 0.8f * drop, 0.f, 1.f) * std::min(1.f, drop * 1.5f);
     ren.drawRoundedRect({box.x, box.y + 6.f, box.width, box.height}, {0.f, 0.f, 0.f, 0.30f}, rad);
-    ren.drawRoundedRect(box, {0.f, 0.f, 0.f, 0.97f}, rad);
+    const nxui::Color light{0.84f, 0.92f, 1.f, 1.f}; // the button's: a cold white
+    for (int i = 4; i >= 1; --i) {
+        const float g = 2.f * static_cast<float>(i);
+        ren.drawRoundedRect(box.expanded(g), light.withAlpha(0.085f * shine), rad + g);
+    }
+    ren.drawRoundedRect(box, {0.f, 0.f, 0.f, 1.f}, rad);
+    ren.drawRoundedRectOutline(box, light.withAlpha(0.95f * shine), rad, 2.f);
     const float ta = std::clamp((open - 0.5f) / 0.5f, 0.f, 1.f);
     if (ta <= 0.f)
         return;
     // Laid out for the open island, clipped by the island as it is.
-    const float fx = 640.f - fullW * 0.5f;
+    const float fx = 1280.f - kSide - fullW;
     const float fy = box.y + (chh - fullH) * 0.5f;
     ren.pushClipRect(box.shrunk(4.f));
     float x = fx + 28.f;

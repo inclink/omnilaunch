@@ -34,6 +34,7 @@ constexpr const char* kDir = "sdmc:/config/OmniLaunch/share";
 constexpr const char* kStart = "sdmc:/config/OmniLaunch/share/start";
 constexpr const char* kStatus = "sdmc:/config/OmniLaunch/share/status.txt";
 constexpr const char* kJob = "sdmc:/config/OmniLaunch/share/job.txt";
+constexpr const char* kKill = "sdmc:/config/OmniLaunch/share/kill"; // to the daemon: end it
 constexpr const char* kStartError = "sdmc:/config/OmniLaunch/share/start_error.txt";
 constexpr const char* kRoot = "sdmc:/";
 constexpr long long kSpare = 64ll << 20; // left free, as the module does
@@ -375,6 +376,7 @@ void CardsHomeActivity::cancelTransfer() {
         showToast(nxui::I18n::instance().tr("cards.send_cancelled", "Transfer canceled"));
     }
     otherSwitchCommand("cancel");
+    m_transfer.cancelAt = m_time;
     m_audio.playSfx(Sfx::ToggleOff);
 }
 
@@ -876,6 +878,33 @@ void CardsHomeActivity::pollTransfer() {
     }
 }
 
+// The module is there but no longer counts: nothing it shows will ever change.
+// It is ended from outside, so this screen never waits for it.
+bool CardsHomeActivity::transferStuck(unsigned long long beat) {
+    auto& tr = m_transfer;
+    if (tr.way.empty() || beat == 0 || beat != tr.beat || tr.beatAt < 0.f) {
+        tr.beat = beat;
+        tr.beatAt = m_time;
+        return false;
+    }
+    // It works in silence for a while now and then, most of all at the end.
+    const float most = tr.phase == "finishing" ? 240.f : tr.cancelAt >= 0.f && m_time - tr.cancelAt > 30.f ? 30.f : 120.f;
+    if (m_time - tr.beatAt < most)
+        return false;
+    DebugLog::log("[send] the module does not answer (%s): ending it", tr.phase.c_str());
+    if (std::FILE* f = std::fopen(kKill, "w")) std::fclose(f);
+    std::error_code ec;
+    fs::remove(kStatus, ec);
+    const std::string way = tr.way;
+    tr.way.clear();
+    tr.phase.clear();
+    tr.asked = tr.asking = tr.synced = false;
+    tr.beatAt = tr.cancelAt = -1.f;
+    closeReceivePanel();
+    sayTransferEnd(way, "ended");
+    return true;
+}
+
 void CardsHomeActivity::readTransfer() {
     auto& tr = m_transfer;
     std::FILE* f = std::fopen(kStatus, "r");
@@ -920,6 +949,7 @@ void CardsHomeActivity::readTransfer() {
     std::vector<std::pair<std::string, std::string>> near, missed;
     int batch[6] = {0, 1, 0, 0, 0, 0};
     std::string fault;
+    unsigned long long beat = 0;
     char line[700];
     while (std::fgets(line, sizeof(line), f)) {
         line[std::strcspn(line, "\r\n")] = 0;
@@ -951,12 +981,15 @@ void CardsHomeActivity::readTransfer() {
         else if (key == "known") known = *v == '1';
         else if (key == "batch") std::sscanf(v, "%d %d %d %d %d %d", &batch[0], &batch[1], &batch[2], &batch[3], &batch[4], &batch[5]);
         else if (key == "fault") fault = v;
+        else if (key == "beat") beat = std::strtoull(v, nullptr, 10);
         else if (key == "miss") {
             if (const char* sp = std::strchr(v, ' ')) missed.emplace_back(std::string(v, sp), sp + 1);
         }
         else if (key == "near" && std::strlen(v) > 33) near.emplace_back(std::string(v, 32), v + 33);
     }
     std::fclose(f);
+    if (!way.empty() && transferStuck(beat))
+        return;
     const bool ended = tr.synced && serial != tr.serial && (last == "send" || last == "receive");
     const bool gone = tr.asking && phase != "asking"; // answered there, or it gave up
     if (gone) {
@@ -979,6 +1012,7 @@ void CardsHomeActivity::readTransfer() {
     if (fresh) {
         tr.answered = false;
         tr.cardShown = false;
+        tr.cancelAt = -1.f;
         tr.shown = 0.f;
         tr.askedAt = m_time;
     }

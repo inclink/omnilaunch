@@ -1345,8 +1345,19 @@ void CardsHomeActivity::onUpdate(float dt) {
     if (m_fadeIn > 0.f)
         m_fadeIn = std::max(0.f, m_fadeIn - dt / kSwitchFadeIn);
     if (m_leaving) {
-        m_leaveT += dt / m_leaveDur;
-        const float vol = wantedMusicVolume() * std::max(0.f, 1.f - m_leaveT);
+        // With the tab's sound the art stays, just before it melts into black.
+        constexpr float kHoldAt = 0.70f;
+        if (m_leaveHold > 0.f && m_leaveT >= kHoldAt) {
+            m_leaveHold -= dt;
+            const auto& in = app().input();
+            if (m_leaveHold <= 0.f || in.isDown(nxui::Button::A) || in.isDown(nxui::Button::B) || in.touchDown()) {
+                m_leaveHold = 0.f;
+                m_audio.fadeOutStart(static_cast<int>(m_leaveDur * (1.f - kHoldAt) * 1000.f));
+            }
+        } else {
+            m_leaveT += dt / m_leaveDur;
+        }
+        const float vol = wantedMusicVolume() * std::max(0.f, 1.f - m_leaveT / (m_leaveSound ? 0.5f : 1.f));
         m_audio.setVolume(vol);
         if (m_leaveT >= 1.f) {
             m_leaveT = 1.f;
@@ -1461,6 +1472,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     }
 
     updateStatus(dt);
+    watchStartSound();
     switchu::menu::frame_probe::mark("cards-status");
     const std::uint64_t focusedId =
         (m_selected >= 0 && m_selected < m_catalog.count()) ? m_catalog.at(m_selected).app.titleId : 0;

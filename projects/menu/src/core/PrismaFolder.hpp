@@ -13,6 +13,9 @@ inline constexpr const char* kSounds = "sdmc:/Prisma HOME/Sonidos";           //
 // The owner's sounds for a game card, or the games of a drive, going in and
 // out: juego-entra.wav and juego-sale.wav.
 inline constexpr const char* kCartSounds = "sdmc:/Prisma HOME/Sonidos/Cartuchos";
+// One sound for each tab, when a game of it opens: "PlayStation 2.wav" (the
+// names are in kStartSoundsNote, written there).
+inline constexpr const char* kStartSounds = "sdmc:/Prisma HOME/Sonidos/Inicio";
 inline constexpr const char* kImages = "sdmc:/Prisma HOME/Imagenes";
 inline constexpr const char* kDownloads = "sdmc:/Prisma HOME/Descargas";
 
@@ -35,5 +38,8 @@ std::string movedPath(const std::string& path);
 
 /// The notice sound: the first WAV / OGG / MP3 of kSounds by name, or empty.
 std::string noticeSound();
+
+/// The sound of a tab (its HomeNX page id) when a game opens, or empty.
+std::string startSound(int page);
 
 } // namespace prisma

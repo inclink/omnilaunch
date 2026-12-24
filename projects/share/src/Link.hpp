@@ -24,6 +24,7 @@ constexpr const char* kGroup = "224.0.0.167";  // LocalSend's group: known to cr
 constexpr std::uint8_t kVersion = 6;          // 2: also sends games and files (Transfer.hpp). 3: Meet, without a code. 4: the picture of the game. 5: its art, name and tab; an update or DLC alone. 6: several at once
 constexpr std::size_t kIdSize = 16, kKeySize = 32, kMacSize = 32, kNameSize = 32;
 constexpr std::size_t kMaxBlock = 256 * 1024;
+constexpr int kSmallBuffer = 32 * 1024;       // of the way with only short messages
 
 struct Identity {
     std::uint8_t id[kIdSize] = {};

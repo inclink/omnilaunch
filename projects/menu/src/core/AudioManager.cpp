@@ -102,7 +102,7 @@ bool AudioManager::initialize() {
         return false;
     }
     Mix_AllocateChannels(8);
-    Mix_ReserveChannels(1); // channel 0: the notice sound, never taken by an effect
+    Mix_ReserveChannels(2); // 0: the notice sound, 1: a tab's start sound; never taken by an effect
     Mix_SetPostMix(postMixCallback, this);
     m_initialized = true;
     setVolume(m_volume);
@@ -126,6 +126,8 @@ void AudioManager::shutdown() {
             if (chunk) Mix_FreeChunk(chunk);
             chunk = nullptr;
         }
+        if (m_start) Mix_FreeChunk(m_start);
+        m_start = nullptr;
     }
     Mix_CloseAudio();
     m_initialized = false;
@@ -779,6 +781,7 @@ void AudioManager::setDuck(float duck) {
 
 namespace {
 constexpr int kNoticeChannel = 0;
+constexpr int kStartChannel = 1;
 }
 
 namespace {
@@ -813,6 +816,39 @@ bool AudioManager::playCart(bool in) {
         return false;
     Mix_VolumeChunk(m_cart[in], (int)(std::clamp(m_sfxVolume, 0.f, 1.f) * MIX_MAX_VOLUME));
     return Mix_PlayChannel(-1, m_cart[in], 0) >= 0;
+}
+
+void AudioManager::loadStart(unsigned ticket, const std::string& path) {
+    if (!m_initialized || ticket != m_startTicket.load())
+        return;
+    Mix_Chunk* chunk = decodeOwnSound(path);
+    std::lock_guard<std::mutex> lk(m_noticeMutex);
+    if (ticket != m_startTicket.load()) { // another tab meanwhile
+        if (chunk) Mix_FreeChunk(chunk);
+        return;
+    }
+    if (m_start)
+        Mix_FreeChunk(m_start);
+    m_start = chunk;
+    m_startLoaded = ticket;
+}
+
+float AudioManager::playStart(float volume) {
+    std::lock_guard<std::mutex> lk(m_noticeMutex);
+    int rate = 0, channels = 0;
+    Uint16 format = 0;
+    if (!m_start || m_startLoaded != m_startTicket.load() || !Mix_QuerySpec(&rate, &format, &channels) || rate <= 0 || channels <= 0)
+        return 0.f;
+    Mix_VolumeChunk(m_start, (int)(std::clamp(volume, 0.f, 1.f) * MIX_MAX_VOLUME));
+    if (Mix_PlayChannel(kStartChannel, m_start, 0) < 0)
+        return 0.f;
+    const float bytes = static_cast<float>(rate) * static_cast<float>(channels) * static_cast<float>(SDL_AUDIO_BITSIZE(format) / 8);
+    return static_cast<float>(m_start->alen) / bytes;
+}
+
+void AudioManager::fadeOutStart(int ms) {
+    if (m_initialized)
+        Mix_FadeOutChannel(kStartChannel, ms);
 }
 
 void AudioManager::loadNotice(const std::string& path) {

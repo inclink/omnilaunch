@@ -31,6 +31,9 @@ public:
     ~Controller();
     /// Main thread, every frame: cheap unless the mode or the controllers change.
     void update(Mode want, float now);
+    /// How bright the light is now (0..1), from the pattern it was given;
+    /// below 0 when there is none. The island's edge shines with it.
+    float level(float now) const;
     /// Light off at once (leaving the menu, service stopped).
     void off();
 
@@ -40,6 +43,7 @@ private:
     bool m_ready = false;
     bool m_failed = false;
     Mode m_applied = Mode::Off;
+    float m_appliedAt = 0.f;
     float m_doneUntil = -1.f;
     float m_nextPadCheck = 0.f;
     std::vector<std::uint64_t> m_pads;

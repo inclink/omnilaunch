@@ -35,12 +35,17 @@ constexpr float kPictureW = kPictureSide + 14.f; // and its gap before the label
 constexpr float kDetailLineH = 21.f;
 constexpr int kMaxDetailLines = 3;
 constexpr float kHeaderH = 48.f; // a group title (Row::header) and the gap above it
+const nxui::Rect kWindow{170.f, 24.f, 940.f, 672.f}; // a sheet that is only one section's own content
 constexpr float kRepeatDelay = 0.35f;
 constexpr float kRepeatRate = 0.075f;
 } // namespace
 
 bool CardsSheet::twoColumns() const {
     return m_sections.size() > 1 && !m_sections.front().icon.empty();
+}
+
+bool CardsSheet::window() const {
+    return m_sections.size() == 1 && m_sections.front().panel.draw;
 }
 
 int CardsSheet::visibleRows() const {
@@ -184,7 +189,9 @@ void CardsSheet::moveRow(int dir) {
     }
 }
 
-nxui::Rect CardsSheet::panelArea() {
+nxui::Rect CardsSheet::panelArea() const {
+    if (window())
+        return {(1280.f - 876.f) * 0.5f, 84.f, 876.f, 548.f}; // the same size
     return {kContentX, kContentTop, 1280.f - kContentX - 36.f, 720.f - kContentTop - kContentBottomPad};
 }
 
@@ -211,9 +218,11 @@ bool CardsSheet::handlePanel(nxui::Input& in) {
         return false;
     using B = nxui::Button;
     if (in.isDown(B::L) || in.isDown(B::R) || in.isDown(B::ZL) || in.isDown(B::ZR))
-        return false; // another section
+        return window(); // another section, where there is
     if (panel.input(in))
         return true;
+    if (window())
+        return !in.isDown(B::B); // nothing beside it
     if (in.isStep(B::DLeft) || in.isStep(B::LStickL)) {
         m_focusInContent = false;
         m_direct = false;
@@ -306,7 +315,7 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
             if (!in.isTouching() && !in.touchUp() && !m_touching) return true;
         }
     } else {
-        if (in.isDown(B::B)) {
+        if (in.isDown(B::B) || (window() && in.touchDown() && !kWindow.contains(in.touchX(), in.touchY()))) {
             beginClose();
             return true;
         }
@@ -624,8 +633,8 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
     m_hits.clear();
     m_secHits.clear();
     const bool twoCols = (m_sections.size() > 1 && !m_sections.front().icon.empty());
-    const float kW = twoCols ? kMultiW : kSingleW;
-    const float kH = twoCols ? kMultiH : kSingleH;
+    const float kW = twoCols ? kMultiW : window() ? kWindow.width : kSingleW;
+    const float kH = twoCols ? kMultiH : window() ? kWindow.height : kSingleH;
     const float kX = (1280.f - kW) * 0.5f;
     const float kY = (720.f - kH) * 0.5f;
     const nxui::Rect p{kX, kY + 18.f * (1.f - a), kW, kH};
@@ -899,6 +908,10 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
         // Single-column sheet
         chrome.textMarquee(ren, tf, m_title, p.x + 32.f, p.y + 40.f, kW - 64.f, white);
 
+        if (window()) { // its content says what the buttons do
+            m_sections.front().panel.draw(ren, panelArea(), a, true);
+            return;
+        }
         float y = p.y + 78.f;
         const auto& rows = m_sections[static_cast<std::size_t>(m_section)].rows;
         if (!rows.empty()) {

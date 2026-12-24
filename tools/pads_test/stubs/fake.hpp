@@ -69,6 +69,8 @@ inline void StopGamepadPairing() {} inline void KeepGamepadPairing() {} inline b
 enum class Sfx { Navigate, Activate, ModalShow, ModalHide, ToggleOff, ConfirmPositive, PageChange, GiftOpen };
 
 namespace cards {
+struct CardsSheet { struct Panel { std::function<void(nxui::Renderer&, const nxui::Rect&, float, bool)> draw; std::function<bool(nxui::Input&)> input; std::function<bool()> busy; };
+    struct Section { std::string title; std::vector<int> rows; std::string icon; nxui::Color iconColor; std::string key; Panel panel; }; };
 struct CardsChrome {
     static inline const nxui::Color kWhite{1, 1, 1, 1};
     nxui::Font t{30}, l{22}, s{18};
@@ -92,8 +94,8 @@ struct CardsHomeActivity {
     void reopenSettings() {} void drawGlassCard(nxui::Renderer& r, const nxui::Rect& b, float rad, float a) { r.drawRoundedRect(b, {0.12f, 0.13f, 0.19f, 0.95f * a}, rad); }
     struct PadWatch; std::shared_ptr<PadWatch> m_padWatch; void watchPadArrivals();
     
-    struct { std::string key; bool closing = false; bool isOpen() const { return !key.empty(); } bool isClosing() const { return closing; } std::string sectionKey() const { return key; } void close() { key.clear(); } } m_sheet;
-    void openSettingsSection(const char* k) { m_sheet.key = k; } int tests = 0; void openPadTest() { ++tests; }
+    struct { std::string key; bool closing = false; bool isOpen() const { return !key.empty(); } bool isClosing() const { return closing; } nxui::Rect area{368, 96, 876, 548}; nxui::Rect panelArea() const { return area; } void open(const std::string&, std::vector<CardsSheet::Section> s) { key = s.front().key; } std::string sectionKey() const { return key; } void close() { key.clear(); } } m_sheet;
+    CardsSheet::Section padsSection(); void openSettingsSection(const char* k) { m_sheet.key = k; } int tests = 0; void openPadTest() { ++tests; }
     std::string m_subSheetTitle; bool m_btAudioSheet = false, m_leaving = false, m_launching = false;
     struct { bool isLocked() const { return false; } } m_lock;
     enum class OverlayAsk { None, Pads, ReceiveOn, ReceiveOff, Music, Settings }; OverlayAsk takeOverlayAsk(); void pumpOverlayAsk(); OverlayAsk m_overlayAsk = OverlayAsk::None; bool m_overlayAskChecked = false;

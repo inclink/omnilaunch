@@ -334,11 +334,7 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
         it = any ? std::next(it) : all.erase(it);
     }
     // Two sections with their own content (version 1.1).
-    CardsSheet::Section pads{i18n.tr("cards.tile_controllers", "Controllers"), {}, "pad", nxui::Color(0.5f, 0.5f, 0.5f)};
-    pads.panel.draw = [this](nxui::Renderer& r, const nxui::Rect& area, float a, bool focus) { drawPads(r, area, a, focus); };
-    pads.panel.input = [this](nxui::Input& in) { return handlePadsInput(in); };
-    pads.panel.busy = [this]() { return padsBusy(); };
-    all["pads"] = std::move(pads);
+    all["pads"] = padsSection();
     CardsSheet::Section updates{i18n.tr("cards.set_updates", "Updates"), {}, "arrows", nxui::Color(0.5f, 0.5f, 0.5f)};
     updates.panel.draw = [this](nxui::Renderer& r, const nxui::Rect& area, float a, bool focus) { drawUpdates(r, area, a, focus); };
     updates.panel.input = [this](nxui::Input& in) { return handleUpdatesInput(in); };

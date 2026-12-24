@@ -82,6 +82,13 @@ public:
     /// the notice one. play is false when there is none.
     void loadCart(bool in, const std::string& path);
     bool playCart(bool in);
+    /// The sound of the tab on screen when a game opens. `ticket` says which
+    /// tab was asked for last: a slower, older one is dropped.
+    unsigned startSoundTicket() { return ++m_startTicket; }
+    void loadStart(unsigned ticket, const std::string& path);
+    /// Seconds it lasts, 0 when there is none.
+    float playStart(float volume);
+    void fadeOutStart(int ms);
 
     void setShuffle(bool shuffle);
     bool isShuffle() const;
@@ -178,6 +185,9 @@ private:
     std::mutex m_noticeMutex;
     Mix_Chunk* m_notice = nullptr;
     Mix_Chunk* m_cart[2] = {}; // out, in; under m_noticeMutex too
+    Mix_Chunk* m_start = nullptr;  // of the tab on screen; the same mutex
+    unsigned m_startLoaded = 0;    // the ticket it was loaded for; the same mutex
+    std::atomic<unsigned> m_startTicket{0};
     std::atomic<bool> m_playing{false};
     std::atomic<bool> m_paused{false};
     std::atomic<bool> m_trackFinished{false};

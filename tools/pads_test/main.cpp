@@ -37,7 +37,7 @@ Result hidMergeSingleJoyAsDualJoy(HidNpadIdType a, HidNpadIdType b) { Fake& x = 
 
 
 static cards::CardsHomeActivity h;
-static const nxui::Rect kArea{368, 96, 876, 548}; // CardsSheet::panelArea
+static nxui::Rect kArea{368, 96, 876, 548}; // CardsSheet::panelArea
 static bool g_kept = true; // the last press was for the controllers
 static void show() { h.openPads(); h.updatePads(1 / 60.f); }
 static void leave() { h.m_sheet.key.clear(); h.updatePads(1 / 60.f); }
@@ -103,5 +103,10 @@ int main(int, char** v) {
     for (auto& f : g) f = {}; g[0] = pro(3, 0xFF2D2D2D); show(); run(0.5f); press(B::A); run(0.2f); press(B::A); run(0.1f); CHECK(g_sessions == 1); leave(); CHECK(g_sessions == 0 && !h.m_pads);
     show(); run(0.5f); press(B::A); run(0.2f); press(B::DDown); press(B::A); CHECK(h.tests == 1); run(0.3f);
     choose(0); run(0.2f); CHECK(h.padsBusy()); h.m_sheet.closing = true; h.updatePads(1 / 60.f); CHECK(!h.padsBusy()); h.m_sheet.closing = false; leave();
+    std::printf("the window over HOME (2.0): the same, somewhere else\n");
+    leave(); kArea = h.m_sheet.area = {202, 84, 876, 548};
+    for (auto& f : g) f = {};
+    g[0] = pro(3, 0xFF808080); g[1] = pair(2); show(); run(1.f); CHECK(who() == "32------"); shot("window");
+    choose(0); run(0.5f); CHECK(h.padsBusy()); press(B::B); CHECK(!h.padsBusy()); leave();
     std::printf("ALL OK\n");
 }

@@ -6,9 +6,10 @@
 set -e
 cd "$(dirname "$0")/../.."
 W=$(mktemp -d); SRC=$W/src; mkdir -p "$SRC" "$W/a" "$W/b" "$W/c"
-cp projects/share/src/* "$SRC"; rm "$SRC/Games.cpp"; cp tools/share_e2e/Games.hpp tools/share_e2e/switch.h "$SRC"
+cp projects/share/src/* "$SRC"; rm "$SRC/Games.cpp"; cp tools/share_e2e/Games.hpp tools/share_e2e/switch.h tools/share_e2e/limit.cpp "$SRC"
+WRAP="-Wl,--wrap=socket,--wrap=accept,--wrap=close"; export TCP_MOST=2 # as a console (limit.cpp)
 echo "extern \"C\" { char *fake_heap_start, *fake_heap_end; }" > "$SRC/heap.cpp"
-g++ -std=gnu++20 -g -O1 -w -fsanitize=address,undefined -I"$SRC" "$SRC"/*.cpp -lcrypto -o "$W/share"
+g++ -std=gnu++20 -g -O1 -w -fsanitize=address,undefined -I"$SRC" "$SRC"/*.cpp $WRAP -lcrypto -o "$W/share"
 NA=prisma-a NB=prisma-b NC=prisma-c BR=prisma-r
 clean() { kill $(jobs -p) 2>/dev/null || true; ip netns del $NA 2>/dev/null || true; ip netns del $NB 2>/dev/null || true; ip netns del $NC 2>/dev/null || true; ip netns del $BR 2>/dev/null || true; rm -rf "$W"; }
 trap clean EXIT
@@ -88,10 +89,18 @@ head -c 500000000 /dev/urandom > "$P/Juego é 7.gba"; list 1 7 2; wait_for b pha
 wait_for a serial $((s+5)) 400; idle; [ -z "$(val a error)" ]; bsame 1 7 2; echo "cut in the middle"
 rm "$W"/b/sdmc:/roms/gba/*; list 1 7 2; wait_for b phase asking; cmd b "accept 0"; wait_for b name "Juego 7"; cmd b cancel; wait_for a serial $((s+6)); idle; [ "$(val a error)" = stopped ]; [ "$(val b error)" = cancel ]; bsame 1; [ "$(ls "$W/b/sdmc:/roms/gba" | wc -l)" = 1 ]; [ "$(wc -l < "$W/b/$D/arrived.txt")" = 1 ]; echo "stopped there: what was whole stays"
 { printf 'item\ngame 0100abcd00010000\nname Un juego\n'; item 2; } > "$W/a/$D/job.txt"; rm -f "$W/b/game0" "$W/b/game1"; cmd a send; wait_for a phase choosing; pick Cuarto; wait_for b phase asking; [ "$(val b batch | cut -d' ' -f3)" = 0 ]; cmd b "accept 5"; wait_for a serial $((s+7)) 400; idle; [ -z "$(val a error)" ]; cmp "$W/a/game0" "$W/b/game0"; bsame 2; echo "a game and a rom"
+# One of the two is gone, or gives up, between one and the next: the other one does not wait for it.
+for i in $(seq 11 20); do head -c $((i * 90000)) /dev/urandom > "$P/Juego é $i.gba"; done
+rm "$W"/b/sdmc:/roms/gba/*; s=$(val a serial); list $(seq 11 20); wait_for b phase asking; cmd b "accept 0"; wait_for a serial $((s+1)) 100; idle; [ -z "$(val a error)$(val b error)" ]; [ "$(val a batch)" = "10 10 2 10 0 0" ]; bsame $(seq 11 20); echo "ten, one after the other"
+rm "$W"/b/sdmc:/roms/gba/*; list 1 7 2 3; wait_for b phase asking; cmd b "accept 0"; wait_for b name "Juego 7"; ip -n $NB link set vb down; wait_for b phase lost 250; cmd a cancel; wait_for a job ''; [ "$(val a error)" = cancel ]; ip -n $NB link set vb up; ip -n $NB route add default dev vb 2>/dev/null || true
+wait_for b job '' 100; [ "$(val b error)" = stopped ]; [ "$(val b batch | cut -d' ' -f4)" = 1 ]; bsame 1; echo "it gave up while out of reach: the other one ends too"
+sleep 2; rm "$W"/b/sdmc:/roms/gba/*; list 1 7 2 3; wait_for b phase asking; cmd b "accept 0"; wait_for b name "Juego 7"; PB=$(ip netns pids $NB | head -1); [ -z "$PB" ] || kill -KILL $PB
+sleep 1; for x in a b; do rm -f "$W/$x/$D/status.txt"; done; PA=$(ip netns pids $NA | head -1); [ -n "$PA" ] || run a $NA Sala 10.9.0.1; run b $NB Cuarto 10.9.0.2; wait_for b state ready
+if [ -n "$PA" ]; then wait_for b phase asking 150; cmd b "accept 0"; idle; [ -z "$(val a error)" ]; bsame 1 7 2 3; echo "the one that receives started again: asked again, and all came"; else echo "both started again"; fi
 [ ! -e "$W/b/$D/busy" ]; [ ! -e "$W/a/$D/busy" ]; [ ! -e "$W/b/$D/parts.txt" ]
 cmd a speed; wait_for a last speed; [ -z "$(val a error)" ]; echo "speed"
 # A transfer longer than the idle time: the module is still there to say how it went.
-g++ -std=gnu++20 -O1 -w -DSHARE_IDLE_MS=4000 -I"$SRC" "$SRC"/*.cpp -lcrypto -o "$W/quick"
+g++ -std=gnu++20 -O1 -w -DSHARE_IDLE_MS=4000 -I"$SRC" "$SRC"/*.cpp $WRAP -lcrypto -o "$W/quick"
 for x in a b; do cmd $x quit; done; sleep 2; rm -f "$W/b/game0" "$W/b/game1"; touch "$W/b/$R/receiving.txt"
 for x in "a $NA Sala 10.9.0.1" "b $NB Cuarto 10.9.0.2"; do set -- $x; (cd "$W/$1"; exec ip netns exec $2 env NICK=$3 IP=$4 "$W/quick") & done
 (for i in $(seq 1 60); do touch "$W/b/$D/start"; sleep 1; done) &

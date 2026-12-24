@@ -24,6 +24,8 @@ inline constexpr const char* kBusy = "sdmc:/config/OmniLaunch/share/busy";
 inline constexpr const char* kGame = "sdmc:/config/OmniLaunch/share/game.txt";
 inline constexpr const char* kStatus = "sdmc:/config/OmniLaunch/share/status.txt";
 
+/// From the menu: it stopped answering. It is ended, and starts clean next time.
+inline constexpr const char* kKill = "sdmc:/config/OmniLaunch/share/kill";
 inline constexpr const char* kStartError = "sdmc:/config/OmniLaunch/share/start_error.txt";
 
 namespace detail {
@@ -102,6 +104,12 @@ inline void reconcile(bool off, bool front, u64 open) {
     if (now < g_nextCheck) return;
     g_nextCheck = now + armNsToTicks(1'000'000'000ULL);
     if (g_running) {
+        struct stat asked{};
+        if (stat(kKill, &asked) == 0) {
+            std::remove(kKill);
+            stop("it does not answer");
+            return;
+        }
         if (processAlive()) return;
         g_running = false;
         // Halfway, or as soon as it began: it stopped, it did not end. What
@@ -127,6 +135,7 @@ inline void reconcile(bool off, bool front, u64 open) {
         g_running = true;
         return;
     }
+    std::remove(kKill); // of an earlier one
     const NcmProgramLocation loc{kProgramId, NcmStorageId_None, {}};
     u64 pid = 0;
     const Result rc = pmshellLaunchProgram(0, &loc, &pid);

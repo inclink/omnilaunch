@@ -62,6 +62,8 @@ public:
     /// its own buffers and is collected by pump() once it ends; its result is
     /// discarded.
     void invalidate();
+    /// The same for one title: the rest stays on screen as it is.
+    void forget(std::uint64_t titleId);
 
     /// Path helpers (also used for "has a cover" decisions). Empty if none.
     static std::string coverPath(std::uint64_t titleId);

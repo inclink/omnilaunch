@@ -580,6 +580,10 @@ void CardsHomeActivity::onDestroy() {
     m_wifi.reset();
     closeScreen();
     m_screen.reset();
+#ifdef SWITCHU_MENU
+    m_storage.reset();
+    m_recv = {};
+#endif
     m_updates.reset();
     m_profiles.reset();
     // Frontend-owned GPU resources (audit §6.1 rule 3).
@@ -1110,6 +1114,9 @@ void CardsHomeActivity::onUpdate(float dt) {
     pumpOverlayAsk();
     updateWifi(dt);
     updateScreen(dt);
+#ifdef SWITCHU_MENU
+    updateStorage();
+#endif
     updateUpdates(dt);
     pumpWallpaper();
     pumpSongInfo();
@@ -1270,8 +1277,12 @@ void CardsHomeActivity::onUpdate(float dt) {
         } else if (screenOpen()) {
             handleScreenInput(app().input());
 #ifdef SWITCHU_MENU
+        } else if (storageOpen()) {
+            handleStorageInput(app().input());
         } else if (m_send.open) {
             handleSendPanelInput(app().input());
+        } else if (m_recv.open) {
+            handleReceivePanelInput(app().input());
 #endif
         } else if (m_installDlgOpen) {
             handleInstallDialogInput(app().input());
@@ -1780,7 +1791,6 @@ bool CardsHomeActivity::handleTouchInput() {
     c.panelButtonEnabled = pinCount() > 0;
     c.panelPins = pinCount();
     c.interactive = m_pageIn >= 1.f;
-    c.userHit = m_chrome.userHit();
     c.musicHit = m_chrome.musicHit();
     c.playersHit = m_chrome.playersHit();
     const touch::Result r = m_touch.update(p, c);

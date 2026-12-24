@@ -137,6 +137,7 @@ struct AppConfig {
         std::vector<std::uint64_t> gamesOrder;  // "My order" on Games
         std::vector<std::uint64_t> mediaOrder;  // order on Media
         std::vector<std::uint64_t> mediaTitles; // moved to Media by hand
+        std::vector<std::uint64_t> gifts; // arrived from another console and not opened yet: with a ribbon
         std::vector<std::string> settingsOrder; // settings section keys
         bool tutorialDone = false;
         int musicScreen = 1; // OmniLaunch-Mod: music idle screen: 0 off, 1 wave over game art, 2 wave on black

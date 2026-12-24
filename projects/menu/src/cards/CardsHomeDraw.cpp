@@ -32,7 +32,7 @@ bool CardsHomeActivity::libraryReturnRect(int index, nxui::Rect& r) const {
     const float t = std::clamp((since - d) / 0.34f, 0.f, 1.f);
     if (t <= 0.f)
         return false;
-    const float k = 0.7f + 0.3f * nxui::Easing::outBack(t);
+    const float k = 0.7f + 0.3f * nxui::Easing::outCubic(t);
     const float cx = r.x + r.width * 0.5f, cy = r.y + r.height * 0.5f;
     r = {cx - r.width * k * 0.5f, cy - r.height * k * 0.5f + 26.f * (1.f - nxui::Easing::outCubic(t)), r.width * k,
          r.height * k};
@@ -99,11 +99,16 @@ float CardsHomeActivity::cardPresence(const AppEntry& app, float* waking) {
     return now();
 }
 
-void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rect& card, float chosen) {
+void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rect& place, float chosen) {
     // PS5-style square tile: the installed icon fills the tile edge to edge.
     // System tiles, downloads and titles without an icon get a glass tile.
     const auto& entry = m_catalog.at(index);
     [[maybe_unused]] const std::uint64_t id = entry.app.titleId;
+#ifdef SWITCHU_MENU
+    const nxui::Rect card = giftRect(id, place);
+#else
+    const nxui::Rect& card = place;
+#endif
     const bool wantsIcon = !entry.system && !entry.needsDownload && id != pages::libraryId();
     const bool iconHere = entry.icon && entry.icon->valid();
     if (wantsIcon && !iconHere && pageJustOpened()) {
@@ -218,6 +223,8 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
     const bool moving = transferOnCard(id);
     if (moving)
         drawTransferCard(ren, entry, card, chosen);
+    else
+        drawGift(ren, id, card);
 #else
     const bool moving = false;
 #endif
@@ -479,6 +486,18 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
             if (usbCard)
                 return usbCardRect(id, r); // it drops in: no glide of its own
         }
+#ifdef SWITCHU_MENU
+        // What another console sends: its neighbours make room and it grows
+        // into the gap, with light around it (drawTransferCard).
+        if (id == m_incomingCard && m_time - m_incomingAt < 0.8f) {
+            const float t = std::clamp((m_time - m_incomingAt - 0.20f) / 0.55f, 0.f, 1.f);
+            if (t <= 0.f)
+                return false;
+            const float s = 0.45f + 0.55f * nxui::Easing::outCubic(t);
+            r = {r.x + r.width * (1.f - s) * 0.5f, r.y + r.height * (1.f - s) * 0.5f, r.width * s, r.height * s};
+            return true;
+        }
+#endif
         if (reflowK <= 0.f)
             return true;
         const bool isNew = std::find(m_reflowNew.begin(), m_reflowNew.end(), id) != m_reflowNew.end();
@@ -580,6 +599,9 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     // Opened from Settings they sit on top of it; Settings stays behind.
     drawWifi(ren);
     drawScreen(ren);
+#ifdef SWITCHU_MENU
+    drawStorage(ren);
+#endif
     m_musicSheet.render(ren, m_chrome, m_core.audioServices());
     drawShare(ren);
     m_newsSheet.render(ren, m_chrome, m_time);
@@ -599,6 +621,9 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
         m_deleteProgress->render(ren);
     if (m_fetchProgress && m_fetchProgress->isActive())
         m_fetchProgress->render(ren);
+#ifdef SWITCHU_MENU
+    drawReceivePanel(ren); // comes up on its own, wherever the owner is
+#endif
     drawMiniPlayer(ren); // on top of sheets and the library
     if (m_musicIdleT > 0.f)
         drawMusicScreen(ren);

@@ -30,7 +30,7 @@ struct I18n {
         return n->get<std::string>();
     }
 };
-struct Texture { cairo_surface_t* s = nullptr; bool valid() const { return s != nullptr; } };
+struct Texture { cairo_surface_t* s = nullptr; bool valid() const { return s != nullptr; } template <class... A> bool loadFromPixels(A...) { return false; } };
 struct Font { float size; Vec2 measure(const std::string& s); };
 struct Renderer {
     cairo_t* c = nullptr;
@@ -49,7 +49,7 @@ struct Renderer {
     void drawCircle(const Vec2& p, float rad, const Color& k, int = 32) { cairo_new_path(c); cairo_arc(c, p.x, p.y, rad, 0, 2 * M_PI); ink(k); cairo_fill(c); }
 };
 enum class Button : uint64_t { A = HidNpadButton_A, B = HidNpadButton_B, X = HidNpadButton_X, Y = HidNpadButton_Y, Plus = HidNpadButton_Plus, Minus = HidNpadButton_Minus,
-    DLeft = HidNpadButton_Left, DRight = HidNpadButton_Right, DUp = HidNpadButton_Up, DDown = HidNpadButton_Down,
+    DLeft = HidNpadButton_Left, DRight = HidNpadButton_Right, DUp = HidNpadButton_Up, L = HidNpadButton_L, R = HidNpadButton_R, DDown = HidNpadButton_Down,
     LStickL = HidNpadButton_StickLLeft, LStickR = HidNpadButton_StickLRight, LStickU = HidNpadButton_StickLUp, LStickD = HidNpadButton_StickLDown };
 struct Input { uint64_t down = 0; bool up = false; float x = 0, y = 0;
     bool isDown(Button b) const { return down & static_cast<uint64_t>(b); }
@@ -66,7 +66,7 @@ namespace home { inline bool anyInputHeld(nxui::Input&) { return false; } }
 namespace settings::system_prefs { inline float vibrationVolume() { return 1.f; } }
 namespace bluetooth { inline bool IsAvailable() { return true; } inline bool IsRadioEnabled() { return true; } inline void StartGamepadPairing() {}
 inline void StopGamepadPairing() {} inline void KeepGamepadPairing() {} inline bool GamepadPairingFailed() { return false; } }
-enum class Sfx { Navigate, Activate, ModalShow, ModalHide, ToggleOff, ConfirmPositive };
+enum class Sfx { Navigate, Activate, ModalShow, ModalHide, ToggleOff, ConfirmPositive, PageChange, GiftOpen };
 
 namespace cards {
 struct CardsChrome {

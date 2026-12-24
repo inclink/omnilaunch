@@ -24,7 +24,6 @@ struct Context {
     int panelPins = 0;          // shortcuts next to Play (OmniLaunch-Mod)
     bool interactive = true;    // false while the page slides in or the row is moving
     bool showPlayers = false;   // Nextendo pill entry is drawn
-    nxui::Rect userHit;         // pill avatar, from the last drawTopBar
     nxui::Rect musicHit;        // mini player (empty when hidden)
     nxui::Rect playersHit;      // pill players count, from the last drawTopBar
 };

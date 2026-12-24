@@ -11,7 +11,8 @@
 //                 of files.txt to it, 6 format it ("<capacity hex> <drive> 6
 //                 <serial hex>", as drive.txt gave them), 7 from the game
 //                 card straight to the USB drive, 8 eject before the console
-//                 turns off or restarts (id 0; the answer is written last)
+//                 turns off or restarts (id 0; the answer is written last),
+//                 9 move it to that storage from the other one of the console
 //   drive.txt     the USB drive, for the menu (see noteDrive)
 //   files_done.txt the files of files.txt that the drive now has
 //   format.txt    how the formatting went: ok, busy, none, failed

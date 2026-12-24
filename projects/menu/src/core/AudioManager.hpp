@@ -26,6 +26,10 @@ enum class Sfx {
     HomeReturn,   // back to HOME from a game (falls back to hide_modal)
     KeyboardMove, // focus move on the on-screen keyboard (falls back to navigation)
     SpaceChange,  // ZL/ZR page change on HOME (falls back to tab_transition)
+    TransferAsk,  // another console wants to send something
+    TransferSent, // what was sent is on the other console
+    TransferHere, // what the other console sent is here
+    GiftOpen,     // the ribbon of what arrived comes off
 };
 
 struct TrackInfo {

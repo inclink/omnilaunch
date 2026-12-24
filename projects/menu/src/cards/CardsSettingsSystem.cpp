@@ -178,6 +178,14 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
         saveConfig("cards usb mode");
     };
     s.rows.push_back(std::move(mtp));
+#ifdef SWITCHU_MENU
+    Row manage;
+    manage.label = i18n.tr("cards.sto_title", "Manage storage");
+    manage.detail = i18n.tr("cards.sto_desc", "Move or delete games on the micro SD card and the console");
+    manage.opens = true;
+    manage.onA = [this]() { openStorage(); };
+    s.rows.push_back(std::move(manage));
+#endif
     const UsbDrive drive = usbDrive();
     {
         // Ronda 74: space, format and the rest in a screen of its own.

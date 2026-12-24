@@ -657,7 +657,7 @@ void OverlayDialog::showUserSwitcher(UserSelectCallback onSelect,
     m_panelScale.setImmediate(0.92f);
     m_contentReveal.setImmediate(0.f);
     m_overlayAlpha.set(1.f, 0.18f, nxui::Easing::outCubic);
-    m_panelScale.set(1.f, 0.22f, nxui::Easing::outBack);
+    m_panelScale.set(1.f, 0.22f, nxui::Easing::outCubic);
     m_contentReveal.set(1.f, 0.22f, nxui::Easing::outCubic);
     m_cursor.setCornerRadius(kUserAvatarSize * 0.5f);
     m_cursor.moveTo(userAvatarRect(m_selected).expanded(4.f), kUserAvatarSize * 0.5f, 0.001f);

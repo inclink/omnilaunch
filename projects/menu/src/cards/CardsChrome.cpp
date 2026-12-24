@@ -457,24 +457,16 @@ void CardsChrome::drawCopyRoute(nxui::Renderer& r, const StatusSnapshot& st, con
                          kWhite.withAlpha(0.24f * a * both), 10);
     }
     const float dim = st.installPaused ? 0.6f : 1.f;
-    // What is on the way, evenly apart; the origin dips a little as each one
-    // leaves and the destination swells as it gets in.
+    // What is on the way, evenly apart. Where it leaves and where it gets to
+    // stay still.
     constexpr float kCycle = 2.1f, kTravel = 0.72f;
     const bool photos = st.installFrom == CopyPlace::Captures;
     const int pieces = photos || g1 - g0 < 40.f ? 2 : 3;
-    float left = 0.f, landed = 0.f;
     const auto pieceAt = [&](int i) { return std::fmod(time / kCycle + static_cast<float>(i) / static_cast<float>(pieces), 1.f); };
-    if (!st.installPaused)
-        for (int i = 0; i < pieces; ++i) {
-            const float t = pieceAt(i);
-            if (t < 0.18f) left = std::max(left, std::sin(t / 0.18f * 3.14159f));
-            if (t > kTravel - 0.10f && t < kTravel + 0.16f)
-                landed = std::max(landed, std::sin((t - kTravel + 0.10f) / 0.26f * 3.14159f));
-        }
     if (both > 0.01f)
-        drawCopyPlace(r, st.installFrom, fromX, cy, 1.f - 0.05f * left, 0.f, a * both * dim);
-    const float swell = (1.f + 0.08f * landed) * (1.f + 0.25f * (1.f - both));
-    drawCopyPlace(r, st.installTo, toX, cy, swell, std::clamp(st.installProgress, 0.f, 1.f), a * dim);
+        drawCopyPlace(r, st.installFrom, fromX, cy, 1.f, 0.f, a * both * dim);
+    const float size = 1.f + 0.25f * (1.f - both);
+    drawCopyPlace(r, st.installTo, toX, cy, size, std::clamp(st.installProgress, 0.f, 1.f), a * dim);
     if (st.installPaused)
         return;
     for (int i = 0; i < pieces; ++i) {
@@ -880,15 +872,11 @@ void CardsChrome::drawTopBar(nxui::Renderer& r, const StatusSnapshot& st, TopBut
     float x = kPillRight - width;
     drawIslands(r, st, x - 22.f, y, time, on(TopButton::Music), pulse);
     const nxui::Rect faceRect{x, y - face * 0.5f, face, face};
-    m_userHit = faceRect.expanded(8.f);
     m_playersHit = nxui::Rect();
     if (st.avatar && st.avatar->valid())
         r.drawTextureRounded(st.avatar, faceRect, face * 0.5f, kWhite);
     else
         r.drawCircle({x + face * 0.5f, y}, face * 0.5f, {1.f, 1.f, 1.f, 0.3f}, 32);
-    if (on(TopButton::User))
-        r.drawRoundedRectOutline({faceRect.x - 5.f, faceRect.y - 5.f, face + 10.f, face + 10.f}, accent(pulse),
-                                 face * 0.5f + 5.f, 2.5f);
     x += face + 14.f;
     {
         // Wi-Fi (OmniLaunch-Mod): crisp drawn icons, lit up to the signal;

@@ -31,6 +31,7 @@ void CardsHomeActivity::openSendPanel(std::uint64_t titleId, const std::string& 
     m_send.id = titleId;
     m_send.title = title;
     m_send.at = m_time;
+    m_popupBackdropValid = false;
     m_audio.playSfx(Sfx::ModalShow);
 }
 
@@ -294,6 +295,205 @@ void CardsHomeActivity::drawSendPanel(nxui::Renderer& ren) {
     m_chrome.textMid(ren, lf, cancel, x0 + bw + 10.f, s.cancel.y + 23.f, white(1.f));
 }
 
+// ── Something arrives ───────────────────────────────────────────────────────
+// The same window as the one that sends, seen from the other side: what it is
+// on the left; on the right who sends it and where it goes.
+std::vector<CardsHomeActivity::ReceivePlace> CardsHomeActivity::receivePlaces() const {
+    constexpr long long kSpare = 64ll << 20; // left free, as the module does
+    const auto& tr = m_transfer;
+    if (tr.files)
+        return {{0, true}};
+    return {{5, tr.room[0] >= tr.need[0] + kSpare}, {4, tr.room[1] >= tr.need[1] + kSpare}};
+}
+
+void CardsHomeActivity::openReceivePanel() {
+    m_recv = {};
+    m_recv.open = true;
+    m_recv.at = m_time;
+    m_popupBackdropValid = false;
+    m_waitRelease = true;
+    loadReceiveIcon();
+    // The place chosen in Settings for the installs, if it fits there.
+    const auto places = receivePlaces();
+    const int want = m_core.config().cartInstallTarget == 4 ? 4 : 5;
+    for (std::size_t i = 0; i < places.size(); ++i)
+        if (places[i].fits && (places[i].storage == want || !places[static_cast<std::size_t>(m_recv.sel)].fits))
+            m_recv.sel = static_cast<int>(i);
+}
+
+void CardsHomeActivity::closeReceivePanel() {
+    if (!m_recv.open)
+        return;
+    m_recv.open = false;
+    m_waitRelease = true;
+}
+
+bool CardsHomeActivity::handleReceivePanelInput(nxui::Input& in) {
+    using B = nxui::Button;
+    if (m_waitRelease) { // a press that was for something else
+        if (!in.isHeld(B::A) && !in.isTouching())
+            m_waitRelease = false;
+        return true;
+    }
+    auto& s = m_recv;
+    if (m_time - s.at < 0.35f)
+        return true; // it came up on its own: not answered by accident
+    const auto places = receivePlaces();
+    const int n = static_cast<int>(places.size());
+    const auto accept = [&](int i) {
+        if (!places[static_cast<std::size_t>(i)].fits) {
+            m_audio.playSfx(Sfx::ToggleOff);
+            return;
+        }
+        m_audio.playSfx(Sfx::ConfirmPositive);
+        answerTransfer("accept " + std::to_string(places[static_cast<std::size_t>(i)].storage));
+    };
+    if (in.touchUp()) {
+        for (int i = 0; i < n && i < static_cast<int>(s.rows.size()); ++i)
+            if (s.rows[static_cast<std::size_t>(i)].contains(in.touchX(), in.touchY())) {
+                s.sel = i;
+                accept(i);
+                return true;
+            }
+    }
+    const int to = s.sel + (in.isStep(B::DUp) || in.isStep(B::LStickU) ? -1
+                          : in.isStep(B::DDown) || in.isStep(B::LStickD) ? 1 : 0);
+    if (to != s.sel && to >= 0 && to < n) {
+        s.sel = to;
+        m_audio.playSfx(Sfx::Navigate);
+    }
+    if (in.isDown(B::A)) {
+        accept(s.sel);
+    } else if (in.isDown(B::B) || (in.touchUp() && s.reject.contains(in.touchX(), in.touchY()))) {
+        m_audio.playSfx(Sfx::ModalHide);
+        answerTransfer("reject");
+    }
+    return true;
+}
+
+void CardsHomeActivity::drawReceivePanel(nxui::Renderer& ren) {
+    auto& s = m_recv;
+    const float a = motion::step(s.in, s.open);
+    if (a <= 0.f) {
+        s.icon.reset();
+        return;
+    }
+    auto& t = nxui::I18n::instance();
+    auto& tf = m_chrome.titleFont();
+    auto& lf = m_chrome.labelFont();
+    auto& sf = m_chrome.smallFont();
+    const auto& tr = m_transfer;
+    const auto white = [&](float k) { return CardsChrome::kWhite.withAlpha(k * a); };
+    const auto size = [](long long b) {
+        char text[32];
+        if (b >= 1ll << 30) std::snprintf(text, sizeof(text), "%.1f GB", static_cast<double>(b) / (1ll << 30));
+        else std::snprintf(text, sizeof(text), "%.0f MB", std::max(1.0, static_cast<double>(b) / (1ll << 20)));
+        return std::string(text);
+    };
+    // Centred, and going by when it does not fit.
+    const auto centred = [&](nxui::Font& f, const std::string& text, float cx, float cy, float maxW, float k) {
+        const float w = std::min(maxW, f.measure(text).x);
+        m_chrome.textMarquee(ren, f, text, cx - w * 0.5f, cy, maxW, white(k));
+    };
+
+    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.50f * a});
+    const nxui::Rect card{190.f, 95.f + motion::rise(s.in, 24.f), 900.f, 530.f};
+    drawGlassCard(ren, card, 32.f, a);
+    m_chrome.textMid(ren, tf, t.tr("cards.send_incoming", "From another Switch"), card.x + 44.f, card.y + 50.f, white(1.f));
+
+    // What it is, on the left.
+    const nxui::Rect art{card.x + 44.f, card.y + 96.f, 240.f, 240.f};
+    ren.drawRoundedRect({art.x - 3.f, art.y + 8.f, art.width + 6.f, art.height + 6.f}, {0.f, 0.f, 0.f, 0.32f * a}, 27.f);
+    const int at = m_catalog.indexOf(tr.title);
+    if (s.icon && s.icon->valid()) {
+        ren.drawTextureRounded(s.icon.get(), art, 24.f, white(1.f));
+    } else if (at >= 0 && m_catalog.at(at).icon && m_catalog.at(at).icon->valid()) {
+        ren.drawTextureRounded(m_catalog.at(at).icon.get(), art, 24.f, white(1.f));
+    } else {
+        ren.drawRoundedRect(art, {0.28f, 0.31f, 0.40f, 0.88f * a}, 24.f);
+        m_chrome.icon(ren, "download", art.x + art.width * 0.5f, art.y + art.height * 0.5f, 96.f, white(0.85f));
+    }
+    const float artMid = art.x + art.width * 0.5f;
+    float ty = art.bottom() + 34.f;
+    for (const auto& line : m_chrome.wrap(lf, tr.name, art.width + 20.f, 2)) {
+        centred(lf, line, artMid, ty, art.width + 20.f, 1.f);
+        ty += 30.f;
+    }
+    std::string what = size(tr.total);
+    if (!tr.files && tr.partsHere != 1 && tr.partsHere != 0) {
+        std::string parts;
+        const auto add = [&parts](const std::string& p) { parts += (parts.empty() ? "" : " + ") + p; };
+        if (tr.partsHere & 1) add(t.tr("cards.send_part_base", "Base game"));
+        if (tr.partsHere & 2) add(t.tr("cards.send_part_update", "Update"));
+        if (tr.partsHere & 4) add(tr.dlc > 1 ? std::to_string(tr.dlc) + " DLC" : std::string("DLC"));
+        centred(sf, parts, artMid, ty, art.width + 20.f, 0.65f);
+        ty += 26.f;
+    }
+    centred(sf, what, artMid, ty, art.width + 20.f, 0.65f);
+
+    // Who sends it: that console, this one and what is on its way.
+    const float x = art.right() + 48.f, w = card.right() - 44.f - x, mid = x + w * 0.5f, y = art.y + 26.f;
+    const float ax = mid - 150.f, bx = mid + 150.f;
+    for (int i = 0; i < 9; ++i) {
+        const float k = (static_cast<float>(i) + 0.5f) / 9.f;
+        const float wave = std::max(0.f, std::sin((k - std::fmod(m_time * 0.55f, 1.f)) * 6.28318f));
+        ren.drawCircle({ax + 66.f + (bx - ax - 132.f) * k, y}, 2.6f + 2.2f * wave * wave,
+                       CardsChrome::kInstallInk.withAlpha((0.22f + 0.75f * wave * wave) * a), 18);
+    }
+    CardsChrome::drawConsoleIcon(ren, ax, y, 46.f, 1.f, a);
+    CardsChrome::drawConsoleIcon(ren, bx, y, 46.f, 0.f, a);
+    centred(sf, tr.with, ax, y + 48.f, 250.f, 0.95f);
+    centred(sf, t.tr("cards.send_this", "This console"), bx, y + 48.f, 230.f, 0.65f);
+
+    // Where it goes.
+    const auto places = receivePlaces();
+    std::string ask = tr.files ? std::string() : t.tr("cards.send_where", "Where do you want to install it?");
+    if (tr.replaces > 0)
+        ask = t.tr("cards.send_replaces", "Files that will be replaced") + ": " + std::to_string(tr.replaces);
+    float ry = art.y + 112.f;
+    if (!ask.empty())
+        m_chrome.textMid(ren, sf, ask, x + 4.f, ry, white(0.65f));
+    ry += 20.f;
+    s.rows.clear();
+    for (std::size_t i = 0; i < places.size(); ++i) {
+        const auto& p = places[i];
+        const nxui::Rect r{x, ry, w, 70.f};
+        s.rows.push_back(r);
+        const bool chosen = static_cast<int>(i) == s.sel;
+        const float k = p.fits ? 1.f : 0.45f;
+        if (p.storage == 0) {
+            ren.drawRoundedRect(r, CardsChrome::accent(0.95f * a), 35.f);
+            ren.drawRoundedRectOutline(r.expanded(3.f), white(0.9f), 38.f, 2.5f);
+            centred(lf, t.tr("cards.receive_accept", "Accept"), mid, r.y + 35.f, w - 40.f, 1.f);
+        } else {
+            ren.drawRoundedRect(r, white(chosen ? 0.20f : 0.08f), 18.f);
+            if (chosen)
+                ren.drawRoundedRectOutline(r.expanded(3.f), CardsChrome::accent(a), 21.f, 2.5f);
+            if (p.storage == 5)
+                m_chrome.drawMicroSdIcon(ren, r.x + 42.f, r.y + 35.f, 40.f, a * k);
+            else
+                CardsChrome::drawConsoleIcon(ren, r.x + 42.f, r.y + 35.f, 25.f, -1.f, a * k);
+            m_chrome.textMid(ren, lf, p.storage == 5 ? t.tr("cards.install_sd", "micro SD card") : t.tr("cards.install_nand", "System memory"),
+                             r.x + 84.f, r.y + 25.f, white(k));
+            m_chrome.textMid(ren, sf, p.fits ? size(tr.room[i]) + " " + t.tr("cards.install_free", "free")
+                                             : t.tr("cards.install_no_space", "Not enough free space"),
+                             r.x + 84.f, r.y + 50.f, white(0.65f * k));
+        }
+        ry += r.height + 10.f;
+    }
+    if (!tr.files)
+        centred(sf, t.tr("cards.send_no_saves", "Save data is not included."), mid, ry + 14.f, w, 0.5f);
+
+    // Decline.
+    const std::string no = t.tr("cards.receive_reject", "Decline");
+    s.reject = {mid - 110.f, card.bottom() - 74.f, 220.f, 46.f};
+    ren.drawRoundedRect(s.reject, white(0.10f), 23.f);
+    const std::string b = ui::glyph::button(nxui::Button::B);
+    const float bw = m_fontIcons.measure(b).x, tw = lf.measure(no).x, x0 = mid - (bw + 10.f + tw) * 0.5f;
+    ren.drawText(b, {x0, s.reject.y + 23.f - m_fontIcons.measure(b).y * 0.5f}, &m_fontIcons, white(0.9f), 1.f);
+    m_chrome.textMid(ren, lf, no, x0 + bw + 10.f, s.reject.y + 23.f, white(1.f));
+}
+
 // ── The card ────────────────────────────────────────────────────────────────
 bool CardsHomeActivity::transferOnCard(std::uint64_t id) const {
     const auto& tr = m_transfer;
@@ -318,6 +518,17 @@ void CardsHomeActivity::drawTransferCard(nxui::Renderer& ren, const CardEntry& e
     const float rad = layout::kCardRadius;
     const bool icon = entry.icon && entry.icon->valid();
 
+    if (entry.app.titleId == m_incomingCard && m_time - m_incomingAt < 1.7f) {
+        // It has just come in: light that spreads from it.
+        for (int i = 0; i < 3; ++i) {
+            const float k = (m_time - m_incomingAt - 0.30f - 0.18f * static_cast<float>(i)) / 0.95f;
+            if (k <= 0.f || k >= 1.f)
+                continue;
+            const float e = 1.f - (1.f - k) * (1.f - k), grow = 4.f + 46.f * e;
+            ren.drawRoundedRectOutline(card.expanded(grow), (i == 1 ? CardsChrome::kWhite : ink).withAlpha(0.75f * (1.f - k)),
+                                       rad + grow, 4.f - 2.f * k);
+        }
+    }
     if (in) {
         ren.drawRoundedRect(card, {0.02f, 0.03f, 0.06f, 0.68f}, rad);
         const float edge = card.bottom() - card.height * p;
@@ -372,9 +583,10 @@ void CardsHomeActivity::drawTransferCard(nxui::Renderer& ren, const CardEntry& e
                                    : (in ? t.tr("cards.receive_receiving", "Receiving from")
                                          : t.tr("cards.send_sending_to", "Sending to")) + " " + tr.with;
     auto& sf = m_chrome.smallFont();
-    const std::string fits = m_chrome.fit(sf, text, card.width + 60.f);
-    m_chrome.textMid(ren, sf, fits, card.x + (card.width - sf.measure(fits).x) * 0.5f, bar.bottom() + 16.f,
-                     CardsChrome::kWhite.withAlpha(0.9f));
+    // Whole: what does not fit goes by.
+    const float room = card.width + 40.f, tw2 = std::min(room, sf.measure(text).x);
+    m_chrome.textMarquee(ren, sf, text, card.x + (card.width - tw2) * 0.5f, bar.bottom() + 16.f, room,
+                         CardsChrome::kWhite.withAlpha(0.9f));
 }
 
 // The game that arrives takes its place in the row as soon as it is accepted.
@@ -403,12 +615,17 @@ void CardsHomeActivity::showIncomingCard() {
             m_catalog.rebuild(config);
             beginReflow(before);
         }
+        m_incomingCard = 0; // it was here: no entrance
         m_selected = std::max(0, m_catalog.indexOf(tr.title));
         m_scroll = static_cast<float>(m_selected);
         m_detailChangedAt = m_time;
         m_topZone = m_panelZone = false;
         return;
     }
+    // The console lists it a moment before the copy ends: first in the row also
+    // then, or it would leave for the library and come back.
+    m_core.config().noteOpened(tr.title, m_core.config().nextLastOpenedAt());
+    m_configSaveDirty = true;
     m_catalog.setIncoming(tr.title, tr.name, "sdmc:/config/OmniLaunch/share/icon.jpg");
     if (m_page != AppConfig::CardsPrefs::kGames)
         goToPage(AppConfig::CardsPrefs::kGames, -1);
@@ -420,6 +637,8 @@ void CardsHomeActivity::showIncomingCard() {
     m_detailChangedAt = m_time;
     m_topZone = m_panelZone = false;
     beginReflow(before);
+    m_incomingCard = tr.title;
+    m_incomingAt = m_time;
 }
 
 void CardsHomeActivity::dropIncomingCard() {

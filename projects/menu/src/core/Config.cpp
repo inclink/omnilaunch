@@ -247,6 +247,7 @@ bool AppConfig::load() {
         readIds("gamesOrder", cards.gamesOrder);
         readIds("mediaOrder", cards.mediaOrder);
         readIds("mediaTitles", cards.mediaTitles);
+        readIds("gifts", cards.gifts);
         readIds("iconTitles", cards.iconTitles);
         readIds("coverBackgroundTitles", cards.coverBackgroundTitles);
         readIds("plainBackgroundTitles", cards.plainBackgroundTitles);
@@ -554,6 +555,7 @@ bool AppConfig::save() const {
         c["gamesOrder"] = ids(cards.gamesOrder);
         c["mediaOrder"] = ids(cards.mediaOrder);
         c["mediaTitles"] = ids(cards.mediaTitles);
+        c["gifts"] = ids(cards.gifts);
         c["iconTitles"] = ids(cards.iconTitles);
         c["coverBackgroundTitles"] = ids(cards.coverBackgroundTitles);
         c["plainBackgroundTitles"] = ids(cards.plainBackgroundTitles);

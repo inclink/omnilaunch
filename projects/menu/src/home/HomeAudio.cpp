@@ -253,6 +253,15 @@ void HomeAudio::loadSoundPreset(const std::string& preset, const AppConfig& conf
     audio.loadSfx(Sfx::HomeReturn,   optionalSfx("sfx/home_return.wav", "sfx/hide_modal.wav"));
     audio.loadSfx(Sfx::KeyboardMove, optionalSfx("sfx/keyboard_move.wav", "sfx/navigation.wav"));
     audio.loadSfx(Sfx::SpaceChange,  optionalSfx("sfx/page_change.wav", "sfx/tab_transition.wav"));
+    // Prisma HOME's own (tools/make_transfer_sounds.py), unless the preset has them.
+    auto ownSfx = [&](Sfx id, const char* name) {
+        const std::string path = sfxPath((std::string("sfx/") + name).c_str());
+        audio.loadSfx(id, pathExists(path) ? path : std::string(m_assets) + "/sounds/prisma/" + name);
+    };
+    ownSfx(Sfx::TransferAsk,  "transfer_ask.wav");
+    ownSfx(Sfx::TransferSent, "transfer_sent.wav");
+    ownSfx(Sfx::TransferHere, "transfer_here.wav");
+    ownSfx(Sfx::GiftOpen,     "gift_open.wav");
 
     loadedSoundPreset = effectivePreset;
     reloadMusicTracks(config, themes);

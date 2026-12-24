@@ -101,7 +101,6 @@ public:
                         const float* previousFrame = nullptr);
     void drawTopBar(nxui::Renderer& r, const StatusSnapshot& status, TopButton focused, bool topZone, float time);
     /// Pill hit areas from the last drawTopBar (empty when not drawn), for touch.
-    const nxui::Rect& userHit() const { return m_userHit; }
     const nxui::Rect& batteryRect() const { return m_batteryRect; }
     /// Where the page tabs end: the status islands stay right of it.
     void setIslandsLeftLimit(float x) { m_islandsLeft = x; }
@@ -161,7 +160,6 @@ private:
     nxui::GpuDevice* m_gpu = nullptr;
     nxui::Renderer* m_ren = nullptr;
     std::string m_iconRoot;
-    nxui::Rect m_userHit;
     nxui::Rect m_batteryRect{1080.f, 26.f, 56.f, 27.f};
     nxui::Rect m_musicHit;
     float m_islandW[4]{};

@@ -93,6 +93,10 @@ void CardsHomeActivity::activateSelected() {
         openLibrary();
         return;
     }
+#ifdef SWITCHU_MENU
+    if (openGift(m_catalog.at(m_selected).app.titleId))
+        return; // first the ribbon comes off
+#endif
     if (m_catalog.at(m_selected).system) {
         const std::uint64_t id = m_catalog.at(m_selected).app.titleId;
         noteUse(id);
@@ -243,6 +247,9 @@ void CardsHomeActivity::launchRom(const CardEntry& card) {
 }
 
 void CardsHomeActivity::launchTitle(const CardEntry& card) {
+#ifdef SWITCHU_MENU
+    forgetGift(card.app.titleId); // opened some other way
+#endif
     if (card.isRom) {
         launchRom(card);
         return;

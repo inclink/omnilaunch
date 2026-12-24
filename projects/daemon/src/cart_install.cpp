@@ -1748,6 +1748,257 @@ void removeFromConsole(u64 appId) {
     });
 }
 
+// ── Between the micro SD card and the system memory ─────────────────────────
+// Everything the console has of the game goes to `to`. The copy is read back
+// before anything changes, and the old one is only deleted once the console
+// plays the new one: stopped at any point, the game stays where it was.
+void moveInside(u64 appId, NcmStorageId to) {
+    g_activity = "swap";
+    g_lastRc = 0;
+    dlog("move %016llX to storage %d", static_cast<unsigned long long>(appId), to);
+    s64 done = 0, total = 0;
+    writeProgress(appId, 0, 0, Copying, g_activity);
+    auto finish = [&](int state, const char* reason) {
+        writeProgress(appId, state == Done ? total : done, total, state, reason);
+        std::remove(kCancel);
+        g_activity = nullptr;
+        dlog("%016llX end state=%d reason=%s", static_cast<unsigned long long>(appId), state, reason ? reason : "-");
+    };
+    if (g_openGame.load() == appId) {
+        finish(Failed, "open");
+        return;
+    }
+    if (Result r = ncmInitialize(); R_FAILED(r)) {
+        g_lastRc = r;
+        finish(Failed, "ncm");
+        return;
+    }
+    struct Moving {
+        Installed item;
+        std::vector<u8> meta;
+        bool there = false; // the other storage has this very one: only deleted here
+    };
+    const char* reason = nullptr;
+    u8* buf = nullptr;
+    {
+        Storages st;
+        st.open(false);
+        const int d = Storages::index(to), s = 1 - d;
+        std::vector<Moving> moving;
+        std::vector<Piece> pieces;
+        std::vector<Staged> staged;
+        std::vector<NcmContentId> registered;
+        std::vector<NcmContentMetaKey> metasSet;
+        const auto has = [](const std::vector<Piece>& list, const NcmContentId& id) {
+            return std::any_of(list.begin(), list.end(), [&](const Piece& p) {
+                return std::memcmp(&p.info.content_id, &id, sizeof(id)) == 0;
+            });
+        };
+        const auto note = [&] {
+            static u64 last = 0;
+            const u64 now = armTicksToNs(armGetSystemTick()) / 1000000ULL;
+            if (now - last >= 700) {
+                last = now;
+                writeProgress(appId, done, total, Copying, g_activity);
+            }
+        };
+        const auto stop = [&]() -> const char* {
+            waitWhileGameInFront(appId, done, total);
+            return exists(kCancel) ? "cancel" : nullptr;
+        };
+        const auto fail = [&](Result r, const char* why) {
+            g_lastRc = r;
+            dlog("%s rc=0x%X", why, r);
+            return why;
+        };
+        // All of it, or why not. Nothing the console plays changes until the end.
+        const auto run = [&]() -> const char* {
+            if (!st.dbOk[0] || !st.csOk[0] || !st.dbOk[1] || !st.csOk[1])
+                return "storage";
+            std::vector<Installed> installed;
+            if (const char* why = listInstalled(st, appId, installed))
+                return why;
+            for (const auto& item : installed) {
+                if (item.storage == to)
+                    continue;
+                Moving m;
+                m.item = item;
+                m.there = std::any_of(installed.begin(), installed.end(), [&](const Installed& o) {
+                    return o.storage == to && sameKey(o.key, item.key);
+                });
+                u64 size = 0, got = 0;
+                Result r = ncmContentMetaDatabaseGetSize(&st.db[s], &size, &item.key);
+                if (R_SUCCEEDED(r)) {
+                    m.meta.resize(size);
+                    r = ncmContentMetaDatabaseGet(&st.db[s], &item.key, &got, m.meta.data(), size);
+                    m.meta.resize(R_SUCCEEDED(r) ? got : 0);
+                }
+                if (R_FAILED(r) || m.meta.empty())
+                    return fail(r, "list");
+                // What an update keeps to go from an older one, when it is here.
+                NcmContentInfo infos[32] = {};
+                s32 ni = 0;
+                for (s32 start = 0;; start += ni) {
+                    if (R_FAILED(ncmContentMetaDatabaseListContentInfo(&st.db[s], &ni, infos, 32, &item.key, start)))
+                        break;
+                    for (s32 c = 0; c < ni; ++c) {
+                        bool here = false;
+                        Piece p{infos[c], item.storage};
+                        if (infos[c].content_type == NcmContentType_DeltaFragment &&
+                            R_SUCCEEDED(ncmContentStorageHas(&st.cs[s], &here, &infos[c].content_id)) && here &&
+                            R_SUCCEEDED(ncmContentStorageGetSizeFromContentId(&st.cs[s], &p.size, &infos[c].content_id)))
+                            m.item.pieces.push_back(p);
+                    }
+                    if (ni < 32)
+                        break;
+                }
+                if (!m.there)
+                    for (const auto& p : m.item.pieces)
+                        if (!has(pieces, p.info.content_id))
+                            pieces.push_back(p);
+                moving.push_back(std::move(m));
+            }
+            if (moving.empty())
+                return nullptr;
+            s64 bytes = 0, room = 0;
+            for (const auto& p : pieces)
+                bytes += p.size;
+            total = bytes * 2; // written, then read back
+            if (Result r = nsGetFreeSpaceSize(to, &room); R_FAILED(r))
+                return fail(r, "storage");
+            if (room < bytes + 64LL * 1024 * 1024)
+                return "space";
+            for (std::size_t want : {std::size_t(512) << 10, std::size_t(256) << 10, std::size_t(128) << 10})
+                if ((buf = static_cast<u8*>(std::malloc(want)))) {
+                    g_chunk = want;
+                    break;
+                }
+            u8* const data = buf ? buf : g_fallbackBuf;
+            if (!buf)
+                g_chunk = sizeof(g_fallbackBuf);
+            for (auto& p : pieces) {
+                Staged item{p.info.content_id, {}};
+                Result r = ncmContentStorageGeneratePlaceHolderId(&st.cs[d], &item.placeholder);
+                if (R_SUCCEEDED(r))
+                    r = ncmContentStorageCreatePlaceHolder(&st.cs[d], &item.content, &item.placeholder, p.size);
+                if (R_FAILED(r))
+                    return fail(r, "create");
+                staged.push_back(item);
+                Sha256Context sha;
+                sha256ContextCreate(&sha);
+                for (s64 off = 0; off < p.size;) {
+                    if (const char* why = stop())
+                        return why;
+                    const std::size_t n = static_cast<std::size_t>(std::min<s64>(static_cast<s64>(g_chunk), p.size - off));
+                    if (r = ncmContentStorageReadContentIdFile(&st.cs[s], data, n, &item.content, off); R_FAILED(r))
+                        return fail(r, "read");
+                    sha256ContextUpdate(&sha, data, n);
+                    if (r = ncmContentStorageWritePlaceHolder(&st.cs[d], &item.placeholder, static_cast<u64>(off), data, n); R_FAILED(r))
+                        return fail(r, "write");
+                    off += static_cast<s64>(n);
+                    done += static_cast<s64>(n);
+                    note();
+                }
+                sha256ContextGetHash(&sha, p.hash);
+            }
+            while (!staged.empty()) {
+                const Staged item = staged.back();
+                ncmContentStorageDelete(&st.cs[d], &item.content); // a leftover without a game
+                if (Result r = ncmContentStorageRegister(&st.cs[d], &item.content, &item.placeholder); R_FAILED(r))
+                    return fail(r, "register");
+                staged.pop_back();
+                registered.push_back(item.content);
+            }
+            g_activity = "check";
+            for (const auto& p : pieces) {
+                Sha256Context sha;
+                sha256ContextCreate(&sha);
+                for (s64 off = 0; off < p.size;) {
+                    if (const char* why = stop())
+                        return why;
+                    const std::size_t n = static_cast<std::size_t>(std::min<s64>(static_cast<s64>(g_chunk), p.size - off));
+                    if (Result r = ncmContentStorageReadContentIdFile(&st.cs[d], data, n, &p.info.content_id, off); R_FAILED(r))
+                        return fail(r, "read");
+                    sha256ContextUpdate(&sha, data, n);
+                    off += static_cast<s64>(n);
+                    done += static_cast<s64>(n);
+                    note();
+                }
+                u8 hash[SHA256_HASH_SIZE];
+                sha256ContextGetHash(&sha, hash);
+                if (std::memcmp(hash, p.hash, sizeof(hash)) != 0)
+                    return "differs";
+            }
+            if (const char* why = stop())
+                return why;
+            if (g_openGame.load() == appId)
+                return "open"; // opened meanwhile, now behind HOME
+            for (const auto& m : moving) {
+                if (m.there)
+                    continue;
+                if (Result r = ncmContentMetaDatabaseSet(&st.db[d], &m.item.key, m.meta.data(), m.meta.size()); R_FAILED(r))
+                    return fail(r, "metaset");
+                metasSet.push_back(m.item.key);
+            }
+            if (Result r = ncmContentMetaDatabaseCommit(&st.db[d]); R_FAILED(r))
+                return fail(r, "commit");
+            Service am{};
+            if (Result r = nsGetApplicationManagerInterface(&am); R_FAILED(r))
+                return fail(r, "ns");
+            std::vector<ContentStorageRecord> old, records;
+            Result r = listRecordContentMeta(&am, appId, old);
+            if (R_FAILED(r) || old.empty()) {
+                serviceClose(&am);
+                return fail(r, "record");
+            }
+            const auto add = [&](const ContentStorageRecord& rec) {
+                if (std::none_of(records.begin(), records.end(), [&](const ContentStorageRecord& o) {
+                        return o.storageId == rec.storageId && sameKey(o.key, rec.key); }))
+                    records.push_back(rec);
+            };
+            for (auto rec : old) {
+                if (rec.storageId != NcmStorageId_GameCard &&
+                    std::any_of(moving.begin(), moving.end(), [&](const Moving& m) { return sameKey(m.item.key, rec.key); }))
+                    rec.storageId = static_cast<u8>(to);
+                add(rec);
+            }
+            deleteRecord(&am, appId);
+            r = pushRecord(&am, appId, records);
+            if (R_FAILED(r))
+                dlog("the old record back: rc=0x%X", pushRecord(&am, appId, old));
+            serviceClose(&am);
+            return R_FAILED(r) ? fail(r, "record") : nullptr;
+        };
+        reason = run();
+        if (reason) {
+            // As it was: what was written there goes.
+            for (const auto& item : staged)
+                ncmContentStorageDeletePlaceHolder(&st.cs[d], &item.placeholder);
+            for (const auto& key : metasSet)
+                ncmContentMetaDatabaseRemove(&st.db[d], &key);
+            if (!metasSet.empty())
+                ncmContentMetaDatabaseCommit(&st.db[d]);
+            for (const auto& id : registered)
+                ncmContentStorageDelete(&st.cs[d], &id);
+        } else {
+            for (const auto& m : moving)
+                if (Result r = ncmContentMetaDatabaseRemove(&st.db[s], &m.item.key); R_FAILED(r))
+                    dlog("meta remove rc=0x%X", r);
+            ncmContentMetaDatabaseCommit(&st.db[s]);
+            for (const auto& m : moving)
+                for (const auto& p : m.item.pieces)
+                    if (Result r = ncmContentStorageDelete(&st.cs[s], &p.info.content_id); R_FAILED(r))
+                        dlog("content delete rc=0x%X", r);
+        }
+    }
+    std::free(buf);
+    ncmExit();
+    if (!reason)
+        finish(Done, "swapped");
+    else
+        finish(std::strcmp(reason, "cancel") == 0 ? Cancelled : Failed, reason);
+}
+
 // ── Captures and videos to the drive, and formatting it ─────────────────────
 // The drive's "Prisma HOME" has a folder for each kind of file, and one under
 // ROMs for each system the owner has on the micro SD card.
@@ -2294,6 +2545,9 @@ void worker(void*) {
             else
                 removeFromConsole(id);
             noteDrive(true);
+        } else if (n >= 3 && fromUsb == 9) {
+            if (id != 0 && (storage == NcmStorageId_SdCard || storage == NcmStorageId_BuiltInUser))
+                moveInside(id, static_cast<NcmStorageId>(storage));
         } else if (n >= 2 && id != 0 && (storage == NcmStorageId_SdCard || storage == NcmStorageId_BuiltInUser)) {
             dlog("request %016llX storage %d", id, storage);
             if (n >= 3 && fromUsb == 1)

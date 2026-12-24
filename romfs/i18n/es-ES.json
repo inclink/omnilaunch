@@ -2815,7 +2815,16 @@
     "send_part_update": "Actualización",
     "send_part_no": "No se puede enviar",
     "send_e_nobase": "La otra consola no tiene el juego base. Envíalo también.",
-    "send_e_nobase_here": "Esta consola no tiene el juego base."
+    "send_e_nobase_here": "Esta consola no tiene el juego base.",
+    "sto_title": "Administrar almacenamiento",
+    "sto_desc": "Mueve o borra juegos de la micro SD y de la consola",
+    "sto_all": "Todo",
+    "sto_reading": "Calculando espacio",
+    "sto_empty": "No hay nada aquí",
+    "sto_change": "Filtrar",
+    "sto_to_memory": "Mover a la consola",
+    "sto_to_sd": "Mover a la micro SD",
+    "sto_moved": "Movido"
   },
   "news": {
     "empty_title": "Sin noticias",

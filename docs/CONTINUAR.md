@@ -161,6 +161,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 85 | ver `git log` («Prisma HOME 1.3») | **Versión 1.3**: enviar sin emparejar (Recibir en una, + en la otra); aviso de descarga completa |
 | 87 | ver `git log` («Prisma HOME 1.5») | **Versión 1.5**: textos e íconos que desaparecían al copiar; «Guardar reporte» |
 | 88 | ver `git log` («Prisma HOME 1.6») | **Versión 1.6**: envío entre consolas ajustado y con medición; isla sin rebote; Joy-Con puestos dibujados con la consola |
+| 90 | ver `git log` («Prisma HOME 1.8») | **Versión 1.8**: ventana de recibir nueva, administrar almacenamiento, lazo de regalo, sonidos propios, sin rebotes, botones abajo |
 | 89 | ver `git log` («Prisma HOME 1.7») | **Versión 1.7**: elegir juego base, actualización o DLC al enviar; todo va con su arte; HOME abre la pestaña de lo recibido |
 | 86 | ver `git log` («Prisma HOME 1.4») | **Versión 1.4**: ventana con las consolas cercanas, tarjeta del juego que se llena con su %, animación de la isla nueva, y el envío que no arrancaba |
 
@@ -484,6 +485,20 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
      Sin el juego base solo se acepta si la otra ya lo tiene (`nobase`). Lo comprado en la eShop sale apagado.
   - **Por confirmar en su consola:** una actualización o un DLC solos (`GameSink::record` conserva el registro que había), sobre todo si allá el juego está en cartucho. Si falla: el reporte de las dos.
   - Pruebas en la PC: `tools/share_test.sh`, `tools/share_e2e/test.sh` y `tools/send_test/test.sh`. `Games.cpp` y `pollArrival` solo se compilan ahí, no se ejecutan.
+- **1.7 probada (2026-12-23):** un envío funcionó bien. No dijo si probó la actualización sola.
+- **Ronda 90 — hecha** (Prisma HOME 1.8; pedida directo el 2026-12-23). **Sin probar en su consola.** El daemon sí cambió (petición 9).
+  1. **Ventana de recibir** (`drawReceivePanel` en `CardsSendPanel.cpp`), hermana de la de enviar: arte, quién envía, dónde instalar con espacio libre. No responde los primeros 0.35 s, por si estaba presionando algo.
+  2. **Regla nueva del dueño: sin efecto rebote en la app.** Quitado en las consolas de la isla, mini reproductor, biblioteca, ventana de cuentas y juegos del disco USB. **No volver a usar `outBack` ni resortes que se pasen.** Única excepción, pedida por él: el lazo.
+  3. «Recibiendo de… / Enviando a…» bajo la tarjeta: se desliza si no cabe.
+  4. **Ajustes › Sistema › Administrar almacenamiento** (`CardsStorage.cpp`): juegos y ROMs por tamaño, filtros con L/R, mover entre micro SD y memoria, borrar.
+     Mover lo hace el daemon (`moveInside` en `cart_install.cpp`): copia, relee y compara, cambia el registro y solo entonces borra el original. **Es lo más delicado de la ronda y no se puede probar en la PC.** Si falla: `cart_install/log.txt` (va en el reporte).
+     Los juegos del disco USB no salen ahí; las ROMs solo se borran.
+  5. La foto de usuario ya no se puede tocar. Nombre, datos y botones de Inicio, abajo (`CardsLayout.hpp`, `kBtnTop`).
+  6. **Sonidos propios** (`tools/make_transfer_sounds.py` → `romfs/sounds/prisma`, hechos por síntesis, se pueden publicar): solicitud, enviado, recibido y lazo. Un preset puede traer los suyos en `sfx/` con el mismo nombre.
+  7. **Lazo de regalo** (`CardsGift.cpp`, `cards.gifts` en la configuración) en lo que llega con juego base, ROM o app: la primera A lo desata, la siguiente abre.
+  8. **La tarjeta que se iba y volvía al terminar:** la consola lista el juego un momento antes de que acabe el envío y aún no contaba como usado, así que se iba a la biblioteca. Ahora cuenta desde que entra, y conserva su imagen (`refreshIcon` en vez de `dropIcon`, `CardsArt::forget` en vez de `invalidate`).
+     Entrada propia al empezar: los vecinos abren espacio, crece y salen aros de luz.
+  - Prueba en la PC: `tools/send_test/test.sh` (ventanas, lazo y almacenamiento, con imágenes).
 - Después, lo que ya estaba: Bluetooth de audio se junta con la 76; pulir Wi-Fi, Mandos y PIN.
 
 **Lista del dueño del 2026-12-16 (noche). Va antes que lo demás. La 70 y la 71 quedaron completas; la Ronda H también. Falta que pruebe la build 113.**
@@ -889,6 +904,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsInstall.cpp`: instalar cartuchos (diálogo y progreso).
 - `CardsPads.cpp`: Mandos (buscar, orden, batería y opciones de cada uno).
 - `CardsWifi.cpp`: Wi-Fi (redes, contraseña, conectar); la lógica en `core/WifiControl`.
+- `CardsStorage.cpp`: administrar almacenamiento. `CardsGift.cpp`: el lazo de lo que llega.
 - `CardsSettingsScreens.cpp`: pantallas propias de Ajustes (almacenamiento, SteamGridDB, LocalSend, amiibo y tamaño de pantalla en la TV).
 - `CardsSettingsUpdates.cpp`: Ajustes › Actualizaciones (Prisma HOME y homebrew).
 - `CardsReceive.cpp`: Recibir (LocalSend, sin pantalla) y la luz del botón HOME.

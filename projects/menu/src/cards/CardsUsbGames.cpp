@@ -38,11 +38,10 @@ constexpr float kLeaveTime = 0.44f;
 constexpr float kLeaveWait = 0.06f; // past the frame that reloads the row
 constexpr float kIconWait = 1.5f;   // at most, for the icons before they fall
 
-// Slows down into its place, a little past it and back, in one movement.
+// Slows down into its place, in one movement.
 float settle(float t) {
-    constexpr float s = 0.55f;
     const float u = t - 1.f;
-    return 1.f + (s + 1.f) * u * u * u + s * u * u;
+    return 1.f + u * u * u;
 }
 
 bool has(const std::vector<std::uint64_t>& v, std::uint64_t id) {

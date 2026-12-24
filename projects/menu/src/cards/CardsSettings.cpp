@@ -245,6 +245,7 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
                 {"internet", "cards.other_title", "My other Switch"}}}}},
         {"console", "cards.set_system", "System", "gear", {
             {"cards.grp_storage", "Storage", {
+                {"console", "cards.sto_title", "Manage storage"},
                 {"console", "cards.usb_storage", "External storage"},
                 {"home", "cards.set_install_target", "Install game cards on"},
                 {"console", "cards.set_usb_mode", "When connected to a computer"},

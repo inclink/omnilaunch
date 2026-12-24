@@ -372,6 +372,23 @@ void CardsArt::releaseAll() {
     m_logos.clear();
 }
 
+void CardsArt::forget(std::uint64_t titleId) {
+    for (auto it = m_jobs.begin(); it != m_jobs.end();) {
+        if (it->titleId != titleId) {
+            ++it;
+            continue;
+        }
+        if (it->cancelled)
+            it->cancelled->store(true);
+        if (it->future.valid())
+            m_retired.push_back(std::move(it->future));
+        it = m_jobs.erase(it);
+    }
+    m_covers.erase(titleId);
+    m_backgrounds.erase(titleId);
+    m_logos.erase(titleId);
+}
+
 void CardsArt::invalidate() {
     for (auto& j : m_jobs) {
         if (j.cancelled)

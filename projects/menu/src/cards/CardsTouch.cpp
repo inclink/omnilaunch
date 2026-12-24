@@ -18,8 +18,6 @@ Result hitTest(float x, float y, const Context& ctx) {
     if (y < kTopBarBottom) {
         const float cy = L::kTopY;
         if (ctx.musicHit.width > 0.f && ctx.musicHit.contains(x, y)) return {Act::TopButton, kMusic};
-        if (ctx.userHit.contains(x, y)) return {Act::TopButton, kUser};
-
         return none;
     }
     if (y >= kRowTop && y <= kRowBottom) {

@@ -382,6 +382,48 @@ private:
         nxui::Rect cancel;
     };
     SendPanel m_send;
+    // The other side: what arrives, from whom and where it goes.
+    struct ReceivePanel {
+        bool open = false;
+        float in = 0.f, at = 0.f;
+        int sel = 0;
+        std::unique_ptr<nxui::Texture> icon;
+        std::vector<nxui::Rect> rows;
+        nxui::Rect reject;
+    };
+    ReceivePanel m_recv;
+    struct ReceivePlace { int storage; bool fits; }; // 5 micro SD, 4 memory, 0 where it was
+    std::vector<ReceivePlace> receivePlaces() const;
+    void openReceivePanel();
+    void loadReceiveIcon();
+    void closeReceivePanel();
+    void answerTransfer(const std::string& what);
+    bool handleReceivePanelInput(nxui::Input& in);
+    void drawReceivePanel(nxui::Renderer& ren);
+    void transferSound(Sfx id);
+    std::uint64_t m_incomingCard = 0;       // the card that came in, and when
+    float m_incomingAt = -100.f;
+    // What arrived has a ribbon until it is opened (CardsGift.cpp).
+    bool hasGift(std::uint64_t id) const;
+    void tieGift(std::uint64_t id);
+    void forgetGift(std::uint64_t id);
+    bool openGift(std::uint64_t id);        ///< true: A was for the ribbon
+    nxui::Rect giftRect(std::uint64_t id, const nxui::Rect& card) const;
+    void drawGift(nxui::Renderer& ren, std::uint64_t id, const nxui::Rect& card);
+    std::uint64_t m_giftTied = 0, m_giftOpen = 0;
+    float m_giftTiedAt = -100.f, m_giftOpenAt = -100.f;
+    // Settings > System > Manage storage (CardsStorage.cpp).
+    struct StorageView;
+    std::shared_ptr<StorageView> m_storage;
+    bool storageOpen() const;
+    void openStorage();
+    void closeStorage(bool back = false);
+    void updateStorage();
+    void readStorage();
+    void handleStorageInput(nxui::Input& in);
+    void drawStorage(nxui::Renderer& ren);
+    void storageMenu(int row);
+    void storageDelete(int row);
     float m_incomingEndedAt = -1.f;         // it arrived: its card waits for the console's list
     void openSendPanel(std::uint64_t titleId, const std::string& title);
     void closeSendPanel(bool cancel);

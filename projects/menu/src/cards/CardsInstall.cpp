@@ -257,7 +257,7 @@ void CardsHomeActivity::startCartInstall(std::uint64_t titleId, const std::strin
 
 // `what`, as cart_install.hpp in the daemon says: 0 from the game card, 1 from
 // the USB drive, 2 to it, 3 off the console once the drive has it, 7 from the
-// game card to the drive.
+// game card to the drive, 9 to `storage` from the other one of the console.
 void CardsHomeActivity::requestDaemonCopy(std::uint64_t titleId, const std::string& title, int storage, int what) {
     std::error_code ec;
     std::filesystem::create_directories(kDir, ec);
@@ -276,12 +276,13 @@ void CardsHomeActivity::requestDaemonCopy(std::uint64_t titleId, const std::stri
     m_cartInstall.title = title;
     m_cartInstall.pending = true;
     m_cartInstall.pendingSince = m_time;
-    m_cartInstall.doing = what == 2 || what == 5 ? "tousb" : what == 3 ? "moving" : what == 7 ? "cardusb" : "";
+    m_cartInstall.doing = what == 2 || what == 5 ? "tousb" : what == 3 ? "moving" : what == 7 ? "cardusb" : what == 9 ? "swap" : "";
     const CopyPlace onConsole = storage == 5 ? CopyPlace::MicroSd : CopyPlace::Console;
     m_cartInstall.from = what == 0 || what == 7 ? CopyPlace::GameCard
                        : what == 1 ? CopyPlace::External
+                       : what == 9 ? (storage == 5 ? CopyPlace::Console : CopyPlace::MicroSd)
                        : what == 5 ? CopyPlace::Captures : CopyPlace::Console;
-    m_cartInstall.to = what == 0 || what == 1 ? onConsole : CopyPlace::External;
+    m_cartInstall.to = what == 0 || what == 1 || what == 9 ? onConsole : CopyPlace::External;
     if (FILE* route = std::fopen(kRoute, "w")) {
         std::fprintf(route, "%016llx %d %d\n", static_cast<unsigned long long>(titleId),
                      static_cast<int>(m_cartInstall.from), static_cast<int>(m_cartInstall.to));
@@ -323,7 +324,7 @@ std::string CardsHomeActivity::installDoingText() const {
     return m_cartInstall.paused ? i18n.tr("cards.install_paused", "Paused")
          : d == "tousb"  ? i18n.tr("cards.usb_copying", "Copying")
          : d == "check" || d == "cardcheck" ? i18n.tr("cards.usb_checking", "Verifying")
-         : d == "moving" ? i18n.tr("cards.usb_moving", "Moving")
+         : d == "moving" || d == "swap" ? i18n.tr("cards.usb_moving", "Moving")
                          : i18n.tr("cards.installing", "Installing");
 }
 
@@ -370,7 +371,7 @@ void CardsHomeActivity::pollCartInstall() {
             m_cartInstall.pending = false;
             m_cartInstall.paused = n >= 5 && std::strcmp(reason, "paused") == 0;
             if (state == 1 && n >= 5 && (!std::strcmp(reason, "tousb") || !std::strcmp(reason, "check") || !std::strcmp(reason, "moving") ||
-                                         !std::strcmp(reason, "cardusb") || !std::strcmp(reason, "cardcheck")))
+                                         !std::strcmp(reason, "swap") || !std::strcmp(reason, "cardusb") || !std::strcmp(reason, "cardcheck")))
                 m_cartInstall.doing = reason;
             if (first)
                 restoreCopyRoute();
@@ -413,6 +414,11 @@ void CardsHomeActivity::pollCartInstall() {
                         showToast(r == "moved" ? i18n.tr("cards.usb_moved", "Game moved to the external storage")
                                                : i18n.tr("cards.usb_replug", "Copy complete. Reconnect the external storage"),
                                   "usb");
+                    } else if (state == 2 && r == "swapped") {
+                        m_audio.playSfx(Sfx::ConfirmPositive);
+                        m_refreshQueued = true;
+                        m_refreshDelayFrames = 3;
+                        showToast(i18n.tr("cards.sto_moved", "Moved") + ": " + m_cartInstall.title, "gear");
                     } else if (state == 2) {
                         m_catalog.dropIcon(id); // the one from the drive had its mark
                         // Stays on screen until it is read (OmniLaunch-Mod).

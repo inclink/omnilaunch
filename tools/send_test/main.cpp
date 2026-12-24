@@ -6,6 +6,9 @@
 using namespace cards;
 namespace cards {
 #include "route.inc"
+std::vector<std::string> romFiles(const std::string& p) { return {p}; }
+void CardsHomeActivity::loadReceiveIcon() {}
+void CardsHomeActivity::answerTransfer(const std::string& w) { otherSwitchCommand(w); closeReceivePanel(); }
 }
 static int bad = 0;
 #define CHECK(x) do { if (!(x)) { ++bad; std::printf("!! line %d: %s\n", __LINE__, #x); } } while (0)
@@ -42,6 +45,31 @@ int main(int, char** v) {
       t.partsCan = 6; h.openSendPanel(1, "Juego"); run(.4f); press(B::X); CHECK(h.m_send.mask == 6); shot("panel7-bought"); for (int i = 0; i < 3; ++i) press(B::DUp); press(B::A); CHECK(h.m_send.mask == 6);
       press(B::DDown); press(B::A); press(B::DDown); press(B::A); CHECK(h.m_send.mask == 0); press(B::DDown); press(B::A); CHECK(h.commands.size() == 1 && !h.m_send.partsSent); shot("panel8-none");
       nxui::Input in; in.up = true; in.x = h.m_send.partRows[1].x + 9; in.y = h.m_send.partRows[1].y + 9; h.handleSendPanelInput(in); CHECK(h.m_send.mask == 2); press(B::B); CHECK(h.canceled == 1 && !h.m_send.open); }
+    // The other side: who sends, what, and where it goes.
+    { auto& t = h.m_transfer; t = {}; t.way = "receive"; t.phase = "asking"; t.title = 1; t.name = "The Legend of the Long Mountain: Definitive Edition"; t.with = "Switch de Cuarto"; t.total = 9ll << 30; t.partsHere = 7; t.dlc = 3; t.need[0] = t.need[1] = 9ll << 30; t.room[0] = 61ll << 30; t.room[1] = 2ll << 30;
+      const auto show = [&](const char* n) { picture(n, [&](auto& r) { h.drawReceivePanel(r); }); }; const auto wait = [&](float s) { for (int i = 0; i < s * 60; ++i) { h.m_time += 1 / 60.f; show("scratch"); } };
+      const auto key = [&](nxui::Button b) { nxui::Input none; h.handleReceivePanelInput(none); nxui::Input in; in.down = static_cast<std::uint64_t>(b); h.handleReceivePanelInput(in); };
+      h.commands.clear(); h.m_core.c.cartInstallTarget = 4; h.openReceivePanel(); CHECK(h.m_recv.sel == 0); key(B::A); CHECK(h.commands.empty()); wait(.6f); show("recv1-game");
+      key(B::DDown); key(B::A); CHECK(h.m_recv.sel == 1 && h.commands.empty()); key(B::DUp); key(B::A); CHECK(h.commands.back() == "accept 5" && !h.m_recv.open);
+      t.room[1] = 20ll << 30; t.partsHere = 1; h.openReceivePanel(); CHECK(h.m_recv.sel == 1); wait(.6f); show("recv2-memory"); key(B::B); CHECK(h.commands.back() == "reject");
+      t.files = true; t.title = 77; t.name = "Metal Slug X"; t.total = 41ll << 20; t.replaces = 2; h.openReceivePanel(); wait(.6f); show("recv3-rom"); key(B::A); CHECK(h.commands.back() == "accept 0"); h.m_core.c.cartInstallTarget = 5; }
+    // The ribbon: on, waiting and coming off; the first A is for it.
+    { h.tieGift(5); CHECK(h.hasGift(5)); const float t0 = h.m_time; auto tex = art();
+      picture("gift", [&](auto& r) { int k = 0; const auto one = [&](float at, float x, float y, float side) { h.m_time = at; const auto c = h.giftRect(5, {x, y, side, side}); r.drawTextureRounded(&tex, c, 18, {1, 1, 1, 1}); h.drawGift(r, 5, c); };
+        for (float s : {.12f, .25f, .38f, .5f, 2.f}) one(t0 + s, 40.f + 245.f * k++, 50, 164); one(t0 + 2, 1100, 480, 112); h.m_time = t0 + 3; CHECK(h.openGift(5)); CHECK(!h.hasGift(5) && h.openGift(5)); k = 0;
+        for (float s : {.1f, .22f, .3f, .4f, .5f}) one(t0 + 3 + s, 40.f + 245.f * k++, 280, 164); k = 0; for (float s : {.62f, .75f, .9f, 1.f}) one(t0 + 3 + s, 40.f + 245.f * k++, 510, 164); });
+      h.m_time = t0 + 5; CHECK(!h.openGift(5)); }
+    // Storage: the biggest first, filters, move and delete.
+    { h.m_catalog.list.clear(); const char* names[] = {"Aventura en la Montaña", "Carreras Nocturnas", "The Legend of the Long Mountain: Definitive Edition and Friends of the North", "Fútbol 26", "Granja Feliz", "Borrado", "Cartucho"};
+      for (int i = 0; i < 7; ++i) h.m_catalog.list.push_back({std::uint64_t(i + 1), names[i]}); std::FILE* f = std::fopen((out + "/uno.zip").c_str(), "w"); std::fputs("rom", f); std::fclose(f); h.m_catalog.roms = {{77, "Metal Slug X", out + "/uno.zip"}};
+      h.commands.clear(); h.m_send = {}; h.m_waitRelease = false; h.openStorage(); const auto show = [&](const char* n) { picture(n, [&](auto& r) { h.drawStorage(r); }); }; const auto wait = [&](float s) { for (int i = 0; i < s * 60; ++i) { h.m_time += 1 / 60.f; h.updateStorage(); show("scratch"); } };
+      const auto key = [&](nxui::Button b) { h.updateStorage(); nxui::Input none; h.handleStorageInput(none); nxui::Input in; in.down = static_cast<std::uint64_t>(b); h.handleStorageInput(in); };
+      wait(.6f); show("sto1"); key(B::DDown); key(B::A); CHECK(h.m_userSelect->up && h.m_userSelect->buttons.size() == 3); // game 4, only on the micro SD
+      h.m_userSelect->press(1); CHECK(h.toast == "Espacio insuficiente" || !h.toast.empty()); CHECK(h.commands.empty());
+      key(B::R); key(B::R); wait(.3f); show("sto2-memory"); key(B::A); CHECK(h.m_userSelect->buttons.size() == 4); h.m_userSelect->press(2); CHECK(h.commands.back() == "copy 3 5 9"); wait(.3f); show("sto3-moving");
+      key(B::A); h.m_userSelect->press(1); CHECK(h.canceled > 0); h.m_cartInstall.id = 0; wait(.1f); key(B::A); h.m_userSelect->press(3); CHECK(h.m_userSelect->up); h.m_userSelect->press(1); CHECK(h.commands.back() == "delete 3");
+      key(B::R); wait(.2f); key(B::A); CHECK(h.m_userSelect->buttons.size() == 2); h.m_userSelect->press(1); h.m_userSelect->press(1); CHECK(h.m_catalog.roms.empty()); wait(.2f); show("sto4-empty"); key(B::B); CHECK(!h.storageOpen()); wait(.4f); CHECK(!h.m_storage);
+      h.m_catalog.list = {{1}, {2}, {3}}; h.m_catalog.rebuild(0); }
     // The one that arrives takes the first place, with the focus on it.
     auto& t = h.m_transfer; t = {}; t.way = "receive"; t.phase = "asking"; t.title = 9; t.total = 1000; t.with = "Sala"; t.name = "Juego";
     h.m_selected = 2; h.showIncomingCard(); CHECK(h.m_catalog.count() == 3);
@@ -49,6 +77,8 @@ int main(int, char** v) {
     h.m_selected = 2; h.dropIncomingCard(); CHECK(h.m_catalog.count() == 3 && h.m_catalog.at(h.m_selected).app.titleId == 2);
     // One that is here already (its update comes) is brought to the front.
     t.title = 3; t.cardShown = false; h.m_selected = 0; h.m_core.c.opened.clear(); h.showIncomingCard(); CHECK(h.m_catalog.incoming() == 0 && h.m_catalog.at(h.m_selected).app.titleId == 3 && h.m_core.c.opened.size() == 1); t.title = 9;
+    // Its entrance.
+    picture("entrance", [&](auto& r) { CardEntry n; n.app.titleId = 9; n.icon = std::make_unique<nxui::Texture>(art()); h.m_incomingCard = 9; int k = 0; for (float s : {.4f, .6f, .8f, 1.1f}) { h.m_incomingAt = h.m_time - s; const nxui::Rect c{80.f + 300.f * k++, 200, 164, 164}; r.drawTextureRounded(n.icon.get(), c, 18, {1, 1, 1, 1}); t.done = 20; h.drawTransferCard(r, n, c, 1); } h.m_incomingCard = 0; });
     // The cards, large and small.
     CardEntry e; e.app.titleId = 9; e.icon = std::make_unique<nxui::Texture>(art()); CardEntry plain; plain.app.titleId = 9;
     picture("cards", [&](auto& r) { int k = 0;

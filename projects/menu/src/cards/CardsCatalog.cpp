@@ -487,7 +487,14 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
     }
     if (m_incoming != 0) {
         if (std::any_of(m_all.begin(), m_all.end(), [this](const AppEntry& a) { return a.titleId == m_incoming; })) {
-            m_incoming = 0; // the console has it: its own card
+            // The console has it: its own card, which starts with the picture
+            // that came, so nothing blinks while it reads its own.
+            for (auto& o : m_parked)
+                if (o.app.titleId == m_incoming) {
+                    o.iconFile.clear();
+                    o.iconFresh = false;
+                }
+            m_incoming = 0;
         } else if (page == pg::Prefs::kGames && !m_libraryMode) {
             fileCard(m_incoming, m_incomingTitle).iconFile = m_incomingIcon;
             std::rotate(m_entries.begin(), m_entries.end() - 1, m_entries.end());
@@ -791,6 +798,16 @@ void CardsCatalog::clearTileIcon(std::uint64_t titleId) {
     std::error_code ec;
     for (const char* ext : {".png", ".jpg", ".jpeg"})
         std::filesystem::remove(std::string(tileIconDir()) + "/" + id + ext, ec);
+}
+
+void CardsCatalog::refreshIcon(std::uint64_t titleId) {
+    for (auto& pending : m_pending)
+        if (pending.titleId == titleId && pending.cancelled)
+            pending.cancelled->store(true);
+    for (auto* list : {&m_entries, &m_parked})
+        for (auto& e : *list)
+            if (e.app.titleId == titleId)
+                e.iconFresh = e.iconRequested = e.iconFailed = false;
 }
 
 void CardsCatalog::dropIcon(std::uint64_t titleId) {

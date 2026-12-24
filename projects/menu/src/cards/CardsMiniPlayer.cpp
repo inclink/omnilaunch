@@ -214,12 +214,12 @@ bool CardsHomeActivity::handleMiniPlayerTouch() {
 void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
     if (m_mini && (m_leaving || m_launching || m_lock.isLocked()))
         m_mini = false;
-    // Spring with a little overshoot: it drops in and settles.
+    // A spring that settles without going past its place.
     const float dt = std::clamp(m_time - m_miniLastT, 0.f, 0.05f);
     m_miniLastT = m_time;
     {
         const float target = m_mini ? 1.f : 0.f;
-        const float kK = m_mini ? 190.f : 420.f, kD = m_mini ? 17.f : 34.f; // it leaves quicker than it comes
+        const float kK = m_mini ? 190.f : 420.f, kD = m_mini ? 27.6f : 41.f; // it leaves quicker than it comes
         m_miniV += ((target - m_miniK) * kK - m_miniV * kD) * dt;
         m_miniK += m_miniV * dt;
         if (!m_mini && m_miniK < 0.03f) {
@@ -229,7 +229,7 @@ void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
     }
     if (m_miniK <= 0.f && m_musicIdleT <= 0.f)
         return; // the music screen uses the song's cover too
-    const float k = m_miniK;               // may overshoot a little past 1
+    const float k = m_miniK;               // 0 away, 1 in its place
     const float a = std::clamp(k, 0.f, 1.f); // fades
 
     auto& service = m_core.audioServices();

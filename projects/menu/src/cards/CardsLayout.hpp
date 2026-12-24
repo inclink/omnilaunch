@@ -40,23 +40,24 @@ inline constexpr int kVisibleAhead = 10;  // tiles to keep loaded after the focu
 
 // ── Info area (lower left, replaces the old glass panel) ──────────────────
 inline constexpr float kInfoX = 60.f;
-inline constexpr float kLogoTop = 318.f;  // top of the logo / big title box
+inline constexpr float kLogoTop = 458.f;  // top of the logo / big title box
 inline constexpr float kLogoMaxW = 520.f;
 inline constexpr float kLogoMaxH = 120.f;
-inline constexpr float kInfoLineY = 462.f; // centre of the playtime line
-inline const nxui::Rect kPlay{kInfoX, 494.f, 230.f, 60.f};
-inline constexpr float kBtnCy = 494.f + 30.f;
+inline constexpr float kInfoLineY = 602.f; // centre of the playtime line
+inline constexpr float kBtnTop = 634.f;   // the buttons, 26 px off the bottom edge
+inline const nxui::Rect kPlay{kInfoX, kBtnTop, 230.f, 60.f};
+inline constexpr float kBtnCy = kBtnTop + 30.f;
 inline constexpr float kDotsCx = kInfoX + 230.f + 44.f;
 inline constexpr float kPanelBtnCx = kDotsCx + 66.f;
 inline constexpr float kPinPitch = 66.f; // OmniLaunch-Mod: up to 3 shortcuts in a row
 inline constexpr float kBtnD = 60.f;       // round buttons next to Play
 // OmniLaunch-Mod: next to Play, an "Options" pill (the + menu), then
 // Settings and Power (moved down from the top bar).
-inline const nxui::Rect kOptBtn{kInfoX + 230.f + 14.f, 494.f, 176.f, 60.f};
+inline const nxui::Rect kOptBtn{kInfoX + 230.f + 14.f, kBtnTop, 176.f, 60.f};
 inline constexpr float kGearCx = kInfoX + 230.f + 14.f + 176.f + 14.f + kBtnD * 0.5f;
 inline constexpr float kPowerCx = kGearCx + kBtnD + 12.f;
 // Touch / focus region of the info area.
-inline const nxui::Rect kPanel{40.f, 300.f, 720.f, 290.f};
+inline const nxui::Rect kPanel{40.f, 440.f, 720.f, 280.f};
 
 /// Pure placement of card `index` for a row scrolled to `scroll` (in cards).
 /// Returns false when the card is off screen. `chosen` is 1 for the focused

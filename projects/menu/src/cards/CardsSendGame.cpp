@@ -118,6 +118,12 @@ void addHomebrew(const fs::path& nro, std::vector<std::string>& out) {
 }
 } // namespace
 
+std::vector<std::string> romFiles(const std::string& rom) {
+    std::vector<std::string> out;
+    addRom(rom, out);
+    return out;
+}
+
 #ifdef SWITCHU_MENU
 
 // In the + menu of every card that is a game, a ROM or a homebrew.
@@ -279,51 +285,43 @@ void CardsHomeActivity::askTransfer() {
         const bool toMemory = !tr.files && memory && (m_core.config().cartInstallTarget == 4 || !sd);
         otherSwitchCommand(tr.files ? "accept 0" : toMemory ? "accept 4" : "accept 5");
         tr.answered = true;
-        m_audio.playSfx(Sfx::Activate);
+        transferSound(Sfx::TransferAsk);
         notifyBuzz();
         showToast(t.tr("cards.receive_receiving", "Receiving from") + " " + tr.with, "download");
         return;
     }
-    if (!m_userSelect || m_userSelect->isActive())
+    if (overlayActive())
         return; // after the one on screen
-    auto answer = [this](const char* what) {
-        m_transfer.asking = false;
-        otherSwitchCommand(what);
-    };
-    std::string body = tr.with + " " + t.tr("cards.receive_wants", "wants to send you") + ":\n" + tr.name +
-                       "  (" + sizeText(tr.total) + ")";
-    if (tr.replaces > 0)
-        body += "\n\n" + t.tr("cards.send_replaces", "Files that will be replaced") + ": " + std::to_string(tr.replaces);
-    std::vector<OverlayDialog::ButtonDef> buttons;
-    buttons.push_back({t.tr("cards.receive_reject", "Decline"), [answer]() { answer("reject"); }, true});
-    int first = 1;
-    if (tr.files) {
-        buttons.push_back({t.tr("cards.receive_accept", "Accept"), [answer]() { answer("accept 0"); }, true});
-    } else {
-        // What of it comes, when it is not the game alone.
-        if (tr.partsHere != 1 && tr.partsHere != 0) {
-            std::string what;
-            const auto add = [&what](const std::string& s) { what += (what.empty() ? "" : ", ") + s; };
-            if (tr.partsHere & 1) add(t.tr("cards.send_part_base", "Base game"));
-            if (tr.partsHere & 2) add(t.tr("cards.send_part_update", "Update"));
-            if (tr.partsHere & 4) add(tr.dlc > 1 ? std::to_string(tr.dlc) + " DLC" : std::string("DLC"));
-            body += "\n" + what;
-        }
-        body += "\n" + t.tr("cards.send_no_saves", "Save data is not included.");
-        body += "\n\n" + t.tr("cards.send_where", "Where do you want to install it?");
-        if (sd)
-            buttons.push_back({t.tr("cards.install_sd", "micro SD card"), [answer]() { answer("accept 5"); }, true});
-        if (memory) {
-            if (sd && m_core.config().cartInstallTarget == 4) first = 2;
-            buttons.push_back({t.tr("cards.install_nand", "System memory"), [answer]() { answer("accept 4"); }, true});
-        }
-    }
     tr.asking = tr.answered = true;
-    m_audio.playSfx(Sfx::ModalShow);
+    transferSound(Sfx::TransferAsk);
     notifyBuzz();
-    m_userSelect->show(t.tr("cards.send_incoming", "From another Switch"), body, std::move(buttons), first,
-                       [answer]() { answer("reject"); });
-    focusManager().setFocus(m_userSelect.get());
+    openReceivePanel();
+}
+
+void CardsHomeActivity::answerTransfer(const std::string& what) {
+    m_transfer.asking = false;
+    otherSwitchCommand(what);
+    closeReceivePanel();
+}
+
+// The picture that came with the game, read once.
+void CardsHomeActivity::loadReceiveIcon() {
+    m_recv.icon.reset();
+    if (m_transfer.files)
+        return;
+    nxui::DecodedImage img = nxui::Texture::decodeFile("sdmc:/config/OmniLaunch/share/icon.jpg", 256);
+    auto tex = std::make_unique<nxui::Texture>();
+    if (img.valid() && tex->loadFromDecoded(app().gpu(), app().renderer(), img))
+        m_recv.icon = std::move(tex);
+}
+
+// Its own sound instead of the usual one of the notices, which would come
+// with the island at the same moment.
+void CardsHomeActivity::transferSound(Sfx id) {
+    if (!m_audioStarted || m_lock.isLocked() || m_leaving || m_launching || quietNow())
+        return;
+    m_audio.playSfx(id);
+    m_noticeSoundAt = m_time;
 }
 
 void CardsHomeActivity::sayTransferEnd(const std::string& way, const std::string& error) {
@@ -337,7 +335,7 @@ void CardsHomeActivity::sayTransferEnd(const std::string& way, const std::string
         else dropIncomingCard();
     }
     if (error.empty()) {
-        m_audio.playSfx(Sfx::ConfirmPositive);
+        transferSound(sent ? Sfx::TransferSent : Sfx::TransferHere);
         notifyBuzz();
         showToast((sent ? t.tr("cards.send_done", "Sent") : t.tr("cards.receive_done", "Received")) + ": " + name, "download");
         if (!sent) {
@@ -348,11 +346,13 @@ void CardsHomeActivity::sayTransferEnd(const std::string& way, const std::string
                          m_transfer.page, 0, m_transfer.named};
             config.noteOpened(m_transfer.title, config.nextLastOpenedAt());
             m_configSaveDirty = true;
+            // A ribbon on what is new here; an update or DLC alone is not.
+            if (!m_transfer.files && (m_transfer.partsHere & 1)) tieGift(m_transfer.title);
         }
         if (!sent && m_transfer.files) {
             m_catalog.refreshPageFiles(m_core.threadPool(), m_core.config());
         } else if (!sent) {
-            m_catalog.dropIcon(m_transfer.title);
+            m_catalog.refreshIcon(m_transfer.title);
             m_refreshQueued = true;
             m_refreshDelayFrames = 3;
         }
@@ -444,8 +444,10 @@ void CardsHomeActivity::pollArrival() {
         config.cards.setMovedPage(id, came.page);
     config.noteOpened(id, config.nextLastOpenedAt());
     m_configSaveDirty = true;
-    m_art.invalidate(); // its pictures came too
-    m_catalog.dropIcon(id);
+    m_art.forget(id); // its pictures came too
+    m_catalog.refreshIcon(id);
+    if (!came.path.empty())
+        tieGift(id);
     const auto before = m_catalog.pageIds();
     m_catalog.rebuild(config); // also makes a tab that had nothing available
     const int page = file.romPage >= 0 ? file.romPage
@@ -454,14 +456,20 @@ void CardsHomeActivity::pollArrival() {
     const auto shown = pages::shown(config.cards);
     const bool there = std::find(shown.begin(), shown.end(), page) != shown.end();
     DebugLog::log("[send] arrived %016llX, page %d%s", static_cast<unsigned long long>(id), page, there ? "" : " (hidden)");
+    // Nothing moves when it is already in its place: its card came in when the
+    // copy began and stays there.
+    const bool same = page == m_page && before == m_catalog.pageIds();
     if (there && page != m_page)
         goToPage(page, 0);
     else
         beginReflow(before);
     const int at = there ? m_catalog.indexOf(id) : -1;
+    const int was = m_selected;
     m_selected = at >= 0 ? at : std::clamp(m_selected, 0, std::max(0, m_catalog.count() - 1));
-    m_scroll = static_cast<float>(m_selected);
-    m_detailChangedAt = m_time;
+    if (!same)
+        m_scroll = static_cast<float>(m_selected);
+    if (!same || was != m_selected)
+        m_detailChangedAt = m_time;
     if (at >= 0) m_topZone = m_panelZone = false;
 }
 
@@ -555,7 +563,7 @@ void CardsHomeActivity::readTransfer() {
     }
     m_transferSeen = f != nullptr;
     if (!f) {
-        if (tr.asking && m_userSelect) m_userSelect->hide();
+        closeReceivePanel();
         tr.asking = false;
         const bool lost = !tr.asked && !tr.way.empty(); // it was under way and the module is gone
         if (tr.asked && !m_transferList.valid() && m_time - tr.askedAt > 20.f) {
@@ -618,7 +626,7 @@ void CardsHomeActivity::readTransfer() {
     const bool gone = tr.asking && phase != "asking"; // answered there, or it gave up
     if (gone) {
         tr.asking = false;
-        if (m_userSelect && m_userSelect->isActive()) m_userSelect->hide();
+        closeReceivePanel();
     }
     const bool fresh = !way.empty() && way != tr.way;
     if (way.empty() && !ended) {

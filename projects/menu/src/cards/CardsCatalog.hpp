@@ -15,6 +15,7 @@
 #include <future>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <unordered_set>
 #include <vector>
 
@@ -87,6 +88,13 @@ public:
     /// written. `romPage` is -1 for a homebrew.
     struct FileCard { std::uint64_t id = 0; std::string path, title; int romPage = -1; };
     bool findFile(const std::string& path, FileCard& out) const;
+    /// Every ROM of the last scan: id, title and path.
+    std::vector<std::tuple<std::uint64_t, std::string, std::string>> romList() const {
+        std::vector<std::tuple<std::uint64_t, std::string, std::string>> out;
+        for (const auto& [page, list] : m_files.roms)
+            for (const auto& r : list) out.emplace_back(retro::romId(r.path), r.title, r.path);
+        return out;
+    }
     bool scanningFiles() const { return m_fileFuture.valid(); }
     /// The retro pages with games from the last run, read once (OmniLaunch-Mod):
     /// needed before the first page is chosen, so a ROM's page can be reopened.
@@ -104,6 +112,8 @@ public:
     static void clearTileIcon(std::uint64_t titleId);
     /// Forgets the decoded icon of `titleId` so the next rebuild decodes it again.
     void dropIcon(std::uint64_t titleId);
+    /// Decodes it again too, but what shows now stays until the new one is ready.
+    void refreshIcon(std::uint64_t titleId);
     /// A ROM deleted from the SD card leaves its page now (OmniLaunch-Mod).
     void forgetRom(const std::string& path) {
         for (auto& [page, list] : m_files.roms)

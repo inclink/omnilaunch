@@ -2835,7 +2835,16 @@
     "send_part_update": "Update",
     "send_part_no": "Cannot be sent",
     "send_e_nobase": "The other console does not have the base game. Send it too.",
-    "send_e_nobase_here": "This console does not have the base game."
+    "send_e_nobase_here": "This console does not have the base game.",
+    "sto_title": "Manage storage",
+    "sto_desc": "Move or delete games on the micro SD card and the console",
+    "sto_all": "All",
+    "sto_reading": "Calculating space",
+    "sto_empty": "Nothing here",
+    "sto_change": "Filter",
+    "sto_to_memory": "Move to the console",
+    "sto_to_sd": "Move to the micro SD",
+    "sto_moved": "Moved"
   },
   "news": {
     "empty_title": "No news",

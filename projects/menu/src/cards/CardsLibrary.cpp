@@ -336,7 +336,7 @@ void CardsHomeActivity::drawLibrary(nxui::Renderer& ren) {
         if (!libraryCellRect(i, r))
             continue;
         // Cascade in (OmniLaunch-Mod, the library only): tiles pop up row by
-        // row, left to right, with a little overshoot.
+        // row, left to right, without going past their size.
         {
             const int vr = i / layout::kLibCols - static_cast<int>(std::floor(m_libraryScroll));
             const int vc = i % layout::kLibCols;
@@ -345,7 +345,7 @@ void CardsHomeActivity::drawLibrary(nxui::Renderer& ren) {
             if (t <= 0.f)
                 continue;
             if (t < 1.f) {
-                const float k = 0.6f + 0.4f * nxui::Easing::outBack(t);
+                const float k = 0.6f + 0.4f * nxui::Easing::outCubic(t);
                 const float cx = r.x + r.width * 0.5f, cy = r.y + r.height * 0.5f;
                 r = {cx - r.width * k * 0.5f, cy - r.height * k * 0.5f + 34.f * (1.f - nxui::Easing::outCubic(t)),
                      r.width * k, r.height * k};

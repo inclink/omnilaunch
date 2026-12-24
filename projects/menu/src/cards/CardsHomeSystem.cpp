@@ -186,6 +186,15 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             closeSendPanel(true);
             break;
         }
+        if (m_recv.open) {
+            answerTransfer("reject");
+            break;
+        }
+        if (storageOpen()) {
+            closeStorage();
+            m_sheet.close();
+            break;
+        }
         if (wifiOpen()) {
             closeWifi();
             m_sheet.close();

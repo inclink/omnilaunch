@@ -211,6 +211,11 @@ void CardsHomeActivity::ensureVisibleIcons() {
             const int at = m_catalog.indexOf(id);
             if (at >= 0) idleSet.push_back(at);
         }
+#ifdef SWITCHU_MENU
+    if (m_send.open && m_send.ids.size() > 1) // the deck of its window goes through all of them
+        for (const std::uint64_t id : m_send.ids)
+            if (const int at = m_catalog.indexOf(id); at >= 0 && idleSet.size() < 24) idleSet.push_back(at);
+#endif
     if (!idleSet.empty()) {
         // The row under it keeps its icons too: nothing to reload on waking.
         for (int i = std::max(0, first); i <= last && i < m_catalog.count(); ++i)

@@ -188,7 +188,7 @@ bool CardsHomeActivity::onCreate() {
     m_lock.setBackdrop([this](nxui::Renderer& r, float alpha) {
         // The default background first, then the art fading in over it once
         // decoded (it never pops in after a wake). (OmniLaunch-Mod)
-        CardsChrome::drawDefaultBackground(r, m_time, m_core.config().cards.bgMotion, alpha);
+        CardsChrome::drawDefaultBackground(r, driftTime(), m_core.config().cards.bgMotion, alpha);
         const bool wall = m_wallTex && m_wallTex->valid();
         if (wall) {
             CardsChrome::drawArt(r, m_wallTex.get(), alpha);
@@ -200,7 +200,7 @@ bool CardsHomeActivity::onCreate() {
                     : std::clamp(m_art.backgroundAge(id, m_time) / 0.45f, 0.f, 1.f);
                 float frame[3];
                 const bool framed = framedArtFrame(id, frame) > 0.f; // the owner's framing here too
-                CardsChrome::drawFramedArt(r, bg, m_art.backgroundBlur(id), alpha * in, framed ? frame : nullptr, m_time,
+                CardsChrome::drawFramedArt(r, bg, m_art.backgroundBlur(id), alpha * in, framed ? frame : nullptr, driftTime(),
                                            0, m_core.config().cards.bgMotion);
             }
         }
@@ -260,6 +260,7 @@ bool CardsHomeActivity::onCreate() {
         if (m_padTest && m_padTest->isActive())
             m_padTest->hide();
         endPads();
+        m_remap.reset();
         closeWifi();
         closeScreen();
         if (m_moving)
@@ -359,6 +360,7 @@ bool CardsHomeActivity::onCreate() {
             if (m_btAudioSheet && bluetooth::IsDiscovering())
                 bluetooth::StopDiscovery();
             openSettingsAt(m_settingsReturnSection, m_settingsReturnRow);
+            m_sheet.enterPage();
             return;
         }
         m_subSheetTitle.clear();
@@ -576,6 +578,7 @@ void CardsHomeActivity::onDestroy() {
     m_text.reset();
     m_padTest.reset();
     endPads();
+    m_remap.reset();
     closeWifi();
     m_wifi.reset();
     closeScreen();
@@ -1110,6 +1113,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     if (m_padTest)
         m_padTest->update(dt);
     updatePads(dt);
+    updateRemap(dt);
     watchPadArrivals();
     pumpOverlayAsk();
     updateWifi(dt);
@@ -1357,6 +1361,8 @@ void CardsHomeActivity::onUpdate(float dt) {
         } else {
             m_leaveT += dt / m_leaveDur;
         }
+        if (!m_returnSettled && m_leaveT >= (!m_leaveIsResume && m_core.config().cardsLaunchStyle == 1 ? 0.82f : 0.55f))
+            settleReturnView();
         const float vol = wantedMusicVolume() * std::max(0.f, 1.f - m_leaveT / (m_leaveSound ? 0.5f : 1.f));
         m_audio.setVolume(vol);
         if (m_leaveT >= 1.f) {
@@ -1365,24 +1371,16 @@ void CardsHomeActivity::onUpdate(float dt) {
             m_launching = true;
             m_launchElapsed = 0.f;
             m_core.audioServices().saveUserSession();
+            if (!m_returnSettled)
+                settleReturnView();
             saveReturnState();
 #ifdef SWITCHU_MENU
             if (!m_leaveHomebrewPath.empty()) {
                 const std::string hbPath = m_leaveHomebrewPath;
                 m_leaveHomebrewPath.clear();
                 // Remembered before the hand-off (the menu ends with it).
-                if (m_leaveTitleId != 0) {
-                    auto& config = m_core.config();
-                    config.noteOpened(m_leaveTitleId, config.nextLastOpenedAt());
-                    // The one just opened leads its page even when cards were
-                    // moved there by hand (the others shift along).
-                    auto& own = config.cards.gamesOrder;
-                    if (!own.empty()) {
-                        own.erase(std::remove(own.begin(), own.end(), m_leaveTitleId), own.end());
-                        own.insert(own.begin(), m_leaveTitleId);
-                    }
-                    saveConfigNow("last used homebrew");
-                }
+                if (m_leaveTitleId != 0)
+                    saveConfigNow("last used homebrew"); // noted in settleReturnView
                 const std::string romPath = m_leaveRomPath;
                 m_leaveRomPath.clear();
                 {
@@ -1425,7 +1423,6 @@ void CardsHomeActivity::onUpdate(float dt) {
                 themeshop::http::cancelPendingRequests();
 
                 auto& config = m_core.config();
-                config.noteOpened(m_leaveTitleId, config.nextLastOpenedAt());
                 config.lastPageTitleId = m_leaveTitleId;
                 trace.recency_submit_tick = armGetSystemTick();
                 // Synchronous, before the hand-off. It carries every pending
@@ -1847,18 +1844,6 @@ bool CardsHomeActivity::handleTouchInput() {
 void CardsHomeActivity::handleInput() {
     auto& in = app().input();
     using B = nxui::Button;
-    if (m_plusPending) {
-        if (in.isHeld(B::Plus)) {
-            if (m_time - m_plusAt >= 0.45f) {
-                m_plusPending = false;
-                openCardOptions(true);
-            }
-            return;
-        }
-        m_plusPending = false;
-        openCardOptions(false);
-        return;
-    }
     m_cardOptReturn.valid = false; // back on the row: no + menu to return to
     // The owner moved: a card still coming back from a launch no longer takes focus.
     if (in.isDown(B::DLeft) || in.isDown(B::DRight) || in.isDown(B::LStickL) || in.isDown(B::LStickR) ||
@@ -1886,9 +1871,7 @@ void CardsHomeActivity::handleInput() {
     // from its own tile at the end of the row.
     if (in.isDown(B::LStick)) { openQuickSettings(); return; }
     if (in.isDown(B::Plus)) {
-        // Tap: the game's info and main actions. Hold: every option.
-        m_plusPending = true;
-        m_plusAt = m_time;
+        openCardOptions();
         return;
     }
     if (m_topZone) {

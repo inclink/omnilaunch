@@ -198,7 +198,7 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
         // slowly, green or white (Settings). No dot, no bar.
         const nxui::Color glow = m_core.config().cards.runGlowWhite ? nxui::Color(1.f, 1.f, 1.f, 1.f)
                                                                     : CardsChrome::kGreen;
-        const float breathe = 0.6f + 0.4f * std::sin(m_time * 2.2f);
+        const float breathe = 0.6f + 0.4f * std::sin(driftTime() * 2.2f);
         for (int i = 0; i < 6; ++i) {
             const float grow = 4.f + i * 3.5f;
             const float alpha = (0.30f - i * 0.045f) * breathe;
@@ -287,7 +287,7 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
     }
     if (chosen > 0.5f && !m_topZone && !m_panelZone) {
         // PS5 focus: a white ring just outside the tile.
-        const float pulse = 0.75f + 0.25f * std::sin(m_time * 4.f);
+        const float pulse = 0.75f + 0.25f * std::sin(driftTime() * 4.f);
         const float a = std::clamp((chosen - 0.5f) * 2.f, 0.f, 1.f);
         ren.drawRoundedRectOutline(card.expanded(4.f), {1.f, 1.f, 1.f, pulse * a}, layout::kCardRadius + 4.f, 3.f);
         // HOME pressed while already here (OmniLaunch-Mod): a ring that
@@ -373,8 +373,8 @@ void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
     if (m_wallTex && m_wallTex->valid()) {
         // One picture for everything (Settings > Background picture).
         m_bgLayers.clear();
-        CardsChrome::drawDefaultBackground(ren, m_time, motion);
-        CardsChrome::drawFramedArt(ren, m_wallTex.get(), nullptr, 1.f, nullptr, m_time, cfg.cards.haze, motion);
+        CardsChrome::drawDefaultBackground(ren, driftTime(), motion);
+        CardsChrome::drawFramedArt(ren, m_wallTex.get(), nullptr, 1.f, nullptr, driftTime(), cfg.cards.haze, motion);
         CardsChrome::drawBackgroundScrims(ren);
         return;
     }
@@ -431,18 +431,18 @@ void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
     // complete itself (the very first fade).
     const bool baseCovered = !m_bgLayers.empty() && ease(m_bgLayers.front().t) >= 0.999f;
     if (!baseCovered)
-        CardsChrome::drawDefaultBackground(ren, m_time, motion);
+        CardsChrome::drawDefaultBackground(ren, driftTime(), motion);
     for (const auto& l : m_bgLayers) {
         const float a = ease(l.t);
         if (a <= 0.001f) continue;
         const nxui::Texture* tex = l.plain ? nullptr : m_art.background(l.id);
         if (!tex) {
-            CardsChrome::drawDefaultBackground(ren, m_time, motion, a);
+            CardsChrome::drawDefaultBackground(ren, driftTime(), motion, a);
             continue;
         }
         float frame[3];
         const bool framed = framedArtFrame(l.id, frame) > 0.f;
-        CardsChrome::drawFramedArt(ren, tex, m_art.backgroundBlur(l.id), a, framed ? frame : nullptr, m_time,
+        CardsChrome::drawFramedArt(ren, tex, m_art.backgroundBlur(l.id), a, framed ? frame : nullptr, driftTime(),
                                    cfg.cards.haze, motion);
     }
     CardsChrome::drawBackgroundScrims(ren);
@@ -455,6 +455,10 @@ void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
 void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     m_lastRenderedTouchPageIds = m_catalog.pageIds();
     samplePerfFrame();
+    if (m_sheet.covers()) {
+        drawOverSheet(ren); // Settings covers all of it
+        return;
+    }
     drawHomeBackground(ren);
     if (m_framing) {
         // Only the picture and the controls while it is being placed.
@@ -463,7 +467,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     }
 
     if (m_core.config().waveEnabled) {
-        if (m_waveVis > 0.f)
+        if (m_waveVis > 0.f && !(m_launching && m_leaveCapturePending)) // not in the picture for the way back
             CardsChrome::drawWave(ren, m_wave, m_wavePeak, AudioManager::kBands,
                                   static_cast<float>(m_core.config().waveHeight), waveColor(),
                                   m_core.config().waveStyle, m_waveVis);
@@ -590,6 +594,8 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
             drawHintChips(ren, pageLabel);
         drawPanel(ren);
     }
+    if (m_launching && m_leaveCapturePending)
+        m_leaveKeep = ren.keepFrame(); // the HOME for the way back, under the black
     drawLaunch(ren);
 
     drawMoveHint(ren);
@@ -600,6 +606,11 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
 #ifdef SWITCHU_MENU
     drawSendPanel(ren);
 #endif
+    drawOverSheet(ren);
+}
+
+// Settings (or another sheet) and everything that can be over it.
+void CardsHomeActivity::drawOverSheet(nxui::Renderer& ren) {
     m_sheet.render(ren, m_chrome);
     // Opened from Settings they sit on top of it; Settings stays behind.
     drawWifi(ren);

@@ -787,8 +787,11 @@ void GpuDevice::retireSubmittedUploads() {
 
 bool GpuDevice::downloadFramebufferRgba(std::vector<uint8_t>& outRgba,
                                         int& outW, int& outH,
-                                        bool halfRes) {
+                                        bool halfRes, int source) {
     if (m_slot < 0 || !m_queue)
+        return false;
+    if (source >= NUM_OFFSCREEN ||
+        (source >= 0 && !(offscreenIsOverlay(source) ? m_overlayOffscreenReady : m_offscreenReady)))
         return false;
 
     // Submits any open upload batch, waits for the queue and retires every
@@ -799,8 +802,8 @@ bool GpuDevice::downloadFramebufferRgba(std::vector<uint8_t>& outRgba,
 
     const int fullW = FB_WIDTH;
     const int fullH = FB_HEIGHT;
-    const uint32_t srcW = (uint32_t)physicalWidth();
-    const uint32_t srcH = (uint32_t)physicalHeight();
+    const uint32_t srcW = (uint32_t)(source >= 0 ? offscreenWidth(source) : physicalWidth());
+    const uint32_t srcH = (uint32_t)(source >= 0 ? offscreenHeight(source) : physicalHeight());
     const bool useHalf = halfRes && m_offscreenReady;
     outW = useHalf ? fullW / 2 : fullW;
     outH = useHalf ? fullH / 2 : fullH;
@@ -866,9 +869,11 @@ bool GpuDevice::downloadFramebufferRgba(std::vector<uint8_t>& outRgba,
     cmd.clear();
     cmd.addMemory(m_uploadCmdPool[0].block, 0, UPLOAD_CMD_BUF_SIZE);
 
-    dk::ImageView srcView{m_fbImages[m_slot]};
+    dk::ImageView srcView{source >= 0 ? m_offImages[source] : m_fbImages[m_slot]};
     cmd.barrier(DkBarrier_Full, DkInvalidateFlags_Image);
-    if (useHalf) {
+    if (useHalf && source == OFF_SCENE && outW == offscreenWidth(source) && outH == offscreenHeight(source)) {
+        // Already there, at that size.
+    } else if (useHalf) {
         dk::ImageView dstView{m_offImages[0]};
         const DkImageRect srcRect{0, 0, 0, srcW, srcH, 1};
         const DkImageRect dstRect{0, 0, 0,

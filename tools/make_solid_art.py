@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The faces of the game card and the box of CardsSolid.cpp. Our own drawings,
+"""The faces of the game card of CardsSolid.cpp. Our own drawings,
 with no logos and nobody's artwork: the game's own picture goes on them.
 
     pip install pycairo && python3 tools/make_solid_art.py romfs/icons/cards/solid
@@ -89,12 +89,6 @@ def back(c):
         c.fill()
 
 
-def case(c):
-    rrect(c, 1.5, 1.5, 197, 277, 8)
-    c.set_source_rgb(1, 1, 1)
-    c.fill()
-
-
 def save(path, w, h, draw):
     s = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
     draw(cairo.Context(s))
@@ -105,4 +99,3 @@ out = sys.argv[1]
 os.makedirs(out, exist_ok=True)
 for name, draw in (("card_front", front), ("card_back", back), ("card_edge", edge)):
     save(os.path.join(out, name + ".png"), W, H, draw)
-save(os.path.join(out, "case.png"), 200, 280, case)

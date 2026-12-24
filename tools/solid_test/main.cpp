@@ -1,4 +1,4 @@
-// The game's box, the game card all the way round and the notice's drop, as
+// The game card all the way round and the notice's drop, as
 // the menu draws them. See test.sh.
 #include "cards/CardsChrome.hpp"
 #include "cards/CardsNoticeBlob.hpp"
@@ -15,8 +15,6 @@ int main(int argc, char** argv) {
     CardsChrome chrome; nxui::Texture art; art.s = cairo_image_surface_create_from_png((out + "/art.png").c_str());
     int bad = 0;
     { nxui::Renderer r; back(r);
-      const float yaw[5] = {-1.25f, -0.70f, -0.30f, 0.f, 0.55f}, pitch[5] = {0.f, 0.05f, 0.05f, 0.05f, -0.40f};
-      for (int i = 0; i < 5; ++i) solid::drawCase(chrome, r, &art, {30.f + i * 250.f, 40.f, 180.f, 252.f}, {yaw[i], pitch[i]}, 1.f);
       for (int i = 0; i < 8; ++i) solid::drawGameCard(chrome, r, &art, 85.f + i * 158.f, 520.f, 230.f, {-0.42f + i * 0.7854f, 0.10f}, 1.f);
       save(r, out + "/solid.ppm"); }
     namespace b = switchu::blob;

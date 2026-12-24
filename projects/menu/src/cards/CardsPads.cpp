@@ -218,34 +218,39 @@ void drawSyncLights(nxui::Renderer& ren, float cx, float cy, float now, float a)
     }
 }
 
-// The search shows what can be paired, one after another (2.1: the owner's own
-// pictures, tools/make_owner_art.py): one slides out as the next comes in.
+// The search shows what can be paired, one after another, all drawn the same
+// way: one slides out as the next comes in.
 void drawPairing(CardsChrome& chrome, nxui::Renderer& ren, float cx, float cy, float now, float a) {
     constexpr float kEach = 2.6f, kSwap = 0.55f;
-    static constexpr const char* kShown[] = {"pads/find_joycon", nullptr, "pads/find_grip", "pads/find_ps4", // null: a Pro Controller
-                                             "pads/find_xbox", "pads/find_ps4_white", "pads/find_xbox_blue"};
-    constexpr int kCount = static_cast<int>(std::size(kShown));
     now = std::max(now, 0.f);
     const int turn = static_cast<int>(now / kEach);
     const float in = std::fmod(now, kEach) - (kEach - kSwap);
     const float k = std::clamp(in / kSwap, 0.f, 1.f), e = k * k * (3.f - 2.f * k);
     const float y = cy + 3.f * std::sin(now * 1.9f);
-    auto one = [&](int i, float x, float size, float alpha) {
-        if (const char* name = kShown[i % kCount]) {
-            chrome.iconWide(ren, name, x, y, 182.f * size, nxui::Color(1.f, 1.f, 1.f, alpha));
+    const auto one = [&](int i, float x, float size, float alpha) {
+        const float s = 1.62f * size;
+        PadLook pad;
+        switch (i % 4) {
+        case 0:
+            pad.kind = PadKind::Pair;
+            pad.body = {0.04f, 0.72f, 0.90f, 1.f};
+            pad.bodyR = {1.f, 0.24f, 0.16f, 1.f};
+            break;
+        case 1:
+            pad.kind = PadKind::Pro;
+            pad.body = {0.40f, 0.42f, 0.48f, 1.f};
+            break;
+        default:
+            drawPicture(chrome, ren, i % 4 == 2 ? "ps4" : "xbox", x, y, 96.f * s,
+                        i % 4 == 2 ? nxui::Color(0.25f, 0.27f, 0.33f, 1.f) : nxui::Color(0.85f, 0.86f, 0.90f, 1.f), alpha);
             return;
         }
-        PadLook pro;
-        pro.kind = PadKind::Pro;
-        pro.body = {0.40f, 0.42f, 0.48f, 1.f};
-        drawLook(chrome, ren, pro, x, y, 1.62f * size, alpha);
+        drawLook(chrome, ren, pad, x, y, s, alpha);
     };
     if (e < 1.f)
         one(turn, cx - 90.f * e, 1.f - 0.10f * e, a * (1.f - e));
     if (e > 0.f)
         one(turn + 1, cx + 90.f * (1.f - e), 0.90f + 0.10f * e, a * e);
-    else if (const char* next = kShown[(turn + 1) % kCount])
-        chrome.picture(next); // ready before it is its turn
 }
 
 } // namespace
@@ -982,7 +987,7 @@ void CardsHomeActivity::runPadButton(int button) {
         break;
     default:
         m_sheet.close();
-        m_core.launcher().launchControllerRemapping();
+        openSettingsSection("buttons");
         break;
     }
 }

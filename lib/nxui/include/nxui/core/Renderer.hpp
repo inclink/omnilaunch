@@ -264,11 +264,15 @@ public:
     /// GPU→CPU readback of the last presented framebuffer. See GpuDevice.
     bool downloadFramebufferRgba(std::vector<uint8_t>& outRgba,
                                  int& outW, int& outH,
-                                 bool halfRes = true);
+                                 bool halfRes = true, int source = -1);
 
     // Post-processing
     void captureToOffscreen(bool reuseIfValid = false);
     void captureToOffscreenSharp();
+    /// Copies what has been drawn of this frame so far to an offscreen target,
+    /// to be read back after presenting (downloadFramebufferRgba's `source`)
+    /// whatever is drawn over it afterwards. The target used, -1 with none.
+    int keepFrame();
     // Creates the overlay offscreen group on first use (issue #2 item 6).
     void ensureOverlayTargets();
     void copyOffscreen(int srcTarget, int dstTarget);

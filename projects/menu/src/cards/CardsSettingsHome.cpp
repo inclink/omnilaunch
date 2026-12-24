@@ -62,13 +62,11 @@ void CardsHomeActivity::addTabsSettings(SettingsMap& all) {
             saveConfig("cards page order");
             const int sec = m_sheet.section(), row = m_sheet.row() + (d > 0 ? 1 : -1);
             m_sheet.open(m_sheet.title(), settingsSections(), sec, row);
-            m_sheet.onReorderSection([this](int dd) { reorderSettingsSection(dd); });
             return true;
         };
+        r.detail = i18n.tr("cards.set_tabs_how", "A: show or hide  \u00B7  Y: pick up, then \u2191 \u2193 to move");
         s.rows.push_back(std::move(r));
     }
-    if (!s.rows.empty()) // how to use it, once, under the list
-        s.rows.back().detail = i18n.tr("cards.set_tabs_how", "A: show or hide  \u00B7  Y: pick up, then \u2191 \u2193 to move");
     all["tabs"] = std::move(s);
 }
 

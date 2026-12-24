@@ -77,7 +77,8 @@ bool GpuDevice::takeFrameDump(std::vector<std::uint8_t>& rgba) {
 
 bool GpuDevice::downloadFramebufferRgba(std::vector<uint8_t>& outRgba,
                                         int& outW, int& outH,
-                                        bool halfRes) {
+                                        bool halfRes, int source) {
+    (void)source;
     (void)outRgba;
     (void)outW;
     (void)outH;

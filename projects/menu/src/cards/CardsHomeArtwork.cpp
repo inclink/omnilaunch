@@ -244,11 +244,6 @@ void CardsHomeActivity::openArtSheet(std::uint64_t titleId) {
         if (enabled) v.push_back(id);
     };
 
-    std::string titleName;
-    const int idx = m_catalog.indexOf(titleId);
-    if (idx >= 0 && idx < m_catalog.count())
-        titleName = m_catalog.at(idx).app.steamGridDbTitle(m_core.config().steamGridDbLanguage);
-
     Row card;
     card.label = tr.tr("cards.art_card", "Card image");
     card.value = [this, titleId, contains]() {
@@ -294,29 +289,9 @@ void CardsHomeActivity::openArtSheet(std::uint64_t titleId) {
         saveConfig("cards title image");
     };
 
-    using Art = SteamGridDbManager::ArtworkKind;
-    auto pick = [this, titleId](std::string label, Art kind) {
-        Row r;
-        r.label = std::move(label);
-        r.onA = [this, titleId, kind]() { openArtKindSheet(titleId, kind); };
-        return r;
-    };
-    std::vector<Row> rows = {card, background, title,
-                             pick(tr.tr("cards.art_kind_icon", "Icon"), Art::Icon),
-                             pick(tr.tr("cards.art_pick_cover", "Choose card cover"), Art::Cover),
-                             pick(tr.tr("cards.art_pick_hero", "Choose background image"), Art::Hero),
-                             pick(tr.tr("cards.art_pick_logo", "Choose title logo"), Art::Logo)};
-
-    Row dlNow;
-    dlNow.label = tr.tr("cards.art_download_now", "Download artwork for this title");
-    dlNow.onA = [this, titleId, titleName]() {
-        m_sheet.close();
-        downloadSingleTitleArt(titleId, titleName);
-    };
-
-    if (idx >= 0 && artOnline(m_catalog.at(idx)))
-        rows.push_back(std::move(dlNow));
-    m_sheet.open(tr.tr("cards.art_choices", "Images"), {{std::string(), std::move(rows)}});
+    // Choosing or downloading each picture is in the Pictures tab of the + menu.
+    std::vector<Row> rows = {card, background, title};
+    m_sheet.open(tr.tr("cards.art_shown", "What is shown"), {{std::string(), std::move(rows)}});
 }
 
 // One picture of a card (OmniLaunch-Mod): the same three choices for its

@@ -168,22 +168,8 @@ void CardsHomeActivity::handleLibraryInput() {
     if (m_pick && handlePick(in))
         return;
 #endif
-    // + : the game's info and main actions; hold + : every option (as on the row).
-    if (m_plusPending) {
-        if (in.isHeld(B::Plus)) {
-            if (m_time - m_plusAt >= 0.45f) {
-                m_plusPending = false;
-                openCardOptions(true);
-            }
-            return;
-        }
-        m_plusPending = false;
-        openCardOptions(false);
-        return;
-    }
     if (in.isDown(B::Plus) && n > 0) {
-        m_plusPending = true;
-        m_plusAt = m_time;
+        openCardOptions();
         return;
     }
     if (in.isDown(B::B)) {

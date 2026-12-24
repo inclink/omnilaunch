@@ -503,13 +503,16 @@ private:
     std::vector<BgLayer> m_bgLayers;
     float m_bgLayerClock = 0.f;
     void drawHomeBackground(nxui::Renderer& ren);
+    void drawOverSheet(nxui::Renderer& ren);
     float framedArtFrame(std::uint64_t id, float out[3]) const;
     void drawPanel(nxui::Renderer& ren);
     void updateStatus(float dt);
     void loadAvatar();
     void activateTop();
-    void openCardOptions(bool full = true);
-    void finishCardOptions(bool full, const std::string& playLabel);
+    void openCardOptions();
+    void finishCardOptions();
+    void showCardOptTab(int tab, int sel, int dir);
+    void runCardOption(int item);
     void openLocalImagePicker(std::uint64_t titleId, SteamGridDbManager::ArtworkKind kind);
     void applyLocalPicture(std::uint64_t titleId, const std::string& file, SteamGridDbManager::ArtworkKind kind);
     void openLocalIconPicker(std::uint64_t titleId, const std::vector<std::string>& files); // System / Media tiles
@@ -551,6 +554,8 @@ private:
         bool video = false, audio = false, received = false;
         std::uint64_t size = 0;
         std::uint64_t game = 0; // the title it was taken in (0 = not a capture)
+        std::array<std::uint8_t, 0x18> albumId{}; // a video of the Album: how the console calls it
+        bool inConsole = false;                   // albumId is good
     };
     struct AlbumScan {
         std::vector<ShareShot> shots;
@@ -624,7 +629,25 @@ private:
     void startReport();
     void pollReport();
     void startShareDiscovery();
-    void openSharePreview(int index);
+    // One photo or video, whole screen (CardsViewer.cpp).
+    void openSharePreview(int index, int step = 0);
+    void closeSharePreview();
+    void settleViewer();
+    void updateViewer(float dt);
+    void handleViewerInput();
+    void showViewerBar();
+    bool viewerCovers() const; // nothing of the grid is seen
+    void drawViewer(nxui::Renderer& ren, float a);
+    void drawViewerItem(nxui::Renderer& ren, int i, float x, float k, float a);
+    float m_viewX = 0.f;             // how far from its place, in screens
+    float m_viewZoom = 1.f;          // the zoom drawn, on its way to m_shareZoom
+    float m_viewBarK = 0.f, m_viewBarUntil = 0.f;
+    float m_viewReadyAt = -1.f, m_viewOpenedAt = 0.f;
+    float m_viewPanFromX = 0.f, m_viewPanFromY = 0.f;
+    bool m_viewDrag = false, m_viewSeeking = false, m_viewSettled = false;
+    int m_viewPlayerIndex = -1;      // whose video m_galleryVideoPlayer plays
+    int m_viewOldIndex = -1;         // the one sliding away
+    std::unique_ptr<nxui::Texture> m_viewOldTex;
     nxui::Rect shareTileRect(int index, float scroll) const;
     void requestGalleryDelete();
     void startGalleryDelete();
@@ -687,6 +710,14 @@ private:
     bool padsOpen() const;
     void openPads();   ///< Controllers alone, in a window
     CardsSheet::Section padsSection();
+    // The buttons of the controllers, changed here (CardsRemap.cpp).
+    struct Remap;
+    std::shared_ptr<Remap> m_remap;
+    CardsSheet::Section remapSection();
+    bool remapShown() const;
+    void updateRemap(float dt);
+    bool handleRemapInput(nxui::Input& in);
+    void drawRemap(nxui::Renderer& ren, const nxui::Rect& area, float a, bool inIt);
     void startPads();  ///< that section came on screen
     void endPads();    ///< and left it
     // Ronda 81, parte 2: "Buscar" in the overlay's HOME menu leaves
@@ -814,7 +845,6 @@ private:
     void startSaveAll(bool forceAll);
     bool saveAllRunning() const;
     void activatePanelShortcut();
-    void reorderSettingsSection(int delta);
     void maybeShowTutorial();
     void drawTutorial(nxui::Renderer& ren);
     bool overlayActive(bool ignoreFetch = false) const;
@@ -835,6 +865,7 @@ private:
     void reopenSettings();
     // Settings rows shared with Classic Settings layout.
     void openSettingsAt(int section, int row);
+    std::vector<CardsSheet::Category> settingsPlaces(); ///< the start screen of Settings
     CardsSheet::Profile settingsProfile(); // who and which console, above the sections (Ronda 73)
     void openSubSheet(std::string title, std::vector<CardsSheet::Section> sections);
     void openMenuMusicSheet(); // the songs of the menu (Settings > Sound)
@@ -1093,10 +1124,8 @@ private:
     // (OmniLaunch-Mod), on the option it was opened from.
     struct CardOptReturn {
         bool valid = false;
-        bool full = false;
-        int sel = 0;
+        int tab = 0, sel = 0;
         std::uint64_t id = 0;
-        bool fromQuick = false;
     } m_cardOptReturn;
     bool m_pickerWasActive = false;
     bool m_pickerRetro = false; // it shows the libretro library, not SteamGridDB
@@ -1178,22 +1207,29 @@ private:
         std::function<void()> run;
         bool danger = false;
         bool primary = false;
-        bool essential = false; // also in the quick view (OmniLaunch-Mod)
+        bool half = false;      // shares its line with the next one, if that one does too
+        bool opens = false;     // a sheet with more to choose
+        bool stays = false;     // a setting: the menu stays open
+        int picture = 0;        // a tile with the picture itself: 1 icon, 2 cover, 3 background, 4 logo
         int group = 0;          // 0 main, 1 organise, 2 pictures, 3 more, 9 delete (OmniLaunch-Mod)
+        int tab() const { return group == 1 || group == 2 ? group : 0; }
     };
     int m_optGroup = 0;
-    bool m_cardOptFromQuick = false; // all options opened from the short menu
-    bool m_cardOptSwitching = false; // short <-> all options: same window
-    float m_cardOptListIn = 1.f;     // the list's soft entrance         // group given to the options being added
-    float m_cardOptScroll = 0.f; // full menu: list scroll (px)
+    bool m_cardOptSwitching = false; // the same window, its list made again
+    int m_cardOptTab = 0;            // 0 actions, 1 organise, 2 pictures, 3 information
+    int m_cardOptDir = 0;            // the side its content comes from
+    float m_cardOptTabX = -1.f; // the light of the chosen tab, on its way
+    bool m_cardOptDragging = false, m_cardOptFree = false; // the list follows the finger; and stays there
+    float m_cardOptDragFrom = 0.f, m_cardOptDragY = 0.f;
+    std::vector<int> m_cardOptTabs;  // the ones it has
+    std::vector<nxui::Rect> m_cardOptTabRects;
+    /// Where each item goes, from the top of the list; the height of all.
+    float layoutCardOptions(std::vector<nxui::Rect>& out) const;
+    float m_cardOptListIn = 1.f;     // the soft entrance of a tab
+    float m_cardOptScroll = 0.f; // px
     void addReceiveOptions(std::vector<CardOptionItem>& items);
     bool m_cardOptOpen = false;
-    bool m_cardOptFull = true;   // false: the quick info view (+ tapped)
-    mutable std::vector<nxui::Rect> m_cardOptQuickRects; // quick view buttons, for touch
-    bool m_plusPending = false;  // + went down: tap = info, hold = all options
-    float m_plusAt = 0.f;
     float m_cardOptIn = 0.f;
-    float m_boxLean[2] = {0.f, 0.f}, m_boxPush[2] = {0.f, 0.f}; // the game's box: how it leans, and the right stick
     int m_cardOptSel = 0;
     std::vector<CardOptionItem> m_cardOptItems;
     int m_cardOptIndex = -1;
@@ -1363,13 +1399,18 @@ private:
     int m_deferredBluetoothInitFrames = 0;
 
     bool m_leaveCapturePending = false;
-    // OmniLaunch-Mod: the HOME snapshot for the next return is taken on the
-    // first frame of the launch animation (clean UI). The capture requested
-    // at the end then only runs its action, so the menu never flashes back
-    // between the animation and the game.
-    bool m_leaveCapturedEarly = false;
-    bool m_skipNextCapture = false;
-    void armEarlyLeaveCapture();
+    // The picture shown on the next return (2.2) is the HOME as it will be
+    // then, not as it was when the game was chosen: once the launch covers the
+    // screen the row is put in its new order under it (settleReturnView), and
+    // the last frame keeps what is under the black (m_leaveKeep).
+    bool m_returnSettled = false;
+    int m_leaveKeep = -1;            ///< the offscreen target it is in
+    void settleReturnView();
+    // The background drifts and the glows breathe on a clock that goes on from
+    // where the picture stopped, and waits for it: nothing jumps.
+    float driftTime() const { return m_driftBase + (m_leaveSplashPhase == LeaveSplashPhase::Hold ? 0.f : std::max(0.f, m_time - m_driftFrom)); }
+    float m_driftBase = 0.f, m_driftFrom = 0.f;
+    bool rowReady() const;           ///< every card in sight has its icon
     // Return-to-HOME animation progress (0..1) and its one-shot sound.
     float m_returnAnimT = 1.f;
     bool m_returnAnimStarted = true;

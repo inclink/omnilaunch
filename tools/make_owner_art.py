@@ -6,14 +6,11 @@
 
 His pictures stay on his computer: only what comes out of here, reduced, is in
 the repository. Names expected in the folder (as he sent them):
-  pngegg.png (the console)      pngegg_1.png (two Joy-Con)   pngegg_2.png (grip)
-  pngegg_3.png (PS4, black)     pngegg_4.png (Xbox, black)   pngegg_5.png (PS4, white)
-  pngegg_6.png (Xbox, blue)     254642.png (USB)             MicroSD-Logo.svg.webp
+  pngegg.png (the console)      254642.png (USB)             MicroSD-Logo.svg.webp
   icons8-micro-tarjeta-sd-48.png  icons8-logo-usb-48.png     icons8-conector-usb-94.png
 
-A Joy-Con becomes two layers, as make_pad_art.py: `_body` is its own light and
-shade without colour, which the menu multiplies by the real colour of the
-controller, and `_top` is everything that is black on it.
+The controllers are all drawn by make_pad_art.py since Prisma HOME 2.2, so they
+look like one family.
 """
 import os
 import sys
@@ -22,7 +19,6 @@ import cv2
 import numpy as np
 from PIL import Image
 
-JW, JH = 84, 176                 # a Joy-Con's canvas; 164 of it is the Joy-Con
 CW, CH = 278, 176                # the console without them
 # In pngegg.png: the console, and its screen inside it.
 BODY = (230, 17, 1195, 585)
@@ -69,39 +65,6 @@ def white(a):
     return np.repeat(a[..., 3:], 4, -1)
 
 
-def joycon(a, left):
-    """(body, top) of one Joy-Con, premultiplied."""
-    alpha = a[..., 3]
-    rgb = a[..., :3] / np.maximum(alpha[..., None], 1e-4)
-    top, low = rgb.max(-1), rgb.min(-1)
-    sat = np.where(top > 0.02, (top - low) / np.maximum(top, 0.02), 0)
-    t = np.clip((sat - 0.30) / 0.30, 0, 1)
-    mask = t * t * (3 - 2 * t)                           # 1 = coloured plastic
-    # Its light: how bright the plastic is; under the buttons, that of around them.
-    solid = (mask > 0.98).astype(np.float32) * (alpha > 0.98)
-    light = top * solid
-    num, den = cv2.GaussianBlur(light, (0, 0), 14), cv2.GaussianBlur(solid, (0, 0), 14)
-    around = np.where(den > 1e-3, num / np.maximum(den, 1e-3), 0.9)
-    shade = np.where(solid > 0, top, around)
-    shade = np.clip(shade / np.percentile(top[solid > 0], 90), 0, 1)
-    fall = np.linspace(1.0, 0.86, a.shape[0])[:, None]   # the photo's own is mostly hue
-    body = np.repeat((shade * fall * alpha)[..., None], 3, -1)
-    body = np.concatenate([body, alpha[..., None]], -1)
-    ink = (1 - mask) * alpha
-    # What is black there, without the plastic mixed into its edge.
-    dark = np.minimum(rgb, 0.92)
-    grey = dark.mean(-1, keepdims=True)
-    # The letters are white and stay; the rest a little lighter, to be seen on black.
-    grey = np.where(grey < 0.5, 0.05 + grey * 1.15, grey)
-    # The rim: keeps a black or dark one visible on the dark panels.
-    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13))
-    inner = cv2.GaussianBlur(cv2.erode((alpha > 0.5).astype(np.float32), k), (0, 0), 1.5)
-    rim = np.clip(alpha - inner, 0, 1) * 0.30
-    over = np.concatenate([np.repeat(grey, 3, -1) * ink[..., None], ink[..., None]], -1)
-    line = np.repeat(rim[..., None], 4, -1)
-    return body, line + over * (1 - rim[..., None])
-
-
 def lit(a, box, k):
     """Prisma on the console's screen: what tells the bigger one from the other."""
     x0, y0, x1, y1 = box
@@ -130,20 +93,6 @@ def main():
     src, out = sys.argv[1], sys.argv[2]
     pads = os.path.join(out, "pads")
 
-    # The Joy-Con: as tall as the drawn ones, the straight side where theirs was
-    # (the rail goes under the console).
-    two = load(src, "pngegg_1.png")
-    half = two.shape[1] // 2
-    for name, part, left in (("joy_left", two[:, :half], True), ("joy_right", two[:, half:], False)):
-        body, top = joycon(crop(part), left)
-        k = 164 / body.shape[0]
-        w = int(round(body.shape[1] * k))
-        body, top = fit(body, w, 164), fit(top, w, 164)
-        rail = int(round(26 * k))
-        x = 70 - (w - rail) if left else 14 - rail
-        save(os.path.join(pads, name + "_body.png"), on(JW, JH, body, x, 6))
-        save(os.path.join(pads, name + "_top.png"), on(JW, JH, top, x, 6))
-
     # The console, with the screen of the usual model and of the OLED one.
     whole = load(src, "pngegg.png")
     for tail, k in (("", 1.0), ("_oled", OLED)):
@@ -152,17 +101,6 @@ def main():
         w = crop(c)
         for size, h in (("", 96), ("_small", 40)):
             save(os.path.join(out, "console" + tail + size + ".png"), fit(w, int(round(h * w.shape[1] / w.shape[0])), h))
-
-    # What "Find controllers" shows, one after another.
-    for name, file in (("joycon", "pngegg_1.png"), ("grip", "pngegg_2.png"), ("ps4", "pngegg_3.png"),
-                       ("xbox", "pngegg_4.png"), ("ps4_white", "pngegg_5.png"), ("xbox_blue", "pngegg_6.png")):
-        a = load(src, file)
-        if name == "ps4":            # its photo brings a pale shadow under it
-            a *= np.clip((a[..., 3:] - 0.80) / 0.18, 0, 1)
-        a = crop(a)
-        k = min(330 / a.shape[1], 240 / a.shape[0])
-        w, h = int(round(a.shape[1] * k)), int(round(a.shape[0] * k))
-        save(os.path.join(pads, "find_" + name + ".png"), on(332, 242, fit(a, w, h), (332 - w) // 2, (242 - h) // 2))
 
     # The marks.
     usb = white(crop(load(src, "254642.png")))

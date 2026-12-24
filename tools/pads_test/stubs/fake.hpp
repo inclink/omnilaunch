@@ -30,7 +30,7 @@ struct I18n {
         return n->get<std::string>();
     }
 };
-struct Texture { cairo_surface_t* s = nullptr; bool valid() const { return s != nullptr; } template <class... A> bool loadFromPixels(A...) { return false; } };
+struct Texture { cairo_surface_t* s = nullptr; int width() const { return cairo_image_surface_get_width(s); } int height() const { return cairo_image_surface_get_height(s); } bool valid() const { return s != nullptr; } template <class... A> bool loadFromPixels(A...) { return false; } };
 struct Font { float size; Vec2 measure(const std::string& s); };
 struct Renderer {
     cairo_t* c = nullptr;
@@ -45,12 +45,18 @@ struct Renderer {
     void drawTriangle(const Vec2& a, const Vec2& b, const Vec2& d, const Color& k) { cairo_new_path(c); cairo_move_to(c, a.x, a.y); cairo_line_to(c, b.x, b.y); cairo_line_to(c, d.x, d.y); cairo_close_path(c); ink(k); cairo_fill(c); }
     void drawGradientRect(const Rect& r, const Color& a, const Color& b) { auto* p = cairo_pattern_create_linear(0, r.y, 0, r.bottom()); cairo_pattern_add_color_stop_rgba(p, 0, a.r, a.g, a.b, a.a); cairo_pattern_add_color_stop_rgba(p, 1, b.r, b.g, b.b, b.a); cairo_rectangle(c, r.x, r.y, r.width, r.height); cairo_set_source(c, p); cairo_fill(c); cairo_pattern_destroy(p); }
     void drawTextureRounded(const Texture* t, const Rect& r, float rad, const Color& k) { cairo_save(c); rr(r, rad); cairo_clip(c); cairo_translate(c, r.x, r.y); cairo_scale(c, r.width / cairo_image_surface_get_width(t->s), r.height / cairo_image_surface_get_height(t->s)); cairo_set_source_surface(c, t->s, 0, 0); cairo_paint_with_alpha(c, k.a); cairo_restore(c); }
+    void drawMesh(const Vec2* p, const Color* k, int n) { auto* m = cairo_pattern_create_mesh();
+        for (int i = 0; i + 2 < n; i += 3) { cairo_mesh_pattern_begin_patch(m); cairo_mesh_pattern_move_to(m, p[i].x, p[i].y); cairo_mesh_pattern_line_to(m, p[i + 1].x, p[i + 1].y); cairo_mesh_pattern_line_to(m, p[i + 2].x, p[i + 2].y);
+            for (int j = 0; j < 3; ++j) cairo_mesh_pattern_set_corner_color_rgba(m, j, k[i + j].r, k[i + j].g, k[i + j].b, k[i + j].a); cairo_mesh_pattern_end_patch(m); }
+        cairo_set_source(c, m); cairo_paint(c); cairo_pattern_destroy(m); }
+    void drawLine(const Vec2& a, const Vec2& b, const Color& k, float t = 1.f) { cairo_new_path(c); cairo_move_to(c, a.x, a.y); cairo_line_to(c, b.x, b.y); ink(k); cairo_set_line_width(c, t); cairo_stroke(c); }
+    void drawTexture(const Texture* t, const Rect& r, const Color& k) { drawTextureRounded(t, r, 0.f, k); }
     void drawText(const std::string&, const Vec2&, Font*, const Color&, float = 1.f) {}
     void drawCircle(const Vec2& p, float rad, const Color& k, int = 32) { cairo_new_path(c); cairo_arc(c, p.x, p.y, rad, 0, 2 * M_PI); ink(k); cairo_fill(c); }
 };
 enum class Button : uint64_t { A = HidNpadButton_A, B = HidNpadButton_B, X = HidNpadButton_X, Y = HidNpadButton_Y, Plus = HidNpadButton_Plus, Minus = HidNpadButton_Minus,
     DLeft = HidNpadButton_Left, DRight = HidNpadButton_Right, DUp = HidNpadButton_Up, L = HidNpadButton_L, R = HidNpadButton_R, DDown = HidNpadButton_Down,
-    LStickL = HidNpadButton_StickLLeft, LStickR = HidNpadButton_StickLRight, LStickU = HidNpadButton_StickLUp, LStickD = HidNpadButton_StickLDown };
+    LStickL = HidNpadButton_StickLLeft, LStickR = HidNpadButton_StickLRight, LStickU = HidNpadButton_StickLUp, LStickD = HidNpadButton_StickLDown, ZL = HidNpadButton_ZL, ZR = HidNpadButton_ZR, LStick = HidNpadButton_StickL, RStick = HidNpadButton_StickR };
 struct Input { uint64_t down = 0; bool up = false; float x = 0, y = 0;
     bool isDown(Button b) const { return down & static_cast<uint64_t>(b); }
     bool held = false; // a repeat, not a press
@@ -66,7 +72,7 @@ namespace home { inline bool anyInputHeld(nxui::Input&) { return false; } }
 namespace settings::system_prefs { inline float vibrationVolume() { return 1.f; } }
 namespace bluetooth { inline bool IsAvailable() { return true; } inline bool IsRadioEnabled() { return true; } inline void StartGamepadPairing() {}
 inline void StopGamepadPairing() {} inline void KeepGamepadPairing() {} inline bool GamepadPairingFailed() { return false; } }
-enum class Sfx { Navigate, Activate, ModalShow, ModalHide, ToggleOff, ConfirmPositive, PageChange, GiftOpen };
+enum class Sfx { Navigate, Activate, ModalShow, ModalHide, ToggleOff, ConfirmPositive, PageChange, GiftOpen, ConfirmNegative };
 
 namespace cards {
 struct CardsSheet { struct Panel { std::function<void(nxui::Renderer&, const nxui::Rect&, float, bool)> draw; std::function<bool(nxui::Input&)> input; std::function<bool()> busy; };
@@ -77,7 +83,7 @@ struct CardsChrome {
     nxui::Font& titleFont() { return t; } nxui::Font& labelFont() { return l; } nxui::Font& smallFont() { return s; }
     static nxui::Color accent(float a = 1) { return {0.35f, 0.62f, 1, a}; } static nxui::Color chargeColor() { return {0.3f, 0.85f, 0.4f, 1}; }
     void textMid(nxui::Renderer&, nxui::Font&, const std::string&, float, float, const nxui::Color&);
-    void textMarquee(nxui::Renderer& r, nxui::Font& f, const std::string& s2, float x, float y, float w, const nxui::Color& c) {
+    void textMarquee(nxui::Renderer& r, nxui::Font& f, const std::string& s2, float x, float y, float w, const nxui::Color& c, bool = false) {
         if (f.measure(s2).x > w) std::printf("!! too long (scrolls): %s\n", s2.c_str()); textMid(r, f, s2, x, y, c); }
     std::string fit(nxui::Font& f, const std::string& s2, float w) { if (f.measure(s2).x > w) std::printf("!! cut: %s\n", s2.c_str()); return s2; }
     std::vector<std::string> wrap(nxui::Font& f, const std::string&, float, int);

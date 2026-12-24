@@ -161,32 +161,47 @@ void CardsHomeActivity::drawSendPanel(nxui::Renderer& ren) {
     const nxui::Rect card{190.f, 95.f + motion::rise(s.in, 24.f), 900.f, 530.f};
     drawGlassCard(ren, card, 32.f, a);
 
-    // The game, on the left; several, one behind another.
+    // The game, on the left; several, a close deck that goes through them.
     const nxui::Rect art{card.x + 44.f, card.y + 96.f, 240.f, 240.f};
     const bool several = s.ids.size() > 1;
-    const auto picture = [&](std::uint64_t id, const nxui::Rect& r, float rad) {
-        ren.drawRoundedRect({r.x - 3.f, r.y + 8.f, r.width + 6.f, r.height + 6.f}, {0.f, 0.f, 0.f, 0.32f * a}, rad + 3.f);
+    const auto picture = [&](std::uint64_t id, const nxui::Rect& r, float rad, float k = 1.f) {
+        ren.drawRoundedRect({r.x - 3.f, r.y + 8.f, r.width + 6.f, r.height + 6.f}, {0.f, 0.f, 0.f, 0.32f * a * k}, rad + 3.f);
         const int at = m_catalog.indexOf(id);
         if (at >= 0 && m_catalog.at(at).icon && m_catalog.at(at).icon->valid())
-            ren.drawTextureRounded(m_catalog.at(at).icon.get(), r, rad, white(1.f));
+            ren.drawTextureRounded(m_catalog.at(at).icon.get(), r, rad, white(k));
         else
-            ren.drawRoundedRect(r, {0.28f, 0.31f, 0.40f, 0.95f * a}, rad);
+            ren.drawRoundedRect(r, {0.28f, 0.31f, 0.40f, 0.95f * a * k}, rad);
     };
     float ty = art.bottom() + 34.f;
     if (several) {
-        const int k = static_cast<int>(std::min<std::size_t>(3, s.ids.size()));
-        const float side = 240.f - 28.f * static_cast<float>(k - 1);
-        for (int i = k - 1; i >= 0; --i) {
-            const float d = 28.f * static_cast<float>(i);
-            picture(s.ids[static_cast<std::size_t>(i)], {art.x + d, art.y + 28.f * static_cast<float>(k - 1) - d, side, side}, 22.f);
+        // The one in front whole, the next ones just showing over it, smaller
+        // and in shade. Every few seconds it steps aside and the next comes
+        // forward, so all of them are seen, each with its name.
+        constexpr float kEach = 2.4f, kStep = 0.45f, kPeek = 13.f, kSide = 212.f;
+        const int n = static_cast<int>(s.ids.size());
+        const float beat = std::max(0.f, m_time - s.at) / kEach, whole = std::floor(beat);
+        const int front = static_cast<int>(whole) % n;
+        const float go = smooth(((beat - whole) * kEach - (kEach - kStep)) / kStep); // 0 at rest, 1 it is gone
+        const float mx = art.x + art.width * 0.5f, top = art.y + 27.f;
+        for (int j = std::min(3, n); j >= 0; --j) {
+            const float d = static_cast<float>(j) - go; // how deep: 0 in front
+            const float seen = d < 0.f ? 1.f + d : std::clamp(static_cast<float>(std::min(3, n)) - d, 0.f, 1.f);
+            if (seen <= 0.f)
+                continue;
+            const float side = kSide * (1.f - 0.075f * std::max(0.f, d));
+            const nxui::Rect r{mx - side * 0.5f + 0.35f * kSide * std::min(0.f, d), top - kPeek * std::max(0.f, d), side, side};
+            picture(s.ids[static_cast<std::size_t>((front + j) % n)], r, 22.f, seen);
+            if (d > 0.f)
+                ren.drawRoundedRect(r, {0.05f, 0.06f, 0.10f, std::min(0.6f, 0.30f * d) * a * seen}, 22.f);
         }
-        const std::size_t lines = s.names.size() > 4 ? 3 : s.names.size();
-        for (std::size_t i = 0; i < lines; ++i) {
-            centred(sf, s.names[i], art.x + art.width * 0.5f, ty - 6.f, art.width + 20.f, 0.9f);
-            ty += 25.f;
-        }
-        if (lines < s.names.size())
-            centred(sf, "+" + std::to_string(s.names.size() - lines), art.x + art.width * 0.5f, ty - 6.f, art.width, 0.65f);
+        const int named = go > 0.5f ? (front + 1) % n : front;
+        const float ink = std::abs(go * 2.f - 1.f);
+        if (named < static_cast<int>(s.names.size()))
+            for (const auto& line : m_chrome.wrap(lf, s.names[static_cast<std::size_t>(named)], art.width + 20.f, 2)) {
+                centred(lf, line, mx, ty, art.width + 20.f, ink);
+                ty += 28.f;
+            }
+        centred(sf, std::to_string(named + 1) + " / " + std::to_string(n), mx, ty, art.width, 0.6f);
     } else {
         picture(s.id, art, 24.f);
         for (const auto& line : m_chrome.wrap(lf, s.title, art.width + 20.f, 2)) {

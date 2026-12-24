@@ -12,6 +12,7 @@ struct LeaveFrameSession {
     int page = 0;
     std::uint32_t openFolderId = 0;
     std::uint64_t focusTitleId = 0;
+    float drift = 0.f; ///< how far the background had moved (Cards): it goes on from there
 };
 
 struct LeaveFrameImage {

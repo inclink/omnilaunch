@@ -181,7 +181,7 @@ void CardsHomeActivity::startLaunchHomebrew(const std::string& path) {
     m_leaveUid = {};
     m_leaveDur = m_core.config().cardsLaunchStyle == 1 ? 0.90f : 1.4f; // PS5 style: the art stays up longer
     playStartSound();
-    armEarlyLeaveCapture();
+    m_returnSettled = false;
 }
 
 // The tab's own sound (Prisma HOME/Sonidos/Inicio): the art stays on screen
@@ -428,7 +428,7 @@ void CardsHomeActivity::startLaunch(std::uint64_t titleId, AccountUid uid) {
     const int style = m_core.config().cardsLaunchStyle;
     m_leaveDur = (style == 1) ? 0.60f : 1.4f; // 0: PS5-style launch, art held longer
     playStartSound();
-    armEarlyLeaveCapture();
+    m_returnSettled = false;
 #else
     (void)titleId;
     (void)uid;
@@ -594,14 +594,9 @@ void CardsHomeActivity::resumeSuspended() {
     m_leaveDur = 0.45f;
     m_leaveHold = 0.f;
     m_leaveSound = false;
-    if (m_resumeFromLock) {
-        // From the wake lock: the unlock sound already played, and the lock
-        // must not become the frame shown on the next HOME.
-        m_leaveCapturedEarly = true;
-    } else {
+    m_returnSettled = false;
+    if (!m_resumeFromLock) // from the wake lock, the unlock sound already played
         m_audio.playSfx(Sfx::LaunchGame);
-        armEarlyLeaveCapture();
-    }
 #endif
 }
 
@@ -637,7 +632,7 @@ void CardsHomeActivity::drawLaunch(nxui::Renderer& ren) {
             const float lift = nxui::Easing::inOutCubic(std::clamp(t / 0.5f, 0.f, 1.f));
             const int hazeNow = static_cast<int>(std::lround(static_cast<float>(m_core.config().cards.haze) * (1.f - lift)));
             CardsChrome::drawFramedArt(ren, bg, m_art.backgroundBlur(m_leaveTitleId), artIn, framed ? frame : nullptr,
-                                       m_time, hazeNow, m_core.config().cards.bgMotion, 1.f + 0.06f * push);
+                                       driftTime(), hazeNow, m_core.config().cards.bgMotion, 1.f + 0.06f * push);
         }
         // At the end the art melts into black, so the game (or its logo)
         // comes in softly instead of replacing the art at once.

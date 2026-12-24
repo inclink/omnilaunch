@@ -8,6 +8,7 @@
 #include <nxui/core/Types.hpp>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace nxui { class Input; class Renderer; class Font; class Texture; }
@@ -80,12 +81,27 @@ public:
         nxui::Color iconColor{1.f, 1.f, 1.f, 1.f};
         std::string key;                          // which one it is, for the owner
         Panel panel;                              // `draw` set: used instead of `rows`
+        int category = 0;                         // its place in the start screen (setCategories)
+    };
+    // Settings begins with a screen of a few big places (2.2); each has its
+    // own pages (the sections with its number), so only a few things are in
+    // sight at a time.
+    struct Category {
+        std::string title;
+        std::string about;                        // what is in it, in a few words
+        std::string icon;
     };
 
     /// Opens (or replaces) the sheet. `section`/`row` choose the start focus.
     /// Opening with another title forgets the Profile; a refresh keeps it.
     void open(std::string title, std::vector<Section> sections, int section = 0, int row = 0);
     void setProfile(Profile p) { m_profile = std::move(p); }
+    void setCategories(std::vector<Category> c) { m_categories = std::move(c); }
+    /// Straight into the page it opened on, on its row (back from a screen of
+    /// that row), not in the start screen.
+    void enterPage();
+    /// All of the screen is this sheet: nothing under it needs drawing.
+    bool covers() const { return m_open && !m_closing && m_in >= 1.f && twoColumns(); }
     void close();
     bool isOpen() const { return m_open; }
     /// True while the close animation plays (still drawn, takes no input).
@@ -101,10 +117,18 @@ public:
 
     /// Straight into the content of the section it opened on: B closes the
     /// sheet from there instead of going to the list of sections.
-    void enterContent() { m_focusInContent = true; m_direct = true; }
+    void enterContent() { enterPage(); m_direct = true; }
+    /// Out of a page's own content, as B on it.
+    void leaveContent();
     /// The key of the section on screen (empty if the sheet is closed).
     std::string sectionKey() const {
-        return m_open && !m_sections.empty() ? m_sections[static_cast<std::size_t>(m_section)].key : std::string();
+        return m_open && !hub() && !m_sections.empty() ? m_sections[static_cast<std::size_t>(m_section)].key : std::string();
+    }
+    /// Where the section with that key is, -1 without one.
+    int find(const std::string& key) const {
+        for (std::size_t i = 0; i < m_sections.size(); ++i)
+            if (m_sections[i].key == key) return static_cast<int>(i);
+        return -1;
     }
     int section() const { return m_section; }
     int row() const { return m_row; }
@@ -115,7 +139,6 @@ public:
 
     /// Main thread. Returns true when the sheet consumed the frame's input.
     bool handleInput(nxui::Input& in, float dt);
-    void onReorderSection(std::function<void(int)> cb) { m_reorderSection = std::move(cb); }
     void update(float dt);
     void render(nxui::Renderer& ren, CardsChrome& chrome) const;
 
@@ -137,6 +160,22 @@ private:
     // The button bar for what is in focus (Ronda 73).
     void drawHints(nxui::Renderer& ren, CardsChrome& chrome, float right, float bottom, float a) const;
     Profile m_profile;
+    std::vector<Category> m_categories;
+    bool m_inPage = false;                 // in a place, not in the start screen
+    int m_tile = 0;                        // the place in focus there
+    int m_wayIn = 1;                       // +1 going in, -1 coming back
+    mutable float m_levelK = 1.f;          // 0 -> 1, the screen just entered eases in
+    bool hub() const { return !m_categories.empty() && !m_inPage && twoColumns(); }
+    std::vector<int> pages() const;        // the sections of the place one is in
+    void enterPlace(int category);
+    void leavePlace();
+    void showPage(int section);
+    bool handleHub(nxui::Input& in);
+    nxui::Rect tileRect(int i) const;
+    void renderHub(nxui::Renderer& ren, CardsChrome& chrome, float a) const;
+    void renderPage(nxui::Renderer& ren, CardsChrome& chrome, float a) const;
+    // One row, the same in Settings and in a small sheet.
+    void drawRow(nxui::Renderer& ren, CardsChrome& chrome, int i, float x, float y, float w, bool settings, float a) const;
 
     std::string m_title;
     std::vector<Section> m_sections;
@@ -156,7 +195,6 @@ private:
     float m_repeatTimer = 0.f;
     int m_repeatDir = 0;
     std::function<void()> m_onClosed, m_nav, m_act;
-    std::function<void(int)> m_reorderSection;
     std::function<void(bool)> m_toggled;
     std::function<void(int)> m_stepped;
     bool m_closing = false;
@@ -169,7 +207,8 @@ private:
     void dragSlider(int row, float x);
     struct Hit { int row; nxui::Rect rect; nxui::Rect slider; nxui::Rect value; };
     mutable std::vector<Hit> m_hits;
-    mutable std::vector<nxui::Rect> m_secHits;
+    mutable std::vector<std::pair<int, nxui::Rect>> m_secHits;
+    mutable nxui::Rect m_backHit; // the title of a place: back to the start screen
     bool m_touching = false, m_dragged = false;
     float m_touchX0 = 0.f, m_touchY0 = 0.f;
     int m_scroll0 = 0;

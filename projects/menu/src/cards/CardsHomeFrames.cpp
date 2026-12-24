@@ -50,6 +50,7 @@ bool CardsHomeActivity::presentInitialFrame(nxui::Renderer& ren) {
         m_returnFrames = 0;
         m_returnWait = 0.f;
         m_leaveSplashDrawn = true;
+        m_driftBase = std::isfinite(m_leaveSession.drift) ? std::clamp(m_leaveSession.drift, 0.f, 1.0e5f) : 0.f;
         m_leaveSplashPhase = LeaveSplashPhase::Hold;
         m_leaveSplashHoldRemaining = kLeaveSplashHoldDur;
         m_leaveSplashFade = 1.f;
@@ -78,10 +79,8 @@ void CardsHomeActivity::onAfterPresent(nxui::Renderer& ren) {
         return;
 
     m_leaveCapturePending = false;
-    if (m_skipNextCapture)
-        m_skipNextCapture = false; // the snapshot was taken when the launch began
-    else
-        saveLeaveFrame(ren);
+    saveLeaveFrame(ren);
+    m_leaveKeep = -1;
     m_leavePreviewSuspendedTitleId = 0;
     if (m_leaveCaptureAfter) {
         auto after = std::move(m_leaveCaptureAfter);
@@ -99,13 +98,6 @@ void CardsHomeActivity::scheduleLeaveCapture(std::function<void()> afterCapture,
     if (previewSuspendedTitleId != 0)
         m_leavePreviewSuspendedTitleId = previewSuspendedTitleId;
 
-    if (m_leaveCapturedEarly && afterCapture && !m_leaveCapturePending) {
-        m_leaveCapturedEarly = false;
-        m_skipNextCapture = true;
-        m_leaveCapturePending = true;
-        m_leaveCaptureAfter = std::move(afterCapture);
-        return;
-    }
     if (m_leaveCapturePending) {
         if (!afterCapture)
             return;
@@ -130,13 +122,45 @@ void CardsHomeActivity::scheduleLeaveCapture(std::function<void()> afterCapture,
 #endif
 }
 
-void CardsHomeActivity::armEarlyLeaveCapture() {
+// The launch covers the screen: under it the HOME becomes what it will be on
+// the way back. The game goes first in its row, with the focus on it, also when
+// it was opened from the library. Coming back shows it already there, never on
+// its way.
+void CardsHomeActivity::settleReturnView() {
+    m_returnSettled = true;
 #ifdef SWITCHU_MENU
-    m_leaveCapturedEarly = false;
-    if (m_leaveCapturePending)
-        return; // a capture is already queued; the end-of-launch one will run
-    scheduleLeaveCapture([this]() { m_leaveCapturedEarly = true; }, m_leaveTitleId);
+    const std::uint64_t card = m_leaveIsResume ? runningCardId() : m_leaveTitleId;
+    if (card == 0)
+        return;
+    auto& config = m_core.config();
+    if (!m_leaveIsResume)
+        config.noteOpened(card, config.nextLastOpenedAt());
+    if (m_libraryOpen) {
+        m_libraryOpen = false;
+        m_pick = false;
+        m_libraryClosedAt = -10.f;
+        m_catalog.setLibraryMode(false);
+    }
+    m_catalog.setPage(m_page, config);
+    m_topZone = false;
+    m_panelZone = false;
+    const int at = m_catalog.indexOf(card);
+    m_selected = std::clamp(at, 0, std::max(0, m_catalog.count() - 1));
+    m_scroll = static_cast<float>(m_selected);
+    m_leaveIndex = m_selected;
+    m_reflowAt = -10.f;
+    m_leavePreviewSuspendedTitleId = card;
 #endif
+}
+
+bool CardsHomeActivity::rowReady() const {
+    const int last = std::min(m_catalog.count() - 1, m_selected + layout::kVisibleAhead - 1);
+    for (int i = std::max(0, m_selected - 1); i <= last; ++i) {
+        const auto& c = m_catalog.at(i);
+        if (!c.system && !c.needsDownload && !c.iconFailed && !(c.icon && c.icon->valid()))
+            return false;
+    }
+    return true;
 }
 
 bool CardsHomeActivity::saveLeaveFrame(nxui::Renderer& ren) {
@@ -144,9 +168,9 @@ bool CardsHomeActivity::saveLeaveFrame(nxui::Renderer& ren) {
     std::vector<std::uint8_t> rgba;
     int width = 0;
     int height = 0;
-    if (!ren.downloadFramebufferRgba(rgba, width, height, false)) {
+    if (!ren.downloadFramebufferRgba(rgba, width, height, false, m_leaveKeep)) {
         // Fall back to half resolution if full-res allocation failed under transient memory pressure
-        if (!ren.downloadFramebufferRgba(rgba, width, height, true)) {
+        if (!ren.downloadFramebufferRgba(rgba, width, height, true, m_leaveKeep)) {
             DebugLog::log("[cards] framebuffer download failed");
             return false;
         }
@@ -159,6 +183,7 @@ bool CardsHomeActivity::saveLeaveFrame(nxui::Renderer& ren) {
     session.openFolderId = 0;
     session.focusTitleId = (m_selected >= 0 && m_selected < m_catalog.count())
         ? m_catalog.at(m_selected).app.titleId : 0;
+    session.drift = driftTime();
 
     if (!LeaveFrameCache::save(session, rgba.data(), width, height)) {
         DebugLog::log("[cards] leave cache write failed");
@@ -186,7 +211,9 @@ void CardsHomeActivity::updateLeaveSplashHandoff(float dt) {
         const auto& plainTitles = m_core.config().cards.plainBackgroundTitles;
         const bool plain = std::find(plainTitles.begin(), plainTitles.end(), m_bgId) != plainTitles.end();
         const bool wall = m_wallTex && m_wallTex->valid();
-        liveReady = !m_catalog.loading() && m_catalog.count() > 0 && m_bgId != 0 &&
+        // Also its cards, and the one the game was opened from (files arrive a
+        // moment after their page): the picture stays until all of it is there.
+        liveReady = !m_catalog.loading() && m_catalog.count() > 0 && m_bgId != 0 && m_deferredPageFocus == 0 && rowReady() &&
                     (wall || plain || (pages::isSystemId(m_bgId) && !tileHasArt(m_bgId)) ||
                      m_art.backgroundSettled(m_bgId));
         if (!m_returnAnimStarted && m_returnFrames >= 2 && (liveReady || m_returnWait >= 0.3f)) {
@@ -204,29 +231,14 @@ void CardsHomeActivity::updateLeaveSplashHandoff(float dt) {
         m_returnAnimT = std::min(1.f, m_returnAnimT + std::min(dt, 1.f / 30.f) / 0.55f);
     if (m_leaveSplashPhase == LeaveSplashPhase::Hold) {
         m_leaveSplashHoldRemaining -= std::min(dt, 1.f / 30.f);
-        if (m_leaveSplashHoldRemaining <= 0.f && m_returnAnimT >= 1.f && (liveReady || m_returnWait >= 1.5f)) {
+        if (m_leaveSplashHoldRemaining <= 0.f && m_returnAnimT >= 1.f && (liveReady || m_returnWait >= 2.2f)) {
             m_leaveSplashHoldRemaining = 0.f;
             m_leaveSplashPhase = LeaveSplashPhase::Fade;
+            m_driftFrom = m_time;
             DebugLog::log("[cards] splash crossfade begin");
         }
         return;
     }
-    if (m_returnSfxPending) {
-        m_returnSfxPending = false;
-        m_audio.playSfx(Sfx::HomeReturn);
-    }
-    if (m_returnAnimT < 1.f)
-        m_returnAnimT = std::min(1.f, m_returnAnimT + std::min(dt, 1.f / 30.f) / 0.5f);
-    if (m_leaveSplashPhase == LeaveSplashPhase::Hold) {
-        m_leaveSplashHoldRemaining -= std::min(dt, 1.f / 30.f);
-        if (m_leaveSplashHoldRemaining <= 0.f && m_returnAnimT >= 1.f) {
-            m_leaveSplashHoldRemaining = 0.f;
-            m_leaveSplashPhase = LeaveSplashPhase::Fade;
-            DebugLog::log("[cards] splash crossfade begin");
-        }
-        return;
-    }
-
     if (m_leaveSplashPhase == LeaveSplashPhase::Fade) {
         m_leaveSplashFade = std::max(0.f, m_leaveSplashFade - dt / kLeaveSplashFadeDur);
         if (m_leaveSplashFade <= 0.f) {

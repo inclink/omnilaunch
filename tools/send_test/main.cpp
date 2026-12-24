@@ -56,14 +56,14 @@ int main(int, char** v) {
       t.files = true; t.title = 77; t.name = "Metal Slug X"; t.total = 41ll << 20; t.replaces = 2; h.openReceivePanel(); wait(.6f); show("recv3-rom"); key(B::A); CHECK(h.commands.back() == "accept 0"); h.m_core.c.cartInstallTarget = 5; }
     // Several at once, on both sides.
     { auto& t = h.m_transfer; const auto keep = h.m_waitRelease; t = {}; t.batch = 6; t.kind = 2; for (int i = 1; i < 3; ++i) h.m_catalog.at(i).icon = std::make_unique<nxui::Texture>(art());
-      h.openSendPanel(1, "Metal Slug X"); h.m_send.ids = {1, 2, 3, 4, 5, 6}; h.m_send.names = {"Metal Slug X", "Contra III", "Un nombre muy largo que no cabe en su lugar de la ventana", "Cuatro", "Cinco", "Seis"}; h.m_send.what = h.transferWhat(); CHECK(h.m_send.what.rfind("6 ", 0) == 0); t.near = {{"aa", "Sala"}}; run(.8f); shot("several1-send"); h.closeSendPanel(false); run(.5f);
+      h.openSendPanel(1, "Metal Slug X"); h.m_send.ids = {1, 2, 3, 4, 5, 6}; h.m_send.names = {"Metal Slug X", "Contra III", "Un nombre muy largo que no cabe en su lugar de la ventana", "Cuatro", "Cinco", "Seis"}; h.m_send.what = h.transferWhat(); CHECK(h.m_send.what.rfind("6 ", 0) == 0); t.near = {{"aa", "Sala"}}; run(.8f); shot("several1-send"); run(1.38f); shot("several1b-step"); run(.4f); shot("several1c-next"); h.closeSendPanel(false); run(.5f);
       t.way = "receive"; t.phase = "asking"; t.files = true; t.title = 77; t.name = "Metal Slug X"; t.with = "Switch de Cuarto"; t.total = 212ll << 20; t.batchAt = 1; h.openReceivePanel(); for (int i = 0; i < 40; ++i) { h.m_time += 1 / 60.f; picture("scratch", [&](auto& r) { h.drawReceivePanel(r); }); } picture("several2-receive", [&](auto& r) { h.drawReceivePanel(r); }); h.closeReceivePanel(); CHECK(!h.transferCount().empty());
       t.phase = "copying"; t.files = false; const int before = h.reflows; h.showIncomingCard(); CHECK(h.reflows == before && !t.cardShown); t = {}; h.m_waitRelease = keep; }
     // The ribbon: on, waiting and coming off; the first A is for it.
     { h.tieGift(5); CHECK(h.hasGift(5)); const float t0 = h.m_time; auto tex = art();
       picture("gift", [&](auto& r) { int k = 0; const auto one = [&](float at, float x, float y, float side) { h.m_time = at; const auto c = h.giftRect(5, {x, y, side, side}); r.drawTextureRounded(&tex, c, 18, {1, 1, 1, 1}); h.drawGift(r, 5, c); };
-        for (float s : {.12f, .25f, .38f, .5f, 2.f}) one(t0 + s, 40.f + 245.f * k++, 50, 164); one(t0 + 2, 1100, 480, 112); h.m_time = t0 + 3; CHECK(h.openGift(5)); CHECK(!h.hasGift(5) && h.openGift(5)); k = 0;
-        for (float s : {.1f, .22f, .3f, .4f, .5f}) one(t0 + 3 + s, 40.f + 245.f * k++, 280, 164); k = 0; for (float s : {.62f, .75f, .9f, 1.f}) one(t0 + 3 + s, 40.f + 245.f * k++, 510, 164); });
+        for (float s : {.18f, .40f, .60f, .75f, 2.f}) one(t0 + s, 40.f + 245.f * k++, 50, 164); one(t0 + 2, 1100, 480, 112); h.m_time = t0 + 3; CHECK(h.openGift(5)); CHECK(!h.hasGift(5) && h.openGift(5)); k = 0;
+        for (float s : {.12f, .27f, .36f, .46f, .58f}) one(t0 + 3 + s, 40.f + 245.f * k++, 280, 164); k = 0; for (float s : {.72f, .9f, 1.1f, 1.4f}) one(t0 + 3 + s, 40.f + 245.f * k++, 510, 164); });
       h.m_time = t0 + 5; CHECK(!h.openGift(5)); }
     // Storage: the biggest first, filters, move and delete.
     { h.m_catalog.list.clear(); const char* names[] = {"Aventura en la Montaña", "Carreras Nocturnas", "The Legend of the Long Mountain: Definitive Edition and Friends of the North", "Fútbol 26", "Granja Feliz", "Borrado", "Cartucho"};

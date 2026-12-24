@@ -4,7 +4,10 @@
 #include <cmath>
 
 static cairo_t* scratch() { static cairo_t* c = cairo_create(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 8, 8)); return c; }
-static void font(cairo_t* c, float s) { cairo_select_font_face(c, "Rounded Mplus 1c", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD); cairo_set_font_size(c, s); }
+#ifndef PADS_FONT // the menu's own is DejaVu Sans, wider
+#define PADS_FONT "Rounded Mplus 1c", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD
+#endif
+static void font(cairo_t* c, float s) { cairo_select_font_face(c, PADS_FONT); cairo_set_font_size(c, s); }
 nxui::Vec2 nxui::Font::measure(const std::string& s) { font(scratch(), size); cairo_text_extents_t e; cairo_text_extents(scratch(), s.c_str(), &e); return {static_cast<float>(e.x_advance), size * 1.2f}; }
 static std::string g_top; // the line under the title, as drawn
 void cards::CardsChrome::textMid(nxui::Renderer& r, nxui::Font& f, const std::string& s2, float x, float y, const nxui::Color& k) { if (((std::abs(y - 110.f) < 1.f && x < 380.f) || (std::abs(y - 146.f) < 1.f && std::abs(x - 320.f) < 1.f)) && k.a > 0.5f) g_top = s2; /* Wi-Fi: y 146, x 320 (Ronda 76) */ font(r.c, f.size); r.ink(k); cairo_move_to(r.c, x, y + f.size * 0.36f); cairo_show_text(r.c, s2.c_str()); cairo_new_path(r.c); }

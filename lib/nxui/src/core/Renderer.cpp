@@ -810,9 +810,28 @@ void Renderer::captureToOffscreenSharp() {
 
 bool Renderer::downloadFramebufferRgba(std::vector<uint8_t>& outRgba,
                                        int& outW, int& outH,
-                                       bool halfRes) {
+                                       bool halfRes, int source) {
     flush();
-    return m_gpu.downloadFramebufferRgba(outRgba, outW, outH, halfRes);
+    return m_gpu.downloadFramebufferRgba(outRgba, outW, outH, halfRes, source);
+}
+
+int Renderer::keepFrame() {
+    ensureOverlayTargets();
+    const int target = m_gpu.overlayOffscreenReady() ? GpuDevice::OFF_SHARP_A
+                     : m_gpu.offscreenReady()        ? GpuDevice::OFF_SCENE : -1;
+    if (target < 0)
+        return -1;
+    flush();
+    auto cmd = m_gpu.cmdBuf();
+    cmd.barrier(DkBarrier_Full, DkInvalidateFlags_Image);
+    dk::ImageView src{m_gpu.fbImage(m_gpu.slot())};
+    dk::ImageView dst{m_gpu.offscreenImage(target)};
+    const DkImageRect from{0, 0, 0, (uint32_t)m_gpu.fbWidth(), (uint32_t)m_gpu.fbHeight(), 1};
+    const DkImageRect to{0, 0, 0, (uint32_t)GpuDevice::offscreenWidth(target),
+                         (uint32_t)GpuDevice::offscreenHeight(target), 1};
+    cmd.blitImage(src, from, dst, to, 0);
+    cmd.barrier(DkBarrier_Full, DkInvalidateFlags_Image);
+    return target;
 }
 
 void Renderer::copyOffscreen(int srcTarget, int dstTarget) {

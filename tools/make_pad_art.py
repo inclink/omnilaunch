@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Draws the controllers of the Controllers screen (CardsPads.cpp).
 
-Since Prisma HOME 2.1 the Joy-Con and the console come from
-tools/make_owner_art.py: run that one after this one, or keep only the others.
+All the controllers are these drawings since Prisma HOME 2.2; the console
+between the Joy-Con comes from tools/make_owner_art.py (`console` is not
+written here unless asked for: a second argument "console").
 
 Our own simplified drawings, no console pictures and no logos. Two layers per
 controller: `<name>_body.png` is light grey with its shading, and the menu
@@ -112,6 +113,28 @@ def pro_shape(c):
         ((140, 124), (130, 124), (120, 124)))))
 
 
+# Two more that can be paired, told apart by where their sticks are: both low
+# with a touch surface, or one high and one low.
+def ps4_shape(c):
+    mirrored(c, ((120, 26), (
+        ((138, 26), (150, 26), (160, 23)),
+        ((178, 18), (196, 22), (203, 42)),
+        ((213, 72), (224, 108), (225, 136)),
+        ((226, 160), (204, 164), (194, 146)),
+        ((186, 131), (180, 118), (164, 116)),
+        ((148, 114), (134, 115), (120, 115)))))
+
+
+def xbox_shape(c):
+    mirrored(c, ((120, 24), (
+        ((136, 24), (144, 18), (158, 16)),
+        ((184, 13), (203, 28), (211, 58)),
+        ((220, 92), (230, 124), (223, 146)),
+        ((216, 166), (198, 162), (184, 144)),
+        ((174, 131), (164, 122), (148, 122)),
+        ((138, 122), (130, 122), (120, 122)))))
+
+
 def genesis_shape(c):
     mirrored(c, ((120, 46), (
         ((146, 46), (160, 34), (182, 36)),
@@ -161,6 +184,32 @@ def pro_top(c):
         dot(c, x, 44, 3.6, GREY)
     for x in (110, 130):
         dot(c, x, 62, 3.6, GREY)
+
+
+def ps4_top(c):
+    rrect(c, 92, 34, 56, 31, 6)
+    c.set_source_rgb(0.15, 0.16, 0.19)
+    c.fill_preserve()
+    c.set_source_rgba(1, 1, 1, 0.30)
+    c.set_line_width(1.4)
+    c.stroke()
+    stick(c, 91, 92, 16.5)
+    stick(c, 149, 92, 16.5)
+    cross(c, 62, 61, 14)
+    four(c, 178, 61, 14, 7.2, [GREY] * 4)
+    for x in (84, 156):
+        pill(c, x, 39, 4.6, 11, GREY)
+
+
+def xbox_top(c):
+    stick(c, 69, 57, 17)
+    stick(c, 146, 90, 17)
+    dot(c, 94, 90, 18, (0.09, 0.10, 0.12), 0.22)
+    cross(c, 94, 90, 13, (0.26, 0.27, 0.31))
+    four(c, 172, 57, 14, 7.4, [GREY] * 4)
+    dot(c, 120, 38, 6.4, GREY)
+    for x in (106, 134):
+        dot(c, x, 57, 3.8, GREY)
 
 
 def genesis_top(c):
@@ -300,7 +349,10 @@ def main():
     make(out, "genesis", W, H, genesis_shape, genesis_top)
     make(out, "joy_left", JW, JH, joy_shape(True), joy_top(True))
     make(out, "joy_right", JW, JH, joy_shape(False), joy_top(False))
-    save(os.path.join(out, "console.png"), CW, CH, console)
+    make(out, "ps4", W, H, ps4_shape, ps4_top)
+    make(out, "xbox", W, H, xbox_shape, xbox_top)
+    if "console" in sys.argv[2:]:
+        save(os.path.join(out, "console.png"), CW, CH, console)
 
 
 main()

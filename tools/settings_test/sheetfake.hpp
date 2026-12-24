@@ -38,6 +38,8 @@ struct Renderer {
     void drawRoundedRect(const Rect& r, const Color& k, float rad) { rr(r, rad); ink(k); cairo_fill(c); }
     void drawRoundedRectOutline(const Rect& r, const Color& k, float rad, float t = 1.f) { rr(r, rad); ink(k); cairo_set_line_width(c, t); cairo_stroke(c); }
     void drawCircle(const Vec2& p, float rad, const Color& k, int = 32) { cairo_new_path(c); cairo_arc(c, p.x, p.y, rad, 0, 2 * M_PI); ink(k); cairo_fill(c); }
+    void drawLine(const Vec2& a, const Vec2& b, const Color& k, float t = 1.f) { cairo_new_path(c); cairo_move_to(c, a.x, a.y); cairo_line_to(c, b.x, b.y); ink(k); cairo_set_line_width(c, t); cairo_stroke(c); }
+    void drawGradientRect(const Rect& r, const Color& a, const Color& b) { auto* p = cairo_pattern_create_linear(0, r.y, 0, r.bottom()); cairo_pattern_add_color_stop_rgba(p, 0, a.r, a.g, a.b, a.a); cairo_pattern_add_color_stop_rgba(p, 1, b.r, b.g, b.b, b.a); cairo_rectangle(c, r.x, r.y, r.width, r.height); cairo_set_source(c, p); cairo_fill(c); cairo_pattern_destroy(p); }
     void drawTextureRounded(const Texture*, const Rect&, float, const Color&) {}
     void drawTriangle(const Vec2& a, const Vec2& b, const Vec2& d, const Color& k) { cairo_move_to(c, a.x, a.y); cairo_line_to(c, b.x, b.y); cairo_line_to(c, d.x, d.y); cairo_close_path(c); ink(k); cairo_fill(c); }
 };
@@ -47,8 +49,9 @@ struct Input {
     bool isDown(Button b) const { return down == static_cast<int>(b); }
     bool isStep(Button b) const { return isDown(b); }
     bool isHeld(Button b) const { return isDown(b); }
-    bool isTouching() const { return false; } bool touchDown() const { return false; } bool touchUp() const { return false; }
-    float touchX() const { return 0; } float touchY() const { return 0; }
+    float x = 0, y = 0; bool td = false, tt = false, tu = false;
+    bool isTouching() const { return tt; } bool touchDown() const { return td; } bool touchUp() const { return tu; }
+    float touchX() const { return x; } float touchY() const { return y; }
 };
 }
 namespace ui::glyph { struct ActionHint { std::string b, t; };

@@ -7,6 +7,7 @@
 #include "core/SongInfo.hpp"
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <thread>
 
 static cairo_t* scratch() { static cairo_t* c = cairo_create(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 8, 8)); return c; }
@@ -178,6 +179,22 @@ int main(int argc, char** argv) {
         settle(10);
         std::printf("  bar previous: %d -> %d\n", before, svc.audio.cur);
         CHECK(svc.audio.cur == before - 1 || before == 0);
+    }
+    // Prisma HOME 2.2: the next time the menu runs, songs.txt and covers/ have it all.
+    settle(400);
+    {
+        cards::SongLibrary next; float n = 0.f; const std::string song = sd + "/Viaje/01 primera.mp3", none = sd + "/Sueltas/vieja.mp3";
+        auto run = [&](int k) { for (int i = 0; i < k; ++i) { next.pump(ren, *reinterpret_cast<nxui::ThreadPool*>(&pool), n); n += 1 / 60.f; std::this_thread::sleep_for(std::chrono::milliseconds(4)); } };
+        const auto e = next.get(song); run(6); CHECK(e->ready.load() && e->album == "Viaje al norte" && e->coverId > 1 && next.tagsGen() == 1);
+        CHECK(!next.cover(none, n) && next.coverSettled(none)); // known to have none: not looked for
+        next.cover(song, n, nullptr, true); int took = 0; while (!next.cover(song, n, nullptr, true) && took < 100) { run(1); ++took; } std::printf("  cover from the card: %d frames\n", took); CHECK(took <= 4);
+        // Another file under the same name: read again, cover too.
+        std::filesystem::copy_file(sd + "/Noche/a.mp3", song, std::filesystem::copy_options::overwrite_existing);
+        cards::SongLibrary third; const auto f = third.get(song); float m = 0; auto run3 = [&](int k) { for (int i = 0; i < k; ++i) { third.cover(song, m); third.pump(ren, *reinterpret_cast<nxui::ThreadPool*>(&pool), m); m += 1 / 60.f; std::this_thread::sleep_for(std::chrono::milliseconds(4)); } };
+        run3(60); CHECK(f->title == "Medianoche" && f->coverId != e->coverId && third.cover(song, m));
+        // A cut file is not used.
+        std::filesystem::resize_file(out + "/cache/songs.txt", 40); for (const auto& c : std::filesystem::directory_iterator(out + "/cache/covers")) std::filesystem::resize_file(c.path(), 100);
+        cards::SongLibrary fourth; const auto g = fourth.get(song); m = 0; for (int i = 0; i < 100; ++i) { fourth.cover(song, m); fourth.pump(ren, *reinterpret_cast<nxui::ThreadPool*>(&pool), m); m += 1 / 60.f; std::this_thread::sleep_for(std::chrono::milliseconds(4)); } CHECK(g->title == "Medianoche" && fourth.cover(song, m));
     }
     cfg.cards.bgMotion = true;
     std::printf("textures alive: %d\n", nxui::g_textures.load());

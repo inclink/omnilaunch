@@ -11,7 +11,14 @@
 //   for the album grid (kLargeSide), each shrunk smoothly (decodeCover) so
 //   it is not jagged. Only the most recently drawn ones keep a texture; one
 //   dropped is read again the next time it is drawn.
-// - pump(): once a frame on the main thread (uploads and the next job).
+// - pump(): once a frame on the main thread (uploads and the next jobs).
+//
+// Prisma HOME 2.2: what was read stays on the card (config/OmniLaunch/cache):
+// songs.txt has the tags of every song, and covers/ each picture already
+// shrunk, one file per different picture (the songs of an album share it). So
+// a song is opened only the first time or when its file changes; after that
+// the albums are there at once and a cover is one small read. Covers have
+// their own two jobs and never wait for the tags.
 
 #include <atomic>
 #include <cstdint>
@@ -39,7 +46,7 @@ nxui::DecodedImage decodeCover(const std::uint8_t* bytes, std::size_t size, int 
 class SongLibrary {
 public:
     struct Entry {
-        std::atomic<bool> ready{false}; // tags and length filled (worker sets it last)
+        std::atomic<bool> ready{false}; // tags and length filled
         double seconds = 0.0;
         std::string title, artist, album; // from the tags; empty when the file has none
         // Cover, in two sizes (0 small, 1 large): asked for, decoded on the
@@ -54,12 +61,14 @@ public:
             float used = 0.f;                   // last time something drew it
         };
         Pic pic[2];
+        std::uint64_t coverId = 0; // which picture it has (0: not known yet, 1: none)
+        std::int64_t size = -1, changed = 0; // of its file when it was read (-1: not read)
     };
 
     static constexpr int kSmallSide = 96;   // rows, 46-60 px (twice the size: sharp, not jagged)
     static constexpr int kLargeSide = 224;  // the album grid, 164-174 px
     static constexpr int kMaxSmall = 150;   // textures kept (about 5.5 MB)
-    static constexpr int kMaxLarge = 36;    // (about 7 MB)
+    static constexpr int kMaxLarge = 48;    // (about 9.5 MB)
 
     SongLibrary();
     ~SongLibrary();
@@ -79,20 +88,57 @@ public:
     void pump(nxui::Renderer& ren, nxui::ThreadPool& pool, float now);
 
 private:
-    std::map<std::string, std::shared_ptr<Entry>> m_all;
+    using EntryPtr = std::shared_ptr<Entry>;
+    // What songs.txt says about a song.
+    struct Record {
+        std::int64_t size = -1, changed = 0;
+        double seconds = 0.0;
+        std::string title, artist, album;
+        std::uint64_t cover = 0;
+    };
     struct CoverAsk {
         std::string path;
-        std::shared_ptr<Entry> e;
-        int size; // 0 small, 1 large
+        EntryPtr e;
+        int size = 0;            // 0 small, 1 large
+        std::uint64_t known = 0; // Entry::coverId when it was asked
+        std::shared_ptr<std::atomic<std::uint64_t>> found; // the worker's answer
     };
-    std::vector<std::pair<std::string, std::shared_ptr<Entry>>> m_tagQueue;
+    struct TagAsk {
+        std::string path;
+        EntryPtr e;
+        Record rec;          // what is known; the worker fills it in when the file changed
+        bool fresh = false;  // the worker read it
+    };
+    using Index = std::map<std::string, Record>;
+    void apply(Entry& e, const Record& r);
+    void startIndex(nxui::ThreadPool& pool);
+    void takeIndex();
+    void saveIndex(nxui::ThreadPool& pool);
+    void uploadCovers(nxui::Renderer& ren);
+    void startCovers(nxui::ThreadPool& pool);
+    void takeTags();
+    void startTags(nxui::ThreadPool& pool);
+    void dropOldCovers();
+
+    std::map<std::string, EntryPtr> m_all;
+    std::vector<std::pair<std::string, EntryPtr>> m_tagQueue;   // never read
+    std::vector<std::pair<std::string, EntryPtr>> m_checkQueue; // known: has the file changed?
     std::vector<CoverAsk> m_coverQueue;
-    std::vector<std::shared_ptr<Entry>> m_waitingTags; // read by the running job
-    std::future<void> m_job;
+    std::vector<CoverAsk> m_loading; // given to a job, not uploaded yet
+    static constexpr int kCoverJobs = 2;
+    std::future<void> m_coverJobs[kCoverJobs];
+    std::future<void> m_tagJob, m_indexJob, m_saveJob;
+    std::shared_ptr<std::vector<TagAsk>> m_tagsAsked;
+    std::shared_ptr<Index> m_indexRead;
+    Index m_index;
+    bool m_indexAsked = false, m_indexReady = false;
+    bool m_dirty = false;    // songs.txt is behind
+    float m_dirtyAt = 0.f;
+    bool m_tagsWaiting = false; // tags arrived since m_tagsGen last grew
+    float m_tagsAt = -10.f;
     unsigned m_tagsGen = 0;
     int m_covers[2] = {0, 0};
     float m_now = 0.f;
-    void dropOldCovers();
 };
 
 } // namespace cards

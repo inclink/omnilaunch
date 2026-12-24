@@ -486,7 +486,7 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   - **Por confirmar en su consola:** una actualización o un DLC solos (`GameSink::record` conserva el registro que había), sobre todo si allá el juego está en cartucho. Si falla: el reporte de las dos.
   - Pruebas en la PC: `tools/share_test.sh`, `tools/share_e2e/test.sh` y `tools/send_test/test.sh`. `Games.cpp` y `pollArrival` solo se compilan ahí, no se ejecutan.
 - **1.7 probada (2026-12-23):** un envío funcionó bien. No dijo si probó la actualización sola.
-- **Ronda 90 — hecha** (Prisma HOME 1.8; pedida directo el 2026-12-23). **Sin probar en su consola.** El daemon sí cambió (petición 9).
+- **Ronda 90 — hecha** (Prisma HOME 1.8, build 144, compiló bien; pedida directo el 2026-12-23). **Sin probar en su consola.** El daemon sí cambió (petición 9).
   1. **Ventana de recibir** (`drawReceivePanel` en `CardsSendPanel.cpp`), hermana de la de enviar: arte, quién envía, dónde instalar con espacio libre. No responde los primeros 0.35 s, por si estaba presionando algo.
   2. **Regla nueva del dueño: sin efecto rebote en la app.** Quitado en las consolas de la isla, mini reproductor, biblioteca, ventana de cuentas y juegos del disco USB. **No volver a usar `outBack` ni resortes que se pasen.** Única excepción, pedida por él: el lazo.
   3. «Recibiendo de… / Enviando a…» bajo la tarjeta: se desliza si no cabe.

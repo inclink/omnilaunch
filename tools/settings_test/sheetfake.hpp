@@ -33,6 +33,8 @@ struct Renderer {
     void rr(const Rect& r, float rad) { rad = std::min({rad, r.width / 2, r.height / 2}); cairo_new_sub_path(c);
         cairo_arc(c, r.right() - rad, r.y + rad, rad, -M_PI / 2, 0); cairo_arc(c, r.right() - rad, r.bottom() - rad, rad, 0, M_PI / 2);
         cairo_arc(c, r.x + rad, r.bottom() - rad, rad, M_PI / 2, M_PI); cairo_arc(c, r.x + rad, r.y + rad, rad, M_PI, 1.5 * M_PI); cairo_close_path(c); }
+    void pushClipRect(const Rect& r) { cairo_save(c); cairo_rectangle(c, r.x, r.y, r.width, r.height); cairo_clip(c); }
+    void popClipRect() { cairo_restore(c); }
     void ink(const Color& k) { cairo_set_source_rgba(c, k.r, k.g, k.b, k.a); }
     void drawRect(const Rect& r, const Color& k) { cairo_rectangle(c, r.x, r.y, r.width, r.height); ink(k); cairo_fill(c); }
     void drawRoundedRect(const Rect& r, const Color& k, float rad) { rr(r, rad); ink(k); cairo_fill(c); }
@@ -71,6 +73,7 @@ struct CardsChrome {
     // Ronda 75: a cover, drawn as a coloured square (where it lands and how big).
     static void drawCover(nxui::Renderer& r, const nxui::Texture*, const nxui::Rect& d, float rad, const nxui::Color& k) {
         r.drawRoundedRect(d, {0.85f, 0.25f, 0.45f, k.a}, rad); }
+    std::string fit(nxui::Font& f, const std::string& s2, float w) { if (f.measure(s2).x > w) std::printf("!! cut: %s\n", s2.c_str()); return s2; }
     static int currentGlass() { return 1; }
     static nxui::Color glassTint(float a) { return {0, 0, 0, a}; }
     void textMid(nxui::Renderer&, nxui::Font&, const std::string&, float, float, const nxui::Color&);

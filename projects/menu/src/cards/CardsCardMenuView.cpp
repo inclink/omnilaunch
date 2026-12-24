@@ -1,10 +1,11 @@
 // The + menu of a card, as seen and handled (what is in it: CardsHomeCardMenu.cpp).
-// One window with four tabs at most, nothing behind another menu (2.2): the
-// game on the left; on the right what can be done with it, its place, its
+// One window with four tabs at most, nothing behind another menu (2.2; its
+// look, 2.3): the game on the left; on the right what can be done with it, its place, its
 // pictures as they are now and what is known about it.
 
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsMotion.hpp"
+#include "cards/CardsPalette.hpp"
 #include "cards/CardsPages.hpp"
 #include "core/ButtonGlyph.hpp"
 #include "core/PlayTime.hpp"
@@ -17,50 +18,43 @@
 namespace cards {
 
 namespace {
-const nxui::Rect kWin{150.f, 72.f, 980.f, 576.f};
-constexpr float kLeftX = 36.f, kLeftW = 250.f;
-const nxui::Rect kTabs{kWin.x + kLeftX + kLeftW + 40.f, kWin.y + 34.f, 618.f, 44.f};
-const nxui::Rect kList{kTabs.x, kTabs.bottom() + 26.f, kTabs.width, kWin.bottom() - 58.f - (kTabs.bottom() + 26.f)};
-constexpr float kRowH = 56.f, kGap = 8.f, kTileGap = 14.f, kInfo = 3;
-constexpr float kTileW = (618.f - 3.f * kTileGap) / 4.f, kTileH = kTileW + 34.f;
+const nxui::Rect kWin{120.f, 60.f, 1040.f, 600.f};
+constexpr float kSide = 300.f, kLeftW = 240.f;
+const nxui::Rect kTabs{kWin.x + kSide + 28.f, kWin.y + 22.f, 684.f, 54.f};
+const nxui::Rect kList{kTabs.x, kWin.y + 100.f, kTabs.width, 444.f};
+constexpr float kRowH = 58.f, kGap = 12.f, kMainH = 76.f, kTallH = 78.f, kDeleteH = 54.f, kInfo = 3;
+constexpr float kTileGap = 12.f, kTileW = (684.f - 3.f * kTileGap) / 4.f, kTileH = kTileW + 38.f;
 } // namespace
 
 float CardsHomeActivity::layoutCardOptions(std::vector<nxui::Rect>& out) const {
     out.assign(m_cardOptItems.size(), nxui::Rect());
-    float y = 0.f, x = 0.f;
-    int last = -1; // the item before, in this tab
-    for (std::size_t i = 0; i < m_cardOptItems.size(); ++i) {
-        const auto& it = m_cardOptItems[i];
-        if (it.tab() != m_cardOptTab)
-            continue;
-        const auto* before = last >= 0 ? &m_cardOptItems[static_cast<std::size_t>(last)] : nullptr;
-        const bool delApart = it.group == 9 && before && before->group != 9;
+    std::vector<std::size_t> here; // the ones of this tab
+    for (std::size_t i = 0; i < m_cardOptItems.size(); ++i)
+        if (m_cardOptItems[i].tab() == m_cardOptTab) here.push_back(i);
+    float y = 0.f;
+    for (std::size_t k = 0; k < here.size();) {
+        const auto& it = m_cardOptItems[here[k]];
+        const auto* next = k + 1 < here.size() ? &m_cardOptItems[here[k + 1]] : nullptr;
         if (it.picture) {
-            out[i] = {x, y, kTileW, kTileH};
-            x += kTileW + kTileGap;
-        } else {
-            if (before && before->picture) {
-                y += kTileH + 18.f;
-                x = 0.f;
-            }
-            const bool second = it.half && before && before->half && out[static_cast<std::size_t>(last)].x == 0.f &&
-                                out[static_cast<std::size_t>(last)].width < kList.width;
-            const auto next = std::find_if(m_cardOptItems.begin() + static_cast<std::ptrdiff_t>(i) + 1, m_cardOptItems.end(),
-                                           [this](const CardOptionItem& o) { return o.tab() == m_cardOptTab; });
-            const float half = (kList.width - kGap) * 0.5f;
-            if (second) {
-                out[i] = {half + kGap, y - kRowH - kGap, half, kRowH};
-            } else {
-                if (delApart) y += 14.f;
-                const bool first = it.half && next != m_cardOptItems.end() && next->half;
-                out[i] = {0.f, y, first ? half : kList.width, kRowH};
-                y += kRowH + kGap;
-            }
+            float x = 0.f;
+            for (; k < here.size() && m_cardOptItems[here[k]].picture; ++k, x += kTileW + kTileGap)
+                out[here[k]] = {x, y, kTileW, kTileH};
+            y += kTileH + 14.f;
+            continue;
         }
-        last = static_cast<int>(i);
+        if (it.group == 9) { // apart, at the foot of the window when there is room
+            y = std::max(y + 14.f, kList.height - kDeleteH);
+            out[here[k++]] = {0.f, y, kList.width, kDeleteH};
+            y += kDeleteH + kGap;
+            continue;
+        }
+        const float h = it.primary ? kMainH : it.about.empty() ? kRowH : kTallH;
+        const bool two = it.half && next && next->half; // the main one takes more of the line
+        const float w = !two ? kList.width : it.primary ? kList.width * 0.55f : (kList.width - kGap) * 0.5f;
+        out[here[k++]] = {0.f, y, w, h};
+        if (two) out[here[k++]] = {w + kGap, y, kList.width - w - kGap, h};
+        y += h + (it.primary ? 14.f : kGap);
     }
-    if (last >= 0 && m_cardOptItems[static_cast<std::size_t>(last)].picture)
-        y += kTileH + kGap;
     return std::max(0.f, y - kGap);
 }
 
@@ -230,21 +224,28 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
     const float a = motion::step(m_cardOptIn, m_cardOptOpen);
     if (a <= 0.f) return;
     auto& tr = nxui::I18n::instance();
-    auto& tf = m_chrome.titleFont();
     auto& lf = m_chrome.labelFont();
     auto& sf = m_chrome.smallFont();
-    const auto white = [a](float k) { return CardsChrome::kWhite.withAlpha(k * a); };
-    drawGlassCard(ren, kWin, 32.f, a);
+    const auto white = [a](float k) { return palette::text(k * a); };
+    const auto soft = [a](float k) { return palette::soft(k * a); };
+    drawGlassCard(ren, kWin, 28.f, a);
+    // How much of the HOME shows through follows "Menu background".
+    const int glass = CardsChrome::currentGlass();
+    const float solid = glass == 0 ? 0.72f : glass == 2 ? 0.98f : 0.90f;
+    ren.drawRoundedRect(kWin, palette::ground(solid * a), 28.f);
+    ren.pushClipRect({kWin.x, kWin.y, kSide, kWin.height});
+    ren.drawRoundedRect({kWin.x, kWin.y, kSide + 60.f, kWin.height}, palette::panel(solid * a), 28.f);
+    ren.popClipRect();
     const std::uint64_t id = m_cardOptTitleId;
     const CardEntry* entry = m_cardOptIndex >= 0 && m_cardOptIndex < m_catalog.count() ? &m_catalog.at(m_cardOptIndex) : nullptr;
 
     // ── The game ────────────────────────────────────────────────────────────
     // Its box art on the Games page; everywhere else its square tile, as in
     // the row.
-    const float lx = kWin.x + kLeftX, mid = lx + kLeftW * 0.5f;
+    const float mid = kWin.x + kSide * 0.5f;
     const bool square = m_cardOptSystem || m_page != AppConfig::CardsPrefs::kGames || !m_art.cover(id);
-    const nxui::Rect art = square ? nxui::Rect{mid - 115.f, kWin.y + 40.f, 230.f, 230.f} : nxui::Rect{mid - 110.f, kWin.y + 36.f, 220.f, 308.f};
-    const float rad = square ? 24.f : 14.f;
+    const nxui::Rect art{mid - kLeftW * 0.5f, kWin.y + 36.f, kLeftW, square ? kLeftW : 336.f};
+    const float rad = 16.f;
     ren.drawRoundedRect({art.x - 3.f, art.y + 8.f, art.width + 6.f, art.height + 6.f}, {0.f, 0.f, 0.f, 0.34f * a}, rad + 3.f);
     const auto tile = [&](const nxui::Rect& r, float round) {
         const bool has = entry && entry->icon && entry->icon->valid();
@@ -262,18 +263,36 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
         tile(art, rad);
     else
         CardsChrome::drawCover(ren, m_art.cover(id), art, rad, white(1.f));
-    float ty = art.bottom() + 34.f;
+    float ty = art.bottom() + 32.f;
     for (const auto& line : m_chrome.wrap(lf, m_cardOptTitle, kLeftW, square ? 3 : 2)) {
         const float w = std::min(kLeftW, lf.measure(line).x);
         m_chrome.textMarquee(ren, lf, line, mid - w * 0.5f, ty, kLeftW, white(1.f));
-        ty += 29.f;
+        ty += 28.f;
     }
+    const auto kind = [&]() -> std::string {
+        if (m_cardOptIsHomebrew) return tr.tr("cards.hb_kind", "Homebrew");
+        if (!entry) return {};
+        if (entry->isRom) return entry->author; // its console
+        return entry->app.isGameCard() ? tr.tr("cards.info_cart", "Game card")
+             : entry->app.isUsbGame()  ? tr.tr("cards.info_usb", "External storage") : tr.tr("cards.info_installed", "Installed");
+    };
     if (!m_cardOptSystem) {
         const std::uint64_t played = m_core.config().playtimeOf(id);
-        const std::string about = m_cardOptIsHomebrew ? m_cardOptAuthor : played > 0 ? switchu::menu::playtime::format(played) : std::string();
+        const std::string about = m_cardOptIsHomebrew ? m_cardOptAuthor
+                                : played > 0          ? tr.tr("cards.played", "Played") + " " + switchu::menu::playtime::format(played)
+                                                      : tr.tr("cards.not_played", "Not played yet");
         if (!about.empty()) {
             const float w = std::min(kLeftW, sf.measure(about).x);
-            m_chrome.textMarquee(ren, sf, about, mid - w * 0.5f, ty + 4.f, kLeftW, white(0.6f));
+            m_chrome.textMarquee(ren, sf, about, mid - w * 0.5f, ty + 2.f, kLeftW, soft(1.f));
+            ty += 32.f;
+        }
+        // Open now, or what it is.
+        const bool paused = !m_cardOptItems.empty() && m_cardOptItems.front().primary && m_cardOptItems.front().half;
+        const std::string what = m_chrome.fit(sf, paused ? tr.tr("cards.install_paused", "Paused") : kind(), kLeftW - 28.f);
+        if (!what.empty()) {
+            const float w = sf.measure(what).x + 28.f;
+            ren.drawRoundedRect({mid - w * 0.5f, ty - 8.f, w, 30.f}, white(0.10f), 15.f);
+            m_chrome.textMid(ren, sf, what, mid - w * 0.5f + 14.f, ty + 7.f, white(0.95f));
         }
     }
 
@@ -282,49 +301,31 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
                                   tr.tr("cards.opt_group_pictures", "Pictures"), tr.tr("cards.opt_tab_info", "Information")};
     m_cardOptTabRects.clear();
     if (m_cardOptTabs.size() > 1) {
-        const std::string l = ui::glyph::button(nxui::Button::L), r = ui::glyph::button(nxui::Button::R);
-        const float gl = m_fontIcons.measure(l).x, gh = m_fontIcons.measure(l).y, cy = kTabs.y + kTabs.height * 0.5f;
-        ren.drawText(l, {kTabs.x, cy - gh * 0.5f}, &m_fontIcons, white(0.6f), 1.f);
-        ren.drawText(r, {kTabs.right() - m_fontIcons.measure(r).x, cy - gh * 0.5f}, &m_fontIcons, white(0.6f), 1.f);
-        const float n = static_cast<float>(m_cardOptTabs.size()), x0 = kTabs.x + gl + 12.f, room = kTabs.width - 2.f * (gl + 12.f), each = room / n;
-        ren.drawRoundedRect({x0, kTabs.y, room, kTabs.height}, white(0.07f), kTabs.height * 0.5f);
-        float toX = x0;
+        const float each = kTabs.width / static_cast<float>(m_cardOptTabs.size()), cy = kTabs.y + 26.f, line = 68.f;
+        ren.drawRect({kTabs.x, kTabs.bottom(), kTabs.width, 1.f}, white(0.09f));
+        float toX = kTabs.x;
         for (std::size_t i = 0; i < m_cardOptTabs.size(); ++i) {
-            m_cardOptTabRects.push_back({x0 + each * static_cast<float>(i), kTabs.y - 6.f, each, kTabs.height + 12.f});
-            if (m_cardOptTabs[i] == m_cardOptTab) toX = x0 + each * static_cast<float>(i);
+            const nxui::Rect r{kTabs.x + each * static_cast<float>(i), kTabs.y - 6.f, each, kTabs.height + 12.f};
+            m_cardOptTabRects.push_back(r);
+            const bool chosen = m_cardOptTabs[i] == m_cardOptTab;
+            if (chosen) toX = r.x + (each - line) * 0.5f;
+            const std::string name = m_chrome.fit(lf, names[m_cardOptTabs[i]], each - 14.f);
+            m_chrome.textMid(ren, lf, name, r.x + (each - lf.measure(name).x) * 0.5f, cy, chosen ? white(1.f) : soft(0.9f));
         }
         m_cardOptTabX = m_cardOptTabX < 0.f ? toX : m_cardOptTabX + (toX - m_cardOptTabX) * 0.28f;
-        ren.drawRoundedRect({m_cardOptTabX + 3.f, kTabs.y + 3.f, each - 6.f, kTabs.height - 6.f}, white(0.20f), kTabs.height * 0.5f - 3.f);
-        for (std::size_t i = 0; i < m_cardOptTabs.size(); ++i) {
-            const std::string name = m_chrome.fit(sf, names[m_cardOptTabs[i]], each - 14.f);
-            m_chrome.textMid(ren, sf, name, m_cardOptTabRects[i].x + (each - sf.measure(name).x) * 0.5f, cy,
-                             white(m_cardOptTabs[i] == m_cardOptTab ? 1.f : 0.62f));
-        }
+        ren.drawRoundedRect({m_cardOptTabX, kTabs.bottom() - 4.f, line, 4.f}, CardsChrome::accent(a), 2.f);
     }
 
     // ── What the tab has ────────────────────────────────────────────────────
     m_cardOptListIn = std::min(1.f, m_cardOptListIn + 1.f / 13.f);
     const float in = 1.f - (1.f - m_cardOptListIn) * (1.f - m_cardOptListIn) * (1.f - m_cardOptListIn);
     const float slide = 46.f * (1.f - in) * static_cast<float>(m_cardOptDir), la = a * in;
-    const auto ink = [la](float k) { return CardsChrome::kWhite.withAlpha(k * la); };
+    const auto ink = [la](float k) { return palette::text(k * la); };
 
     if (m_cardOptTab == static_cast<int>(kInfo)) {
-        float y = kList.y;
+        std::vector<std::pair<std::string, std::string>> facts;
         const auto fact = [&](const std::string& label, const std::string& value) {
-            if (value.empty() || y + 46.f > kList.bottom()) return;
-            if (y > kList.y)
-                ren.drawRect({kList.x + slide + 4.f, y, kList.width - 8.f, 1.f}, ink(0.10f));
-            const float vw = std::min(sf.measure(value).x, kList.width * 0.6f);
-            m_chrome.textMid(ren, sf, label, kList.x + slide + 6.f, y + 24.f, ink(0.62f));
-            m_chrome.textMarquee(ren, sf, value, kList.right() + slide - 6.f - vw, y + 24.f, vw, ink(1.f), true);
-            y += 48.f;
-        };
-        const auto kind = [&]() -> std::string {
-            if (m_cardOptIsHomebrew) return tr.tr("cards.homebrew", "Homebrew");
-            if (!entry) return {};
-            if (entry->isRom) return entry->author; // its console
-            return entry->app.isGameCard() ? tr.tr("cards.info_cart", "Game card")
-                 : entry->app.isUsbGame()  ? tr.tr("cards.info_usb", "External storage") : tr.tr("cards.info_installed", "Installed");
+            if (!value.empty()) facts.emplace_back(label, value);
         };
         fact(tr.tr("cards.info_kind", "Kind"), kind());
         if (m_cardOptIsHomebrew) {
@@ -351,6 +352,29 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
                 fact(tr.tr("cards.info_extras", "Extras"), extra.empty() ? tr.tr("cards.info_none", "None") : extra);
             }
             if (entry && entry->isRom) fact(tr.tr("cards.info_file", "File"), entry->romPath.substr(std::min(entry->romPath.size(), std::size_t{5})));
+        }
+        // Blocks, two on a line; one too long for half a line takes all of it.
+        constexpr float kBlockH = 92.f;
+        const float half = (kList.width - kGap) * 0.5f;
+        float x = 0.f, y = 0.f;
+        for (std::size_t i = 0; i < facts.size(); ++i) {
+            const auto& [label, value] = facts[i];
+            const bool wide = lf.measure(value).x > half - 44.f;
+            if (wide && x > 0.f) {
+                x = 0.f;
+                y += kBlockH + kGap;
+            }
+            if (y + kBlockH > kList.height + 1.f) break;
+            const nxui::Rect r{kList.x + slide + x, kList.y + y, wide ? kList.width : half, kBlockH};
+            ren.drawRoundedRect(r, palette::row(la), 16.f);
+            m_chrome.textMid(ren, sf, label, r.x + 22.f, r.y + 28.f, palette::soft(la));
+            m_chrome.textMarquee(ren, lf, value, r.x + 22.f, r.y + 61.f, r.width - 44.f, ink(1.f));
+            if (wide || x > 0.f) {
+                x = 0.f;
+                y += kBlockH + kGap;
+            } else {
+                x = half + kGap;
+            }
         }
     } else {
         std::vector<nxui::Rect> at;
@@ -381,7 +405,7 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
                 if (it.picture == 1) {
                     tile(p, 18.f);
                 } else {
-                    ren.drawRoundedRect(p, ink(0.07f), 18.f);
+                    ren.drawRoundedRect(p, palette::row(la), 16.f);
                     if (tex && tex->valid() && it.picture == 4) {
                         const float k = std::min((p.width - 24.f) / static_cast<float>(tex->width()), (p.height - 40.f) / static_cast<float>(tex->height()));
                         const float w = tex->width() * k, h = tex->height() * k;
@@ -394,22 +418,23 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
                 }
                 ren.drawRoundedRectOutline(chosen ? p.expanded(4.f) : p, chosen ? CardsChrome::accent(la) : ink(0.12f), chosen ? 22.f : 18.f, chosen ? 3.f : 1.f);
                 const std::string name = m_chrome.fit(sf, it.label, r.width);
-                m_chrome.textMid(ren, sf, name, r.x + (r.width - sf.measure(name).x) * 0.5f, r.bottom() - 14.f, ink(chosen ? 1.f : 0.75f));
+                m_chrome.textMid(ren, sf, name, r.x + (r.width - sf.measure(name).x) * 0.5f, r.bottom() - 15.f, chosen ? ink(1.f) : palette::soft(la));
                 continue;
             }
-            const float round = 18.f, cy = r.y + r.height * 0.5f;
-            const nxui::Color red{0.95f, 0.30f, 0.27f, 1.f};
-            if (it.primary)
-                ren.drawRoundedRect(r, ink(chosen ? 1.f : 0.88f), round);
-            else if (it.danger && chosen)
-                ren.drawRoundedRect(r, red.withAlpha(0.30f * la), round);
-            else
-                ren.drawRoundedRect(r, ink(chosen ? 0.19f : 0.07f), round);
+            const float round = 16.f, cy = r.y + r.height * 0.5f;
+            if (it.group == 9) ren.drawRect({r.x, r.y - 14.f, r.width, 1.f}, ink(0.09f));
+            const nxui::Color strong = CardsChrome::accent(la);
+            if (it.primary) {
+                ren.drawRoundedRect(r, strong, round);
+            } else {
+                ren.drawRoundedRect(r, palette::row(la), round);
+                if (chosen) ren.drawRoundedRect(r, it.danger ? nxui::Color(0.95f, 0.30f, 0.27f, 0.28f * la) : CardsChrome::accent(palette::kChosen * la), round);
+            }
             if (chosen)
-                ren.drawRoundedRectOutline(r.expanded(3.f), CardsChrome::accent(la), round + 3.f, 2.5f);
-            const nxui::Color dark{0.08f, 0.09f, 0.12f, la}, words = it.primary ? dark : it.danger ? nxui::Color(1.f, 0.64f, 0.60f, la) : ink(1.f);
+                ren.drawRoundedRectOutline(r.expanded(3.f), it.primary ? ink(0.95f) : it.danger ? palette::danger(la) : strong, round + 3.f, 2.5f);
+            const nxui::Color words = it.primary ? palette::on(strong, la) : it.danger ? palette::danger(la) : ink(1.f);
             if (it.icon)
-                m_chrome.icon(ren, it.icon, r.x + 32.f, cy, 24.f, it.primary ? dark : it.danger ? words : ink(0.85f));
+                m_chrome.icon(ren, it.icon, r.x + 34.f, cy, it.primary ? 28.f : 24.f, words);
             // "Name: value" settings show the value on the right, dimmer.
             std::string label = it.label, value;
             if (const auto colon = label.find(": "); colon != std::string::npos) {
@@ -425,21 +450,25 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
             }
             if (!value.empty()) {
                 const float vw = std::min(sf.measure(value).x, r.width * 0.42f);
-                m_chrome.textMarquee(ren, sf, value, right - vw, cy, vw, ink(0.62f));
+                m_chrome.textMarquee(ren, sf, value, right - vw, cy, vw, chosen ? ink(0.85f) : palette::soft(la));
                 right -= vw + 14.f;
             }
-            m_chrome.textMarquee(ren, lf, label, r.x + 60.f, cy, right - (r.x + 60.f), words);
+            const float tx = r.x + 64.f;
+            m_chrome.textMarquee(ren, lf, label, tx, it.about.empty() ? cy : r.y + 27.f, right - tx, words);
+            if (!it.about.empty())
+                m_chrome.textMarquee(ren, sf, it.about, tx, r.y + 54.f, right - tx, chosen ? ink(0.8f) : palette::soft(la));
         }
         ren.popClipRect();
         if (m_cardOptScroll < most - 1.f) // there is more below
-            ren.drawGradientRect({kList.x - 8.f, kList.bottom() - 24.f, kList.width + 16.f, 30.f}, {0.08f, 0.09f, 0.12f, 0.f}, {0.08f, 0.09f, 0.12f, 0.65f * la});
+            ren.drawGradientRect({kList.x - 8.f, kList.bottom() - 24.f, kList.width + 16.f, 30.f}, palette::ground(0.f), palette::ground(0.75f * la));
     }
-    (void)tf;
     std::vector<ui::glyph::ActionHint> hints;
     if (m_cardOptSel >= 0)
         hints.push_back({ui::glyph::button(nxui::Button::A), tr.tr("hint.select", "Select")});
+    if (m_cardOptTabs.size() > 1)
+        hints.push_back({ui::glyph::button(nxui::Button::L) + " " + ui::glyph::button(nxui::Button::R), tr.tr("hint.tab", "Tab")});
     hints.push_back({ui::glyph::button(nxui::Button::B), tr.tr("hint.back", "Back")});
-    ui::glyph::drawHintBar(ren, m_fontIcons, sf, hints, kWin.right() - 24.f, kWin.bottom() - 12.f, a);
+    ui::glyph::drawHintBar(ren, m_fontIcons, sf, hints, kWin.right() - 28.f, kWin.bottom() - 14.f, a);
 }
 
 } // namespace cards

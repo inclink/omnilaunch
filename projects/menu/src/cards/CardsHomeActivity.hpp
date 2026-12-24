@@ -1201,6 +1201,7 @@ private:
     // Dedicated card options modal (+)
     struct CardOptionItem {
         std::string label;
+        std::string about;      // what it does, under its name
         const char* icon = nullptr;
         std::function<void()> run;
         bool danger = false;

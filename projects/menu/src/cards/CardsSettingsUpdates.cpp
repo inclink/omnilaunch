@@ -33,7 +33,7 @@ enum Item { kPrisma, kHomebrew, kAuto, kItemCount };
 const nxui::Color kWarn(1.f, 0.72f, 0.30f, 1.f);
 
 // Settings' content area (CardsSheet::panelArea), at rest.
-const nxui::Rect kArea{368.f, 96.f, 876.f, 548.f};
+const nxui::Rect kArea{353.f, 96.f, 876.f, 548.f};
 nxui::Rect headRect(const nxui::Rect& a) { return {a.x, a.y, kLeftW, kHeadH}; }
 nxui::Rect itemRect(const nxui::Rect& a, int i) {
     return {a.x, a.y + kHeadH + 14.f + static_cast<float>(i) * kItemStep, kLeftW, kItemH};

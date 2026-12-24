@@ -125,10 +125,12 @@ void CardsHomeActivity::openCardOptions() {
             closeCardOptions();
             startMove();
         });
+        m_cardOptItems.back().about = i18n.tr("cards.opt_move_desc", "Changes its place in the row");
         add(i18n.tr("dialog.details_rename", "Rename"), "tag", [this]() {
             closeCardOptions();
             renameSelected();
         });
+        m_cardOptItems.back().about = i18n.tr("cards.opt_rename_desc", "Changes the name that is shown");
         m_optGroup = 3;
         if (titleId == pages::systemId(pages::SystemTile::Receive))
             addReceiveOptions(m_cardOptItems);
@@ -232,17 +234,20 @@ void CardsHomeActivity::openCardOptions() {
         closeCardOptions();
         startMove();
     });
+    m_cardOptItems.back().about = i18n.tr("cards.opt_move_desc", "Changes its place in the row");
     if (!card.isRom && !card.needsDownload) {
         add(i18n.tr("cards.opt_move_tab", "Move to tab"), "dots", [this, titleId]() {
             closeCardOptions();
             openMoveToTabSheet(titleId);
         });
+        m_cardOptItems.back().about = i18n.tr("cards.opt_move_tab_desc", "Takes it to another tab of the HOME");
         m_cardOptItems.back().opens = true;
     }
     add(i18n.tr("dialog.details_rename", "Rename"), "tag", [this]() {
         closeCardOptions();
         renameSelected();
     });
+    m_cardOptItems.back().about = i18n.tr("cards.opt_rename_desc", "Changes the name that is shown");
 
     // Pictures: the same list for every game, whatever its tab
     // (OmniLaunch-Mod). Only where they come from changes (artOnline).

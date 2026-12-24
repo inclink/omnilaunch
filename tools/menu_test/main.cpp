@@ -20,26 +20,26 @@ int main(int, char** v) {
     using Item = CardsHomeActivity::CardOptionItem; bool running = true, keep = false;
     const auto add = [&](CardsHomeActivity& a, const char* label, const char* icon, int group, bool danger = false, bool primary = false) -> Item& { Item i; i.label = label; i.icon = icon; i.group = group; i.danger = danger; i.primary = primary; i.run = [&a, l = std::string(label)] { a.ran.push_back(l); }; a.m_cardOptItems.push_back(i); return a.m_cardOptItems.back(); };
     h.fill = [&](CardsHomeActivity& a) {
-        add(a, running ? "Continuar" : "Jugar", "play", 0, false, true).half = running; if (running) add(a, "Cerrar juego", "power", 0, true).half = true;
+        add(a, running ? "Continuar" : "Jugar", "play", 0, false, true).half = running; if (running) add(a, "Cerrar programa", "power", 0, true).half = true;
         add(a, "Enviar", "wifi", 0).half = true; add(a, "Enviar varios", "copy", 0).half = true; add(a, "Mover al almacenamiento externo", "usb", 0);
         { auto& i = add(a, keep ? "Al volver al HOME: mantener abierto" : "Al volver al HOME: cerrar", "home", 3); i.stays = true; i.run = [&] { keep = !keep; }; }
-        add(a, "Mover", "arrows", 1); add(a, "Mover a pestaña", "dots", 1).opens = true; add(a, "Cambiar nombre", "tag", 1);
+        add(a, "Mover", "arrows", 1).about = "Cambia su lugar en la fila"; { auto& i = add(a, "Mover a pestaña", "dots", 1); i.opens = true; i.about = "Pásalo a otra pestaña del HOME"; } add(a, "Renombrar", "tag", 1).about = "Cambia el nombre que se muestra";
         int k = 0; for (const char* n : {"Ícono", "Portada", "Fondo", "Logo"}) add(a, n, "copy", 2).picture = ++k;
         add(a, "Descargar imágenes nuevas", "restart", 2); add(a, "Ajustar fondo", "arrows", 2); add(a, "Qué se muestra", "grid", 2).opens = true;
-        add(a, "Eliminar", "trash", 9, true); };
+        add(a, "Borrar", "trash", 9, true); };
     const auto shot = [&](const std::string& name) { auto* s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1280, 720); nxui::Renderer r; r.c = cairo_create(s); r.drawGradientRect({0, 0, 1280, 720}, {.13f, .27f, .50f, 1}, {.05f, .09f, .20f, 1}); h.drawCardOptions(r); if (!name.empty()) cairo_surface_write_to_png(s, (out + "/" + name + ".png").c_str()); cairo_destroy(r.c); cairo_surface_destroy(s); };
     const auto run = [&](int n) { for (int i = 0; i < n; ++i) { h.m_time += 1 / 60.f; shot(""); } };
     const auto press = [&](B b) { nxui::Input in; in.down = static_cast<std::uint64_t>(b); h.handleCardOptionsInput(in); };
     const auto on = [&] { return h.m_cardOptSel < 0 ? std::string("-") : h.m_cardOptItems[std::size_t(h.m_cardOptSel)].label; };
     const auto tap = [&](float x, float y) { nxui::Input in; in.x = x; in.y = y; in.pressed = in.touching = true; h.handleCardOptionsInput(in); in.pressed = in.touching = false; in.up = true; h.handleCardOptionsInput(in); };
     h.openCardOptions(); run(30); shot("menu0-actions"); CHECK(on() == "Continuar");
-    press(B::DRight); CHECK(on() == "Cerrar juego"); press(B::DDown); CHECK(on() == "Enviar varios"); press(B::DLeft); CHECK(on() == "Enviar"); press(B::DUp); CHECK(on() == "Continuar");
-    press(B::DUp); CHECK(on() == "Eliminar"); run(20); shot("menu1-delete"); press(B::DUp); CHECK(on().rfind("Al volver", 0) == 0); press(B::A); CHECK(keep && h.m_cardOptOpen && on() == "Al volver al HOME: mantener abierto");
+    press(B::DRight); CHECK(on() == "Cerrar programa"); press(B::DDown); CHECK(on() == "Enviar varios"); press(B::DLeft); CHECK(on() == "Enviar"); press(B::DUp); CHECK(on() == "Continuar");
+    press(B::DUp); CHECK(on() == "Borrar"); run(20); shot("menu1-delete"); press(B::DUp); CHECK(on().rfind("Al volver", 0) == 0); press(B::A); CHECK(keep && h.m_cardOptOpen && on() == "Al volver al HOME: mantener abierto");
     press(B::R); CHECK(h.m_cardOptTab == 1 && on() == "Mover"); run(4); shot("menu2-moving"); run(30); shot("menu3-organise"); press(B::DRight); CHECK(h.m_cardOptTab == 2 && on() == "Ícono");
     press(B::DRight); press(B::DRight); CHECK(on() == "Fondo"); run(30); shot("menu4-pictures"); press(B::DDown); CHECK(on() == "Descargar imágenes nuevas"); press(B::DUp); CHECK(on() == "Portada" || on() == "Fondo");
     press(B::R); CHECK(h.m_cardOptTab == 3 && on() == "-"); run(30); shot("menu5-info"); press(B::A); CHECK(h.m_cardOptOpen); press(B::DLeft); CHECK(h.m_cardOptTab == 2); press(B::L); press(B::L); CHECK(h.m_cardOptTab == 0); press(B::L); CHECK(h.m_cardOptTab == 0);
     press(B::DDown); press(B::A); CHECK(h.ran.back() == "Enviar" && !h.m_cardOptOpen && h.m_cardOptReturn.valid && h.m_cardOptReturn.sel == 2);
     h.openCardOptions(); run(20); shot(""); const auto t = h.m_cardOptTabRects[2]; tap(t.x + 20, t.y + 20); CHECK(h.m_cardOptTab == 2); run(20); tap(540, 240); CHECK(h.ran.back() == "Ícono"); h.openCardOptions(); tap(20, 20); CHECK(!h.m_cardOptOpen);
     running = false; h.m_art.c.s = nullptr; h.m_cardOptTitle = "The Legend of the Long Mountain: Definitive Edition"; h.openCardOptions(); run(30); shot("menu6-square"); press(B::B); CHECK(!h.m_cardOptOpen);
-    h.m_cardOptSystem = true; h.fill = [&](CardsHomeActivity& a) { add(a, "Abrir", "play", 0, false, true); add(a, "Recibir: Activado", "download", 3); add(a, "Mover", "arrows", 1); add(a, "Ícono", "copy", 2).picture = 1; add(a, "Fondo", "sun", 2).picture = 3; }; h.openCardOptions(); CHECK(h.m_cardOptTabs.size() == 3); run(30); shot("menu7-tile");
+    h.m_cardOptSystem = true; h.fill = [&](CardsHomeActivity& a) { add(a, "Abrir", "play", 0, false, true); add(a, "Recibir: Activado", "download", 3); add(a, "Mover", "arrows", 1).about = "Cambia su lugar en la fila"; add(a, "Ícono", "copy", 2).picture = 1; add(a, "Fondo", "sun", 2).picture = 3; }; h.openCardOptions(); CHECK(h.m_cardOptTabs.size() == 3); run(30); shot("menu7-tile");
     std::printf(bad ? "%d wrong\n" : "all good\n", bad); return bad ? 1 : 0; }

@@ -1,5 +1,6 @@
 #include "cards/CardsSheet.hpp"
 #include "cards/CardsChrome.hpp"
+#include "cards/CardsPalette.hpp"
 #include "core/ButtonGlyph.hpp"
 #include <nxui/core/Font.hpp>
 #include <nxui/core/I18n.hpp>
@@ -17,19 +18,14 @@ namespace cards {
 namespace {
 constexpr float kSingleW = 760.f;
 constexpr float kSingleH = 560.f;
-// Settings (two columns) fill the screen (OmniLaunch-Mod).
-constexpr float kMultiW  = 1280.f;
-constexpr float kMultiH  = 720.f;
-constexpr float kSideX = 48.f, kSideTop = 116.f, kSideW = 276.f, kPageH = 54.f;
-// The start screen of Settings: two lines of big tiles.
-constexpr int kHubCols = 5;
-constexpr float kHubX = 60.f, kHubTop = 148.f, kHubGap = 16.f, kHubH = 236.f;
-constexpr float kContentX = 368.f, kContentTop = 96.f, kContentBottomPad = 76.f;
+// Settings (2.3): the places always on the left, and on the right everything
+// the chosen one has, in one list.
+constexpr float kSideX = 24.f, kSideY = 24.f, kSideW = 290.f, kSideH = 672.f, kSideTop = 98.f, kSidePitch = 58.f;
+constexpr float kPageX = 338.f, kPageW = 906.f, kPageTop = 94.f, kPageBottom = 624.f, kHeadY = 62.f, kAboutY = 650.f;
+constexpr float kSetRowH = 60.f, kSetHeadH = 44.f, kSetGap = 14.f; // a row, a group's title, and the air after a group
+constexpr float kSwitchW = 150.f; // one of the pages of a place that has their own content
 constexpr float kRowH = 62.f; // OmniLaunch-Mod: air between a label and its description
 constexpr int kVisibleRows = 7;
-// Room is left under them for what the chosen row does (2.2): one line there
-// instead of a second line in every row.
-constexpr int kVisibleRowsTwoCols = 8;
 constexpr float kValueIconW = 32.f; // Row::valueIcon and its gap
 constexpr float kPictureSide = 46.f; // Row::picture (Ronda 75)
 constexpr float kPictureW = kPictureSide + 14.f; // and its gap before the label
@@ -52,14 +48,21 @@ bool CardsSheet::window() const {
 }
 
 int CardsSheet::visibleRows() const {
-    return twoColumns() ? kVisibleRowsTwoCols : kVisibleRows;
+    return kVisibleRows;
+}
+
+int CardsSheet::placeOf(int section) const {
+    return m_categories.empty() ? section : m_sections[static_cast<std::size_t>(section)].category;
+}
+
+int CardsSheet::places() const {
+    return static_cast<int>(m_categories.empty() ? m_sections.size() : m_categories.size());
 }
 
 std::vector<int> CardsSheet::pages() const {
     std::vector<int> out;
-    const int here = m_sections[static_cast<std::size_t>(m_section)].category;
     for (std::size_t i = 0; i < m_sections.size(); ++i)
-        if (m_categories.empty() || m_sections[i].category == here)
+        if (!twoColumns() || placeOf(static_cast<int>(i)) == placeOf(m_section))
             out.push_back(static_cast<int>(i));
     return out;
 }
@@ -68,97 +71,61 @@ void CardsSheet::showPage(int section) {
     m_section = section;
     m_row = 0;
     m_scroll = 0;
+    m_scrollY = -1.f;
     m_detailLines.clear();
     clampFocus();
 }
 
-void CardsSheet::enterPlace(int category) {
+void CardsSheet::showPlace(int place) {
     for (std::size_t i = 0; i < m_sections.size(); ++i)
-        if (m_sections[i].category == category) {
-            m_inPage = true;
-            m_wayIn = 1;
-            m_levelK = 0.f;
+        if (placeOf(static_cast<int>(i)) == place) {
             showPage(static_cast<int>(i));
-            // One page alone: straight into it. Several: first which one.
-            m_focusInContent = pages().size() == 1;
-            m_direct = false;
-            m_secShown = m_section;
-            m_secK = 1.f;
-            if (m_act) m_act();
+            if (m_nav) m_nav();
             return;
         }
 }
 
-void CardsSheet::leavePlace() {
-    m_tile = m_sections[static_cast<std::size_t>(m_section)].category;
-    m_inPage = false;
-    m_focusInContent = m_direct = false;
-    m_wayIn = -1;
-    m_levelK = 0.f;
-    m_repeatDir = 0;
+// To the first row of the next group, or of this one and then the one before.
+void CardsSheet::jumpGroup(int dir) {
+    const int n = static_cast<int>(m_sections[static_cast<std::size_t>(m_section)].rows.size());
+    int to = -1;
+    if (dir > 0) {
+        for (int i = m_row + 1; i < n && to < 0; ++i)
+            if (isHeader(i)) to = i + 1;
+    } else {
+        for (int i = m_row - 2; i >= 0 && to < 0; --i)
+            if (isHeader(i)) to = i + 1;
+    }
+    if (to < 0 || to >= n || to == m_row) return;
+    m_row = to;
+    m_scroll = to - 1; // its title at the top
+    clampFocus();
     if (m_nav) m_nav();
 }
 
 void CardsSheet::leaveContent() {
     if (window()) beginClose();
-    else if (pages().size() > 1) m_focusInContent = m_direct = false;
-    else leavePlace();
+    else m_focusInContent = m_direct = false;
 }
 
 void CardsSheet::enterPage() {
-    m_inPage = true;
-    m_tile = m_sections[static_cast<std::size_t>(m_section)].category;
     m_focusInContent = true;
-    m_levelK = 1.f;
     m_secShown = m_section;
     m_secK = 1.f;
 }
 
-nxui::Rect CardsSheet::tileRect(int i) const {
-    const float w = (1280.f - 2.f * kHubX - kHubGap * static_cast<float>(kHubCols - 1)) / static_cast<float>(kHubCols);
-    return {kHubX + (w + kHubGap) * static_cast<float>(i % kHubCols), kHubTop + (kHubH + kHubGap) * static_cast<float>(i / kHubCols), w, kHubH};
-}
-
-bool CardsSheet::handleHub(nxui::Input& in) {
-    using B = nxui::Button;
-    const int n = static_cast<int>(m_categories.size());
-    if (in.touchDown() || in.isTouching() || in.touchUp()) {
-        if (in.touchUp())
-            for (int i = 0; i < n; ++i)
-                if (tileRect(i).contains(in.touchX(), in.touchY())) {
-                    m_tile = i;
-                    enterPlace(i);
-                    break;
-                }
-        return true;
-    }
-    const int dx = in.isStep(B::DLeft) || in.isStep(B::LStickL) ? -1 : in.isStep(B::DRight) || in.isStep(B::LStickR) ? 1 : 0;
-    const int dy = in.isStep(B::DUp) || in.isStep(B::LStickU) ? -1 : in.isStep(B::DDown) || in.isStep(B::LStickD) ? 1 : 0;
-    int to = m_tile + dx;
-    if (dy) to = m_tile + dy * kHubCols;
-    if ((dx || dy) && to >= 0 && to < n) {
-        m_tile = to;
-        if (m_nav) m_nav();
-    }
-    if (in.isDown(B::A))
-        enterPlace(m_tile);
-    else if (in.isDown(B::B))
-        beginClose();
-    return true;
-}
-
 float CardsSheet::rowHeight(int i) const {
+    if (twoColumns()) // what it does is said under the list
+        return isHeader(i) ? kSetHeadH + (i > 0 ? kSetGap : 0.f) : kSetRowH;
     if (isHeader(i))
         return kHeaderH;
-    if (twoColumns())
-        return kRowH; // what it does is said under the list
     const int lines = i >= 0 && i < static_cast<int>(m_detailLines.size())
         ? std::clamp(m_detailLines[static_cast<std::size_t>(i)], 1, kMaxDetailLines) : 1;
     return kRowH + kDetailLineH * static_cast<float>(lines - 1);
 }
 
 float CardsSheet::rowsAreaHeight() const {
-    return kRowH * static_cast<float>(visibleRows());
+    return twoColumns() ? kPageBottom - kPageTop : kRowH * static_cast<float>(visibleRows());
 }
 
 int CardsSheet::lastVisibleFrom(int first) const {
@@ -180,21 +147,23 @@ int CardsSheet::lastVisibleFrom(int first) const {
 void CardsSheet::open(std::string title, std::vector<Section> sections, int section, int row) {
     const bool refreshing = m_open && m_title == title;
     m_title = std::move(title);
+    const bool samePage = refreshing && section == m_section; // the list stays where it was
     m_sections = std::move(sections);
     if (m_sections.empty())
         m_sections.push_back({});
     m_section = section;
     m_row = row;
-    m_scroll = 0;
+    if (!samePage) {
+        m_scroll = 0;
+        m_scrollY = -1.f;
+    }
     if (!refreshing) {
         m_detailLines.clear(); // a refresh keeps the measured heights (no jump)
         m_profile = {};
     }
     if (!refreshing) {
         m_categories.clear();
-        m_inPage = false;
-        m_tile = 0;
-        m_levelK = 1.f;
+        m_secShown = -1;
         m_grab = false;
         m_focusInContent = m_sections.size() == 1 || m_sections.front().icon.empty();
         m_direct = false;
@@ -258,6 +227,7 @@ void CardsSheet::clampFocus() {
     m_section = std::clamp(m_section, 0, static_cast<int>(m_sections.size()) - 1);
     const int n = static_cast<int>(m_sections[static_cast<std::size_t>(m_section)].rows.size());
     m_row = n > 0 ? standable(std::clamp(m_row, 0, n - 1), 1) : 0;
+    m_scroll = std::min(m_scroll, std::max(0, n - 1));
     if (m_row < m_scroll)
         m_scroll = m_row;
     m_scroll = std::max(0, m_scroll);
@@ -292,9 +262,7 @@ void CardsSheet::moveRow(int dir) {
 nxui::Rect CardsSheet::panelArea() const {
     if (window())
         return {(1280.f - 876.f) * 0.5f, 84.f, 876.f, 548.f}; // the same size
-    if (pages().size() == 1)
-        return {(1280.f - 876.f) * 0.5f, kContentTop, 876.f, 720.f - kContentTop - kContentBottomPad}; // nothing beside it
-    return {kContentX, kContentTop, 1280.f - kContentX - 36.f, 720.f - kContentTop - kContentBottomPad};
+    return {kPageX + 15.f, 96.f, 876.f, 548.f};
 }
 
 // A section with its own content: true if the frame's input was for it.
@@ -323,7 +291,7 @@ bool CardsSheet::handlePanel(nxui::Input& in) {
         return window(); // another section, where there is
     if (panel.input(in))
         return true;
-    if (window() || pages().size() == 1)
+    if (window())
         return !in.isDown(B::B); // nothing beside it
     if (in.isStep(B::DLeft) || in.isStep(B::LStickL)) {
         m_focusInContent = false;
@@ -345,33 +313,30 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
         return true; // carrying a row: nothing else
     if (m_grab)
         goto carry;
-    if (hub())
-        return handleHub(in);
     if (handlePanel(in))
         return true;
 
     if (m_sections.size() > 1) {
         const std::vector<int> here = pages();
-        const int n = static_cast<int>(here.size());
-        const int at = static_cast<int>(std::find(here.begin(), here.end(), m_section) - here.begin());
-        const auto go = [&](int to) {
-            showPage(here[static_cast<std::size_t>(to)]);
+        const int n = static_cast<int>(here.size()), all = places(), place = placeOf(m_section);
+        const auto turn = [&](int d) { // among the pages of this place
+            const int at = static_cast<int>(std::find(here.begin(), here.end(), m_section) - here.begin());
+            showPage(here[static_cast<std::size_t>((at + n + d) % n)]);
             if (m_nav) m_nav();
         };
-        const bool prev = in.isDown(B::L) || in.isDown(B::ZL), next = in.isDown(B::R) || in.isDown(B::ZR);
-        if (prev || next) {
-            if (n > 1) go((at + (next ? 1 : n - 1)) % n);
+        const int shoulder = in.isDown(B::L) ? -1 : in.isDown(B::R) ? 1 : 0, trigger = in.isDown(B::ZL) ? -1 : in.isDown(B::ZR) ? 1 : 0;
+        if (shoulder || trigger) {
+            if (!twoColumns()) turn(shoulder ? shoulder : trigger);
+            else if (shoulder) showPlace((place + all + shoulder) % all);
+            else if (n > 1) turn(trigger);
+            else if (m_focusInContent) jumpGroup(trigger);
             return true;
         }
         if (in.isDown(B::B)) {
-            if (m_focusInContent && !m_direct && !m_sections.front().icon.empty() && n > 1) {
+            if (m_focusInContent && !m_direct && twoColumns()) {
                 m_focusInContent = false;
                 m_repeatDir = 0;
                 if (m_nav) m_nav();
-                return true;
-            }
-            if (!m_direct && m_inPage && !m_categories.empty()) {
-                leavePlace();
                 return true;
             }
             beginClose();
@@ -379,15 +344,16 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
         }
         if (!m_focusInContent) {
             if (in.isStep(B::DUp) || in.isStep(B::LStickU)) {
-                if (at > 0) go(at - 1);
+                if (place > 0) showPlace(place - 1);
                 return true;
             }
             if (in.isStep(B::DDown) || in.isStep(B::LStickD)) {
-                if (at + 1 < n) go(at + 1);
+                if (place + 1 < all) showPlace(place + 1);
                 return true;
             }
             if (in.isDown(B::DRight) || in.isDown(B::LStickR) || in.isDown(B::A)) {
                 m_focusInContent = true;
+                m_direct = false;
                 m_row = 0;
                 m_scroll = 0;
                 clampFocus();
@@ -454,8 +420,8 @@ carry:
     const bool l = in.isDown(B::DLeft) || in.isDown(B::LStickL);
     const bool r = in.isDown(B::DRight) || in.isDown(B::LStickR);
 
-    if (l && !row.onChange && m_sections.size() > 1 && (!twoColumns() || pages().size() > 1)) {
-        m_focusInContent = false;
+    if (l && !row.onChange && m_sections.size() > 1) {
+        m_focusInContent = m_direct = false;
         if (m_nav) m_nav();
         return true;
     }
@@ -536,10 +502,13 @@ bool CardsSheet::handleTouch(nxui::Input& in) {
         m_touchSlider = -1;
         return true;
     }
-    if (twoColumns() && m_inPage && m_backHit.contains(x, y)) {
-        leavePlace();
-        return true;
-    }
+    for (const auto& [place, box] : m_placeHits)
+        if (box.contains(x, y)) {
+            if (place != placeOf(m_section)) showPlace(place);
+            else if (m_nav) m_nav();
+            m_focusInContent = m_direct = false;
+            return true;
+        }
     for (const auto& [s, box] : m_secHits)
         if (box.contains(x, y)) {
             if (s != m_section)
@@ -628,13 +597,13 @@ void CardsSheet::update(float dt) {
 namespace {
 constexpr float kSliderW = 220.f;
 // Slider (OmniLaunch-Mod) for values like volumes and dimming.
-void drawSlider(nxui::Renderer& ren, float x, float cy, float v, bool focus, float a) {
+void drawSlider(nxui::Renderer& ren, float x, float cy, float v, bool focus, bool coloured, float a) {
     v = std::clamp(v, 0.f, 1.f);
     const nxui::Rect track{x, cy - 3.f, kSliderW, 6.f};
     ren.drawRoundedRect(track, nxui::Color(1.f, 1.f, 1.f, 0.20f * a), 3.f);
     if (v > 0.f)
         ren.drawRoundedRect({track.x, track.y, track.width * v, track.height},
-                            (focus ? CardsChrome::accent(1.f) : nxui::Color(1.f, 1.f, 1.f, 0.85f)).withAlpha(a), 3.f);
+                            (focus || coloured ? CardsChrome::accent(1.f) : nxui::Color(1.f, 1.f, 1.f, 0.85f)).withAlpha(a), 3.f);
     ren.drawCircle({track.x + track.width * v, cy}, focus ? 11.f : 9.f, nxui::Color(1.f, 1.f, 1.f, a), 28);
 }
 
@@ -713,14 +682,13 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
 
     m_hits.clear();
     m_secHits.clear();
-    m_backHit = {};
+    m_placeHits.clear();
     if (twoColumns()) {
-        // Settings covers the screen (2.2): a calm, solid background. Nothing
-        // of the HOME shows through, so it is not drawn either (covers()).
-        ren.drawGradientRect({0.f, 0.f, 1280.f, 720.f}, {0.088f, 0.102f, 0.145f, a}, {0.050f, 0.058f, 0.088f, a});
-        m_levelK = std::min(1.f, m_levelK + 1.f / 14.f);
-        if (hub()) renderHub(ren, chrome, a);
-        else renderPage(ren, chrome, a);
+        // Settings covers the screen: a calm, solid background. Nothing of the
+        // HOME shows through, so it is not drawn either (covers()).
+        ren.drawRect({0.f, 0.f, 1280.f, 720.f}, palette::ground(a));
+        renderSide(ren, chrome, a);
+        renderPage(ren, chrome, a);
         return;
     }
     const float kW = window() ? kWindow.width : kSingleW;
@@ -794,14 +762,18 @@ void CardsSheet::drawRow(nxui::Renderer& ren, CardsChrome& chrome, int i, float 
     auto& lf = chrome.labelFont();
     auto& sf = chrome.smallFont();
     const auto& row = m_sections[static_cast<std::size_t>(m_section)].rows[static_cast<std::size_t>(i)];
-    const nxui::Color white = CardsChrome::kWhite.withAlpha(a);
-    const nxui::Color dim{0.78f, 0.80f, 0.88f, a};
+    const nxui::Color white = settings ? palette::text(a) : CardsChrome::kWhite.withAlpha(a);
+    const nxui::Color dim = settings ? palette::soft(a) : nxui::Color(0.78f, 0.80f, 0.88f, a);
     if (row.header) {
         m_detailLines[static_cast<std::size_t>(i)] = 1;
+        if (settings) {
+            chrome.textMarquee(ren, sf, row.label, x + 8.f, y + rowHeight(i) - 19.f, w - 24.f, dim);
+            return;
+        }
         chrome.textMarquee(ren, sf, row.label, x + 12.f, y + 28.f, w - 24.f, dim.withAlpha(0.7f * a));
         return;
     }
-    const float pad = settings ? 20.f : 16.f;
+    const float pad = settings ? 22.f : 16.f;
     std::string value = (row.value && !row.toggle) ? row.value() : std::string();
     const bool stepper = isStepper(row, value);
     const bool on = usable(row);
@@ -817,7 +789,7 @@ void CardsSheet::drawRow(nxui::Renderer& ren, CardsChrome& chrome, int i, float 
     const std::vector<std::string> detail = settings || row.progress || row.detail.empty()
         ? std::vector<std::string>{} : chrome.wrap(sf, row.detail, textW, kMaxDetailLines);
     m_detailLines[static_cast<std::size_t>(i)] = std::max(1, static_cast<int>(detail.size()));
-    const nxui::Rect r{x, y, w, rowHeight(i) - 6.f};
+    const nxui::Rect r{x, y, w, rowHeight(i) - (settings ? 0.f : 6.f)};
     const float cy = r.y + r.height * 0.5f, end = r.right() - pad;
     {
         Hit h{i, r, {}, {}};
@@ -832,17 +804,17 @@ void CardsSheet::drawRow(nxui::Renderer& ren, CardsChrome& chrome, int i, float 
         ren.drawRoundedRect(r, {0.22f, 0.24f, 0.30f, a}, round);
         ren.drawRoundedRectOutline(r, CardsChrome::accent(a), round, 2.5f);
     } else {
-        if (settings || focus)
-            ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (focus ? 0.14f : 0.055f) * a}, round);
         if (focus)
-            ren.drawRoundedRectOutline(r, CardsChrome::accent(0.9f * a), round, 2.f);
+            ren.drawRoundedRect(r, settings ? CardsChrome::accent(palette::kChosen * a) : nxui::Color(1.f, 1.f, 1.f, 0.14f * a), round);
+        if (focus)
+            ren.drawRoundedRectOutline(settings ? r.shrunk(1.f) : r, CardsChrome::accent(0.9f * a), round, 2.f);
     }
     // Ronda 73: a row that only shows something is quieter; one that waits on
     // another setting is dim; values read clearly.
     const bool info = settings && isInfo(row);
-    const nxui::Color ink = info ? nxui::Color(0.86f, 0.88f, 0.92f, 0.82f * a) : on ? white : dim.withAlpha(0.5f * a);
-    const nxui::Color valInk = info ? white : ink;
-    const nxui::Color arrowInk = !on ? dim.withAlpha(0.4f * a) : focus ? CardsChrome::accent(a) : dim.withAlpha(0.7f * a);
+    const nxui::Color ink = info ? dim : on ? white : dim.withAlpha(0.5f * a);
+    const nxui::Color valInk = info ? white : settings && on && row.onA && !focus ? dim : ink;
+    const nxui::Color arrowInk = !on ? dim.withAlpha(0.4f * a) : focus ? (settings ? white : CardsChrome::accent(a)) : dim.withAlpha(0.7f * a);
     const std::string sub = row.subline && row.detail.empty() && !row.progress ? row.subline() : std::string();
     const bool twoLines = !detail.empty() || static_cast<bool>(row.progress) || static_cast<bool>(row.subline);
     if (row.picture)
@@ -851,7 +823,7 @@ void CardsSheet::drawRow(nxui::Renderer& ren, CardsChrome& chrome, int i, float 
         for (int k = -1; k <= 1; ++k)
             ren.drawRoundedRect({end - 60.f - 40.f, cy + 7.f * static_cast<float>(k) - 1.5f, 22.f, 3.f}, {1.f, 1.f, 1.f, (focus ? 0.9f : 0.35f) * a}, 1.5f);
     if (row.toggle) drawToggle(ren, end - 56.f, cy, row.toggle(), on ? a : 0.4f * a);
-    if (row.slider) drawSlider(ren, end - vw - 16.f - kSliderW, cy, row.slider(), focus && on, on ? a : 0.4f * a);
+    if (row.slider) drawSlider(ren, end - vw - 16.f - kSliderW, cy, row.slider(), focus && on, settings, on ? a : 0.4f * a);
     chrome.textMarquee(ren, lf, row.label, r.x + pad + picW, twoLines ? r.y + 18.f : cy, textW, ink);
     if (!value.empty() || row.opens)
         drawValue(ren, chrome, row, value, valueIcon, stepper, end, valueW, cy, valInk, arrowInk, (on ? 1.f : 0.75f) * a);
@@ -870,128 +842,138 @@ void CardsSheet::drawRow(nxui::Renderer& ren, CardsChrome& chrome, int i, float 
     }
 }
 
-// The start screen of Settings: who and which console, and the places.
-void CardsSheet::renderHub(nxui::Renderer& ren, CardsChrome& chrome, float outer) const {
-    const float k = 1.f - (1.f - m_levelK) * (1.f - m_levelK), a = outer * k;
-    const float dx = 34.f * (1.f - k) * static_cast<float>(m_wayIn), dy = 18.f * (1.f - outer);
+// The places of Settings, always in sight, with the user's picture beside the
+// title.
+void CardsSheet::renderSide(nxui::Renderer& ren, CardsChrome& chrome, float a) const {
     auto& tf = chrome.titleFont();
     auto& lf = chrome.labelFont();
-    auto& sf = chrome.smallFont();
-    const nxui::Color white = CardsChrome::kWhite.withAlpha(a);
-    const nxui::Color dim{0.78f, 0.80f, 0.88f, 0.85f * a};
-    chrome.textMid(ren, tf, m_title, kHubX + dx, 78.f + dy, white);
+    const float dx = -24.f * (1.f - a);
+    ren.drawRoundedRect({kSideX + dx, kSideY, kSideW, kSideH}, palette::panel(a), 24.f);
+    chrome.textMarquee(ren, tf, m_title, kSideX + 24.f + dx, kHeadY, 190.f, palette::text(a));
     if (!m_profile.name.empty()) {
-        const float face = 52.f, right = 1280.f - kHubX + dx, cy = 78.f + dy;
+        const float face = 38.f;
+        const nxui::Rect at{kSideX + kSideW - 24.f - face + dx, kHeadY - face * 0.5f, face, face};
         const nxui::Texture* tex = m_profile.avatar ? m_profile.avatar() : nullptr;
-        const nxui::Rect at{right - face, cy - face * 0.5f, face, face};
         if (tex && tex->valid()) {
-            ren.drawTextureRounded(tex, at, face * 0.5f, white);
+            ren.drawTextureRounded(tex, at, face * 0.5f, CardsChrome::kWhite.withAlpha(a));
         } else {
-            ren.drawCircle({at.x + face * 0.5f, cy}, face * 0.5f, {1.f, 1.f, 1.f, 0.16f * a}, 36);
+            ren.drawCircle({at.x + face * 0.5f, kHeadY}, face * 0.5f, {1.f, 1.f, 1.f, 0.14f * a}, 32);
             const std::string first = m_profile.name.substr(0, 1);
-            chrome.textMid(ren, lf, first, at.x + (face - lf.measure(first).x) * 0.5f, cy, white);
-        }
-        const float w1 = std::min(360.f, lf.measure(m_profile.name).x), w2 = std::min(360.f, sf.measure(m_profile.console).x);
-        chrome.textMarquee(ren, lf, m_profile.name, at.x - 16.f - w1, m_profile.console.empty() ? cy : cy - 12.f, 360.f, white);
-        if (!m_profile.console.empty())
-            chrome.textMarquee(ren, sf, m_profile.console, at.x - 16.f - w2, cy + 14.f, 360.f, dim);
-    }
-    for (int i = 0; i < static_cast<int>(m_categories.size()); ++i) {
-        const auto& c = m_categories[static_cast<std::size_t>(i)];
-        const bool focus = i == m_tile;
-        nxui::Rect r = tileRect(i);
-        r.x += dx;
-        r.y += dy;
-        ren.drawRoundedRect(focus ? r.expanded(4.f) : r, {1.f, 1.f, 1.f, (focus ? 0.15f : 0.06f) * a}, focus ? 27.f : 24.f);
-        if (focus) ren.drawRoundedRectOutline(r.expanded(4.f), CardsChrome::accent(a), 27.f, 3.f);
-        const nxui::Vec2 disc{r.x + 48.f, r.y + 52.f};
-        ren.drawCircle(disc, 28.f, focus ? CardsChrome::accent(a) : nxui::Color(1.f, 1.f, 1.f, 0.11f * a), 40);
-        if (!c.icon.empty()) chrome.icon(ren, c.icon.c_str(), disc.x, disc.y, 30.f, white);
-        chrome.textMarquee(ren, lf, c.title, r.x + 20.f, r.y + 116.f, r.width - 32.f, white);
-        float y = r.y + 148.f;
-        for (const auto& line : chrome.wrap(sf, c.about, r.width - 36.f, 3)) {
-            chrome.textMid(ren, sf, line, r.x + 20.f, y, dim);
-            y += 24.f;
+            chrome.textMid(ren, lf, first, at.x + (face - lf.measure(first).x) * 0.5f, kHeadY, palette::text(a));
         }
     }
-    drawHints(ren, chrome, 1280.f - 48.f, 700.f, outer);
+    const int n = places(), here = placeOf(m_section);
+    const float pitch = std::min(kSidePitch, (kSideY + kSideH - 16.f - kSideTop) / static_cast<float>(std::max(1, n)));
+    for (int i = 0; i < n; ++i) {
+        const auto at = static_cast<std::size_t>(i);
+        const std::string& name = m_categories.empty() ? m_sections[at].title : m_categories[at].title;
+        const std::string& icon = m_categories.empty() ? m_sections[at].icon : m_categories[at].icon;
+        const nxui::Rect r{kSideX + 12.f + dx, kSideTop + pitch * static_cast<float>(i), kSideW - 24.f, pitch - 6.f};
+        m_placeHits.emplace_back(i, r);
+        const bool chosen = i == here, focus = chosen && !m_focusInContent;
+        if (focus) {
+            ren.drawRoundedRect(r, CardsChrome::accent(palette::kChosen * a), 15.f);
+            ren.drawRoundedRectOutline(r, CardsChrome::accent(a), 15.f, 2.f);
+        } else if (chosen) {
+            ren.drawRoundedRect(r, {1.f, 1.f, 1.f, 0.09f * a}, 15.f);
+        }
+        const float cy = r.y + r.height * 0.5f;
+        if (!icon.empty())
+            chrome.icon(ren, icon.c_str(), r.x + 30.f, cy, 25.f, focus ? palette::text(a) : chosen ? CardsChrome::accent(a) : palette::soft(a));
+        chrome.textMarquee(ren, lf, name, r.x + 58.f, cy, r.width - 70.f, chosen ? palette::text(a) : palette::soft(a));
+    }
 }
 
-// A place: its pages on the left (when there are several), one page of rows
-// on the right and, under it, what the chosen row does.
-void CardsSheet::renderPage(nxui::Renderer& ren, CardsChrome& chrome, float outer) const {
-    const float lk = 1.f - (1.f - m_levelK) * (1.f - m_levelK), a = outer * lk;
-    const float dx = 34.f * (1.f - lk) * static_cast<float>(m_wayIn), dy = 18.f * (1.f - outer);
+// The chosen place: all it has in one list, each group with its title and on a
+// card of its own; under it, always in the same spot, what the chosen row does.
+void CardsSheet::renderPage(nxui::Renderer& ren, CardsChrome& chrome, float a) const {
     auto& tf = chrome.titleFont();
-    auto& lf = chrome.labelFont();
     auto& sf = chrome.smallFont();
-    const nxui::Color white = CardsChrome::kWhite.withAlpha(a);
-    const nxui::Color dim{0.78f, 0.80f, 0.88f, a};
     const auto& sec = m_sections[static_cast<std::size_t>(m_section)];
     const std::vector<int> here = pages();
-    const bool alone = here.size() == 1;
-    const nxui::Rect area = panelArea();
-
-    // The name of the place, with the way back.
-    const std::string place = sec.category >= 0 && sec.category < static_cast<int>(m_categories.size())
-        ? m_categories[static_cast<std::size_t>(sec.category)].title : m_title;
-    const float tx = (alone ? area.x : kSideX) + dx, ty = 58.f + dy;
-    ren.drawLine({tx + 12.f, ty - 9.f}, {tx + 3.f, ty}, dim, 3.f);
-    ren.drawLine({tx + 3.f, ty}, {tx + 12.f, ty + 9.f}, dim, 3.f);
-    const float placeW = std::min(tf.measure(place).x, alone ? 700.f : kSideW - 12.f);
-    chrome.textMarquee(ren, tf, place, tx + 28.f, ty, placeW, white);
-    if (!m_categories.empty()) m_backHit = {tx - 12.f, ty - 30.f, placeW + 64.f, 60.f};
-
-    if (!alone) {
-        float y = kSideTop + dy;
-        for (const int i : here) {
-            const nxui::Rect r{kSideX + dx, y, kSideW, kPageH};
-            m_secHits.emplace_back(i, r);
-            const bool chosen = i == m_section, focus = chosen && !m_focusInContent;
-            if (chosen)
-                ren.drawRoundedRect(r, focus ? CardsChrome::accent(0.92f * a) : nxui::Color(1.f, 1.f, 1.f, 0.12f * a), 16.f);
-            chrome.textMarquee(ren, lf, m_sections[static_cast<std::size_t>(i)].title, r.x + 20.f, r.y + kPageH * 0.5f, kSideW - 36.f,
-                               white.withAlpha((chosen ? 1.f : 0.72f) * a));
-            y += kPageH + 8.f;
-        }
-    }
-
-    // Another page eases in, a little from below.
-    if (m_secShown != m_section) {
+    if (m_secShown != m_section) { // another one eases in, a little from below
         m_secShown = m_section;
         m_secK = 0.f;
     }
     m_secK = std::min(1.f, m_secK + 1.f / 12.f);
-    const float k = 1.f - (1.f - m_secK) * (1.f - m_secK), ca = a * k;
-    const nxui::Rect content{area.x + dx, area.y + dy + 14.f * (1.f - k), area.width, area.height};
+    const float k = 1.f - (1.f - m_secK) * (1.f - m_secK), ca = a * k, rise = 14.f * (1.f - k) + 18.f * (1.f - a);
+
+    const int place = placeOf(m_section);
+    const std::string& name = m_categories.empty() ? sec.title : m_categories[static_cast<std::size_t>(std::clamp(place, 0, places() - 1))].title;
+    chrome.textMarquee(ren, tf, name, kPageX + 6.f, kHeadY, 500.f, palette::text(a));
+    if (here.size() > 1) { // with their own content: one or the other
+        const float w = kSwitchW * static_cast<float>(here.size());
+        const nxui::Rect box{kPageX + kPageW - w, kHeadY - 20.f, w, 40.f};
+        ren.drawRoundedRect(box, palette::panel(a), 20.f);
+        for (std::size_t i = 0; i < here.size(); ++i) {
+            const nxui::Rect r{box.x + kSwitchW * static_cast<float>(i), box.y, kSwitchW, box.height};
+            const bool chosen = here[i] == m_section;
+            if (chosen) ren.drawRoundedRect(r.shrunk(3.f), CardsChrome::accent(palette::kChosen * a), 17.f);
+            const std::string t = chrome.fit(sf, m_sections[static_cast<std::size_t>(here[i])].title, kSwitchW - 20.f);
+            chrome.textMid(ren, sf, t, r.x + (r.width - sf.measure(t).x) * 0.5f, kHeadY, chosen ? palette::text(a) : palette::soft(a));
+            m_secHits.emplace_back(here[i], nxui::Rect{r.x, r.y - 10.f, r.width, r.height + 20.f});
+        }
+    }
+
     if (sec.panel.draw) {
-        sec.panel.draw(ren, content, ca, m_focusInContent);
+        nxui::Rect area = panelArea();
+        area.y += rise;
+        sec.panel.draw(ren, area, ca, m_focusInContent);
     } else if (!sec.rows.empty()) {
+        const int n = static_cast<int>(sec.rows.size());
         m_detailLines.resize(sec.rows.size(), 1);
-        const int last = lastVisibleFrom(m_scroll), total = static_cast<int>(sec.rows.size());
-        const float top = content.y + kSideTop - kContentTop; // level with the pages
-        float y = top;
-        for (int i = m_scroll; i < last; ++i) {
-            drawRow(ren, chrome, i, content.x, y, content.width - (total > last - m_scroll ? 14.f : 0.f), true, ca);
-            y += rowHeight(i);
+        const float view = rowsAreaHeight();
+        float all = 0.f, to = 0.f;
+        for (int i = 0; i < n; ++i) {
+            if (i == m_scroll) to = all;
+            all += rowHeight(i);
         }
-        if (m_scroll > 0 || last < total) { // more of them: a thin bar
-            const float track = rowsAreaHeight() - 6.f, shown = static_cast<float>(std::max(1, last - m_scroll));
-            const float thumb = std::max(36.f, track * shown / static_cast<float>(total));
-            const float t = std::clamp(static_cast<float>(m_scroll) / std::max(1.f, static_cast<float>(total) - shown), 0.f, 1.f);
-            ren.drawRoundedRect({content.right() - 5.f, top, 5.f, track}, {1.f, 1.f, 1.f, 0.07f * ca}, 2.5f);
-            ren.drawRoundedRect({content.right() - 5.f, top + (track - thumb) * t, 5.f, thumb}, {1.f, 1.f, 1.f, 0.42f * ca}, 2.5f);
-        }
-        if (m_focusInContent && m_row >= 0 && m_row < total && !sec.rows[static_cast<std::size_t>(m_row)].detail.empty()) {
-            float dyLine = y + 20.f; // right under the last one
-            for (const auto& line : chrome.wrap(sf, sec.rows[static_cast<std::size_t>(m_row)].detail, content.width - 40.f, 2)) {
-                chrome.textMid(ren, sf, line, content.x + 20.f, dyLine, dim.withAlpha(0.85f * ca));
-                dyLine += 24.f;
+        const float most = std::max(0.f, all - view);
+        to = std::min(to, most);
+        if (m_scrollY < 0.f) m_scrollY = to;
+        m_scrollY += (to - m_scrollY) * 0.28f;
+        if (std::fabs(to - m_scrollY) < 0.5f) m_scrollY = to;
+        ren.pushClipRect({kPageX - 6.f, kPageTop - 1.f, kPageW + 12.f, view + 2.f});
+        const float bottom = kPageTop + view;
+        float y = kPageTop + rise - m_scrollY;
+        for (int i = 0; i < n;) { // group by group
+            if (isHeader(i)) {
+                if (y + rowHeight(i) > kPageTop && y < bottom) drawRow(ren, chrome, i, kPageX, y, kPageW, true, ca);
+                y += rowHeight(i++);
+                continue;
             }
+            int end = i;
+            while (end < n && !isHeader(end)) ++end;
+            const float tall = kSetRowH * static_cast<float>(end - i);
+            if (y + tall > kPageTop && y < bottom)
+                ren.drawRoundedRect({kPageX, y, kPageW, tall}, palette::row(ca), 18.f);
+            for (const int first = i; i < end; ++i, y += kSetRowH) {
+                if (y + kSetRowH <= kPageTop || y >= bottom) continue;
+                const bool near = m_focusInContent && (i == m_row || i - 1 == m_row); // no line against the chosen one
+                if (i > first && !near) ren.drawRect({kPageX + 22.f, y, kPageW - 44.f, 1.f}, {1.f, 1.f, 1.f, 0.06f * ca});
+                drawRow(ren, chrome, i, kPageX, y, kPageW, true, ca);
+            }
+        }
+        ren.popClipRect();
+        // A finger only reaches what is in sight.
+        for (auto& h : m_hits) {
+            const float top = std::max(h.rect.y, kPageTop), end = std::min(h.rect.bottom(), bottom);
+            if (h.slider.width > 0.f && (h.slider.y < top || h.slider.bottom() > end)) h.slider = {};
+            h.rect = {h.rect.x, top, h.rect.width, std::max(0.f, end - top)};
+        }
+        if (most > 0.f) { // more of them: a thin bar
+            const float track = view - 8.f, thumb = std::max(36.f, track * view / all);
+            ren.drawRoundedRect({1252.f, kPageTop + 4.f, 5.f, track}, {1.f, 1.f, 1.f, 0.07f * ca}, 2.5f);
+            ren.drawRoundedRect({1252.f, kPageTop + 4.f + (track - thumb) * m_scrollY / most, 5.f, thumb}, {1.f, 1.f, 1.f, 0.42f * ca}, 2.5f);
+        }
+        if (m_focusInContent && m_row >= 0 && m_row < n) {
+            const Row& row = sec.rows[static_cast<std::size_t>(m_row)];
+            const std::string about = !row.detail.empty() ? row.detail : row.subline ? row.subline() : std::string();
+            if (!about.empty()) chrome.textMarquee(ren, sf, about, kPageX + 8.f, kAboutY, kPageW - 20.f, palette::soft(ca));
         }
     }
     if (!m_focusInContent || !sec.panel.draw)
-        drawHints(ren, chrome, 1280.f - 48.f, 700.f, outer);
+        drawHints(ren, chrome, 1280.f - 48.f, 700.f, a);
 }
 
 // The button bar says what the buttons do on what is in focus (Ronda 73).
@@ -1003,9 +985,7 @@ void CardsSheet::drawHints(nxui::Renderer& ren, CardsChrome& chrome, float right
     std::vector<g::ActionHint> hints;
     const auto& rows = m_sections[static_cast<std::size_t>(m_section)].rows;
     const bool inRows = !twoCols || m_focusInContent;
-    if (hub()) {
-        hints.push_back({g::button(B::A), i18n.tr("hint.open", "Open")});
-    } else if (m_grab) {
+    if (m_grab) {
         // The hint font has no "‹ ›"; its D-pad glyph is the direction pad.
         hints.push_back({g::dpad(), i18n.tr("hint.move", "Move")});
         hints.push_back({g::button(B::A), i18n.tr("hint.place", "Place")});
@@ -1024,8 +1004,12 @@ void CardsSheet::drawHints(nxui::Renderer& ren, CardsChrome& chrome, float right
                 hints.push_back({g::button(B::Y), i18n.tr("hint.move", "Move")});
         }
     }
-    if (twoCols && !m_grab && !hub() && pages().size() > 1)
-        hints.push_back({g::button(B::L) + " " + g::button(B::R), i18n.tr("hint.section", "Section")});
+    if (twoCols && !m_grab) {
+        const bool groups = m_focusInContent && std::any_of(rows.begin(), rows.end(), [](const Row& r) { return r.header; });
+        if (groups || pages().size() > 1)
+            hints.push_back({g::button(B::ZL) + " " + g::button(B::ZR), i18n.tr("hint.section", "Section")});
+        hints.push_back({g::button(B::L) + " " + g::button(B::R), i18n.tr("cards.hint_place", "Category")});
+    }
     if (!m_grab)
         hints.push_back({g::button(B::B), i18n.tr("hint.back", "Back")});
     g::drawHintBar(ren, chrome.iconFont(), chrome.smallFont(), hints, right, bottom, a);

@@ -270,7 +270,7 @@ struct CardsHomeActivity::Pads {
     struct Item { std::string label; int act; };
 
     // CardsSheet::panelArea: a line, the controllers, the buttons.
-    nxui::Rect frame{368.f, 96.f, 876.f, 548.f};
+    nxui::Rect frame{353.f, 96.f, 876.f, 548.f};
     nxui::Rect places() const { return {frame.x, frame.y + 36.f, frame.width, frame.height - 112.f}; }
     nxui::Rect button(int i, int count) const {
         const float w = (frame.width - 16.f * static_cast<float>(count - 1)) / static_cast<float>(count);

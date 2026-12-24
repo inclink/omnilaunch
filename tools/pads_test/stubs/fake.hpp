@@ -85,6 +85,7 @@ struct CardsChrome {
     void textMid(nxui::Renderer&, nxui::Font&, const std::string&, float, float, const nxui::Color&);
     void textMarquee(nxui::Renderer& r, nxui::Font& f, const std::string& s2, float x, float y, float w, const nxui::Color& c, bool = false) {
         if (f.measure(s2).x > w) std::printf("!! too long (scrolls): %s\n", s2.c_str()); textMid(r, f, s2, x, y, c); }
+    static int currentGlass() { return 1; }
     std::string fit(nxui::Font& f, const std::string& s2, float w) { if (f.measure(s2).x > w) std::printf("!! cut: %s\n", s2.c_str()); return s2; }
     std::vector<std::string> wrap(nxui::Font& f, const std::string&, float, int);
     static bool consoleIsOled() { return false; } const nxui::Texture* picture(const char*) { return nullptr; }

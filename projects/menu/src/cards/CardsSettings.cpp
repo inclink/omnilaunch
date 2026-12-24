@@ -30,7 +30,7 @@ void CardsHomeActivity::reopenSettings() {
 }
 
 // Settings, sorted: ten places (settingsPlaces), each with a few pages of a few
-// rows (2.2). Every add*Settings builds its rows where it likes; here they are
+// rows, shown one after another (settingsSections). Every add*Settings builds its rows where it likes; here they are
 // taken by their section and label and laid out from one table (kLayout). A
 // row the table does not name is never lost: it goes to the end of the page
 // its own section maps to.
@@ -323,28 +323,48 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
     static const char* kKeys[] = {"home", "tabs", "look", "backgrounds", "images", "display", "battery", "lock", "sound", "music",
                                   "visualizer", "notices", "connections", "bluetooth", "devices", "pads", "buttons", "storage",
                                   "drive", "console", "power", "about", "updates"};
+    // One list for each place (2.3): its pages one after another, each under
+    // its title. What has its own content stays apart.
     std::vector<CardsSheet::Section> out;
-    for (const char* k : kKeys)
-        if (const auto it = all.find(k); it != all.end()) {
-            out.push_back(std::move(it->second));
+    for (const char* k : kKeys) {
+        const auto it = all.find(k);
+        if (it == all.end()) continue;
+        CardsSheet::Section& page = it->second;
+        const bool joins = !out.empty() && out.back().category == page.category && !page.panel.draw && !out.back().panel.draw;
+        if (!joins) {
+            out.push_back(std::move(page));
             out.back().key = k;
+            continue;
         }
+        auto& rows = out.back().rows;
+        const auto title = [](const std::string& text) {
+            CardsSheet::Row r;
+            r.label = text;
+            r.header = true;
+            r.enabled = false;
+            return r;
+        };
+        if (!rows.empty() && !rows.front().header)
+            rows.insert(rows.begin(), title(out.back().title));
+        rows.push_back(title(page.title));
+        std::move(page.rows.begin(), page.rows.end(), std::back_inserter(rows));
+    }
     return out;
 }
 
-// The places of the start screen, in the order of Page::place.
+// The places on the left, in the order of Page::place.
 std::vector<CardsSheet::Category> CardsHomeActivity::settingsPlaces() {
     auto& t = nxui::I18n::instance();
-    return {{t.tr("cards.set_home", "Home"), t.tr("cards.pl_home", "Games, tabs and library"), "home"},
-            {t.tr("cards.set_look", "Appearance"), t.tr("cards.pl_look", "Colours, backgrounds and game pictures"), "sun"},
-            {t.tr("cards.set_display", "Screen"), t.tr("cards.pl_display", "TV, battery and lock screen"), "moon"},
-            {t.tr("cards.set_sound", "Sound"), t.tr("cards.pl_sound", "Volume, menu music and visualizer"), "speaker"},
-            {t.tr("cards.set_notices", "Notifications"), t.tr("cards.pl_notices", "Sound, vibration and light"), "bell"},
-            {t.tr("cards.set_connections", "Connections"), t.tr("cards.pl_connections", "Wi-Fi, Bluetooth and other devices"), "wifi"},
-            {t.tr("cards.tile_controllers", "Controllers"), t.tr("cards.pl_pads", "Connect, order and change buttons"), "pad"},
-            {t.tr("cards.grp_storage", "Storage"), t.tr("cards.pl_storage", "Games, micro SD card and external drive"), "usb"},
-            {t.tr("cards.set_system", "System"), t.tr("cards.pl_system", "Language, time, power and help"), "gear"},
-            {t.tr("cards.set_updates", "Updates"), t.tr("cards.pl_updates", "Prisma HOME and homebrew"), "arrows"}};
+    return {{t.tr("cards.set_home", "Home"), "home"},
+            {t.tr("cards.set_look", "Appearance"), "sun"},
+            {t.tr("cards.set_display", "Screen"), "moon"},
+            {t.tr("cards.set_sound", "Sound"), "speaker"},
+            {t.tr("cards.set_notices", "Notifications"), "bell"},
+            {t.tr("cards.set_connections", "Connections"), "wifi"},
+            {t.tr("cards.tile_controllers", "Controllers"), "pad"},
+            {t.tr("cards.grp_storage", "Storage"), "usb"},
+            {t.tr("cards.set_system", "System"), "gear"},
+            {t.tr("cards.set_updates", "Updates"), "arrows"}};
 }
 
 // Above the sections (Ronda 73): the user of the icon at the top of HOME

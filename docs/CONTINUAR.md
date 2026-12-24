@@ -169,6 +169,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 93 | ver `git log` («Prisma HOME 2.1») | **Versión 2.1**: avisos como una gota pegada al borde con la luz azul de HOME, su altura y tamaño los pone el dueño, dibujos con sus imágenes, cartucho y caja en 3D |
 | 94 | ver `git log` («Prisma HOME 2.2») | **Versión 2.2**: Ajustes y menú + rediseñados, pantalla propia de botones, regreso del juego sin saltos, galería a pantalla completa, portadas de música guardadas, lazo nuevo, mandos con un solo estilo |
 | 95 | ver `git log` («Prisma HOME 2.2.1») | **Versión 2.2.1**: posición de los avisos fija y sin su opción; los botones de un mando ya cambiado se vuelven a poder cambiar o restablecer |
+| 96 | ver `git log` («Prisma HOME 2.3») | **Versión 2.3**: Ajustes con las categorías siempre a la izquierda y una sola lista por categoría; menú + con ventana nueva |
 | 86 | ver `git log` («Prisma HOME 1.4») | **Versión 1.4**: ventana con las consolas cercanas, tarjeta del juego que se llena con su %, animación de la isla nueva, y el envío que no arrancaba |
 
 ## Pendientes (en orden)
@@ -566,7 +567,11 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
      Ahora lo de fábrica se guarda la primera vez (`config/OmniLaunch/buttons_<firmware>_<tipo>.bin`), las lecturas esperan hasta 0.2 s, y si aun así no se puede, sale «Restablecer» (`Session::restore`) antes que la pantalla de la consola.
      **Por confirmar:** su mando quedó cambiado con la 2.2, así que la primera vez puede pedirle «Restablecer».
   - Pruebas en la PC: `remap_test` (con una consola que tarda, que no contesta y que deja el cambio apagado).
-- **Siguiente: Ronda 96, rediseño de Ajustes y menú +** (propuesta de ChatGPT recibida el 2026-12-24, comparada con el código y dibujada en dos bocetos). **Falta el «sí» del dueño; no aplicar antes.** Solo aspecto y orden: ninguna opción se quita ni cambia lo que hace.
+- **Ronda 96** (Prisma HOME 2.3; «sí todo» el 2026-12-24 a los bocetos de la propuesta de ChatGPT). **Sin probar en su consola.** Solo el menú, solo aspecto y orden: ninguna opción se quitó ni cambió lo que hace.
+  - **Código:** `CardsPalette.hpp` (colores de las dos pantallas); `CardsSheet` (`renderSide`, `renderPage`, `showPlace`, `jumpGroup`; la lista se mueve en px con `m_scrollY`); `settingsSections` junta las páginas de `kLayout` en una sección por categoría, con títulos. **Al agregar una fila: ponerla en `kLayout`** (sigue igual).
+    `CardsCardMenuView.cpp`: medidas arriba del archivo, `layoutCardOptions` acomoda y `CardOptionItem::about` es la línea bajo el nombre.
+  - La foto del usuario quedó junto al título de Ajustes; el nombre de la consola ya no sale ahí.
+  - Pruebas en la PC: `settings_test` y `menu_test` (ampliadas), con imágenes.
   - **Colores:** fondo `#0B1220`, panel `#111D30`, filas `#172438`, texto `#F3F6FC` / `#9AABC4`. La selección usa el color de resalte del dueño (con azul: `#244B85` y borde `#3985FF`).
   - **Ajustes:** sin pantalla de cuadros. Panel de 290 con las 10 categorías siempre a la vista (x 24, filas de 58); a la derecha (x 338, ancho 906) una sola lista por categoría, con sus páginas de hoy como títulos de grupo (`Row::header`) en tarjetas de filas de 60; explicación fija abajo (y 650).
     L/R categoría, ZL/ZR salta de apartado, B a las categorías y luego sale. Mandos, Botones y Actualizaciones conservan su diseño propio; Mandos | Botones con un selector arriba.

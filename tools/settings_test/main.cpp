@@ -71,11 +71,11 @@ int main(int argc, char** argv) {
     sheet.setProfile({"Martín", "Switch de Martín", {}});
     picture("musica-lista");
     std::printf("  bar: %s\n", ui::glyph::lastHints.c_str());
-    assert(ui::glyph::lastHints == "A Abrir | L R Sección | B Atrás");
+    assert(ui::glyph::lastHints == "A Abrir | L R Categoría | B Atrás");
     press(nxui::Button::A); // into the rows: the first title is skipped
     assert(sheet.row() == 1 && !onTitle());
     picture("musica-primera");
-    assert(ui::glyph::lastHints == "A Abrir | L R Sección | B Atrás"); // opens a screen
+    assert(ui::glyph::lastHints == "A Abrir | ZL ZR Sección | L R Categoría | B Atrás"); // opens a screen
     for (int i = 0; i < 3; ++i) press(nxui::Button::DDown);
     assert(sheet.row() == 5); // past "VISUALIZADOR"
     for (int i = 0; i < 10; ++i) { press(nxui::Button::DDown); assert(!onTitle()); }
@@ -89,12 +89,12 @@ int main(int argc, char** argv) {
     assert(steps == 0 && sheet.row() == 7);
     picture("ola-apagada");
     std::printf("  bar: %s\n", ui::glyph::lastHints.c_str());
-    assert(ui::glyph::lastHints == "L R Sección | B Atrás");
+    assert(ui::glyph::lastHints == "ZL ZR Sección | L R Categoría | B Atrás");
     press(nxui::Button::DUp); press(nxui::Button::A); assert(wave);
     press(nxui::Button::DDown); press(nxui::Button::DRight); assert(steps == 1);
     picture("ola-encendida");
     std::printf("  bar: %s\n", ui::glyph::lastHints.c_str());
-    assert(ui::glyph::lastHints == "+ Cambiar | L R Sección | B Atrás");
+    assert(ui::glyph::lastHints == "+ Cambiar | ZL ZR Sección | L R Categoría | B Atrás");
     for (int i = 0; i < 6; ++i) press(nxui::Button::DDown);
     for (int i = 0; i < 12; ++i) { press(nxui::Button::DUp); assert(!onTitle()); }
     assert(sheet.row() == 1);
@@ -104,7 +104,7 @@ int main(int argc, char** argv) {
     assert(sheet.row() == 0);
     picture("acerca-sin-titulos");
     std::printf("  bar: %s\n", ui::glyph::lastHints.c_str());
-    assert(ui::glyph::lastHints == "L R Sección | B Atrás"); // only shows something
+    assert(ui::glyph::lastHints == "L R Categoría | B Atrás"); // only shows something
     sheet.open("Ajustes", secs, 8, 0);
     press(nxui::Button::A);
     picture("internet");
@@ -163,38 +163,40 @@ int main(int argc, char** argv) {
         stays = false; press(nxui::Button::DLeft); press(nxui::Button::L); assert(sheet.isOpen() && !sheet.isClosing());
         press(nxui::Button::B); assert(sheet.isClosing());
     }
-    // 2.2: the start screen, its places and their pages, with the real table of
-    // places (texts from es-ES) and rows as long as the real ones.
+    // 2.3: the places always on the left, each with all it has in one list.
     {
-        using Cat = CardsSheet::Category;
         auto& t = nxui::I18n::instance(); auto tr = [&](const char* k) { return t.tr(std::string("cards.") + k); };
-        const std::vector<Cat> places = {{tr("set_home"), tr("pl_home"), "home"}, {tr("set_look"), tr("pl_look"), "sun"}, {tr("set_display"), tr("pl_display"), "moon"}, {tr("set_sound"), tr("pl_sound"), "speaker"}, {tr("set_notices"), tr("pl_notices"), "bell"},
-            {tr("set_connections"), tr("pl_connections"), "wifi"}, {tr("tile_controllers"), tr("pl_pads"), "pad"}, {tr("grp_storage"), tr("pl_storage"), "usb"}, {tr("set_system"), tr("pl_system"), "gear"}, {tr("set_updates"), tr("pl_updates"), "arrows"}};
-        std::vector<CardsSheet::Section> all;
-        const auto page = [&](const char* key, int cat, const std::string& name, std::vector<CardsSheet::Row> rows) { CardsSheet::Section s{name, std::move(rows), "dots", {1, 1, 1, 1}}; s.key = key; s.category = cat; all.push_back(std::move(s)); };
-        auto big = row("Inicio", 1);
-        page("home", 0, tr("grp_games"), {row("Preguntar quién juega", 1), row("Orden de la Biblioteca", 2)});
-        { std::vector<CardsSheet::Row> tabs; for (int i = 0; i < 12; ++i) { auto r = row("Pestaña", 1); r.onMove = [](int) { return false; }; r.detail = tr("set_tabs_how"); tabs.push_back(r); } page("tabs", 0, tr("set_tabs"), tabs); }
-        page("look", 1, tr("grp_colours"), {row("Color de resalte", 2)});
-        { std::vector<CardsSheet::Row> tv; for (const char* k : {"tv_size", "tv_sound", "tv_cec", "tv_burn_in"}) tv.push_back(row(tr(k).c_str(), 2)); tv[0].opens = true; tv[2] = row(tr("tv_cec").c_str(), 1); tv[3] = row(tr("tv_burn_in").c_str(), 1); tv[3].detail = tr("tv_burn_in_desc"); tv.push_back(row(tr("set_darken").c_str(), 3)); page("display", 2, tr("grp_tv"), tv); }
-        page("battery", 2, tr("pg_handheld"), {row("Brillo automático", 1)}); page("lock", 2, tr("pg_lock"), {row("PIN", 1)});
-        page("sound", 3, tr("pg_volume"), {row("Música", 1)});
-        page("notices", 4, tr("set_notices"), {row(tr("set_notice_sound").c_str(), 1), row(tr("set_rumble").c_str(), 1)}); all.back().rows[0].detail = tr("set_notice_sound_desc");
-        page("connections", 5, "Wi-Fi", {row("Wi-Fi", 4)}); page("pads", 6, tr("tile_controllers"), {}); static int got = 0;
-        all.back().panel.draw = [](nxui::Renderer& r, const nxui::Rect& a, float k, bool) { r.drawRoundedRect(a, {1, 1, 1, 0.1f * k}, 24); }; all.back().panel.input = [](nxui::Input&) { ++got; return false; };
-        page("buttons", 6, tr("map_title"), {row("x", 1)}); page("storage", 7, tr("pg_storage_console"), {row("a", 4)}); page("console", 8, tr("grp_language_time"), {row("b", 4)}); page("updates", 9, tr("set_updates"), {row("c", 4)});
-        const auto tap = [&](float x, float y) { nxui::Input in; in.x = x; in.y = y; in.td = in.tt = true; sheet.handleInput(in, .016f); in.td = in.tt = false; in.tu = true; sheet.handleInput(in, .016f); };
+        const std::vector<CardsSheet::Category> places = {{tr("set_home"), "home"}, {tr("set_look"), "sun"}, {tr("set_display"), "moon"}, {tr("set_sound"), "speaker"}, {tr("set_notices"), "bell"},
+            {tr("set_connections"), "wifi"}, {tr("tile_controllers"), "pad"}, {tr("grp_storage"), "usb"}, {tr("set_system"), "gear"}, {tr("set_updates"), "arrows"}};
+        std::vector<CardsSheet::Section> all; static int got = 0;
+        const auto place = [&](const char* key, int cat, std::vector<CardsSheet::Row> rows) { CardsSheet::Section s{key, std::move(rows), "dots", {1, 1, 1, 1}}; s.key = key; s.category = cat; all.push_back(std::move(s)); };
+        const auto T = [&](const char* k) { return title(tr(k).c_str()); };
+        const auto R = [&](const char* k, int kind) { auto r = row(tr(k).c_str(), kind); r.detail = "Lo que hace esta opción"; return r; };
+        { std::vector<CardsSheet::Row> v{T("grp_games"), R("ask_user", 1), R("set_user_icon", 2), R("sort_library", 2), R("set_reset_order", 4), R("set_run_color", 2), R("set_hb_close", 1), R("set_scan", 4), T("set_tabs")};
+          for (int i = 0; i < 12; ++i) { auto r = row("Pestaña", 1); r.onMove = [](int) { return false; }; r.detail = tr("set_tabs_how"); v.push_back(r); } place("home", 0, v); }
+        place("look", 1, {R("set_accent", 2)});
+        place("display", 2, {T("grp_tv"), R("tv_size", 4), R("tv_sound", 2), R("tv_cec", 1), R("tv_burn_in", 1), T("pg_handheld"), R("set_auto_brightness", 1), R("set_batt_number", 1), R("set_batt_color", 2), T("pg_lock"), R("set_pin", 1), R("set_pin_change", 4), R("set_lock_boot", 1), R("set_lock_dim", 3)});
+        place("sound", 3, {T("pg_volume"), R("set_music", 1), R("set_music_volume", 3), R("set_sounds", 1), R("set_sfx_volume", 3), T("set_menu_music"), R("set_menu_music", 4), R("set_shuffle", 1), R("set_repeat", 1)});
+        place("notices", 4, {R("set_notice_sound", 1), R("set_rumble", 1), R("set_notice_led", 1)}); place("connections", 5, {R("net_ip", 0)});
+        for (const char* k : {"tile_controllers", "map_title"}) { place(k, 6, {}); all.back().title = tr(k); all.back().panel.draw = [](nxui::Renderer& r, const nxui::Rect& a, float k2, bool) { r.drawRoundedRect(a, {1, 1, 1, 0.1f * k2}, 24); }; all.back().panel.input = [](nxui::Input&) { ++got; return false; }; }
+        place("storage", 7, {R("sto_title", 4)}); place("console", 8, {R("set_language", 2)}); place("updates", 9, {R("report", 4)});
+        const auto finger = [&](float x, float y, bool down, bool up) { nxui::Input in; in.x = x; in.y = y; in.td = down; in.tt = !up; in.tu = up; sheet.handleInput(in, .016f); };
+        const auto tap = [&](float x, float y) { finger(x, y, true, false); finger(x, y, false, true); };
         const auto open = [&](int s = 0, int r = 0) { sheet.close(); sheet.open("Ajustes", all, s, r); sheet.setProfile({"Martín", "Switch de Martín", {}}); sheet.setCategories(places); };
-        open(); picture("inicio"); assert(sheet.covers() && sheet.sectionKey().empty() && ui::glyph::lastHints == "A Abrir | B Atrás");
-        press(nxui::Button::DUp); press(nxui::Button::DRight); press(nxui::Button::DRight); press(nxui::Button::A); assert(sheet.sectionKey() == "display"); picture("pantalla-paginas");
-        press(nxui::Button::DDown); assert(sheet.sectionKey() == "battery"); press(nxui::Button::DDown); press(nxui::Button::DDown); assert(sheet.sectionKey() == "lock"); press(nxui::Button::R); assert(sheet.sectionKey() == "display");
-        press(nxui::Button::A); for (int i = 0; i < 3; ++i) press(nxui::Button::DDown); assert(sheet.row() == 3); picture("pantalla-fila");
-        press(nxui::Button::B); press(nxui::Button::B); assert(sheet.sectionKey().empty() && sheet.isOpen() && !sheet.isClosing()); press(nxui::Button::DRight); press(nxui::Button::DRight); press(nxui::Button::A);
-        assert(sheet.sectionKey() == "notices"); picture("avisos"); press(nxui::Button::DDown); assert(sheet.row() == 1); press(nxui::Button::B); assert(sheet.sectionKey().empty()); // one page alone: no list beside it
-        press(nxui::Button::B); assert(sheet.isClosing());
-        open(sheet.find("tabs"), 0); sheet.enterPage(); for (int i = 0; i < 11; ++i) press(nxui::Button::DDown); assert(sheet.row() == 11); picture("pestanas"); press(nxui::Button::B); press(nxui::Button::B); assert(sheet.sectionKey().empty() && !sheet.isClosing());
-        open(sheet.find("pads"), 0); sheet.enterContent(); assert(sheet.sectionKey() == "pads"); press(nxui::Button::B); assert(got > 0 && sheet.isClosing());
-        open(); picture("inicio-2"); tap(300, 450); assert(sheet.sectionKey() == "pads"); picture("mandos"); tap(80, 60); assert(sheet.sectionKey().empty()); tap(80, 200); assert(sheet.sectionKey() == "home"); picture("inicio-juegos"); tap(100, 200); assert(sheet.sectionKey() == "tabs"); tap(700, 140); assert(sheet.isOpen());
+        open(); picture("inicio"); assert(sheet.covers() && sheet.sectionKey() == "home" && ui::glyph::lastHints == "A Abrir | L R Categoría | B Atrás");
+        press(nxui::Button::DUp); assert(sheet.sectionKey() == "home"); press(nxui::Button::DDown); press(nxui::Button::DDown); assert(sheet.sectionKey() == "display"); picture("pantalla");
+        press(nxui::Button::L); press(nxui::Button::L); press(nxui::Button::L); assert(sheet.sectionKey() == "updates"); press(nxui::Button::R); press(nxui::Button::R); press(nxui::Button::R); assert(sheet.sectionKey() == "display");
+        press(nxui::Button::A); assert(sheet.row() == 1); picture("pantalla-fila"); press(nxui::Button::ZR); assert(sheet.row() == 6); picture("pantalla-zr"); press(nxui::Button::ZR); assert(sheet.row() == 10); press(nxui::Button::ZR); assert(sheet.row() == 10);
+        for (int i = 0; i < 9; ++i) press(nxui::Button::DDown); assert(sheet.row() == 13); picture("pantalla-final"); press(nxui::Button::ZL); assert(sheet.row() == 10 || sheet.row() == 6); press(nxui::Button::ZL); press(nxui::Button::ZL); assert(sheet.row() == 1);
+        press(nxui::Button::DLeft); picture("pantalla-fuera"); assert(ui::glyph::lastHints.rfind("A Abrir", 0) == 0); press(nxui::Button::B); assert(sheet.isClosing()); // left on a row with nothing to change: the places
+        open(3); press(nxui::Button::DRight); press(nxui::Button::DDown); picture("sonido"); press(nxui::Button::DLeft); assert(sheet.row() == 2); press(nxui::Button::B); assert(!sheet.isClosing()); press(nxui::Button::B); assert(sheet.isClosing());
+        open(0, 20); sheet.enterPage(); picture("pestanas"); assert(sheet.row() == 20); sheet.open("Ajustes", all, 0, 14); picture("pestanas-igual"); assert(sheet.row() == 14); // made again: it does not jump
+        for (int i = 0; i < 30; ++i) { press(nxui::Button::DUp); assert(!all[0].rows[std::size_t(sheet.row())].header); } assert(sheet.row() == 1); picture("arriba");
+        // By finger: a place, a switch, and nothing outside the list.
+        open(); picture("inicio-2"); tap(100, 98 + 58 * 4 + 20); assert(sheet.sectionKey() == "notices"); picture("avisos"); tap(600, 640); assert(sheet.sectionKey() == "notices"); tap(600, 180); assert(sheet.row() == 1); tap(100, 98 + 58 * 6 + 20); assert(sheet.sectionKey() == "tile_controllers");
+        picture("mandos"); tap(1190, 62); assert(sheet.sectionKey() == "map_title"); press(nxui::Button::ZL); assert(sheet.sectionKey() == "tile_controllers"); press(nxui::Button::A); press(nxui::Button::B); assert(!sheet.isClosing()); press(nxui::Button::B); assert(sheet.isClosing());
+        open(); picture("inicio-3"); finger(700, 500, true, false); finger(700, 100, false, false); finger(700, 100, false, true); picture("arrastrado"); assert(sheet.row() > 3 && sheet.isOpen());
+        open(sheet.find("map_title"), 0); sheet.enterContent(); assert(sheet.sectionKey() == "map_title"); press(nxui::Button::B); assert(got > 0 && sheet.isClosing()); // opened straight on it
     }
     std::printf("OK\n");
 }

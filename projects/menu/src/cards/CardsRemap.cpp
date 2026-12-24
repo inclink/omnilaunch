@@ -89,7 +89,7 @@ struct CardsHomeActivity::Remap {
     float keepAt = 0.f, in = 1.f, popIn = 0.f, lookedAt = 0.f;
     bool leaving = false;         // after the answer, out of the page
     bool keeping = false;         // written, not kept yet
-    nxui::Rect frame{368.f, 96.f, 876.f, 548.f};
+    nxui::Rect frame{353.f, 96.f, 876.f, 548.f};
     std::vector<std::pair<int, nxui::Rect>> popRects;
 
     ~Remap() { giveBack(); }

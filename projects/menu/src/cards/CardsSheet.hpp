@@ -56,7 +56,7 @@ public:
         // is known). Used when `detail` is empty.
         std::function<std::string()> subline;
     };
-    // Who and which console, above the sections of a two-column sheet
+    // Who and which console, beside the title of a two-column sheet
     // (Ronda 73). Read when drawn; empty name: not drawn.
     struct Profile {
         std::string name;
@@ -81,14 +81,13 @@ public:
         nxui::Color iconColor{1.f, 1.f, 1.f, 1.f};
         std::string key;                          // which one it is, for the owner
         Panel panel;                              // `draw` set: used instead of `rows`
-        int category = 0;                         // its place in the start screen (setCategories)
+        int category = 0;                         // its place, on the left (setCategories)
     };
-    // Settings begins with a screen of a few big places (2.2); each has its
-    // own pages (the sections with its number), so only a few things are in
-    // sight at a time.
+    // Settings has its places always on the left (2.3). A place is one section,
+    // its groups under titles (Row::header); only what has its own content
+    // (Controllers, Buttons) may be several, chosen at the top.
     struct Category {
         std::string title;
-        std::string about;                        // what is in it, in a few words
         std::string icon;
     };
 
@@ -98,7 +97,7 @@ public:
     void setProfile(Profile p) { m_profile = std::move(p); }
     void setCategories(std::vector<Category> c) { m_categories = std::move(c); }
     /// Straight into the page it opened on, on its row (back from a screen of
-    /// that row), not in the start screen.
+    /// that row), not in the list of places.
     void enterPage();
     /// All of the screen is this sheet: nothing under it needs drawing.
     bool covers() const { return m_open && !m_closing && m_in >= 1.f && twoColumns(); }
@@ -122,7 +121,7 @@ public:
     void leaveContent();
     /// The key of the section on screen (empty if the sheet is closed).
     std::string sectionKey() const {
-        return m_open && !hub() && !m_sections.empty() ? m_sections[static_cast<std::size_t>(m_section)].key : std::string();
+        return m_open && !m_sections.empty() ? m_sections[static_cast<std::size_t>(m_section)].key : std::string();
     }
     /// Where the section with that key is, -1 without one.
     int find(const std::string& key) const {
@@ -161,19 +160,15 @@ private:
     void drawHints(nxui::Renderer& ren, CardsChrome& chrome, float right, float bottom, float a) const;
     Profile m_profile;
     std::vector<Category> m_categories;
-    bool m_inPage = false;                 // in a place, not in the start screen
-    int m_tile = 0;                        // the place in focus there
-    int m_wayIn = 1;                       // +1 going in, -1 coming back
-    mutable float m_levelK = 1.f;          // 0 -> 1, the screen just entered eases in
-    bool hub() const { return !m_categories.empty() && !m_inPage && twoColumns(); }
+    int placeOf(int section) const;        // which place a section is in
+    int places() const;                    // how many there are
     std::vector<int> pages() const;        // the sections of the place one is in
-    void enterPlace(int category);
-    void leavePlace();
+    void showPlace(int place);
     void showPage(int section);
-    bool handleHub(nxui::Input& in);
-    nxui::Rect tileRect(int i) const;
-    void renderHub(nxui::Renderer& ren, CardsChrome& chrome, float a) const;
+    void jumpGroup(int dir);               // to the title before or after
+    void renderSide(nxui::Renderer& ren, CardsChrome& chrome, float a) const;
     void renderPage(nxui::Renderer& ren, CardsChrome& chrome, float a) const;
+    mutable float m_scrollY = -1.f;        // Settings, px: follows m_scroll; -1: at once
     // One row, the same in Settings and in a small sheet.
     void drawRow(nxui::Renderer& ren, CardsChrome& chrome, int i, float x, float y, float w, bool settings, float a) const;
 
@@ -208,7 +203,7 @@ private:
     struct Hit { int row; nxui::Rect rect; nxui::Rect slider; nxui::Rect value; };
     mutable std::vector<Hit> m_hits;
     mutable std::vector<std::pair<int, nxui::Rect>> m_secHits;
-    mutable nxui::Rect m_backHit; // the title of a place: back to the start screen
+    mutable std::vector<std::pair<int, nxui::Rect>> m_placeHits;
     bool m_touching = false, m_dragged = false;
     float m_touchX0 = 0.f, m_touchY0 = 0.f;
     int m_scroll0 = 0;

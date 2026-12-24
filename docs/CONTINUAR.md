@@ -529,7 +529,7 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
      Los sonidos los pone el dueño: **nunca en el repositorio** (regla 1).
   - Pruebas en la PC: `share_e2e`, `overlay_test`, `pads_test`, `settings_test`. El aviso del HOME, el sonido y `transferStuck` solo se compilan ahí.
 - **2.0 probada en parte (2026-12-23):** pidió los avisos más arriba, con brillo azul y salida fluida, y mandó las imágenes. No dijo si probó el envío de varios.
-- **Ronda 93 — hecha** (Prisma HOME 2.1; pedida directo el 2026-12-23). **Sin probar en su consola.** Menú y overlay; el daemon y el envío no cambiaron.
+- **Ronda 93 — hecha** (Prisma HOME 2.1, build 148, compiló bien; pedida directo el 2026-12-23). **Sin probar en su consola.** Menú y overlay; el daemon y el envío no cambiaron.
   1. **Avisos = una gota pegada al borde** (`projects/common/include/switchu/notice_blob.hpp`, la misma forma para los dos; el menú la dibuja con triángulos en `CardsNoticeBlob.cpp` y `Renderer::drawMesh`, el overlay por píxel en `Canvas::field`).
      **Regla del dueño: nunca se separa del borde** (no como la isla dinámica); sale y regresa como un fluido, primero redonda, del tamaño del botón HOME. Las pruebas lo revisan (`solid_test`, `overlay_test`).
      Contorno azul (`lightTint`) al ritmo de la luz: `homeled::level` en el menú; en los juegos la luz del botón no se enciende, solo el dibujo sigue el mismo ritmo. La captura sale por la izquierda, sin luz.

@@ -591,6 +591,12 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   - `core_info_savestate_bypass`: sin los `.info` de los núcleos, RetroArch niega el juego en línea (visto en la prueba).
   - **Si falla:** el reporte; en el log del menú `[online]`, en `loader.log` la línea `argv=` y en `retroarch/retroarch.log` las líneas `[Netplay]`.
   - Prueba en la PC: `bash tools/online_test/test.sh <carpeta> real`: dos RetroArch 1.18 reales se encuentran por una lista y un relevo simulados (y con `CODE=4821`, sin el código no entra). `settings_test` dibuja la hoja.
+- **2.4 probada en parte (2026-12-24): FALLA.** Snow Bros. Nick & Tom (Arcade) desde «Jugar en línea»: se cierra y regresa a HOME antes de iniciar. **Causa sin encontrar.** Pedido: el reporte guardado justo después de la falla
+  (`loader.log`, `retroarch/retroarch.log`, `crash_reports`), si el mismo juego abre con A, y si con uno de SNES pasa igual. En la PC no se repite (RetroArch 1.18 con Genesis Plus GX, video GL y los menús rgui, xmb y ozone); FBNeo no se probó ahí.
+- **Ideas del dueño (2026-12-24), propuestas y sin aprobar:**
+  1. **Jugar en la misma red Wi-Fi:** sala sin relevo ni lista pública. RetroArch contesta en la red a quien pregunta por salas (`HAVE_NETPLAYDISCOVERY`, activo en la Switch): Prisma puede preguntar y mostrarlas en la misma hoja.
+  2. **Amigos y aviso «Fulano creó una sala de …» con Unirse:** con la lista pública de RetroArch, sin servidor propio; revisar en segundo plano desde HOME. El nombre no es único: agregarle un código de amigo.
+  3. **Ver qué juega un amigo aunque no tenga sala, y avisos encima de los juegos:** lo primero necesita un servidor propio; lo segundo, red en el overlay (medir memoria antes).
 - **Módulo para el modo local de los juegos de Switch (investigado el 2026-12-24, sin aprobar):** solo uno, `ryu_ldn_nx` (sin PC, servidor de otra persona, sin cifrar, contraseña en su `config.ini`; último cambio visto 2026-06) o `ldn_mitm` (necesita lan-play en una PC por casa).
   Ninguno confirmado con Atmosphère 1.12.2 y firmware 22.5.0; cada uno aparta más de 1 MB del grupo `system` (quedan 7–8). Instalar solo con respaldo completo y como prueba aparte. Falta saber si su hermano tiene Atmosphère y qué juegos quieren.
 - **Pedido el 2026-12-23, falta su respuesta o sus imágenes:**

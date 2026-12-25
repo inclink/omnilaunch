@@ -2876,7 +2876,7 @@
     "online_list_failed": "La lista de salas no responde",
     "online_none": "Aún no hay salas",
     "online_old_title": "Actualiza RetroArch",
-    "online_old_body": "Para jugar en línea, las dos consolas necesitan RetroArch 1.17 o más nuevo.",
+    "online_old_body": "Esta versión se cierra al conectarse. Instala la versión nightly más reciente de RetroArch, con sus núcleos, en las dos consolas.",
     "online_code_is": "Código",
     "online_make_open": "Cualquiera puede entrar.",
     "online_make_code": "Dáselo a la otra persona.",

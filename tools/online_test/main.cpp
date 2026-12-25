@@ -16,6 +16,16 @@ static std::string file(const char* p) {
 }
 static void put(const char* p, const std::string& s) { std::ofstream(p, std::ios::binary) << s; }
 
+// The start of a homebrew file, 0x80 bytes: its header at 0x40, with or
+// without the mark of libnx 4.10.
+static std::string nro(int revision) {
+    std::string s(0x80, '\0');
+    s[4] = 0x40;
+    s.replace(0x40, 4, "MOD0");
+    if (revision) { s.replace(0x74, 4, "LNY2"); s[0x78] = static_cast<char>(revision); }
+    return s;
+}
+
 static int check() {
     using namespace online;
     CHECK(coreOf("sdmc:/retroarch/cores/snes9x_libretro_libnx.nro") && !coreOf("sdmc:/retroarch/cores/mupen64plus_next_libretro_libnx.nro"));
@@ -61,12 +71,16 @@ static int check() {
     CHECK(h.settings.find("netplay_password = \"0042\"\n") != std::string::npos && h.args == "--host");
     CHECK(h.settings.find("savestate_auto_save = \"false\"") != std::string::npos);
     // The option, cut by the edge of a piece read.
-    for (int at : {0, 262144 - 5, 262144, 524288 - 11}) {
-        std::string f(static_cast<std::size_t>(at), 'x');
-        put("/tmp/online_core", f + "mitm-session" + std::string(100, 'y'));
+    for (int at : {0, 262144 - 128 - 5, 262144 - 128, 524288 - 128 - 11}) {
+        const std::string rest = std::string(static_cast<std::size_t>(at), 'x') + "mitm-session" + std::string(100, 'y');
+        put("/tmp/online_core", nro(1) + rest);
         CHECK(coreIsNew("/tmp/online_core"));
+        put("/tmp/online_core", nro(0) + rest); // the stable 1.22.2: it has the option, and closes
+        CHECK(!coreIsNew("/tmp/online_core"));
     }
-    put("/tmp/online_core", std::string(600000, 'm') + "mitm-sessio");
+    put("/tmp/online_core", "abc");
+    CHECK(!coreIsNew("/tmp/online_core"));
+    put("/tmp/online_core", nro(1) + std::string(600000, 'm') + "mitm-sessio");
     CHECK(!coreIsNew("/tmp/online_core") && !coreIsNew("/tmp/no_such_file"));
     std::printf(g_bad ? "%d failed\n" : "rooms: all good\n", g_bad);
     return g_bad ? 1 : 0;

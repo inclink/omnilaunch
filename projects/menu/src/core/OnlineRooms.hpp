@@ -50,8 +50,12 @@ struct Start {
 Start host(const std::string& core, const std::string& name, const std::string& code);
 Start join(const std::string& core, const std::string& name, const Room& room);
 
-/// False: that emulator is older than RetroArch 1.17 and does not know how to
-/// enter a room from outside. Reads the whole file: not on the main thread.
+/// False: it would close by itself or not find the room. Two reasons: built
+/// before libnx 4.10 (since firmware 21, or Atmosphere 1.10, the console
+/// writes where those kept the data of each thread, and the first thread that
+/// ends, one of the network, takes the program with it; the stable 1.22.2 is
+/// one of them), or older than RetroArch 1.17, without the option join() uses.
+/// Reads the whole file: not on the main thread.
 bool coreIsNew(const std::string& corePath);
 
 } // namespace online

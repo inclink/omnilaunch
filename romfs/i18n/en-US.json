@@ -2896,7 +2896,7 @@
     "online_list_failed": "The list of rooms does not respond",
     "online_none": "No rooms yet",
     "online_old_title": "Update RetroArch",
-    "online_old_body": "Playing online needs RetroArch 1.17 or later on both consoles.",
+    "online_old_body": "This version closes when it connects. Install the latest nightly of RetroArch, with its cores, on both consoles.",
     "online_code_is": "Code",
     "online_make_open": "Anyone can join.",
     "online_make_code": "Give it to the other person.",

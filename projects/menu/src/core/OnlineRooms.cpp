@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 
@@ -193,6 +194,16 @@ Start join(const std::string& core, const std::string& name, const Room& room) {
 bool coreIsNew(const std::string& corePath) {
     std::FILE* f = std::fopen(corePath.c_str(), "rb");
     if (!f) return false;
+    // The mark hbmenu looks at for its own warning: "LNY2" and a revision,
+    // 0x34 into the module header (libnx, switch_crt0.s).
+    std::uint32_t start[2] = {}, mark[2] = {};
+    if (std::fread(start, sizeof(start), 1, f) != 1 || start[1] > 0x7fffff00u ||
+        std::fseek(f, static_cast<long>(start[1]) + 0x34, SEEK_SET) != 0 || std::fread(mark, sizeof(mark), 1, f) != 1 ||
+        mark[0] != 0x32594E4Cu || mark[1] < 1) {
+        std::fclose(f);
+        return false;
+    }
+    std::rewind(f);
     static constexpr char kOption[] = "mitm-session"; // the option join() uses
     constexpr std::size_t kKeep = sizeof(kOption) - 2;
     std::string buf;

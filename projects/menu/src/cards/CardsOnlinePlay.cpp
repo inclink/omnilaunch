@@ -129,9 +129,9 @@ void CardsHomeActivity::pollOnlinePlay(float dt) {
                 m_selected = at;
                 launchRom(m_catalog.at(at), &start);
             } else {
-                DebugLog::log("[online] %s has no mitm-session option", start.core.c_str());
+                DebugLog::log("[online] %s is too old (libnx before 4.10, or RetroArch before 1.17)", start.core.c_str());
                 onlineNotice("cards.online_old_title", "Update RetroArch",
-                             "cards.online_old_body", "Playing online needs RetroArch 1.17 or later on both consoles.");
+                             "cards.online_old_body", "This version closes when it connects. Install the latest nightly of RetroArch, with its cores, on both consoles.");
             }
         }
     }

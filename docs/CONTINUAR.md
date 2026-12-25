@@ -579,7 +579,7 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   - **Menú +:** ventana de 1040 x 600; panel izquierdo de 300 con portada, nombre, tiempo y tipo o estado; pestañas con raya abajo; botón principal grande (76), lo demás en filas de 58 o de dos en dos, borrar abajo y separado; Información en bloques. Las condiciones de cada ficha no se tocan.
   - **Corregido de la propuesta:** 1080p ya usa el mismo lienzo de 1280 x 720 (sin segunda distribución); las medidas del menú + no sumaban (260 + 740 + 24 no cabe en 1040); filas de 60 y no de 68–76 para que quepan 7 u 8; sin descripción en las categorías.
 - **2.3 probada (2026-12-24):** «todo funcionó». Pidió seguir con el juego en línea.
-- **Ronda 97 — hecha** (Prisma HOME 2.4; pedida directo el 2026-12-24). **Sin probar en su consola.** Menú y cargador (`projects/loader`); daemon y overlay no cambiaron.
+- **Ronda 97 — hecha** (Prisma HOME 2.4, build 152, compiló bien; pedida directo el 2026-12-24). **Sin probar en su consola.** Menú y cargador (`projects/loader`); daemon y overlay no cambiaron.
   - **Qué es:** menú + de una ROM › «Jugar en línea»: crear sala o unirse a una de ese mismo juego. Usa el juego en línea de RetroArch: su lista pública (`http://lobby.libretro.com/list`) y su relevo de Nueva York (`nyc`), sin abrir puertos.
   - **Código:** `core/OnlineRooms` (lista, qué emulador puede, ajustes y opciones; sin libnx) y `CardsOnlinePlay.cpp` (pantalla). La lista se revisa sola cada 8 s con la hoja abierta. `launchRom(card, &start)` escribe los ajustes en
     `retroarch_resume.cfg` y las opciones en `retroarch_online.txt`, que el cargador lee una vez y borra.

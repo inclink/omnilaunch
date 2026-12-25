@@ -21,6 +21,9 @@ constexpr const char* kChained = "sdmc:/config/OmniLaunch/hbl_chained.txt";
 constexpr const char* kArgs = "sdmc:/config/OmniLaunch/hbl_args.txt";
 constexpr const char* kRetroResume = "sdmc:/config/OmniLaunch/retroarch_resume.cfg";
 
+// Version 2.4: into an online room, the options of one start of RetroArch.
+constexpr const char* kOnline = "sdmc:/config/OmniLaunch/retroarch_online.txt";
+
 bool exists(const std::string& path) {
     struct stat st;
     return !path.empty() && stat(path.c_str(), &st) == 0;
@@ -64,7 +67,7 @@ std::string processId() {
     return buf;
 }
 
-bool chain(const std::string& path, const std::string& content = {}) {
+bool chain(const std::string& path, const std::string& content = {}, const std::string& online = {}) {
     if (!exists(path) || path == "sdmc:/hbmenu.nro") {
         note("chain-missing", path, 0);
         return false;
@@ -80,8 +83,11 @@ bool chain(const std::string& path, const std::string& content = {}) {
             game = game.substr(5);
         // RetroArch: save the game when it closes (HOME closes it) and load it
         // back when the ROM opens again. Appended to the owner's own settings.
-        if (path.find("/retroarch/cores/") != std::string::npos && exists(kRetroResume))
+        const bool retro = path.find("/retroarch/cores/") != std::string::npos;
+        if (retro && exists(kRetroResume))
             args += " --appendconfig \"/config/OmniLaunch/retroarch_resume.cfg\"";
+        if (retro && !online.empty())
+            args += " " + online;
         args += " \"" + game + "\"";
     }
     g_lastArgs = args;
@@ -152,7 +158,9 @@ int main(int argc, char** argv) {
         const std::string content = readLine(kArgs);
         std::remove(kNext);
         std::remove(kArgs);
-        if (chain(next, content))
+        const std::string online = readLine(kOnline);
+        std::remove(kOnline); // for this start only
+        if (chain(next, content, online))
             return 0;
     }
 

@@ -198,5 +198,21 @@ int main(int argc, char** argv) {
         open(); picture("inicio-3"); finger(700, 500, true, false); finger(700, 100, false, false); finger(700, 100, false, true); picture("arrastrado"); assert(sheet.row() > 3 && sheet.isOpen());
         open(sheet.find("map_title"), 0); sheet.enterContent(); assert(sheet.sectionKey() == "map_title"); press(nxui::Button::B); assert(got > 0 && sheet.isClosing()); // opened straight on it
     }
+    // 2.4: "Play online" (CardsOnlinePlay.cpp): a group title in a small sheet, and the list made again while it is open.
+    {
+        auto& t = nxui::I18n::instance(); auto tr = [&](const char* k) { return t.tr(std::string("cards.") + k); };
+        bool code = true;
+        const auto rooms = [&](int n, int at) {
+            auto make = row(tr("online_make").c_str(), 4); make.detail = tr("online_make_desc"); make.opens = false;
+            auto ask = row(tr("online_code").c_str(), 1); ask.detail = tr("online_code_desc"); ask.toggle = [&code] { return code; }; ask.onA = [&code] { code = !code; };
+            std::vector<CardsSheet::Row> v{make, ask, title(tr("online_rooms").c_str())};
+            for (int i = 0; i < n; ++i) { auto r = row(i ? "Sala" : "Martín", 4); r.detail = "Snes9x"; const auto w = tr(i ? "online_open" : "online_with_code"); r.value = [w] { return w; }; r.opens = true; v.push_back(r); }
+            if (!n) { CardsSheet::Row none; none.label = tr("online_looking"); none.enabled = false; v.push_back(none); }
+            sheet.open(tr("online_title"), {{"", v}}, 0, at);
+        };
+        sheet.close(); rooms(0, 0); picture("linea-buscando"); assert(sheet.row() == 0);
+        rooms(2, 0); picture("linea-salas"); press(nxui::Button::DDown); press(nxui::Button::A); assert(sheet.row() == 1 && !code); press(nxui::Button::DDown); assert(sheet.row() == 3); picture("linea-sala");
+        rooms(3, 4); assert(sheet.row() == 4); rooms(0, 0); assert(sheet.row() == 0); press(nxui::Button::B); assert(sheet.isClosing());
+    }
     std::printf("OK\n");
 }

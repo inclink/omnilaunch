@@ -24,6 +24,7 @@
 namespace cards {
 
 namespace {
+constexpr const char* kOnlineArgs = "sdmc:/config/OmniLaunch/retroarch_online.txt"; // read by projects/loader
 constexpr const char* kRunningRomFile = "sdmc:/config/OmniLaunch/running_rom.txt";
 
 #ifdef SWITCHU_MENU
@@ -217,11 +218,12 @@ void CardsHomeActivity::watchStartSound() {
 }
 
 // A ROM (OmniLaunch-Mod): its system's RetroArch core opens straight into it.
-void CardsHomeActivity::launchRom(const CardEntry& card) {
+// `online`: into a room (CardsOnlinePlay.cpp), with that room's emulator.
+void CardsHomeActivity::launchRom(const CardEntry& card, const online::Start* online) {
     const retro::System* sys = retro::byPage(card.romPage);
     if (!sys)
         return;
-    const std::string core = retro::coreFor(*sys, card.romPath);
+    const std::string core = online ? online->core : retro::coreFor(*sys, card.romPath);
     auto& t = nxui::I18n::instance();
     if (core.empty()) {
         if (!m_userSelect)
@@ -242,11 +244,14 @@ void CardsHomeActivity::launchRom(const CardEntry& card) {
     }
     if (m_core.launcher().suspendedTitleId() != 0) {
         showSuspendedCloseDialog(
-            [this, id = card.app.titleId]() {
+            [this, id = card.app.titleId, room = online ? std::optional<online::Start>(*online) : std::nullopt]() {
                 const int i = m_catalog.indexOf(id);
                 if (i < 0) return;
                 m_selected = i;
-                launchTitle(m_catalog.at(i));
+                if (room)
+                    launchRom(m_catalog.at(i), &*room);
+                else
+                    launchTitle(m_catalog.at(i));
             },
             card.app.title);
         return;
@@ -260,10 +265,30 @@ void CardsHomeActivity::launchRom(const CardEntry& card) {
     std::error_code logEc;
     std::filesystem::create_directories("sdmc:/config/OmniLaunch/retroarch", logEc);
     if (FILE* f = std::fopen("sdmc:/config/OmniLaunch/retroarch_resume.cfg", "w")) {
-        std::fputs("savestate_auto_save = \"true\"\nsavestate_auto_load = \"true\"\n"
-                   "log_verbosity = \"true\"\nlog_to_file = \"true\"\nlog_to_file_timestamp = \"false\"\n"
+        // A room brings its own: each setting only once, RetroArch does not
+        // say which of two it takes.
+        std::fputs(online ? online->settings.c_str()
+                          : "savestate_auto_save = \"true\"\nsavestate_auto_load = \"true\"\n", f);
+        std::fputs("log_verbosity = \"true\"\nlog_to_file = \"true\"\nlog_to_file_timestamp = \"false\"\n"
                    "log_dir = \"/config/OmniLaunch/retroarch\"\nfrontend_log_level = \"1\"\nlibretro_log_level = \"1\"\n", f);
         std::fclose(f);
+    }
+    // For the loader, which reads it once and removes it.
+    std::filesystem::remove(kOnlineArgs, logEc);
+    if (online) {
+        forgetGift(card.app.titleId);
+        bool written = false;
+        if (FILE* f = std::fopen(kOnlineArgs, "w")) {
+            written = std::fputs(online->args.c_str(), f) >= 0;
+            written = std::fclose(f) == 0 && written;
+        }
+        if (!written) {
+            // Without it the ROM would open alone, as if nothing was wrong.
+            std::filesystem::remove(kOnlineArgs, logEc);
+            showToast(t.tr("launcher.launch_failed_title", "Could not open the software"));
+            return;
+        }
+        DebugLog::log("[online] %s, core %s", online->args.rfind("--host", 0) == 0 ? "new room" : "joining", core.c_str());
     }
     m_leaveRomPath = card.romPath;
     startLaunchHomebrew(core);

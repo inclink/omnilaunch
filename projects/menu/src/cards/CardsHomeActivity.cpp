@@ -533,6 +533,7 @@ void CardsHomeActivity::onDestroy() {
         m_detailsPending.reset();
     if (m_netCheck.valid())
         m_netCheck.wait(); // the scope closed above cancels the request
+    waitOnlinePlay();
     stopSpeedTest();
     stopHomebrewUpdates();
     stopBrowserDownload();
@@ -1074,6 +1075,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     pollPlaytime();
     switchu::menu::frame_probe::mark("cards-profile-playtime");
     pollNetCheck();
+    pollOnlinePlay(dt);
     switchu::menu::frame_probe::mark("svc-netcheck");
     pollArtJobs();
     switchu::menu::frame_probe::mark("svc-artjobs");

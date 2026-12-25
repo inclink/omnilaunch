@@ -1,0 +1,57 @@
+#pragma once
+// Playing a ROM online (version 2.4) with RetroArch's own netplay: which
+// emulators can, the public list of rooms, and what RetroArch is told when it
+// opens. No libnx here: tools/online_test runs all of it on the PC.
+
+#include <string>
+#include <vector>
+
+namespace online {
+
+/// The list RetroArch itself reads and announces its rooms in.
+inline constexpr const char* kListUrl = "http://lobby.libretro.com/list";
+
+/// An emulator that can: its save states are exact (`savestate_features` is
+/// "deterministic" in libretro-core-info). With the others the two consoles
+/// drift apart, so they are left out.
+struct Core {
+    const char* file; // "snes9x"
+    const char* name; // as a room says it: "Snes9x"
+};
+/// The one a file name belongs to, or null.
+const Core* coreOf(const std::string& corePath);
+/// The one a room was made with, or null.
+const Core* coreNamed(const std::string& roomCore);
+
+struct Room {
+    std::string host;     // who made it
+    std::string game;     // the name of its file, no extension
+    std::string core;     // "Snes9x"
+    std::string address;
+    int port = 0;
+    std::string session;  // of the relay; empty: straight to the host
+    bool password = false;
+    int players = 0;
+    bool operator==(const Room&) const = default;
+};
+/// Every room that could be joined. `ok` false: that was not a list.
+std::vector<Room> parse(const std::string& json, bool& ok);
+/// The same game, whatever region tag either file has.
+bool sameGame(const std::string& romPath, const std::string& roomGame);
+/// The rooms of one ROM whose emulator belongs to `cores` (files).
+std::vector<Room> roomsFor(const std::vector<Room>& all, const std::string& romPath, const std::vector<const char*>& cores);
+
+struct Start {
+    std::string core;     // the .nro
+    std::string args;     // for the loader (retroarch_online.txt)
+    std::string settings; // RetroArch settings of this start (retroarch_resume.cfg)
+};
+/// Settings of a host. `code` empty: anyone can come in.
+Start host(const std::string& core, const std::string& name, const std::string& code);
+Start join(const std::string& core, const std::string& name, const Room& room);
+
+/// False: that emulator is older than RetroArch 1.17 and does not know how to
+/// enter a room from outside. Reads the whole file: not on the main thread.
+bool coreIsNew(const std::string& corePath);
+
+} // namespace online

@@ -1,0 +1,212 @@
+#include "core/OnlineRooms.hpp"
+
+#include <nlohmann/json.hpp>
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstring>
+
+namespace online {
+
+namespace {
+
+constexpr Core kCores[] = {
+    {"fbneo", "FinalBurn Neo"},
+    {"snes9x", "Snes9x"},
+    {"snes9x2010", "Snes9x 2010"},
+    {"pcsx_rearmed", "PCSX-ReARMed"},
+    {"genesis_plus_gx", "Genesis Plus GX"},
+    {"picodrive", "PicoDrive"},
+};
+
+// Lower case, letters and digits only.
+std::string plain(const std::string& s) {
+    std::string out;
+    for (const char c : s) {
+        const auto u = static_cast<unsigned char>(c);
+        if (u >= 0x80) out += c;
+        else if (std::isalnum(u)) out += static_cast<char>(std::tolower(u));
+    }
+    return out;
+}
+
+// "roms/snes/Super Mario Kart (USA).sfc" -> "supermariokart"
+std::string gameKey(std::string s, bool path) {
+    if (path) {
+        if (const auto at = s.find_last_of('/'); at != std::string::npos) s.erase(0, at + 1);
+        if (const auto at = s.find_last_of('.'); at != std::string::npos && at > 0) s.erase(at);
+    }
+    std::string out;
+    int depth = 0;
+    for (const char c : s) {
+        if (c == '(' || c == '[') ++depth;
+        else if ((c == ')' || c == ']') && depth > 0) --depth;
+        else if (depth == 0) out += c;
+    }
+    const std::string key = plain(out);
+    return key.empty() ? plain(s) : key;
+}
+
+// What the list says ends up in RetroArch's command line: only what an
+// address, or a session, is made of.
+bool only(const std::string& s, const char* extra, std::size_t most) {
+    return !s.empty() && s.size() <= most && s.front() != '-' &&
+           std::all_of(s.begin(), s.end(), [extra](char c) {
+               return (static_cast<unsigned char>(c) < 0x80 && std::isalnum(static_cast<unsigned char>(c))) ||
+                      (c != '\0' && std::strchr(extra, c));
+           });
+}
+
+// One line to show: no control characters, cut between letters.
+std::string shown(const std::string& s, std::size_t most) {
+    std::string out;
+    for (const char c : s)
+        if (static_cast<unsigned char>(c) >= 0x20 && c != 0x7f) out += c;
+    if (out.size() > most) {
+        std::size_t n = most;
+        while (n > 0 && (static_cast<unsigned char>(out[n]) & 0xC0) == 0x80) --n;
+        out.resize(n);
+    }
+    return out;
+}
+
+std::string setting(const char* key, const std::string& value) {
+    std::string v;
+    for (const char c : value)
+        if (c != '"' && c != '\\') v += c;
+    return std::string(key) + " = \"" + v + "\"\n";
+}
+
+std::string common(const std::string& name) {
+    // Nothing of an online game stays: not in the state the ROM opens with
+    // the next time, nor in RetroArch's own settings (the code, the name).
+    // Rewind and run-ahead cannot be used with someone else. The bypass:
+    // without its .info file on the card, RetroArch takes any emulator as not
+    // able to play online; the ones that are not were left out in kCores.
+    return "savestate_auto_save = \"false\"\nsavestate_auto_load = \"false\"\nconfig_save_on_exit = \"false\"\n"
+           "rewind_enable = \"false\"\nrun_ahead_enabled = \"false\"\nnetplay_start_as_spectator = \"false\"\n"
+           "core_info_savestate_bypass = \"true\"\n" +
+           setting("netplay_nickname", shown(name, 31));
+}
+
+} // namespace
+
+const Core* coreOf(const std::string& corePath) {
+    std::string file = corePath.substr(corePath.find_last_of('/') + 1);
+    if (const auto at = file.find("_libretro"); at != std::string::npos) file.erase(at);
+    for (const auto& c : kCores)
+        if (file == c.file) return &c;
+    return nullptr;
+}
+
+const Core* coreNamed(const std::string& roomCore) {
+    const std::string name = plain(roomCore);
+    for (const auto& c : kCores)
+        if (name == plain(c.name)) return &c;
+    return nullptr;
+}
+
+std::vector<Room> parse(const std::string& text, bool& ok) {
+    std::vector<Room> out;
+    const auto list = nlohmann::json::parse(text, nullptr, false);
+    ok = list.is_array();
+    if (!ok) return out;
+    for (const auto& item : list) {
+        if (!item.is_object()) continue;
+        const auto at = item.find("fields");
+        if (at == item.end() || !at->is_object()) continue;
+        const auto& f = *at;
+        const auto str = [&f](const char* k) {
+            const auto it = f.find(k);
+            return it != f.end() && it->is_string() ? it->template get<std::string>() : std::string();
+        };
+        const auto num = [&f](const char* k) {
+            const auto it = f.find(k);
+            return it != f.end() && it->is_number_integer() ? it->template get<long long>() : 0LL;
+        };
+        const auto yes = [&f](const char* k, bool without) {
+            const auto it = f.find(k);
+            return it != f.end() && it->is_boolean() ? it->template get<bool>() : without;
+        };
+        Room r;
+        const bool relay = num("host_method") == 3; // NETPLAY_HOST_METHOD_MITM
+        if (!yes("is_retroarch", true) || (!relay && !yes("connectable", true))) continue;
+        r.address = str(relay ? "mitm_ip" : "ip");
+        const long long port = num(relay ? "mitm_port" : "port");
+        if (!only(r.address, ".:-", 128) || port < 1 || port > 65535) continue;
+        r.port = static_cast<int>(port);
+        if (relay) {
+            r.session = str("mitm_session");
+            if (!only(r.session, "+/=", 64)) continue;
+        }
+        r.host = shown(str("username"), 32);
+        r.game = str("game_name");
+        r.core = shown(str("core_name"), 40);
+        r.password = yes("has_password", false);
+        r.players = static_cast<int>(std::clamp<long long>(num("player_count"), 0, 32));
+        out.push_back(std::move(r));
+        if (out.size() >= 2000) break;
+    }
+    return out;
+}
+
+bool sameGame(const std::string& romPath, const std::string& roomGame) {
+    const std::string mine = gameKey(romPath, true);
+    return !mine.empty() && mine == gameKey(roomGame, false);
+}
+
+std::vector<Room> roomsFor(const std::vector<Room>& all, const std::string& romPath, const std::vector<const char*>& cores) {
+    std::vector<Room> out;
+    for (const auto& r : all) {
+        const Core* c = coreNamed(r.core);
+        if (!c || !sameGame(romPath, r.game)) continue;
+        if (std::none_of(cores.begin(), cores.end(), [c](const char* f) { return std::strcmp(f, c->file) == 0; })) continue;
+        out.push_back(r);
+        if (out.size() >= 20) break;
+    }
+    return out;
+}
+
+Start host(const std::string& core, const std::string& name, const std::string& code) {
+    Start s;
+    s.core = core;
+    s.args = "--host";
+    // Through a relay: it works whatever router each one has. New York is the
+    // nearest one to Mexico.
+    s.settings = common(name) + "netplay_public_announce = \"true\"\nnetplay_use_mitm_server = \"true\"\n"
+                 "netplay_mitm_server = \"nyc\"\n" +
+                 setting("netplay_password", code) + setting("netplay_spectate_password", "");
+    return s;
+}
+
+Start join(const std::string& core, const std::string& name, const Room& room) {
+    Start s;
+    s.core = core;
+    // The guest plays on the host's saved game, so its own is neither read
+    // nor written.
+    s.args = "--connect " + room.address + " --port " + std::to_string(room.port) +
+             (room.session.empty() ? std::string() : " --mitm-session " + room.session) + " --sram-mode noload-nosave";
+    s.settings = common(name);
+    return s;
+}
+
+bool coreIsNew(const std::string& corePath) {
+    std::FILE* f = std::fopen(corePath.c_str(), "rb");
+    if (!f) return false;
+    static constexpr char kOption[] = "mitm-session"; // the option join() uses
+    constexpr std::size_t kKeep = sizeof(kOption) - 2;
+    std::string buf;
+    std::string piece(256 * 1024, '\0');
+    bool found = false;
+    while (!found) {
+        const std::size_t n = std::fread(piece.data(), 1, piece.size(), f);
+        if (n == 0) break;
+        buf.append(piece.data(), n);
+        found = buf.find(kOption) != std::string::npos;
+        if (buf.size() > kKeep) buf.erase(0, buf.size() - kKeep);
+    }
+    std::fclose(f);
+    return found;
+}
+
+} // namespace online

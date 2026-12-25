@@ -189,6 +189,10 @@ void CardsHomeActivity::openCardOptions() {
 #endif
 
 #ifdef SWITCHU_MENU
+    if (!suspended && !onlineCore(card).empty()) {
+        add(i18n.tr("cards.online_title", "Play online"), "friends", [this, titleId]() { openOnlinePlay(titleId); });
+        m_cardOptItems.back().opens = true;
+    }
     // To the owner's other console (Ronda 84), or stop that.
     if (transferActive() && m_transfer.title == titleId) {
         add(i18n.tr("cards.send_stop", "Stop sending"), "power", [this]() {

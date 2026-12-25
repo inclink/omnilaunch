@@ -7,6 +7,7 @@
 // the menu-ready / first-frame / closing contract with the daemon. The top bar,
 // sheets, toasts, sort, settings and the live switch follow in D1b+/D2.
 
+#include "core/OnlineRooms.hpp"
 #include "cards/CardsArt.hpp"
 #include "cards/CardsArtSources.hpp"
 #include "cards/CardsCatalog.hpp"
@@ -1018,7 +1019,33 @@ private:
     float m_usbWaitSince = -1.f;
     void pollUsbPrompt();
     void openLiveTv();
-    void launchRom(const CardEntry& card);
+    void launchRom(const CardEntry& card, const online::Start* online = nullptr);
+    // Play online (version 2.4, CardsOnlinePlay.cpp).
+    struct OnlinePlay {
+        enum State { Looking, Ready, Offline, Failed };
+        struct Answer {
+            State state = Failed;
+            std::string path;
+            std::vector<online::Room> rooms;
+        };
+        std::uint64_t id = 0;        // the ROM its sheet is about
+        std::string path;
+        std::vector<online::Room> rooms;
+        State state = Looking;
+        float wait = 0.f;            // until the list is looked at again
+        bool useCode = true;
+        std::future<Answer> look;
+        std::future<bool> check;     // is the emulator new enough?
+        online::Start start;         // what waits for that answer
+    } m_online;
+    std::string onlineCore(const CardEntry& card) const;
+    void openOnlinePlay(std::uint64_t titleId);
+    void showOnlineSheet(int row);
+    bool onlineSheetOpen() const;
+    void pollOnlinePlay(float dt);
+    void waitOnlinePlay();
+    void startOnline(int room);
+    void onlineNotice(const char* title, const char* titleText, const char* body, const char* bodyText);
     std::string m_leaveRomPath;
     mutable bool m_runningRomRead = false;      // running_rom.txt read (once per menu)
     mutable std::uint64_t m_runningRomId = 0; // the ROM handed to the core being launched

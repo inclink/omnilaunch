@@ -170,6 +170,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 94 | ver `git log` («Prisma HOME 2.2») | **Versión 2.2**: Ajustes y menú + rediseñados, pantalla propia de botones, regreso del juego sin saltos, galería a pantalla completa, portadas de música guardadas, lazo nuevo, mandos con un solo estilo |
 | 95 | ver `git log` («Prisma HOME 2.2.1») | **Versión 2.2.1**: posición de los avisos fija y sin su opción; los botones de un mando ya cambiado se vuelven a poder cambiar o restablecer |
 | 96 | ver `git log` («Prisma HOME 2.3») | **Versión 2.3**: Ajustes con las categorías siempre a la izquierda y una sola lista por categoría; menú + con ventana nueva |
+| 97 | ver `git log` («Prisma HOME 2.4») | **Versión 2.4**: jugar ROMs en línea (crear sala o unirse, con código) |
 | 86 | ver `git log` («Prisma HOME 1.4») | **Versión 1.4**: ventana con las consolas cercanas, tarjeta del juego que se llena con su %, animación de la isla nueva, y el envío que no arrancaba |
 
 ## Pendientes (en orden)
@@ -577,11 +578,26 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
     L/R categoría, ZL/ZR salta de apartado, B a las categorías y luego sale. Mandos, Botones y Actualizaciones conservan su diseño propio; Mandos | Botones con un selector arriba.
   - **Menú +:** ventana de 1040 x 600; panel izquierdo de 300 con portada, nombre, tiempo y tipo o estado; pestañas con raya abajo; botón principal grande (76), lo demás en filas de 58 o de dos en dos, borrar abajo y separado; Información en bloques. Las condiciones de cada ficha no se tocan.
   - **Corregido de la propuesta:** 1080p ya usa el mismo lienzo de 1280 x 720 (sin segunda distribución); las medidas del menú + no sumaban (260 + 740 + 24 no cabe en 1040); filas de 60 y no de 68–76 para que quepan 7 u 8; sin descripción en las categorías.
+- **2.3 probada (2026-12-24):** «todo funcionó». Pidió seguir con el juego en línea.
+- **Ronda 97 — hecha** (Prisma HOME 2.4; pedida directo el 2026-12-24). **Sin probar en su consola.** Menú y cargador (`projects/loader`); daemon y overlay no cambiaron.
+  - **Qué es:** menú + de una ROM › «Jugar en línea»: crear sala o unirse a una de ese mismo juego. Usa el juego en línea de RetroArch: su lista pública (`http://lobby.libretro.com/list`) y su relevo de Nueva York (`nyc`), sin abrir puertos.
+  - **Código:** `core/OnlineRooms` (lista, qué emulador puede, ajustes y opciones; sin libnx) y `CardsOnlinePlay.cpp` (pantalla). La lista se revisa sola cada 8 s con la hoja abierta. `launchRom(card, &start)` escribe los ajustes en
+    `retroarch_resume.cfg` y las opciones en `retroarch_online.txt`, que el cargador lee una vez y borra.
+  - **Solo emuladores con estados exactos** (`kCores`, «deterministic» en libretro-core-info): FBNeo, Snes9x, PCSX-ReARMed, Genesis Plus GX y PicoDrive. Con los demás (N64, PSP, DS, MAME 2003) las dos consolas se separan: no sale la opción. GBA tampoco: sería una sola pantalla para dos.
+  - **RetroArch 1.17 o más nuevo en las dos** (`--mitm-session` no existe antes); `coreIsNew` lo busca dentro del `.nro` y lo dice.
+  - **Partidas:** en línea no se guarda ni carga el estado automático. El invitado juega con la partida del que creó la sala; la suya no se toca (`--sram-mode noload-nosave`). Nada se queda en los ajustes de RetroArch (`config_save_on_exit`).
+  - **El código lo pide RetroArch**, no Prisma: en RetroArch no hay forma de darlo desde fuera al unirse. **Por confirmar** que su teclado salga en la Switch; si no, crear la sala con «Pedir un código» apagado.
+  - **La sala es pública:** la lista muestra el nombre del usuario y, según RetroArch, la IP de quien la crea. Dicho al dueño.
+  - `core_info_savestate_bypass`: sin los `.info` de los núcleos, RetroArch niega el juego en línea (visto en la prueba).
+  - **Si falla:** el reporte; en el log del menú `[online]`, en `loader.log` la línea `argv=` y en `retroarch/retroarch.log` las líneas `[Netplay]`.
+  - Prueba en la PC: `bash tools/online_test/test.sh <carpeta> real`: dos RetroArch 1.18 reales se encuentran por una lista y un relevo simulados (y con `CODE=4821`, sin el código no entra). `settings_test` dibuja la hoja.
+- **Módulo para el modo local de los juegos de Switch (investigado el 2026-12-24, sin aprobar):** solo uno, `ryu_ldn_nx` (sin PC, servidor de otra persona, sin cifrar, contraseña en su `config.ini`; último cambio visto 2026-06) o `ldn_mitm` (necesita lan-play en una PC por casa).
+  Ninguno confirmado con Atmosphère 1.12.2 y firmware 22.5.0; cada uno aparta más de 1 MB del grupo `system` (quedan 7–8). Instalar solo con respaldo completo y como prueba aparte. Falta saber si su hermano tiene Atmosphère y qué juegos quieren.
 - **Pedido el 2026-12-23, falta su respuesta o sus imágenes:**
   - Imagen del **Mando Pro** y de los de **PS5** (PNG transparente, 512 px o más).
   - **Usar los dibujos de mandos de la consola** en lugar de los propios: leerlos de su consola al arrancar, nunca en el repositorio (regla 3). Falta ver `config/OmniLaunch/pads_images.txt` (Ronda 68, punto 5).
 - **Siguiente, sin aprobar todavía: por internet** (su hermano, en otra casa). Pidió dos cosas; se le propuso empezar por la primera:
-  1. **Jugar en línea sin Nintendo:** `ldn_mitm` con lan-play (juegos con modo local; confirmar versión para Atmosphère 1.12.2; ver también `ryu_ldn_nx`) y el juego en línea de RetroArch.
+  1. **Jugar en línea sin Nintendo:** el de RetroArch, hecho en la 2.4; falta el modo local de los juegos de Switch (ver «Módulo para el modo local», arriba).
   2. **Enviar a otra casa:** necesita un servidor pequeño que presente a las dos consolas y pase los datos si el router no deja la conexión directa. Dijo que solo enviará **juegos hechos por la comunidad** (NSP con sus DLC y actualizaciones), nada comercial: hacerlo solo para eso, revisando la firma del contenido (lo comercial va firmado por Nintendo).
 - Después, lo que ya estaba: Bluetooth de audio se junta con la 76; pulir Wi-Fi, Mandos y PIN.
 
@@ -989,6 +1005,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsInstall.cpp`: instalar cartuchos (diálogo y progreso).
 - `CardsPads.cpp`: Mandos (buscar, orden, batería y opciones de cada uno). `CardsRemap.cpp` y `core/PadRemap`: qué hace cada botón.
 - `CardsWifi.cpp`: Wi-Fi (redes, contraseña, conectar); la lógica en `core/WifiControl`.
+- `CardsOnlinePlay.cpp`: jugar ROMs en línea; la lógica en `core/OnlineRooms`.
 - `CardsStorage.cpp`: administrar almacenamiento. `CardsGift.cpp`: el lazo de lo que llega.
 - `CardsSettingsScreens.cpp`: pantallas propias de Ajustes (almacenamiento, SteamGridDB, LocalSend, amiibo y tamaño de pantalla en la TV).
 - `CardsSettingsUpdates.cpp`: Ajustes › Actualizaciones (Prisma HOME y homebrew).

@@ -69,6 +69,32 @@ struct DownloadWatch {
     }
 };
 
+// The captures. Two things tell of one: the console's message and its picture,
+// in either order. Each capture is said once, with its picture; without it only
+// if it does not come in a while.
+struct ShotWatch {
+    static constexpr float kWait = 0.7f, kSame = 1.5f;
+    float asked[2] = {-1.f, -1.f}; // a message whose picture has not come
+    float found[2] = {-100.f, -100.f}; // a picture whose message has not come
+    void message(int kind, float now) {
+        if (now - found[kind] < kSame) found[kind] = -100.f; // the same one
+        else if (asked[kind] < 0.f) asked[kind] = now;
+    }
+    // 1: say it with the picture just read; 2: say it without; 0: nothing.
+    int step(int kind, bool isNew, float now) {
+        if (isNew) {
+            if (asked[kind] >= 0.f) asked[kind] = -1.f;
+            else found[kind] = now;
+            return 1;
+        }
+        if (asked[kind] >= 0.f && now - asked[kind] >= kWait) {
+            asked[kind] = -1.f;
+            return 2;
+        }
+        return 0;
+    }
+};
+
 // The controllers. A game that opens moves them around, and they all go for a
 // moment: only what is still so 1.5 s later is said, and one that only changed
 // its place is not.

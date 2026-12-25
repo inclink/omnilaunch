@@ -161,6 +161,8 @@ void CardsHomeActivity::askSendToOther(std::uint64_t titleId) {
             {{t.tr("button.ok", "OK"), []() {}, true}}, 0);
         return;
     }
+    if (sayBadName(card))
+        return;
     const std::string title = card.app.title;
     startSend({sendItem(card)});
     openSendPanel(titleId, title);

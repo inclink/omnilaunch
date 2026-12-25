@@ -198,21 +198,34 @@ int main(int argc, char** argv) {
         open(); picture("inicio-3"); finger(700, 500, true, false); finger(700, 100, false, false); finger(700, 100, false, true); picture("arrastrado"); assert(sheet.row() > 3 && sheet.isOpen());
         open(sheet.find("map_title"), 0); sheet.enterContent(); assert(sheet.sectionKey() == "map_title"); press(nxui::Button::B); assert(got > 0 && sheet.isClosing()); // opened straight on it
     }
-    // 2.4: "Play online" (CardsOnlinePlay.cpp): a group title in a small sheet, and the list made again while it is open.
+    // "Play with friends" (2.4, 2.5: CardsOnlinePlay.cpp) and "Friends" (CardsFriends.cpp): a group title in a small
+    // sheet, and the list made again while it is open.
     {
         auto& t = nxui::I18n::instance(); auto tr = [&](const char* k) { return t.tr(std::string("cards.") + k); };
         bool code = true;
+        const auto one = [&](const char* label, const char* detail, int kind) { auto r = row(tr(label).c_str(), kind); r.detail = tr(detail); return r; };
         const auto rooms = [&](int n, int at) {
-            auto make = row(tr("online_make").c_str(), 4); make.detail = tr("online_make_desc"); make.opens = false;
-            auto ask = row(tr("online_code").c_str(), 1); ask.detail = tr("online_code_desc"); ask.toggle = [&code] { return code; }; ask.onA = [&code] { code = !code; };
-            std::vector<CardsSheet::Row> v{make, ask, title(tr("online_rooms").c_str())};
-            for (int i = 0; i < n; ++i) { auto r = row(i ? "Sala" : "Martín", 4); r.detail = "Snes9x"; const auto w = tr(i ? "online_open" : "online_with_code"); r.value = [w] { return w; }; r.opens = true; v.push_back(r); }
+            auto ask = one("online_code", "online_code_desc", 1); ask.toggle = [&code] { return code; }; ask.onA = [&code] { code = !code; };
+            auto pals = one("friends_title", "friends_desc", 4); pals.opens = true;
+            std::vector<CardsSheet::Row> v{one("online_make", "online_make_desc", 4), ask, one("online_near", "online_near_desc", 4), pals, title(tr("online_rooms").c_str())};
+            for (int i = 0; i < n; ++i) { auto r = row(i ? "Sala" : "Martín", 4); r.detail = i ? "Snes9x" : "Snes9x  ·  " + tr("online_here"); const auto w = tr(i ? "online_open" : "friend"); r.value = [w] { return w; }; r.opens = true; v.push_back(r); }
             if (!n) { CardsSheet::Row none; none.label = tr("online_looking"); none.enabled = false; v.push_back(none); }
             sheet.open(tr("online_title"), {{"", v}}, 0, at);
         };
         sheet.close(); rooms(0, 0); picture("linea-buscando"); assert(sheet.row() == 0);
-        rooms(2, 0); picture("linea-salas"); press(nxui::Button::DDown); press(nxui::Button::A); assert(sheet.row() == 1 && !code); press(nxui::Button::DDown); assert(sheet.row() == 3); picture("linea-sala");
-        rooms(3, 4); assert(sheet.row() == 4); rooms(0, 0); assert(sheet.row() == 0); press(nxui::Button::B); assert(sheet.isClosing());
+        rooms(2, 0); picture("linea-salas"); press(nxui::Button::DDown); press(nxui::Button::A); assert(sheet.row() == 1 && !code);
+        for (int i = 0; i < 3; ++i) press(nxui::Button::DDown);
+        assert(sheet.row() == 5); picture("linea-sala");
+        rooms(3, 6); assert(sheet.row() == 6); rooms(0, 0); assert(sheet.row() == 0);
+        const auto friends = [&](int n, int at) {
+            auto mine = one("friends_mine", "friends_mine_desc", 4); mine.value = [] { return std::string("K7Q2-M8XD"); };
+            std::vector<CardsSheet::Row> v{mine, one("friends_notify", "friends_notify_desc", 1), one("friends_add", "friends_add_desc", 4), title(tr("friends_list").c_str())};
+            for (int i = 0; i < n; ++i) { auto r = row(i ? "Ana" : "Martín", 4); r.value = [] { return std::string("ABCD-EFGH"); }; v.push_back(r); }
+            if (!n) { CardsSheet::Row none; none.label = tr("friends_none"); none.enabled = false; v.push_back(none); }
+            sheet.open(tr("friends_title"), {{"", v}}, 0, at);
+        };
+        friends(0, 0); picture("amigos-vacio"); friends(2, 5); assert(sheet.row() == 5); picture("amigos");
+        press(nxui::Button::B); assert(sheet.isClosing());
     }
     std::printf("OK\n");
 }

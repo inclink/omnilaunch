@@ -171,6 +171,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 95 | ver `git log` («Prisma HOME 2.2.1») | **Versión 2.2.1**: posición de los avisos fija y sin su opción; los botones de un mando ya cambiado se vuelven a poder cambiar o restablecer |
 | 96 | ver `git log` («Prisma HOME 2.3») | **Versión 2.3**: Ajustes con las categorías siempre a la izquierda y una sola lista por categoría; menú + con ventana nueva |
 | 97 | ver `git log` («Prisma HOME 2.4») | **Versión 2.4**: jugar ROMs en línea (crear sala o unirse, con código) |
+| 98 | ver `git log` («Prisma HOME 2.5») | **Versión 2.5**: amigos con aviso y Unirse, salas en el mismo Wi-Fi, ROMs con ñ, aviso de fecha mal y captura al instante |
 | 86 | ver `git log` («Prisma HOME 1.4») | **Versión 1.4**: ventana con las consolas cercanas, tarjeta del juego que se llena con su %, animación de la isla nueva, y el envío que no arrancaba |
 
 ## Pendientes (en orden)
@@ -600,17 +601,26 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
   - **Arreglo (daemon):** si el homebrew termina y `hbl_next.txt` sigue ahí (el cargador lo borra al empezar), nunca abrió: se repite solo en otro juego (hasta 3 más) y se recuerda en `hbl_hosts.txt` (`good` / `bad`; los malos quedan al final). `homebrew_hosts.hpp`, prueba en `tools/hosts_test`.
   - **Sin probar en consola.** En el log del daemon: `never reached the loader`. Si todos los juegos fallan, el problema es otro: mirar la pila en los `crash_reports`.
   - Todavía **sin confirmar** que unirse funcione: no se llegó a intentar. La sala sí salió en la lista de esa consola.
-- **Ideas del dueño (2026-12-24), propuestas y sin aprobar:**
-  1. **Jugar en la misma red Wi-Fi:** sala sin relevo ni lista pública. RetroArch contesta en la red a quien pregunta por salas (`HAVE_NETPLAYDISCOVERY`, activo en la Switch): Prisma puede preguntar y mostrarlas en la misma hoja.
-  2. **Amigos y aviso «Fulano creó una sala de …» con Unirse:** con la lista pública de RetroArch, sin servidor propio; revisar en segundo plano desde HOME. El nombre no es único: agregarle un código de amigo.
-  3. **Ver qué juega un amigo aunque no tenga sala, y avisos encima de los juegos:** lo primero necesita un servidor propio; lo segundo, red en el overlay (medir memoria antes).
-- **Módulo para el modo local de los juegos de Switch (investigado el 2026-12-24, sin aprobar):** solo uno, `ryu_ldn_nx` (sin PC, servidor de otra persona, sin cifrar, contraseña en su `config.ini`; último cambio visto 2026-06) o `ldn_mitm` (necesita lan-play en una PC por casa).
-  Ninguno confirmado con Atmosphère 1.12.2 y firmware 22.5.0; cada uno aparta más de 1 MB del grupo `system` (quedan 7–8). Instalar solo con respaldo completo y como prueba aparte. Falta saber si su hermano tiene Atmosphère y qué juegos quieren.
+- **Ronda 98 — hecha** (Prisma HOME 2.5; «aplica todo esto» el 2026-12-25). **Sin probar en su consola.** Menú y overlay; daemon y cargador no cambiaron.
+  1. **ROMs con ñ o acentos** (`core/FileNames.hpp`, `scanDir`): la consola las lista con `_` (`Espa_ol.sfc`) y con ese nombre no las encuentra. Se prueba cada letra posible hasta que el archivo exista; la tarjeta conserva su id de antes (`g_listed`), con su portada y su lugar.
+     **Sin confirmar** que la consola abra el nombre con ñ: en el log, `[roms] listed as '…': found with its real name` o `its real name was not found`. Si no, al jugar o enviar sale un aviso que pide cambiarle el nombre (`sayBadName`).
+  2. **Fecha mal** (`clockWrong`, `CardsSystemUpdate.cpp`): si es anterior a la compilación, un aviso por arranque, con «Corregir por internet» (hora automática y `NtpClient`). Con la fecha atrasada fallan los certificados.
+  3. **Sala en este Wi-Fi:** misma hoja («Jugar con amigos»). RetroArch contesta en la red a quien pregunta (`RANQ` al puerto UDP 55435, respuesta de 688 bytes, `parseNearby`), solo si la sala no usa relevo. Sin internet, sin lista pública y sin código. Hasta 4 personas (tope de RetroArch); con más de 2, depende del juego y su núcleo.
+  4. **Amigos** (`core/Friends`, `CardsFriends.cpp`; Ajustes › Internet › Amigos, y en la hoja): sin servidor. Cada quien tiene un código de 8 (`K7Q2-M8XD`); los primeros 4 van tras el nombre en la sala (`Martín #K7Q2`) y del código completo sale el número que pide la sala, siempre el mismo (se puede cambiar el código).
+     Con HOME a la vista se revisa cada minuto. Un amigo con sala: ventana con **Unirse** si el juego está aquí; si no, solo el aviso. Una vez por sala (`friend_rooms.txt`). Nada con «No molestar».
+     - **No se ve** lo que juega un amigo sin sala (necesita servidor propio), ni sale el aviso encima de un juego (red en el overlay: medir memoria antes).
+     - Preguntó si dejar todo siempre abierto: se decidió **elegir la sala antes de jugar** (siempre abierto pide red, agrega retraso, publica la IP y quita el guardado automático).
+  5. **Capturas al instante** (overlay): cada captura cambia la foto en el mismo aviso, sin esperar; `ShotWatch` junta el mensaje de la consola con su foto (antes ignoraba las de menos de 2.5 s). Va antes que otros avisos.
+  - Pruebas en la PC: `online_test` (también `near`: dos RetroArch reales en la misma red, uno encontrado y unido; si la dirección de la PC no es privada, `ADDRESS=` una que sí), `overlay_test` (`capture_again*`), `settings_test`.
+- **Juegos de Switch en línea (2026-12-25): dejado para después; él lo quiere.** El modo local cercano ya funciona solo: no tocarlo.
+  Pretendo dijo que no hará Switch. **Nextendo** (Mario Kart 8, Splatoon 2, Smash) cerró sus servidores el 2026-12-10 y no publicó los de juego. Queda llevar el modo local por internet:
+  `ryu_ldn_nx` (sin PC, servidor de otra persona, sin cifrar, contraseña en su `config.ini`; último cambio visto 2026-06) o `ldn_mitm` (necesita lan-play en una PC por casa).
+  Ninguno confirmado con Atmosphère 1.12.2 y firmware 22.5.0; cada uno aparta más de 1 MB del grupo `system` (quedan 7–8). Instalar solo con respaldo completo y como prueba aparte.
 - **Pedido el 2026-12-23, falta su respuesta o sus imágenes:**
-  - Imagen del **Mando Pro** y de los de **PS5** (PNG transparente, 512 px o más).
+  - Imagen del **Mando Pro** y de los de **PS5** (PNG transparente, 512 px o más): **los deja para cuando pula la app** (2026-12-25). No insistir.
   - **Usar los dibujos de mandos de la consola** en lugar de los propios: leerlos de su consola al arrancar, nunca en el repositorio (regla 3). Falta ver `config/OmniLaunch/pads_images.txt` (Ronda 68, punto 5).
-- **Siguiente, sin aprobar todavía: por internet** (su hermano, en otra casa). Pidió dos cosas; se le propuso empezar por la primera:
-  1. **Jugar en línea sin Nintendo:** el de RetroArch, hecho en la 2.4; falta el modo local de los juegos de Switch (ver «Módulo para el modo local», arriba).
+- **Siguiente, sin aprobar todavía: por internet** (alguien en otra casa; él dice «amigos», no «hermano»). Pidió dos cosas; se le propuso empezar por la primera:
+  1. **Jugar en línea sin Nintendo:** el de RetroArch, hecho en la 2.4; faltan los juegos de Switch (ver «Juegos de Switch en línea», arriba).
   2. **Enviar a otra casa:** necesita un servidor pequeño que presente a las dos consolas y pase los datos si el router no deja la conexión directa. Dijo que solo enviará **juegos hechos por la comunidad** (NSP con sus DLC y actualizaciones), nada comercial: hacerlo solo para eso, revisando la firma del contenido (lo comercial va firmado por Nintendo).
 - Después, lo que ya estaba: Bluetooth de audio se junta con la 76; pulir Wi-Fi, Mandos y PIN.
 
@@ -1018,7 +1028,8 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsInstall.cpp`: instalar cartuchos (diálogo y progreso).
 - `CardsPads.cpp`: Mandos (buscar, orden, batería y opciones de cada uno). `CardsRemap.cpp` y `core/PadRemap`: qué hace cada botón.
 - `CardsWifi.cpp`: Wi-Fi (redes, contraseña, conectar); la lógica en `core/WifiControl`.
-- `CardsOnlinePlay.cpp`: jugar ROMs en línea; la lógica en `core/OnlineRooms`.
+- `CardsOnlinePlay.cpp`: jugar ROMs con otros, en línea o en el mismo Wi-Fi; la lógica en `core/OnlineRooms`.
+- `CardsFriends.cpp`: amigos y su aviso; la lógica en `core/Friends`.
 - `CardsStorage.cpp`: administrar almacenamiento. `CardsGift.cpp`: el lazo de lo que llega.
 - `CardsSettingsScreens.cpp`: pantallas propias de Ajustes (almacenamiento, SteamGridDB, LocalSend, amiibo y tamaño de pantalla en la TV).
 - `CardsSettingsUpdates.cpp`: Ajustes › Actualizaciones (Prisma HOME y homebrew).

@@ -586,6 +586,13 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
     localsend.opens = true;
     localsend.onA = [this]() { openScreen(SubScreenKind::LocalSend, true); };
     s.rows.push_back(std::move(localsend));
+    Row pals; // 2.5
+    pals.label = i18n.tr("cards.friends_title", "Friends");
+    pals.detail = i18n.tr("cards.friends_desc", "Know when they play retro games and join them");
+    pals.value = [this]() { const auto n = m_core.config().cards.friends.size(); return n ? std::to_string(n) : std::string(); };
+    pals.opens = true;
+    pals.onA = [this]() { openFriendsSheet(true); };
+    s.rows.push_back(std::move(pals));
     Row other; // Ronda E
     other.label = i18n.tr("cards.other_title", "My other Switch");
     other.detail = i18n.tr("cards.other_desc", "Links your two consoles");

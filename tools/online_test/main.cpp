@@ -1,11 +1,14 @@
 // The real core/OnlineRooms.cpp on the PC. "check": the list, names and what
 // goes to RetroArch. "host" / "join": writes the settings and prints the
 // options, for the two real RetroArch of test.sh.
+#include "core/FileNames.hpp"
+#include "core/Friends.hpp"
 #include "core/OnlineRooms.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <set>
 
 static int g_bad = 0;
 #define CHECK(x) do { if (!(x)) { std::printf("FAILED line %d: %s\n", __LINE__, #x); ++g_bad; } } while (0)
@@ -24,6 +27,65 @@ static std::string nro(int revision) {
     s.replace(0x40, 4, "MOD0");
     if (revision) { s.replace(0x74, 4, "LNY2"); s[0x78] = static_cast<char>(revision); }
     return s;
+}
+
+// Rooms on this Wi-Fi and friends (2.5).
+static void checkFriends() {
+    using namespace online;
+    std::string p(688, '\0');
+    const auto text = [&p](std::size_t at, const std::string& s) { p.replace(at, s.size(), s); };
+    text(0, "RANS"); text(8, std::string("\0\0\xD8\x8B", 4)); text(12, std::string("\0\0\0\2", 4));
+    text(16, "Sala #K7Q2"); text(80, "Snes9x"); text(176, "Super Mario Kart (USA)");
+    Room r;
+    CHECK(parseNearby(p.data(), p.size(), "192.168.1.7", r) && r.nearby && !r.password && r.port == 55435 && r.core == "Snes9x");
+    CHECK(join("x", "Yo", r).args == "--connect 192.168.1.7 --port 55435 --sram-mode noload-nosave");
+    CHECK(roomsFor({r}, "sdmc:/roms/snes/Super Mario Kart (Europe).sfc", {"snes9x"}).size() == 1);
+    p[15] = 3;
+    CHECK(parseNearby(p.data(), p.size(), "192.168.1.7", r) && r.password);
+    CHECK(!parseNearby(p.data(), p.size() - 1, "192.168.1.7", r) && !parseNearby(p.data(), p.size(), "a b", r) && !parseNearby(nullptr, 0, "1.1.1.1", r));
+    p[3] = 'Q';
+    CHECK(!parseNearby(p.data(), p.size(), "192.168.1.7", r));
+    p = std::string(688, 'x'); // texts with no end
+    text(0, "RANS"); text(8, std::string("\0\0\xD8\x8B", 4));
+    CHECK(parseNearby(p.data(), p.size(), "192.168.1.7", r) && r.game.size() == 256 && r.host.size() == 32);
+    const auto h = host("x", "Yo", "", true);
+    CHECK(h.args == "--host" && h.settings.find("mitm_server = \"false\"") != std::string::npos && h.settings.find("announce = \"false\"") != std::string::npos);
+
+    CHECK(readCode("k7q2-m8xd") == "K7Q2M8XD" && readCode(" K7Q2 M8XD ") == "K7Q2M8XD" && showCode("K7Q2M8XD") == "K7Q2-M8XD");
+    CHECK(readCode("K7Q2-M8X").empty() && readCode("K7Q2-M8X0").empty() && readCode("K7Q2-M8XDA").empty() && readCode("").empty() && readCode("ñ7Q2-M8XD").empty());
+    CHECK(readCode(makeCode(0)) == makeCode(0) && readCode(makeCode(~0ull)) == makeCode(~0ull) && makeCode(1) != makeCode(1ull << 39));
+    CHECK(roomCode("K7Q2M8XD").size() == 4 && roomCode("K7Q2M8XD") != roomCode("K7Q2M8XE"));
+    std::set<std::string> numbers;
+    for (std::uint64_t i = 0; i < 2000; ++i) numbers.insert(roomCode(makeCode(i * 0x9E3779B97F4Aull)));
+    CHECK(numbers.size() > 1700);
+    std::string tag;
+    CHECK(roomName("Martín", "K7Q2M8XD") == "Martín #K7Q2" && plainName("Martín #K7Q2", &tag) == "Martín" && tag == "K7Q2");
+    CHECK(plainName("Martín", &tag) == "Martín" && tag.empty() && plainName("#K7Q2") == "#K7Q2" && plainName("Bob #k7q2") == "Bob #k7q2");
+    const std::string longest = roomName("áááááááááááááááááááá", "K7Q2M8XD");
+    CHECK(longest.size() <= 31 && plainName(longest, &tag) == "áááááááááááá" && tag == "K7Q2");
+    CHECK(host("x", longest, "").settings.find(longest) != std::string::npos);
+    const std::vector<Friend> all{{"ABCDEFGH", "Ana"}, {"K7Q2M8XD", "Luis"}};
+    r = {}; r.host = "Otro nombre #K7Q2";
+    CHECK(friendOf(all, r) == &all[1]);
+    r.host = "Luis"; CHECK(!friendOf(all, r));
+    Friend f;
+    CHECK(unpack(pack(all[1]), f) && f == all[1] && !unpack("", f) && !unpack("K7Q2M8XD", f) && !unpack("K7Q2M8X! Luis", f));
+}
+
+// Names that lost a letter (2.5).
+static void checkNames() {
+    const std::set<std::string> card{"/r/Super Mario World (Español).smc", "/r/Pokémon_Edición.gba", "/r/Dr_Mario.sfc", "/r/a_b_ñ.sfc",
+                                     "/r/n\xCC\x83u.sfc"};
+    int asked = 0;
+    const auto there = [&](const std::string& p) { ++asked; return card.count(p) != 0; };
+    CHECK(names::recover("/r/Super Mario World (Espa_ol).smc", there) == "/r/Super Mario World (Español).smc");
+    CHECK(names::recover("/r/Pok_mon_Edici_n.gba", there) == "/r/Pokémon_Edición.gba");
+    CHECK(names::recover("/r/a_b__.sfc", there) == "/r/a_b_ñ.sfc" && names::recover("/r/a_b_.sfc", there).empty());
+    CHECK(names::recover("/r/a_b__", there).empty());
+    CHECK(names::recover("/_r_/none.sfc", there).empty() && names::recover("/r/______.sfc", there).empty());
+    CHECK(names::recover("/r/n_u.sfc", there) == "/r/n\xCC\x83u.sfc");
+    asked = 0;
+    CHECK(names::recover("/r/____.sfc", there).empty() && asked < 2000);
 }
 
 static int check() {
@@ -82,6 +144,8 @@ static int check() {
     CHECK(!coreIsNew("/tmp/online_core"));
     put("/tmp/online_core", nro(1) + std::string(600000, 'm') + "mitm-sessio");
     CHECK(!coreIsNew("/tmp/online_core") && !coreIsNew("/tmp/no_such_file"));
+    checkFriends();
+    checkNames();
     std::printf(g_bad ? "%d failed\n" : "rooms: all good\n", g_bad);
     return g_bad ? 1 : 0;
 }
@@ -97,6 +161,14 @@ int main(int argc, char** argv) {
         const auto rooms = online::roomsFor(online::parse(file(argv[4]), ok), argv[5], {"genesis_plus_gx", "picodrive"});
         if (!ok || rooms.empty()) { std::fprintf(stderr, "no room in the list\n"); return 1; }
         s = online::join("", argv[3], rooms[0]);
+    } else if (what == "hostnear" && argc == 4) {
+        s = online::host("", argv[3], "", true);
+    } else if (what == "joinnear" && argc == 6) { // settings, name, the answer, its address
+        const std::string answer = file(argv[4]);
+        online::Room r;
+        if (!online::parseNearby(answer.data(), answer.size(), argv[5], r)) { std::fprintf(stderr, "not an answer\n"); return 1; }
+        std::fprintf(stderr, "[%s] [%s] [%s] code %d\n", online::plainName(r.host).c_str(), r.core.c_str(), r.game.c_str(), r.password);
+        s = online::join("", argv[3], r);
     } else {
         return 2;
     }

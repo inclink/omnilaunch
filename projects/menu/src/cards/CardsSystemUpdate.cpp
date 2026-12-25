@@ -21,6 +21,8 @@
 #include "home/HomeCore.hpp"
 #include "launcher/AppletLauncher.hpp"
 #include "net/NetService.hpp"
+#include "services/NtpClient.hpp"
+#include "smi_commands.hpp"
 #include "themeshop/ZipReader.hpp"
 #include "widgets/OverlayDialog.hpp"
 #include <nlohmann/json.hpp>
@@ -30,6 +32,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <cstdlib>
+#include <ctime>
 #include <cstdio>
 #include <filesystem>
 #include <mutex>
@@ -355,6 +359,69 @@ void CardsHomeActivity::askSystemUpdate() {
     focusManager().setFocus(m_userSelect.get());
 }
 
+// Earlier than the day this was compiled: it cannot be. A console whose
+// battery ran out can go back months, and then every secure page is refused
+// (its certificate is "not valid yet"): updates, covers and themes fail.
+bool CardsHomeActivity::clockWrong() {
+    static const std::time_t built = [] {
+        static const char kMonths[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+        const char d[] = __DATE__; // "Dec 25 2026"
+        std::tm tm{};
+        for (int m = 0; m < 12; ++m)
+            if (std::strncmp(kMonths + m * 3, d, 3) == 0) tm.tm_mon = m;
+        tm.tm_mday = std::atoi(d + 4);
+        tm.tm_year = std::atoi(d + 7) - 1900;
+        return std::mktime(&tm);
+    }();
+    return built > 0 && std::time(nullptr) < built - 2 * 24 * 3600;
+}
+
+void CardsHomeActivity::fixClock() {
+#ifdef SWITCHU_MENU
+    if (m_clockFix)
+        return;
+    m_clockFix = std::make_shared<std::atomic<int>>(0);
+    const Result rc = switchu::menu::smi_cmd::setInternetTimeSync(true);
+    DebugLog::log("[clock] set by the internet: automatic rc=0x%X", rc);
+    showToast(nxui::I18n::instance().tr("cards.clock_fixing", "Setting the date..."), "wifi");
+    switchu::services::NtpClient::syncAsync([state = m_clockFix](bool ok, std::uint64_t) { state->store(ok ? 1 : -1); });
+#endif
+}
+
+// Said once per start, in a calm moment.
+void CardsHomeActivity::pollClock() {
+#ifdef SWITCHU_MENU
+    auto& t = nxui::I18n::instance();
+    if (m_clockFix && m_clockFix->load() != 0) {
+        const bool ok = m_clockFix->load() > 0;
+        DebugLog::log("[clock] %s", ok ? "set" : "could not be set");
+        showToast(ok ? t.tr("cards.clock_fixed", "Date set") : t.tr("cards.clock_not_fixed", "The date could not be set"), "wifi");
+        m_clockFix.reset();
+        if (ok) m_sysUpdAutoDone = false; // what the wrong date refused
+    }
+    if (m_clockAsked || m_time < 8.f || overlayActive() || m_launching || m_leaving || m_lock.isLocked() || !m_userSelect)
+        return;
+    if (!clockWrong()) {
+        m_clockAsked = true;
+        return;
+    }
+    if (!m_core.net().online())
+        return;
+    m_clockAsked = true;
+    char now[32] = "";
+    const std::time_t at = std::time(nullptr);
+    if (const std::tm* tm = std::localtime(&at)) std::strftime(now, sizeof(now), "%d/%m/%Y", tm);
+    DebugLog::log("[clock] wrong date: %s", now);
+    m_audio.playSfx(Sfx::ModalShow);
+    m_userSelect->show(t.tr("cards.clock_title", "The date of the console is wrong"),
+                       t.tr("cards.clock_body", "Updates and pictures cannot be downloaded until it is right. The console says:") + " " + now,
+                       {{t.tr("cards.sysupd_later", "Later"), []() {}, false},
+                        {t.tr("cards.clock_fix", "Set it from the internet"), [this]() { fixClock(); }, true}},
+                       1, {});
+    focusManager().setFocus(m_userSelect.get());
+#endif
+}
+
 void CardsHomeActivity::pollSystemUpdate() {
     // Once per console start, a little after the HOME is up and online.
     if (!m_sysUpdAutoDone && m_time > 20.f && m_core.config().cards.autoUpdateCheck && !m_launching) {
@@ -407,7 +474,8 @@ void CardsHomeActivity::pollSystemUpdate() {
         }
         DebugLog::log("[sysupd] failed: %s", err.c_str());
         if (m_sysUpdManual || err != "check failed")
-            showToast(i18n.tr("cards.sysupd_failed", "The update could not be downloaded")); // why: in the log
+            showToast(clockWrong() ? i18n.tr("cards.clock_title", "The date of the console is wrong")
+                                    : i18n.tr("cards.sysupd_failed", "The update could not be downloaded")); // why: in the log
     } else if (st == SysUpdateState::Ready) {
         DebugLog::log("[sysupd] update downloaded; restarting to install");
         m_audio.playSfx(Sfx::ConfirmPositive);

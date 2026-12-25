@@ -151,6 +151,34 @@ std::vector<Room> parse(const std::string& text, bool& ok) {
     return out;
 }
 
+// struct ad_packet of RetroArch (netplay_frontend.c, the same in 1.17 to 1.22
+// and in the nightlies): four numbers, big end first, and texts of fixed length.
+bool parseNearby(const void* data, std::size_t size, const std::string& from, Room& out) {
+    constexpr std::size_t kNick = 16, kCore = 80, kContent = 176, kAll = 688;
+    const auto* p = static_cast<const unsigned char*>(data);
+    if (!p || size != kAll || std::memcmp(p, "RANS", 4) != 0 || !only(from, ".", 15)) return false;
+    const auto number = [p](std::size_t at) {
+        return static_cast<std::uint32_t>(p[at]) << 24 | static_cast<std::uint32_t>(p[at + 1]) << 16 |
+               static_cast<std::uint32_t>(p[at + 2]) << 8 | p[at + 3];
+    };
+    const auto text = [p](std::size_t at, std::size_t most) {
+        std::size_t n = 0;
+        while (n < most && p[at + n]) ++n;
+        return std::string(reinterpret_cast<const char*>(p + at), n);
+    };
+    const std::uint32_t port = number(8);
+    if (port < 1 || port > 65535) return false;
+    out = {};
+    out.address = from;
+    out.port = static_cast<int>(port);
+    out.password = (number(12) & 1u) != 0;
+    out.host = shown(text(kNick, 32), 32);
+    out.core = shown(text(kCore, 32), 40);
+    out.game = text(kContent, 256);
+    out.nearby = true;
+    return true;
+}
+
 bool sameGame(const std::string& romPath, const std::string& roomGame) {
     const std::string mine = gameKey(romPath, true);
     return !mine.empty() && mine == gameKey(roomGame, false);
@@ -168,14 +196,17 @@ std::vector<Room> roomsFor(const std::vector<Room>& all, const std::string& romP
     return out;
 }
 
-Start host(const std::string& core, const std::string& name, const std::string& code) {
+Start host(const std::string& core, const std::string& name, const std::string& code, bool nearby) {
     Start s;
     s.core = core;
     s.args = "--host";
     // Through a relay: it works whatever router each one has. New York is the
     // nearest one to Mexico.
-    s.settings = common(name) + "netplay_public_announce = \"true\"\nnetplay_use_mitm_server = \"true\"\n"
-                 "netplay_mitm_server = \"nyc\"\n" +
+    s.settings = common(name) +
+                 (nearby ? "netplay_public_announce = \"false\"\nnetplay_use_mitm_server = \"false\"\n"
+                           "netplay_nat_traversal = \"false\"\nnetplay_ip_port = \"55435\"\n"
+                         : "netplay_public_announce = \"true\"\nnetplay_use_mitm_server = \"true\"\n"
+                           "netplay_mitm_server = \"nyc\"\n") +
                  setting("netplay_password", code) + setting("netplay_spectate_password", "");
     return s;
 }

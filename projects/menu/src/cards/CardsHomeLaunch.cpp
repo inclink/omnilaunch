@@ -218,6 +218,24 @@ void CardsHomeActivity::watchStartSound() {
 }
 
 // A ROM (OmniLaunch-Mod): its system's RetroArch core opens straight into it.
+// A ROM whose file the console lists but does not find: its name has a letter
+// it cannot read, and RetroArch or the other console would not find it either.
+bool CardsHomeActivity::sayBadName(const CardEntry& card) {
+    std::error_code ec;
+    if (!card.isRom || std::filesystem::exists(card.romPath, ec) || !m_userSelect)
+        return false;
+    auto& t = nxui::I18n::instance();
+    DebugLog::log("[roms] not there: %s", card.romPath.c_str());
+    m_audio.playSfx(Sfx::ModalShow);
+    m_userSelect->show(t.tr("cards.bad_name_title", "The file cannot be opened"),
+                       t.tr("cards.bad_name_body", "It is not on the micro SD card, or its name has a letter the console cannot read. "
+                                                   "Rename it on a computer, without accents or ñ:") +
+                           "\n" + std::filesystem::path(card.romPath).filename().string(),
+                       {{t.tr("button.ok", "OK"), []() {}, true}}, 0, {});
+    focusManager().setFocus(m_userSelect.get());
+    return true;
+}
+
 // `online`: into a room (CardsOnlinePlay.cpp), with that room's emulator.
 void CardsHomeActivity::launchRom(const CardEntry& card, const online::Start* online) {
     const retro::System* sys = retro::byPage(card.romPage);
@@ -244,19 +262,22 @@ void CardsHomeActivity::launchRom(const CardEntry& card, const online::Start* on
     }
     if (m_core.launcher().suspendedTitleId() != 0) {
         showSuspendedCloseDialog(
-            [this, id = card.app.titleId, room = online ? std::optional<online::Start>(*online) : std::nullopt]() {
+            [this, id = card.app.titleId, path = card.romPath, room = online ? std::optional<online::Start>(*online) : std::nullopt]() {
+                if (room) {
+                    launchOnlineRom(id, path, *room);
+                    return;
+                }
                 const int i = m_catalog.indexOf(id);
                 if (i < 0) return;
                 m_selected = i;
-                if (room)
-                    launchRom(m_catalog.at(i), &*room);
-                else
-                    launchTitle(m_catalog.at(i));
+                launchTitle(m_catalog.at(i));
             },
             card.app.title);
         return;
     }
     if (m_launching || m_leaving)
+        return;
+    if (sayBadName(card))
         return;
     // RetroArch saves the game when HOME closes it, and loads it back the next
     // time (the loader appends this to its settings). OmniLaunch-Mod.

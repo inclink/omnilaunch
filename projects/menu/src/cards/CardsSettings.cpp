@@ -217,6 +217,7 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
             {"bluetooth", nullptr, "Bluetooth"},
             {"bluetooth", "cards.bt_audio", "Audio devices"}}},
         {"devices", 5, "cards.pg_devices", "Other devices", {
+            {"internet", "cards.friends_title", "Friends"},
             {"internet", "cards.other_title", "My other Switch"},
             {"internet", nullptr, "LocalSend"},
             {"internet", "cards.nfc_row", "amiibo"}}},

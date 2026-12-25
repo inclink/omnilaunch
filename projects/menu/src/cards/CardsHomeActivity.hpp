@@ -7,6 +7,7 @@
 // the menu-ready / first-frame / closing contract with the daemon. The top bar,
 // sheets, toasts, sort, settings and the live switch follow in D1b+/D2.
 
+#include "core/Friends.hpp"
 #include "core/OnlineRooms.hpp"
 #include "cards/CardsArt.hpp"
 #include "cards/CardsArtSources.hpp"
@@ -47,6 +48,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -1020,32 +1022,57 @@ private:
     void pollUsbPrompt();
     void openLiveTv();
     void launchRom(const CardEntry& card, const online::Start* online = nullptr);
-    // Play online (version 2.4, CardsOnlinePlay.cpp).
+    bool sayBadName(const CardEntry& card);
+    // The date of the console is wrong (version 2.5, CardsSystemUpdate.cpp).
+    static bool clockWrong();
+    void pollClock();
+    void fixClock();
+    bool m_clockAsked = false;
+    std::shared_ptr<std::atomic<int>> m_clockFix; // 0 asked for, 1 done, -1 failed
+    // Play with others (versions 2.4 and 2.5, CardsOnlinePlay.cpp).
     struct OnlinePlay {
         enum State { Looking, Ready, Offline, Failed };
         struct Answer {
-            State state = Failed;
-            std::string path;
-            std::vector<online::Room> rooms;
+            State state = Failed;            // of the public list
+            std::vector<online::Room> rooms; // all of them, the nearby ones first
         };
-        std::uint64_t id = 0;        // the ROM its sheet is about
+        std::uint64_t id = 0;        // the ROM its sheet, or the join, is about
         std::string path;
-        std::vector<online::Room> rooms;
+        std::vector<online::Room> rooms; // of that ROM
         State state = Looking;
         float wait = 0.f;            // until the list is looked at again
+        float watchAt = 15.f;        // and until friends are looked for (m_time)
         bool useCode = true;
         std::future<Answer> look;
         std::future<bool> check;     // is the emulator new enough?
         online::Start start;         // what waits for that answer
+        std::set<std::string> said;  // friends' rooms already told
+        bool saidRead = false;
+        std::string newFriend;       // a code just typed: its name is next
     } m_online;
     std::string onlineCore(const CardEntry& card) const;
     void openOnlinePlay(std::uint64_t titleId);
     void showOnlineSheet(int row);
     bool onlineSheetOpen() const;
     void pollOnlinePlay(float dt);
+    void takeOnlineAnswer(OnlinePlay::Answer a);
+    void lookForRooms();
     void waitOnlinePlay();
-    void startOnline(int room);
+    void askHost(bool nearby);
+    void askJoin(const online::Room& room, const online::Friend* who);
+    void beginOnline(const online::Start& start);
+    bool launchOnlineRom(std::uint64_t id, const std::string& path, const online::Start& start);
     void onlineNotice(const char* title, const char* titleText, const char* body, const char* bodyText);
+    // Friends (version 2.5, CardsFriends.cpp).
+    const std::string& myFriendCode();
+    std::vector<online::Friend> friends() const;
+    void openFriendsSheet(bool fromSettings, int row = 0);
+    void addFriend();
+    void nameFriend(const std::string& code);
+    void askForgetFriend(const std::string& code);
+    void askNewCode();
+    void pollFriends();
+    void tellFriendRooms(const std::vector<online::Room>& rooms, bool listed);
     std::string m_leaveRomPath;
     mutable bool m_runningRomRead = false;      // running_rom.txt read (once per menu)
     mutable std::uint64_t m_runningRomId = 0; // the ROM handed to the core being launched

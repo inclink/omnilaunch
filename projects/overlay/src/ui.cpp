@@ -1319,19 +1319,60 @@ float noticeIcon(const Notice& n) { return n.icon == Notice::Icon::Picture && n.
 } // namespace
 
 void NoticeIsland::push(Notice n) {
+    if (n.icon == Notice::Icon::Picture) {
+        if (!m_next.empty() && m_next.front().icon == Notice::Icon::Picture)
+            m_next.front() = std::move(n); // only the last one counts
+        else
+            m_next.insert(m_next.begin(), std::move(n));
+        if (m_next.size() > 5)
+            m_next.pop_back();
+        return;
+    }
     if (m_next.size() < 4)
         m_next.push_back(std::move(n));
 }
 
-void NoticeIsland::step(float now, const Assets& as, bool free) {
-    if (m_next.empty() || !free || visible(now))
-        return;
-    m_now = std::move(m_next.front());
-    m_next.erase(m_next.begin());
+void NoticeIsland::show(Notice n, const Assets& as, float widest) {
+    m_now = std::move(n);
     const float room = kNoticeMaxW - noticeIcon(m_now) - 58.f;
     m_now.text = fit(as.font, m_now.text, kNoticeText, room);
-    m_width = std::round(noticeIcon(m_now) + 58.f + as.font.measure(m_now.text, kNoticeText));
+    m_width = std::max(widest, std::round(noticeIcon(m_now) + 58.f + as.font.measure(m_now.text, kNoticeText)));
     m_height = kIslandH;
+}
+
+void NoticeIsland::step(float now, const Assets& as, bool free) {
+    if (m_next.empty() || !free)
+        return;
+    if (visible(now)) {
+        if (m_next.front().icon != Notice::Icon::Picture)
+            return;
+        const float t = now - m_at, rest = blob::kIn + kHold;
+        if (m_now.icon != Notice::Icon::Picture) {
+            if (t >= blob::kIn && t < rest)
+                m_at = now - rest; // the other one goes back now
+            return;
+        }
+        // In the same drop: it stays open, or opens again from where it was.
+        show(std::move(m_next.front()), as, m_width);
+        m_next.erase(m_next.begin());
+        m_popAt = now;
+        if (t >= rest) {
+            const blob::Motion was = blob::motion(t, kHold);
+            float best = 0.f, off = 10.f;
+            for (float at = 0.f; at <= blob::kIn; at += 0.01f) {
+                const blob::Motion m = blob::motion(at, kHold);
+                const float d = std::fabs(m.out - was.out) + std::fabs(m.open - was.open);
+                if (d < off) off = d, best = at;
+            }
+            m_at = now - best;
+        } else if (t >= blob::kIn) {
+            m_at = now - blob::kIn;
+        }
+        return;
+    }
+    show(std::move(m_next.front()), as, 0.f);
+    m_next.erase(m_next.begin());
+    m_popAt = -100.f;
     m_at = now;
 }
 
@@ -1389,7 +1430,13 @@ void NoticeIsland::draw(Canvas& c, const Assets& as, float now) const {
     const float left = (capture ? gap : 1280.f - gap - m_width) + 22.f;
     c.clip({box.x + 6.f, box.y, box.w - 12.f, box.h});
     if (m_now.icon == Notice::Icon::Picture && m_now.picture.valid()) {
-        c.image(m_now.picture, left + iw * 0.5f, cy, iw - 6.f, kWhite.withAlpha(ta));
+        // Another one: it comes in a little smaller, out of a flash.
+        const float pop = std::clamp((now - m_popAt) / 0.22f, 0.f, 1.f);
+        c.image(m_now.picture, left + iw * 0.5f, cy, (iw - 6.f) * (0.80f + 0.20f * blob::outCubic(pop)), kWhite.withAlpha(ta));
+        if (pop < 1.f) {
+            const float w = iw - 6.f, tall = w * 54.f / 96.f;
+            c.fillRoundRect({left + (iw - w) * 0.5f, cy - tall * 0.5f, w, tall}, 4.f, kWhite.withAlpha(ta * 0.85f * (1.f - pop)));
+        }
     } else if (m_now.icon == Notice::Icon::Picture) {
         // A camera: the picture could not be read.
         const float x = left + iw * 0.5f;

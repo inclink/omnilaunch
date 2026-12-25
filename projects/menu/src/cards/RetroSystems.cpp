@@ -1,5 +1,6 @@
 #include "cards/RetroSystems.hpp"
 #include "core/DebugLog.hpp"
+#include "core/FileNames.hpp"
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -26,6 +27,10 @@ bool isFile(const std::string& p) {
 std::vector<int> g_available;
 std::mutex g_romsMutex;
 std::unordered_map<std::uint64_t, std::string> g_roms;
+// Files whose name lost a letter: the real path and the one the console lists.
+// Their id is still that of the listed one, so what the owner did with the
+// game (its pictures, its place) stays.
+std::unordered_map<std::string, std::string> g_listed;
 } // namespace
 
 const std::vector<System>& systems() {
@@ -61,7 +66,12 @@ const System* byPage(int page) {
     return nullptr;
 }
 
-std::uint64_t romId(const std::string& path) {
+std::uint64_t romId(const std::string& real) {
+    std::string path = real;
+    {
+        std::lock_guard<std::mutex> lk(g_romsMutex);
+        if (const auto it = g_listed.find(real); it != g_listed.end()) path = it->second;
+    }
     return 0xFD00000000000000ULL | (std::hash<std::string>{}(path) & 0x00FFFFFFFFFFFFFFULL);
 }
 
@@ -94,7 +104,19 @@ void scanDir(const System& sys, const std::filesystem::path& dir, int depth, std
         const std::string ext = lower(p.extension().string());
         if (std::find_if(sys.exts.begin(), sys.exts.end(), [&ext](const char* e) { return ext == e; }) == sys.exts.end())
             continue;
-        out.push_back({p.string(), niceTitle(p.stem().string())});
+        std::string path = p.string();
+        if (p.filename().string().find('_') != std::string::npos && !isFile(path)) {
+            const std::string real = names::recover(path, isFile);
+            DebugLog::log("[roms] listed as '%s': %s", path.c_str(), real.empty() ? "its real name was not found" : "found with its real name");
+            if (!real.empty()) {
+                {
+                    std::lock_guard<std::mutex> lk(g_romsMutex);
+                    g_listed[real] = path;
+                }
+                path = real;
+            }
+        }
+        out.push_back({path, niceTitle(std::filesystem::path(path).stem().string())});
         if (out.size() >= 4000) return; // a sane limit for one page
     }
 }

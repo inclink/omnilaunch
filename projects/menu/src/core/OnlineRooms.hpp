@@ -3,6 +3,7 @@
 // emulators can, the public list of rooms, and what RetroArch is told when it
 // opens. No libnx here: tools/online_test runs all of it on the PC.
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -32,10 +33,17 @@ struct Room {
     std::string session;  // of the relay; empty: straight to the host
     bool password = false;
     int players = 0;
+    bool nearby = false;  // answered on this Wi-Fi
     bool operator==(const Room&) const = default;
 };
 /// Every room that could be joined. `ok` false: that was not a list.
 std::vector<Room> parse(const std::string& json, bool& ok);
+/// Rooms on the same Wi-Fi (version 2.5): what is asked to everyone there, at
+/// this port, and what a RetroArch with a room open answers.
+inline constexpr int kNearbyPort = 55435;
+inline constexpr unsigned char kNearbyAsk[4] = {'R', 'A', 'N', 'Q'};
+/// `from`: the address it came from. False: not an answer, or not usable.
+bool parseNearby(const void* data, std::size_t size, const std::string& from, Room& out);
 /// The same game, whatever region tag either file has.
 bool sameGame(const std::string& romPath, const std::string& roomGame);
 /// The rooms of one ROM whose emulator belongs to `cores` (files).
@@ -46,8 +54,9 @@ struct Start {
     std::string args;     // for the loader (retroarch_online.txt)
     std::string settings; // RetroArch settings of this start (retroarch_resume.cfg)
 };
-/// Settings of a host. `code` empty: anyone can come in.
-Start host(const std::string& core, const std::string& name, const std::string& code);
+/// Settings of a host. `code` empty: anyone can come in. `nearby`: only for
+/// this Wi-Fi, without the internet.
+Start host(const std::string& core, const std::string& name, const std::string& code, bool nearby = false);
 Start join(const std::string& core, const std::string& name, const Room& room);
 
 /// False: it would close by itself or not find the room. Two reasons: built

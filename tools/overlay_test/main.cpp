@@ -192,6 +192,53 @@ int main(int argc, char** argv) {
         }
     }
 
+    // 2.5: captures one after another. Each is shown at once, in the same drop.
+    {
+        ShotWatch w;
+        std::vector<int> got;
+        const auto at = [&](float now, bool isNew) { if (const int s = w.step(0, isNew, now)) got.push_back(s); };
+        at(0.f, false); w.message(0, 1.f); at(1.05f, false); at(1.10f, true); // its picture a moment later
+        at(2.f, true); w.message(0, 2.1f); at(3.f, false);                    // and before the message
+        at(3.1f, true); at(3.6f, true); w.message(0, 3.7f); at(5.f, false);   // two in a row
+        w.message(0, 6.f); at(6.5f, false); at(6.75f, false); at(8.f, false); // it never comes
+        if (got != std::vector<int>{1, 1, 1, 1, 2}) { std::puts("FAIL: captures said"); ++failures; }
+
+        VolumeIsland v; PowerMenu p; HomeMenu h; FrameState st; NoticeIsland n;
+        const auto shot = [&](std::uint8_t r) {
+            Notice b; b.icon = Notice::Icon::Picture; b.text = as.text.noticeShot; b.picture.w = 96; b.picture.h = 54;
+            for (int i = 0; i < 96 * 54; ++i) { const std::uint8_t c[4] = {r, 40, 200, 255}; b.picture.px.insert(b.picture.px.end(), c, c + 4); }
+            return b;
+        };
+        const auto red = [&] { // of the middle of the picture shown
+            const int x = int(switchu::blob::gapOf(switchu::blob::kSize)) + 22 + 39;
+            return int(fb[std::size_t(switchu::blob::kHeight) * 1280 + x] & 15);
+        };
+        namespace bl = switchu::blob;
+        for (const float when : {0.3f, 1.5f, bl::kIn + NoticeIsland::kHold + 0.2f}) {
+            n.drop();
+            n.push(shot(0)); n.step(10.f, as, true);
+            n.push(shot(120)); n.push(shot(255)); n.step(10.f + when, as, true); // the last one
+            if (n.waiting() || !n.visible(10.f + when)) { std::puts("FAIL: a capture waits"); ++failures; }
+            renderFrame(fb.data(), 1280, canvas, as, v, p, h, 10.f + when + 0.1f, st, &n);
+            save(fb, out + "/capture_again" + std::to_string(int(when * 10)) + ".raw");
+            renderFrame(fb.data(), 1280, canvas, as, v, p, h, 10.f + when + 1.f, st, &n);
+            if (red() != 15 || !n.visible(10.f + when + NoticeIsland::kHold)) { std::printf("FAIL: the new capture (%d)\n", red()); ++failures; }
+            if (n.visible(10.f + when + 5.f)) { std::puts("FAIL: a capture stays"); ++failures; }
+        }
+        // Another notice makes way for it, and one that waits does not come first.
+        n.drop();
+        Notice a; a.icon = Notice::Icon::Battery; a.percent = 15; a.text = "15 %";
+        n.push(a); n.step(20.f, as, true);
+        n.push(a); n.push(shot(255));
+        float t = 21.f;
+        for (; t < 25.f && n.visible(t); t += 0.016f) n.step(t, as, true);
+        n.step(t, as, true);
+        renderFrame(fb.data(), 1280, canvas, as, v, p, h, t + 1.f, st, &n);
+        if (t > 21.8f || red() != 15 || !n.waiting()) { std::printf("FAIL: a notice did not make way (%.2f %d)\n", t, red()); ++failures; }
+        n.drop();
+        renderFrame(fb.data(), 1280, canvas, as, v, p, h, 40.f, st, &n);
+    }
+
     // Volume: opening, open, a later change, at the top end, closing.
     {
         VolumeIsland v;

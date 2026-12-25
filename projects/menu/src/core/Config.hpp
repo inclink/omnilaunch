@@ -142,6 +142,9 @@ struct AppConfig {
         bool tutorialDone = false;
         int musicScreen = 1; // OmniLaunch-Mod: music idle screen: 0 off, 1 wave over game art, 2 wave on black
         bool musicScreen30Fps = false; // OmniLaunch-Mod: present the music idle screen at 30 FPS
+        std::string friendCode;      // 2.5: this person's own code (core/Friends.hpp); made the first time
+        std::vector<std::string> friends; // "K7Q2M8XD Name"
+        bool friendNotices = true;   // say when a friend has a room open
         bool noticeSound = true;     // OmniLaunch-Mod: the owner's sound with each notice
         bool noticeLed = true;       // OmniLaunch-Mod: the HOME button light swells with a notice
         bool autoUpdateCheck = true; // OmniLaunch-Mod: look for a Prisma HOME update at start

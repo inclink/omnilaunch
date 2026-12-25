@@ -747,7 +747,8 @@ struct NoticeWatch {
     ovl::BatteryWatch battery;
     ovl::PadWatch pads;
     std::vector<ovl::PadInfo> list;
-    float batteryAt = 0.f, padsAt = 0.f, shotAt = 0.f, shotSoonUntil = -1.f, shotSaidAt = -100.f;
+    float batteryAt = 0.f, padsAt = 0.f, shotAt = 0.f, shotSoonUntil = -1.f;
+    ovl::ShotWatch shots;
     CapsAlbumFileId last[2] = {};  // a screenshot, a video
     bool known[2] = {false, false}, reported[2] = {false, false};
     std::vector<u8> picture;       // 96x54, RGBA8
@@ -910,10 +911,7 @@ struct NoticeWatch {
         return fresh;
     }
 
-    void sayShot(ovl::NoticeIsland& island, const ovl::Texts& t, int kind, bool withPicture, float now) {
-        if (now - shotSaidAt < 2.5f)
-            return; // the message and the look are about the same one
-        shotSaidAt = now;
+    void sayShot(ovl::NoticeIsland& island, const ovl::Texts& t, int kind, bool withPicture) {
         if (quiet())
             return;
         ovl::Notice n;
@@ -930,10 +928,12 @@ struct NoticeWatch {
         island.push(std::move(n));
     }
 
-    // The console said one was saved: with its picture if it is there already.
-    void shotMessage(ovl::NoticeIsland& island, const ovl::Texts& t, int kind, float now) {
-        const bool picture96 = g_capsaReady && newest(kind);
-        sayShot(island, t, kind, picture96, now);
+    // The console said one was saved. It is looked for at once and often: its
+    // small picture may take a moment more.
+    void shotMessage(int kind, float now) {
+        shots.message(kind, now);
+        shotSoonUntil = std::max(shotSoonUntil, now + 1.5f);
+        shotAt = -100.f;
     }
 
     void poll(ovl::NoticeIsland& island, const ovl::Texts& t, float now) {
@@ -953,11 +953,14 @@ struct NoticeWatch {
                 }
             }
         }
-        if (g_capsaReady && now - shotAt >= (now < shotSoonUntil ? 0.25f : 1.f)) {
+        // Every 50 ms after the button or the message; else three times a second.
+        const bool look = now - shotAt >= (now < shotSoonUntil ? 0.05f : 0.33f);
+        if (look)
             shotAt = now;
-            for (int kind = 0; kind < 2; ++kind)
-                if (newest(kind))
-                    sayShot(island, t, kind, true, now);
+        for (int kind = 0; kind < 2; ++kind) {
+            const bool found = look && g_capsaReady && newest(kind);
+            if (const int say = shots.step(kind, found, now))
+                sayShot(island, t, kind, say == 1);
         }
         if (g_hidReady && now - padsAt >= 0.5f) {
             padsAt = now;
@@ -1300,10 +1303,11 @@ int main(int, char**) {
                 break;
             case 90: // the capture button: the picture comes in a moment
                 watch.shotSoonUntil = now + 3.f;
+                watch.shotAt = -100.f;
                 break;
             case 92: // a screenshot was saved
             case 93: // a video
-                watch.shotMessage(notices, assets.text, msg == 92 ? 0 : 1, now);
+                watch.shotMessage(msg == 92 ? 0 : 1, now);
                 break;
             case 27: // too hot, battery empty, auto power down, TV standby:
             case 28: // passed on as Nintendo's does (the daemon ignores a
@@ -1339,7 +1343,7 @@ int main(int, char**) {
             }
             if (power.visible(anim) || home.visible(anim))
                 notices.hide();
-            if (notices.waiting() && !notices.visible(anim))
+            if (notices.waiting())
             notices.step(anim, assets, !power.visible(anim) && !home.visible(anim) && !island.visible(anim));
         }
 

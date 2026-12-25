@@ -216,6 +216,8 @@ bool AppConfig::load() {
         readJsonOpt(c, "autoUpdateCheck", cards.autoUpdateCheck);
         readJsonOpt(c, "noticeLed", cards.noticeLed);
         readJsonOpt(c, "noticeSound", cards.noticeSound);
+        readJsonOpt(c, "friendCode", cards.friendCode);
+        readJsonOpt(c, "friendNotices", cards.friendNotices);
         readJsonOpt(c, "musicScreen", cards.musicScreen);
         // New name: the old one was saved as "true" on its own (it was the default).
         readJsonOpt(c, "musicScreenSave30", cards.musicScreen30Fps);
@@ -255,6 +257,10 @@ bool AppConfig::load() {
         if (c.contains("pageMoves") && c["pageMoves"].is_array())
             for (const auto& v : c["pageMoves"])
                 if (v.is_string()) cards.pageMoves.push_back(v.get<std::string>());
+        cards.friends.clear();
+        if (c.contains("friends") && c["friends"].is_array())
+            for (const auto& v : c["friends"])
+                if (v.is_string()) cards.friends.push_back(v.get<std::string>());
         cards.artFraming.clear();
         if (c.contains("artFraming") && c["artFraming"].is_array())
             for (const auto& v : c["artFraming"])
@@ -587,6 +593,9 @@ bool AppConfig::save() const {
         c["autoUpdateCheck"] = cards.autoUpdateCheck;
         c["noticeLed"] = cards.noticeLed;
         c["noticeSound"] = cards.noticeSound;
+        c["friendCode"] = cards.friendCode;
+        c["friendNotices"] = cards.friendNotices;
+        c["friends"] = cards.friends;
         c["musicScreen"] = cards.musicScreen;
         c["musicScreenSave30"] = cards.musicScreen30Fps;
         c["accent"] = cards.accent;

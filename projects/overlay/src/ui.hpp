@@ -84,6 +84,8 @@ struct Notice {
 class NoticeIsland {
 public:
     static constexpr float kHold = 2.6f;
+    // A capture goes before the rest and does not wait: it takes the place of
+    // the one shown (version 2.5).
     void push(Notice n);
     bool waiting() const { return !m_next.empty(); }
     // Shows the next one if there is one and `free` (nothing else in its place).
@@ -96,8 +98,10 @@ public:
     void drop() { hide(); m_next.clear(); }
 
 private:
+    void show(Notice n, const Assets& a, float widest);
     std::vector<Notice> m_next;
     Notice m_now;
+    float m_popAt = -100.f; // another capture took the place of this one
     float m_at = -100.f, m_width = 0.f, m_height = 0.f;
 };
 // The controller's drawing, in its colour (also in the HOME panel).

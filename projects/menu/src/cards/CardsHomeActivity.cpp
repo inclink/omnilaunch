@@ -1080,6 +1080,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     pollArtJobs();
     switchu::menu::frame_probe::mark("svc-artjobs");
     pollHomebrewUpdates();
+    pollClock();
     pollSystemUpdate();
     tickSystemUpdateReboot();
     tickPowerOut();

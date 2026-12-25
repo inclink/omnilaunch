@@ -1,5 +1,6 @@
 // Opening things: games, homebrew in its host title and system applets.
 #include "daemon_state.hpp"
+#include "homebrew_hosts.hpp"
 
 namespace switchu::daemon::core {
 
@@ -218,7 +219,59 @@ static void recoverMenuAfterApplicationHandoffFailure(
 
 static uint64_t g_homebrewHostTitleId = 0;
 static uint64_t g_homebrewHostStartMs = 0;
+static AccountUid g_homebrewHostUid = {};
+static int g_homebrewHostRetries = 0;
 bool homebrewHostRunning() { return g_homebrewHostTitleId != 0; }
+
+static constexpr const char* kHostsFile = "sdmc:/config/OmniLaunch/hbl_hosts.txt";
+
+static hosts::Memory readHosts() {
+    std::string text;
+    if (FILE* f = std::fopen(kHostsFile, "r")) {
+        char buf[1024];
+        const size_t n = std::fread(buf, 1, sizeof(buf), f);
+        text.assign(buf, n);
+        std::fclose(f);
+    }
+    return hosts::parse(text);
+}
+
+// The homebrew ended: did it ever open? The loader removes
+// hbl_next.txt as the first thing it does, so if the file is still there hbl
+// died before reaching it. Then the same launch is queued again and goes to
+// another game; everything the menu left for the loader is still in place.
+bool retryHomebrewHost(bool byItself) {
+    if (g_homebrewHostTitleId == 0)
+        return false;
+    const uint64_t host = g_homebrewHostTitleId;
+    std::error_code ec;
+    const bool waiting = std::filesystem::exists("sdmc:/config/OmniLaunch/hbl_next.txt", ec);
+    // Closed by the daemon before it opened: that says nothing of the game.
+    if (ec || (waiting && !byItself))
+        return false;
+    hosts::Memory memory = readHosts();
+    if (hosts::learn(memory, host, !waiting)) {
+        const std::string text = hosts::text(memory);
+        if (FILE* f = std::fopen(kHostsFile, "w")) {
+            std::fwrite(text.data(), 1, text.size(), f);
+            std::fclose(f);
+            fsdevCommitDevice("sdmc");
+        }
+    }
+    if (!waiting)
+        return false;
+    switchu::FileLog::log("[action] homebrew host 0x%016llX never reached the loader (retry %d of %d)",
+                          (unsigned long long)host, g_homebrewHostRetries + 1, hosts::kRetries);
+    if (g_homebrewHostRetries >= hosts::kRetries || !g_actionQueue.empty() || g_powerSequenceStarted.load())
+        return false;
+    ++g_homebrewHostRetries;
+    Action again{};
+    again.type = ActionType::LaunchHomebrewApp;
+    again.uid = g_homebrewHostUid;
+    again.homebrewRetry = true;
+    g_actionQueue.push_back(again);
+    return true;
+}
 
 void releaseHomebrewHost() {
     if (g_homebrewHostTitleId != 0) {
@@ -274,6 +327,7 @@ static std::vector<uint64_t> homebrewHostCandidates(uint64_t preferred) {
                 out.push_back(tid);
         }
     }
+    hosts::order(readHosts(), out);
     return out;
 }
 
@@ -421,6 +475,9 @@ static bool handleAction(Action& action) {
                                                           MAKERESULT(Module_Libnx, LibnxError_AlreadyInitialized));
                 return true;
             }
+            if (!action.homebrewRetry)
+                g_homebrewHostRetries = 0;
+            g_homebrewHostUid = action.uid;
             Result rc = MAKERESULT(Module_Libnx, LibnxError_NotFound);
             for (const uint64_t host : homebrewHostCandidates(action.title_id)) {
                 rc = switchu::daemon::registerExternalContent(host, "/switch/OmniLaunch/bin/hbl");

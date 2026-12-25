@@ -67,6 +67,7 @@ struct Action {
     AccountUid uid = {};
     smi::LaunchTransitionTrace transition{};
     uint64_t commandReceivedTick = 0;
+    bool homebrewRetry = false; // the same launch again, in another game
 #ifdef SWITCHU_PREFLIGHT_EDGE_TEST
     bool injectLaunchFailure = false;
 #endif
@@ -177,6 +178,7 @@ void handleMenuCommand();
 bool homebrewClosesOnHome();
 bool homebrewHostRunning();
 void releaseHomebrewHost();
+bool retryHomebrewHost(bool byItself); // before releasing it
 bool consumeOneAction();
 
 // boot_protection.cpp

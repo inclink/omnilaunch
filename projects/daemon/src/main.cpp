@@ -305,6 +305,7 @@ static void waitForMainWork() {
 static void routeFinishedApplication(const char* source) {
     switchu::FileLog::log("[main] app exited source=%s", source);
     daemon::notifier::stop("app exit");
+    retryHomebrewHost(std::strcmp(source, "natural") == 0);
     releaseHomebrewHost();
     restoreNormalPerformance("app-exit");
     if (daemon::menu_la::isActive()) {

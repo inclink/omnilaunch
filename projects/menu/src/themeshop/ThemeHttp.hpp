@@ -16,7 +16,6 @@ using ProgressCallback = std::function<void(std::uint64_t downloaded,
 
 bool initialize();
 void shutdown();
-bool isInitialized();
 
 // Terminal cancel: the menu is handing control to another applet/application
 // or exiting. Aborts every request and refuses new ones for the rest of the
@@ -111,27 +110,6 @@ std::vector<std::uint8_t> getBytes(const std::string& url,
                                    const std::list<std::string>& headers = {},
                                    const ProgressCallback& onProgress = {});
 
-// Bounded response body for untrusted JSON and image endpoints. Aborts while
-// receiving, before allocating beyond maxBytes; redirects retain the same
-// official-host restrictions as getBytes.
-std::vector<std::uint8_t> getBytesLimited(const std::string& url, std::size_t maxBytes,
-                                         const std::list<std::string>& headers = {});
-
-// Typed non-throwing alternative to getBytesLimited.
-HttpResult getBytesResult(const std::string& url, std::size_t maxBytes = 0,
-                          const std::list<std::string>& headers = {},
-                          const ProgressCallback& onProgress = {});
-
-// Grava a resposta direto em disco, sem passar pela memoria.
-//
-// Devolve o total de bytes escritos. Lanca em erro de HTTP ou de escrita.
-std::uint64_t getToFile(const std::string& url,
-                        const std::string& destinationPath,
-                        const std::function<void(std::uint64_t, std::uint64_t)>& onProgress = {},
-                        // Optional per-transfer cancel (user pressed Cancel/HOME). Checked by
-                        // the transfer callbacks; no retry after it is set.
-                        const std::atomic<bool>* cancel = nullptr);
-
 std::string getText(const std::string& url,
                     const std::list<std::string>& headers = {});
 
@@ -153,9 +131,5 @@ struct SpeedProbeResult {
     }
 };
 SpeedProbeResult speedProbe(SpeedProbeKind kind, long limitMs, const std::atomic<bool>* cancel = nullptr);
-
-std::string postJson(const std::string& url,
-                     const std::string& jsonBody,
-                     const std::list<std::string>& headers = {});
 
 } // namespace themeshop::http

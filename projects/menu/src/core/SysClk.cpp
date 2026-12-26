@@ -30,12 +30,6 @@ bool openService(Service& srv) {
 
 } // namespace
 
-void presetMhz(int preset, int& cpu, int& gpu) {
-    if (preset < 0 || preset >= kPresetCount) preset = 0;
-    cpu = static_cast<int>(kPresets[preset].cpuHz / 1000000u);
-    gpu = static_cast<int>(kPresets[preset].gpuHz / 1000000u);
-}
-
 bool available() {
 #ifdef __SWITCH__
     Service srv{};

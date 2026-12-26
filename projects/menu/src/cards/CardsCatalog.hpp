@@ -8,6 +8,7 @@
 #include "cards/CardsSnapshot.hpp"
 #include "core/GridModel.hpp"
 #include "launcher/IconStreamer.hpp"
+#include "home/AppFetch.hpp"
 #include "homebrew/HomebrewStore.hpp"
 #include "cards/RetroSystems.hpp"
 #include <nxui/core/Texture.hpp>
@@ -194,6 +195,7 @@ private:
         std::vector<HomebrewApp> psVita;
         std::vector<HomebrewApp> threeDs;
         std::string tiktok, browser;
+        std::string browserDest = home::kBrowserNro; // where it is downloaded
         std::vector<std::pair<int, std::vector<retro::Rom>>> roms; // per retro page
     };
     void publishRetroPages();

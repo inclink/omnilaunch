@@ -164,7 +164,7 @@ rule("switch")
                 -- Update tab can say what changed before any network call.
                 -- "certs" holds the bundled root CAs NetService falls back to.
                 -- "usbmodule" is what CardsUsbModule.cpp puts in package3.
-                for _, sub in ipairs({"fonts", "sounds", "icons", "i18n", "shaders", "themes", "notes", "avatars", "data", "certs", "usbmodule"}) do
+                for _, sub in ipairs({"fonts", "sounds", "icons", "i18n", "shaders", "themes", "notes", "data", "certs", "usbmodule"}) do
                     local src = path.join(romfs, sub)
                     if os.isdir(src) then
                         local dst = path.join(assetsdir, sub)

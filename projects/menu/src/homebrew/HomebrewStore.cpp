@@ -108,21 +108,6 @@ void scanDir(const std::string& dir, int depth, const std::string& skip, bool wi
     closedir(d);
 }
 
-void listNros(const std::string& dir, int depth, const std::string& skip, std::vector<std::string>& out) {
-    DIR* d = opendir(dir.c_str());
-    if (!d) return;
-    while (dirent* e = readdir(d)) {
-        if (e->d_name[0] == '.') continue;
-        const std::string path = dir + "/" + e->d_name;
-        if (e->d_type == DT_DIR) {
-            if (depth > 0) listNros(path, depth - 1, skip, out);
-        } else if (endsWithNro(e->d_name) && strcasecmp(path.c_str(), skip.c_str()) != 0) {
-            out.push_back(path);
-        }
-    }
-    closedir(d);
-}
-
 } // namespace
 #endif
 
@@ -139,23 +124,3 @@ std::vector<HomebrewApp> scanHomebrew(const std::string& skipPath, bool withIcon
     return out;
 }
 
-std::uint64_t nroPathsHash(const std::string& skipPath) {
-#ifdef SWITCHU_MENU
-    std::vector<std::string> paths;
-    listNros("sdmc:/switch", 1, skipPath, paths);
-    std::sort(paths.begin(), paths.end());
-    std::uint64_t h = 14695981039346656037ULL;
-    for (const auto& p : paths) {
-        for (char c : p) {
-            h ^= static_cast<unsigned char>(c);
-            h *= 1099511628211ULL;
-        }
-        h ^= '\n';
-        h *= 1099511628211ULL;
-    }
-    return h;
-#else
-    (void)skipPath;
-    return 0;
-#endif
-}

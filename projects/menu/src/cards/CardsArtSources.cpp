@@ -284,26 +284,6 @@ void CardsArtSources::movePictures(std::uint64_t from, std::uint64_t to) {
         move(tile, std::string(CardsCatalog::tileIconDir()) + "/" + hexId(to) + tile.substr(tile.rfind('.')));
 }
 
-void CardsArtSources::forgetArt(std::uint64_t titleId) {
-    if (titleId == 0)
-        return;
-    SteamGridDbManager::TitleGuard guard(titleId);
-    std::error_code ec;
-    std::filesystem::remove(coverDestination(titleId), ec);
-    ec.clear();
-    const std::string hero = heroDestination(titleId);
-    std::filesystem::remove(hero, ec);
-    ec.clear();
-    std::filesystem::remove(hero + ".1280x720.rgba-cache", ec);
-    ec.clear();
-    const std::string logo = logoDestination(titleId);
-    std::filesystem::remove(logo, ec);
-    ec.clear();
-    std::filesystem::remove(logo + ".640x180.rgba-cache", ec);
-    ec.clear();
-    SteamGridDbManager::clearMetadata(titleId);
-}
-
 std::vector<std::uint8_t> CardsArtSources::fetchGametdbCover(net::NetService& net,
                                                              std::string_view title,
                                                              const std::atomic<bool>* cancel) {

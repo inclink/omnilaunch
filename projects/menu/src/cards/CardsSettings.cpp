@@ -194,9 +194,12 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
             {"sound", "cards.set_sfx_volume", "Sound volume"}}},
         {"music", 3, "cards.set_menu_music", "Menu music", {
             {"sound", "cards.set_menu_music", "Menu music"},
+            {"sound", "cards.set_place_music", "Music for each place"},
+            {"sound", "cards.place_music_files", "Songs found"},
             {"sound", "cards.set_shuffle", "Shuffle"},
             {"sound", "cards.set_repeat", "Repeat song"}}},
         {"visualizer", 3, "cards.grp_visualizer", "Visualizer", {
+            {"look", "cards.set_music_bg", "Player background"},
             {"home", "cards.set_music_screen", "Music screen"},
             {"home", "cards.set_music_screen_30fps", "30 FPS on music screen"},
             {"look", "cards.set_wave", "Music wave"},

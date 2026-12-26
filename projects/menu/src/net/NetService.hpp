@@ -86,8 +86,6 @@ public:
     /// Blocking. `Response::body` stays empty; status/error/cancelled as above.
     Response download(const Download& dl);
 
-    /// Directory of the bundled root certificates (with trailing slash).
-    static const char* certDir();
     /// Root file remembered as working for the host of `url`; empty for the
     /// console store. Used by WebSocket too.
     std::string rootFor(const std::string& url);

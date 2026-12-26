@@ -213,8 +213,4 @@ void HomeCore::runShutdownPhase(ShutdownPhase phase) {
     }
 }
 
-bool HomeCore::hasRun(ShutdownPhase phase) const {
-    return static_cast<int>(phase) <= m_lastPhaseRun;
-}
-
 } // namespace home

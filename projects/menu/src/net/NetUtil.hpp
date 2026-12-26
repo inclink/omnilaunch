@@ -21,10 +21,4 @@ bool parseUrl(std::string_view url, UrlParts& out);
 /// Lower-case host of `url`, empty when it does not parse.
 std::string hostOf(std::string_view url);
 
-std::string base64(const std::uint8_t* data, std::size_t size);
-/// 20-byte SHA-1 digest.
-void sha1(const std::uint8_t* data, std::size_t size, std::uint8_t out[20]);
-/// Sec-WebSocket-Accept for a Sec-WebSocket-Key (RFC 6455 section 4.2.2).
-std::string wsAcceptKey(std::string_view clientKey);
-
 } // namespace net

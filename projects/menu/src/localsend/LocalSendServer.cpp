@@ -397,20 +397,6 @@ void Server::abandonIfStalled(float seconds) {
     DebugLog::log("[localsend] transfer abandoned after %.0f s without data", static_cast<double>(idle));
 }
 
-void Server::cancelTransfer() {
-    std::lock_guard<std::mutex> lk(m_mutex);
-    if (m_status.phase != Status::Phase::Receiving)
-        return;
-    for (auto& f : m_status.files)
-        if (!f.done) f.failed = true;
-    m_status.phase = Status::Phase::Finished;
-    m_status.error = "cancelled";
-    ++m_status.finishedSerial;
-    m_sessionId.clear();
-    ++m_abortGen;
-    DebugLog::log("[localsend] transfer cancelled on the console");
-}
-
 void Server::acknowledge() {
     std::lock_guard<std::mutex> lk(m_mutex);
     if (m_status.phase == Status::Phase::Finished || m_status.phase == Status::Phase::Error) {

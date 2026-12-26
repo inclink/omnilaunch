@@ -79,40 +79,8 @@ HomeAudio::HomeAudio() {
 void HomeAudio::shutdown() {
     waitForLoad();
     if (m_noticeJob.valid()) m_noticeJob.wait();
-    // Speech owns mixer chunks/channels: release them while the mixer lives.
-    accessibility.shutdown();
+    if (m_placesJob.valid()) m_placesJob.wait();
     audio.shutdown();
-}
-
-void HomeAudio::startTutorial() {
-    waitForLoad();
-    audio.initialize();
-    audio.setVolume(0.34f);
-    audio.loadTrack(m_assets + "/sounds/wiiu/music/bg4.mp3");
-    audio.play();
-    audio.setSfxVolume(0.52f);
-    static constexpr char chars[] = "abcdefghijklmnopqrstuvwxyz0123456789";
-    const std::string base = m_assets + "/sounds/animalese/";
-    for (const char* p = chars; *p; ++p) {
-        const std::string id = "animalese_" + std::string(1, *p);
-        audio.loadNamedSfx(id, base + std::string(1, *p) + ".wav", 0.45f);
-    }
-}
-
-void HomeAudio::endTutorial() {
-    accessibility.cancelAnnouncement();
-    // Only tutorial-specific playback is disposable. Keep mixer/espeak alive.
-    audio.stopAll();
-    audio.clearTracks();
-    audio.clearSfx();
-}
-
-void HomeAudio::configureAccessibility(const AppConfig& config,
-                                        const std::string& language, bool tutorial) {
-    accessibility.initialize(tutorial || config.accessibilityEnabled, language, m_assets);
-    accessibility.setSpeakHints(config.accessibilitySpeakHints);
-    accessibility.setSpeakContextEveryFocus(config.accessibilitySpeakContextEveryFocus);
-    accessibility.setSpeechRate(config.accessibilitySpeechRate);
 }
 
 void HomeAudio::waitForLoad() {
@@ -133,6 +101,7 @@ void HomeAudio::startClassic(nxui::ThreadPool& pool, const AppConfig& config,
         loadSoundPreset(resolveSoundPresetId(config.soundPreset, themes), config, themes);
         if (!config.safeMode()) {
             loadNoticeFile(prisma::noticeSound());
+            readPlaces();
             for (const bool in : {false, true}) {
                 const std::string path = std::string(prisma::kCartSounds) + (in ? "/juego-entra.wav" : "/juego-sale.wav");
                 std::error_code ec;
@@ -140,15 +109,6 @@ void HomeAudio::startClassic(nxui::ThreadPool& pool, const AppConfig& config,
                     audio.loadCart(in, path);
             }
         }
-    });
-}
-
-void HomeAudio::queuePreset(nxui::ThreadPool& pool, const std::string& preset,
-                            const AppConfig& config,
-                            const std::vector<ThemePreset>& themes) {
-    waitForLoad();
-    loadFuture = pool.submit([this, preset, config, themes] {
-        loadSoundPreset(preset, config, themes);
     });
 }
 
@@ -434,6 +394,12 @@ bool HomeAudio::reloadMusicTracks(const AppConfig& config, const std::vector<The
         queue = Queue::Home;
     }
 
+    if (!m_placePath.empty()) {
+        // A place has the mixer: the menu's list waits, already the new one.
+        m_menuList = std::move(desired);
+        return true;
+    }
+
     const auto current = audio.tracks();
     const bool unchanged = current.size() == desired.size() &&
         std::equal(current.begin(), current.end(), desired.begin(),
@@ -472,6 +438,7 @@ void HomeAudio::update(const AppConfig& config, const std::vector<ThemePreset>& 
     audio.update();
     if (audio.takeQueueEnded() && queue == Queue::User)
         finishUserSession(config, themes);
+    updatePlace(config, mayPlay);
 
     // The owner's song is paused: a moment later the menu music takes over.
     {
@@ -557,6 +524,7 @@ void HomeAudio::finishUserSession(const AppConfig& config, const std::vector<The
     audio.stop();
     audio.clearTracks();
     queue = Queue::Home;
+    leavePlace();
     audio.setStopAtQueueEnd(false);
     reloadMusicTracks(config, themes);
     if (config.musicEnabled)
@@ -774,6 +742,7 @@ bool HomeAudio::playHomeTrack(int index, const AppConfig& config) {
     // Refresh the selected queue on explicit action so indices cannot refer to
     // an older library snapshot after downloads or deletions.
     m_parked = {};
+    leavePlace();
     queue = Queue::User;
     audio.stop();
     audio.clearTracks();
@@ -786,25 +755,6 @@ bool HomeAudio::playHomeTrack(int index, const AppConfig& config) {
     audio.playTrack(index);
     const bool started = audio.isPlaying() && audio.currentTrackPath() == homeTracks[index].path;
     return started;
-}
-
-void HomeAudio::playThemeTrack(const std::vector<TrackInfo>& themes, int index) {
-    if (index < 0 || index >= static_cast<int>(themes.size()))
-        return;
-    m_parked = {};
-    const auto current = audio.tracks();
-    const bool same = queue == Queue::Themes && current.size() == themes.size() &&
-        std::equal(current.begin(), current.end(), themes.begin(),
-                   [](const TrackInfo& a, const TrackInfo& b) { return a.path == b.path; });
-    if (!same) {
-        queue = Queue::Themes;
-        audio.setStopAtQueueEnd(false);
-        audio.stop();
-        audio.clearTracks();
-        for (const auto& t : themes)
-            audio.loadTrack(t.path, t.title);
-    }
-    audio.playTrack(index);
 }
 
 std::vector<std::string> HomeAudio::scanAvailablePresets() {

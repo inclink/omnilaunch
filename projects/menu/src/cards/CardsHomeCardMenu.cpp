@@ -45,10 +45,6 @@ void CardsHomeActivity::closeCardOptions() {
         m_audio.playSfx(Sfx::ModalHide);
 }
 
-void CardsHomeActivity::openHomebrewOptions() {
-    openCardOptions();
-}
-
 void CardsHomeActivity::openCardOptions() {
     if (m_selected < 0 || m_selected >= m_catalog.count())
         return;

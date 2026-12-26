@@ -147,9 +147,6 @@ void AudioManager::shutdown() {
 
     for (auto& [id, chunk] : m_sfx) Mix_FreeChunk(chunk);
     m_sfx.clear();
-    for (auto& [id, chunk] : m_namedSfx) Mix_FreeChunk(chunk);
-    m_namedSfx.clear();
-    m_namedSfxVolumeScales.clear();
 }
 
 void AudioManager::postMixCallback(void* udata, Uint8* stream, int len) {
@@ -217,14 +214,6 @@ void AudioManager::spectrum(float* out) const {
     const float ms = std::chrono::duration<float, std::milli>(now - m_vizTime).count();
     const int i = std::clamp(static_cast<int>(ms / (1000.f * kFft / kRate)), 0, m_vizCount - 1);
     std::copy(m_viz[static_cast<std::size_t>(i)].begin(), m_viz[static_cast<std::size_t>(i)].end(), out);
-}
-
-float AudioManager::bassLevel() const {
-    float spec[kBands]{};
-    spectrum(spec);
-    float bass = 0.f;
-    for (int i = 0; i < 8; ++i) bass += spec[i];
-    return bass / 8.f;
 }
 
 void AudioManager::setExternalSource(std::function<void(Sint16*, int)> source) {
@@ -307,14 +296,14 @@ void AudioManager::playCurrentTrackLocked() {
     if (!reuse) {
         // Take the copy opened in advance when it is this song.
         // Only when it is ready: waiting for it would be the same freeze.
-        if (m_preload.valid() && m_preload.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-            Preloaded pre = m_preload.get();
-            if (pre.music && pre.path == track.path) {
-                m_activeMusic = pre.music;
-            } else if (pre.music) {
-                Mix_FreeMusic(pre.music);
-            }
+        collectPreloadLocked();
+        if (m_opened.music) {
+            if (m_opened.path == track.path)
+                m_activeMusic = m_opened.music;
+            else
+                Mix_FreeMusic(m_opened.music);
         }
+        m_opened = {};
         if (!m_activeMusic)
             m_activeMusic = Mix_LoadMUS(track.path.c_str());
         if (m_activeMusic)
@@ -374,8 +363,21 @@ void AudioManager::preloadNextLocked() {
     if (next < 0 || next >= n || next == m_current)
         return;
     const std::string path = m_tracks[static_cast<std::size_t>(next)].path;
-    if (path == m_activeMusicPath)
+    if (path != m_activeMusicPath)
+        openAheadLocked(path);
+}
+
+// What the worker opened, if it is done (never waits for it).
+void AudioManager::collectPreloadLocked() {
+    if (!m_preload.valid() || m_preload.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
         return;
+    Preloaded pre = m_preload.get();
+    if (m_opened.music)
+        Mix_FreeMusic(m_opened.music);
+    m_opened = std::move(pre);
+}
+
+void AudioManager::openAheadLocked(const std::string& path) {
     try {
         m_preload = std::async(std::launch::async, [path]() {
             Preloaded p;
@@ -388,12 +390,27 @@ void AudioManager::preloadNextLocked() {
     }
 }
 
-void AudioManager::dropPreload() {
+bool AudioManager::prepareTrack(const std::string& path) {
+    std::lock_guard<std::mutex> lk(m_trackMutex);
+    if (!m_initialized || path.empty() || path == m_activeMusicPath)
+        return true;
+    collectPreloadLocked();
+    if (m_opened.path == path)
+        return true; // also one that could not be opened: playing it says so
     if (!m_preload.valid())
-        return;
-    Preloaded pre = m_preload.get();
-    if (pre.music)
-        Mix_FreeMusic(pre.music);
+        openAheadLocked(path);
+    return false;
+}
+
+void AudioManager::dropPreload() {
+    if (m_preload.valid()) {
+        Preloaded pre = m_preload.get();
+        if (pre.music)
+            Mix_FreeMusic(pre.music);
+    }
+    if (m_opened.music)
+        Mix_FreeMusic(m_opened.music);
+    m_opened = {};
 }
 
 void AudioManager::play() {
@@ -761,7 +778,7 @@ void AudioManager::update() {
 }
 
 void AudioManager::applyMusicVolume() {
-    Mix_VolumeMusic((int)(m_volume * m_musicFade * m_duck * MIX_MAX_VOLUME));
+    Mix_VolumeMusic((int)(m_volume * m_musicFade * m_duck * m_placeFade * MIX_MAX_VOLUME));
 }
 
 void AudioManager::setVolume(float vol) {
@@ -771,6 +788,11 @@ void AudioManager::setVolume(float vol) {
 
 void AudioManager::setMusicFade(float fade) {
     m_musicFade = std::clamp(fade, 0.f, 1.f);
+    applyMusicVolume();
+}
+
+void AudioManager::setPlaceFade(float fade) {
+    m_placeFade = std::clamp(fade, 0.f, 1.f);
     applyMusicVolume();
 }
 
@@ -889,10 +911,6 @@ void AudioManager::clearSfx() {
     for (auto& [id, chunk] : m_sfx) Mix_FreeChunk(chunk);
     m_sfx.clear();
     m_sfxPaths.clear();
-    for (auto& [id, chunk] : m_namedSfx) Mix_FreeChunk(chunk);
-    m_namedSfx.clear();
-    m_namedSfxPaths.clear();
-    m_namedSfxVolumeScales.clear();
 }
 
 void AudioManager::playSfx(Sfx id) {
@@ -916,54 +934,10 @@ void AudioManager::playSfx(Sfx id) {
         Mix_PlayChannel(-1, it->second, 0);
 }
 
-void AudioManager::loadNamedSfx(const std::string& id, const std::string& path, float volumeScale) {
-    const float scale = std::clamp(volumeScale, 0.f, 2.f);
-    std::lock_guard<std::mutex> lk(m_sfxMutex);
-    auto it = m_namedSfx.find(id);
-    if (it != m_namedSfx.end()) {
-        Mix_FreeChunk(it->second);
-        m_namedSfx.erase(it);
-    }
-    m_namedSfxPaths[id] = path;
-    m_namedSfxVolumeScales[id] = scale;
-}
-
-void AudioManager::playNamedSfx(const std::string& id) {
-    std::lock_guard<std::mutex> lk(m_sfxMutex);
-    auto it = m_namedSfx.find(id);
-    if (it == m_namedSfx.end()) {
-        auto path = m_namedSfxPaths.find(id);
-        if (path == m_namedSfxPaths.end())
-            return;
-        Mix_Chunk* chunk = Mix_LoadWAV(path->second.c_str());
-        if (!chunk) {
-            std::fprintf(stderr, "[Audio] Failed to load named SFX %s (%s): %s\n",
-                         id.c_str(), path->second.c_str(), Mix_GetError());
-            m_namedSfxPaths.erase(path);
-            return;
-        }
-        float scale = 1.f;
-        auto sc = m_namedSfxVolumeScales.find(id);
-        if (sc != m_namedSfxVolumeScales.end()) scale = sc->second;
-        Mix_VolumeChunk(chunk, (int)(m_sfxVolume * scale * MIX_MAX_VOLUME));
-        it = m_namedSfx.emplace(id, chunk).first;
-    }
-    if (it->second)
-        Mix_PlayChannel(-1, it->second, 0);
-}
-
 void AudioManager::setSfxVolume(float vol) {
     m_sfxVolume = vol;
     std::lock_guard<std::mutex> lk(m_sfxMutex);
     for (auto& [id, chunk] : m_sfx) {
         if (chunk) Mix_VolumeChunk(chunk, (int)(m_sfxVolume * MIX_MAX_VOLUME));
-    }
-    for (auto& [id, chunk] : m_namedSfx) {
-        if (chunk) {
-            float scale = 1.f;
-            auto it = m_namedSfxVolumeScales.find(id);
-            if (it != m_namedSfxVolumeScales.end()) scale = it->second;
-            Mix_VolumeChunk(chunk, (int)(m_sfxVolume * scale * MIX_MAX_VOLUME));
-        }
     }
 }

@@ -219,6 +219,8 @@ bool AppConfig::load() {
         readJsonOpt(c, "friendCode", cards.friendCode);
         readJsonOpt(c, "friendNotices", cards.friendNotices);
         readJsonOpt(c, "musicScreen", cards.musicScreen);
+        readJsonOpt(c, "musicSynthwave", cards.musicSynthwave);
+        readJsonOpt(c, "placeMusic", cards.placeMusic);
         // New name: the old one was saved as "true" on its own (it was the default).
         readJsonOpt(c, "musicScreenSave30", cards.musicScreen30Fps);
         readJsonOpt(c, "accent", cards.accent);
@@ -605,6 +607,8 @@ bool AppConfig::save() const {
         c["friendNotices"] = cards.friendNotices;
         c["friends"] = cards.friends;
         c["musicScreen"] = cards.musicScreen;
+        c["musicSynthwave"] = cards.musicSynthwave;
+        c["placeMusic"] = cards.placeMusic;
         c["musicScreenSave30"] = cards.musicScreen30Fps;
         c["accent"] = cards.accent;
         c["glass"] = cards.glass;

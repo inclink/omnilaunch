@@ -564,23 +564,4 @@ void CardsHomeActivity::tickSystemUpdateReboot() {
     }
 }
 
-std::string CardsHomeActivity::sysUpdateStatusText() const {
-    auto& i18n = nxui::I18n::instance();
-    switch (sysUpdateState()) {
-    case SysUpdateState::Checking: return i18n.tr("cards.sysupd_checking", "Checking...");
-    case SysUpdateState::Downloading:
-        return i18n.tr("cards.sysupd_dl", "Downloading") + " " +
-               std::to_string(static_cast<int>(sysUpdateProgress() * 100.f)) + "%";
-    case SysUpdateState::Ready: return i18n.tr("cards.sysupd_ready", "Ready: restarting");
-    case SysUpdateState::Failed: return i18n.tr("cards.sysupd_try", "Check failed (A: try again)");
-    case SysUpdateState::Checked: {
-        if (sysUpdateLatest() <= m_localBuild)
-            return i18n.tr("cards.sysupd_none", "Prisma HOME is up to date");
-        const std::string v = sysUpdateVersion();
-        return i18n.tr("cards.sysupd_available", "Update available") + (v.empty() ? std::string() : "  \u00B7  " + v);
-    }
-    default: return i18n.tr("cards.sysupd_idle", "Check now");
-    }
-}
-
 } // namespace cards

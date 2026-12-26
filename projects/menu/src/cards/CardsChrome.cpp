@@ -47,7 +47,6 @@ void CardsChrome::setStyle(int accentIndex, int glassStyle) {
     s_glassStyle = std::clamp(glassStyle, 0, 2);
 }
 
-int CardsChrome::currentAccent() { return s_accentIndex; }
 int CardsChrome::currentGlass() { return s_glassStyle; }
 
 nxui::Color CardsChrome::glassTint(float a) {
@@ -584,19 +583,6 @@ void CardsChrome::drawFramedArt(nxui::Renderer& r, const nxui::Texture* tex, con
 void CardsChrome::drawBackgroundScrims(nxui::Renderer& r) {
     r.drawGradientRect({0.f, 0.f, 1280.f, 120.f}, {0.02f, 0.03f, 0.06f, 0.55f}, {0.02f, 0.03f, 0.06f, 0.f});
     r.drawGradientRect({0.f, 340.f, 1280.f, 380.f}, {0.02f, 0.03f, 0.06f, 0.f}, {0.02f, 0.03f, 0.06f, 0.66f});
-}
-
-void CardsChrome::drawBackground(nxui::Renderer& r, const nxui::Texture* current, float currentAlpha,
-                                 const nxui::Texture* previous, float time, int hazePercent, bool bgMotion,
-                                 const nxui::Texture* currentBlur, const nxui::Texture* previousBlur,
-                                 float previousAlpha, const float* currentFrame, const float* previousFrame) {
-    if (!(current && current->valid() && currentAlpha >= 0.999f))
-        drawDefaultBackground(r, time, bgMotion);
-    if (previous && currentAlpha < 1.f)
-        drawFramedArt(r, previous, previousBlur, previousAlpha, previousFrame, time, hazePercent, bgMotion);
-    if (current)
-        drawFramedArt(r, current, currentBlur, currentAlpha, currentFrame, time, hazePercent, bgMotion);
-    drawBackgroundScrims(r);
 }
 
 // Status capsules left of the clock (OmniLaunch-Mod), "Dynamic Island"

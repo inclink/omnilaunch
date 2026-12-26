@@ -97,11 +97,6 @@ public:
     void drawCopyRoute(nxui::Renderer& r, const StatusSnapshot& st, const nxui::Rect& box, float cy, float time, float a);
     static void drawWave(nxui::Renderer& r, const float* bands, const float* peaks, int count, float maxH,
                          const nxui::Color& color, int style, float vis, bool glow = true);
-    void drawBackground(nxui::Renderer& r, const nxui::Texture* current, float currentAlpha,
-                        const nxui::Texture* previous, float time, int hazePercent = 45, bool bgMotion = true,
-                        const nxui::Texture* currentBlur = nullptr, const nxui::Texture* previousBlur = nullptr,
-                        float previousAlpha = 1.f, const float* currentFrame = nullptr,
-                        const float* previousFrame = nullptr);
     void drawTopBar(nxui::Renderer& r, const StatusSnapshot& status, TopButton focused, bool topZone, float time);
     /// Pill hit areas from the last drawTopBar (empty when not drawn), for touch.
     const nxui::Rect& batteryRect() const { return m_batteryRect; }
@@ -142,7 +137,6 @@ public:
     static const char* const kGlassNames[3];
 
     static void setStyle(int accentIndex, int glassStyle);
-    static int currentAccent();
     static int currentGlass();
     static const nxui::Color kWhite;
     static const nxui::Color kGlassEdge;

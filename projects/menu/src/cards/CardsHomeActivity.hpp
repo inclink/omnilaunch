@@ -33,7 +33,6 @@
 #include "settings/ControllerTestScreen.hpp"
 #include "settings/SteamGridDbPickerScreen.hpp"
 #include "settings/TextEntryScreen.hpp"
-#include "steamgriddb/SteamGridDbPairing.hpp"
 #include <nxui/Activity.hpp>
 #include <nxui/Theme.hpp>
 #include <nxui/core/Font.hpp>
@@ -76,6 +75,7 @@ public:
 
 private:
     void handleInput();
+    void routeInput(float dt);
     bool handleTouchInput();   // card row, top bar and panel by finger (C-IN-4)
     void resolveThemeMusic();
     void pollDaemonNotifications();
@@ -115,10 +115,6 @@ private:
     int pinCount() const;
     void activatePanelSlot(int index); // 2 Settings, 3 Power (OmniLaunch-Mod)
     const nxui::Texture* pinIcon(int i);
-    void togglePin(const CardEntry& card);
-    void activatePanelPin(int i);
-    void openPinOptions(int i);
-    std::string pinTitle(int i) const;
     static const char* systemTileIcon(std::uint64_t id);
     std::map<std::uint64_t, std::unique_ptr<nxui::Texture>> m_pinIcons;
     // Shortcut icons from other pages decode on the pool (they were decoded
@@ -271,7 +267,6 @@ private:
     SysUpdateState sysUpdateState() const;
     int sysUpdateLatest() const;
     float sysUpdateProgress() const;
-    std::string sysUpdateStatusText() const;
     void checkSystemUpdate(bool manual);
     void startSystemUpdate();
     void askSystemUpdate();
@@ -584,7 +579,6 @@ private:
     void closeCardOptions();
     bool handleCardOptionsInput(nxui::Input& in);
     void drawCardOptions(nxui::Renderer& ren);
-    void openHomebrewOptions();
     void openSortSheet();
     void openSettingsSheet();
     void applySort(int mode);
@@ -744,7 +738,6 @@ private:
 
     // HomeNX batch 1 (E1-E11): pages, move mode, sheets.
     void goToPage(int page, int dir);
-    void drawPageDots(nxui::Renderer& ren, const nxui::Rect& panel);
     void drawPanelButton(nxui::Renderer& ren, float cy);
     void drawMoveHint(nxui::Renderer& ren);
     void openSystemTile(std::uint64_t id, bool nintendo = false); ///< nintendo: its own screen, if there are two
@@ -802,7 +795,6 @@ private:
     struct ScreenItem;
     std::shared_ptr<SubScreen> m_screen;
     bool screenOpen() const;
-    bool screenShows(SubScreenKind kind) const;
     void openScreen(SubScreenKind kind, bool fromSettings);
     void closeScreen(bool back = false); ///< back: to Settings, if it came from there
     void updateScreen(float dt);
@@ -871,9 +863,6 @@ private:
     void openAchievementsSheet(std::uint64_t titleId);
     void openMusicSheet();
     void openNewsSheet();
-    void typeSgdbKey();
-    void startSgdbKeyPairing();
-    void updateSgdbKeyPairing();
     void loadSgdbKeyFromSd();
     void saveSgdbKey(const std::string& entered);
     void requestText(const std::string& title, const std::string& guide, const std::string& initial,
@@ -889,9 +878,7 @@ private:
     bool singleArtRunningFor(std::uint64_t titleId) const;
     void startSaveAll(bool forceAll);
     bool saveAllRunning() const;
-    void activatePanelShortcut();
     void maybeShowTutorial();
-    void drawTutorial(nxui::Renderer& ren);
     bool overlayActive(bool ignoreFetch = false) const;
     std::vector<CardsSheet::Section> settingsSections();
     // Settings by group (CardsSettings*.cpp): each adds its sections to `all`,
@@ -1042,9 +1029,6 @@ private:
     float m_titleWaitedAt = -10.f; // last time the title kept out of its logo's way
     std::shared_ptr<OverlayDialog> m_userSelect;
     // SteamGridDB key sent from a phone (QR pairing), shown in m_userSelect.
-    steamgriddb::KeyPairing m_sgdbPairing;
-    steamgriddb::KeyPairing::Phase m_sgdbPairingShown = steamgriddb::KeyPairing::Phase::Idle;
-    bool m_sgdbPairingOpen = false;
 
     // Pages (E1): the shown page and the focus kept per page.
     int m_page = 0;
@@ -1099,6 +1083,7 @@ private:
         std::string newFriend;       // a code just typed: its name is next
     } m_online;
     std::string onlineCore(const CardEntry& card) const;
+    void tellPlace(); // which place's music sounds (CardsPlaces.cpp)
     void openOnlinePlay(std::uint64_t titleId);
     void showOnlineSheet(int row);
     bool onlineSheetOpen() const;

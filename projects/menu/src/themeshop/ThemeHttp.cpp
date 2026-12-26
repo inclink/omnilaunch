@@ -41,10 +41,6 @@ bool isOfficialHost(const std::string& url) {
     return switchu::endpoints::isOfficialDestination(url);
 }
 
-bool runtimeInitializedLocked() {
-    return g_runtimeHeld;
-}
-
 // One reference on the shared network + curl runtime. Exiting the socket layer
 // (or curl's global state) directly here, between request retries, removed it
 // under other users (NTP, NetService); the shared runtime only tears down when
@@ -159,38 +155,6 @@ struct FileWriteContext {
                (userCancel && userCancel->load(std::memory_order_acquire));
     }
 };
-
-size_t writeDownload(char* data, size_t size, size_t count, void* userData) {
-    auto* ctx = static_cast<FileWriteContext*>(userData);
-    const size_t bytes = size * count;
-    if (ctx->cancelled()) {
-        ctx->abortedByCancel = true;
-        return 0;
-    }
-    if (std::fwrite(data, 1, bytes, ctx->out) != bytes) {
-        ctx->writeFailed = true;
-        return 0;
-    }
-    ctx->written += bytes;
-    if (ctx->onProgress && *ctx->onProgress) {
-        try {
-            (*ctx->onProgress)(ctx->written, 0);
-        } catch (...) {
-            ctx->writeFailed = true;
-            return 0;
-        }
-    }
-    return bytes;
-}
-
-int cancelDownload(void* userData, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
-    auto* ctx = static_cast<FileWriteContext*>(userData);
-    if (ctx && ctx->cancelled()) {
-        ctx->abortedByCancel = true;
-        return 1;
-    }
-    return 0;
-}
 
 std::vector<std::uint8_t> performRequestBytes(const std::string& url,
                                               const std::list<std::string>& headers,
@@ -345,11 +309,6 @@ void shutdown() {
     shutdownRuntimeLocked();
 }
 
-bool isInitialized() {
-    std::lock_guard<std::mutex> lk(g_themeHttpMutex);
-    return runtimeInitializedLocked();
-}
-
 void cancelPendingRequests() {
     g_cancelScope.cancelTerminal();
 }
@@ -381,167 +340,9 @@ std::vector<std::uint8_t> getBytes(const std::string& url,
     return performBytes(url, headers, onProgress);
 }
 
-std::vector<std::uint8_t> getBytesLimited(const std::string& url, std::size_t maxBytes,
-                                         const std::list<std::string>& headers) {
-    if (maxBytes == 0)
-        throw std::invalid_argument("HTTP response size limit must be positive");
-    return performBytes(url, headers, {}, "", maxBytes);
-}
-
-HttpResult getBytesResult(const std::string& url, std::size_t maxBytes,
-                          const std::list<std::string>& headers,
-                          const ProgressCallback& onProgress) {
-    HttpResult res;
-    try {
-        res.bytes = performBytes(url, headers, onProgress, "", maxBytes);
-        res.status = ResultStatus::Ok;
-        res.httpCode = 200;
-    } catch (const Cancelled&) {
-        res.status = ResultStatus::Cancelled;
-        res.error = "Request cancelled";
-    } catch (const ExceededLimit& ex) {
-        res.status = ResultStatus::ExceededLimit;
-        res.error = ex.what();
-    } catch (const std::bad_alloc&) {
-        res.status = ResultStatus::AllocationFailure;
-        res.error = "Memory allocation failure";
-    } catch (const themeshop::http::HttpError& ex) {
-        res.status = ResultStatus::HttpError;
-        res.httpCode = ex.code();
-        res.error = ex.what();
-    } catch (const std::exception& ex) {
-        res.status = ResultStatus::NetworkError;
-        res.error = ex.what();
-    } catch (...) {
-        res.status = ResultStatus::NetworkError;
-        res.error = "Unknown error";
-    }
-    return res;
-}
-
-std::uint64_t getToFile(const std::string& url,
-                        const std::string& destinationPath,
-                        const std::function<void(std::uint64_t, std::uint64_t)>& onProgress,
-                        const std::atomic<bool>* cancel) {
-    const auto token = g_cancelScope.begin();
-    if (!cancel)
-        cancel = t_transferCancel;
-    const auto userCancelled = [cancel] { return transferCancelled(cancel); };
-    std::lock_guard<std::mutex> lk(g_themeHttpMutex);
-
-    std::string lastError = "Theme package download failed";
-    for (int attempt = 1; attempt <= kRequestAttemptCount; ++attempt) {
-        if (g_cancelScope.cancelled(token) || userCancelled())
-            throw themeshop::http::Cancelled();
-        if (!initializeRuntimeLocked())
-            throw std::runtime_error("Theme Shop HTTP runtime is unavailable");
-        ensureInternetConnectionReady(url);
-
-        std::FILE* out = std::fopen(destinationPath.c_str(), "wb");
-        if (!out)
-            throw std::runtime_error("Could not open " + destinationPath + " for writing");
-
-        try {
-            CURL* request = curl_easy_init();
-            if (!request)
-                throw std::runtime_error("Could not create HTTP request");
-
-            const bool official = isOfficialHost(url);
-            const bool sendAuth = switchu::endpoints::shouldForwardClientCredentials(url);
-            FileWriteContext writeCtx;
-            writeCtx.out = out;
-            writeCtx.onProgress = &onProgress;
-            writeCtx.token = &token;
-            writeCtx.userCancel = cancel;
-            const std::string agent = std::string("SwitchU/") + SWITCHU_VERSION;
-            curl_easy_setopt(request, CURLOPT_URL, url.c_str());
-            curl_easy_setopt(request, CURLOPT_FOLLOWLOCATION, (official || sendAuth) ? 0L : 1L);
-            curl_easy_setopt(request, CURLOPT_NOSIGNAL, 1L);
-            curl_easy_setopt(request, CURLOPT_CONNECTTIMEOUT, 4L);
-            // Large packages have no total timeout, but the transfer callback
-            // can now abort even while no body data is arriving.
-            curl_easy_setopt(request, CURLOPT_TIMEOUT, 0L);
-            curl_easy_setopt(request, CURLOPT_LOW_SPEED_LIMIT, 1024L);
-            curl_easy_setopt(request, CURLOPT_LOW_SPEED_TIME, 30L);
-            curl_easy_setopt(request, CURLOPT_BUFFERSIZE, 128 * 1024L);
-            curl_easy_setopt(request, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
-            curl_easy_setopt(request, CURLOPT_USERAGENT, agent.c_str());
-            curl_easy_setopt(request, CURLOPT_WRITEFUNCTION, writeDownload);
-            curl_easy_setopt(request, CURLOPT_WRITEDATA, &writeCtx);
-            curl_easy_setopt(request, CURLOPT_NOPROGRESS, 0L);
-            curl_easy_setopt(request, CURLOPT_XFERINFOFUNCTION, cancelDownload);
-            curl_easy_setopt(request, CURLOPT_XFERINFODATA, &writeCtx);
-
-            struct curl_slist* requestHeaders = nullptr;
-            if (sendAuth && switchu::auth::kClientKey && switchu::auth::kClientKey[0] != '\0') {
-                const std::string authHeader = std::string("X-SwitchU-Key: ") + switchu::auth::kClientKey;
-                requestHeaders = curl_slist_append(requestHeaders, authHeader.c_str());
-                const std::string authHeader2 = std::string("X-OmniLaunch-Key: ") + switchu::auth::kClientKey;
-                requestHeaders = curl_slist_append(requestHeaders, authHeader2.c_str());
-                curl_easy_setopt(request, CURLOPT_HTTPHEADER, requestHeaders);
-                DebugLog::log("[http] Official key attached for download %s", url.c_str());
-            } else if (sendAuth) {
-                DebugLog::log("[http] WARNING: authenticated download %s requested without client key!", url.c_str());
-            }
-
-            const CURLcode result = curl_easy_perform(request);
-            if (requestHeaders)
-                curl_slist_free_all(requestHeaders);
-            long statusCode = 0;
-            curl_easy_getinfo(request, CURLINFO_RESPONSE_CODE, &statusCode);
-            curl_easy_cleanup(request);
-
-            if (result != CURLE_OK) {
-                if (writeCtx.abortedByCancel)
-                    throw themeshop::http::Cancelled();
-                throw std::runtime_error(std::string("HTTP request failed: ")
-                                         + curl_easy_strerror(result));
-            }
-            if (statusCode < 200 || statusCode >= 300)
-                throw std::runtime_error("HTTP error " + std::to_string(statusCode));
-
-            if (writeCtx.writeFailed)
-                throw std::runtime_error("Could not write to " + destinationPath);
-            std::fclose(out);
-            return writeCtx.written;
-        } catch (const themeshop::http::Cancelled&) {
-            std::fclose(out);
-            std::remove(destinationPath.c_str());
-            DebugLog::log("[themeshop] package download cancelled: %s", url.c_str());
-            throw;
-        } catch (const std::bad_alloc&) {
-            std::fclose(out);
-            std::remove(destinationPath.c_str());
-            DebugLog::log("[themeshop] package download memory allocation failed: %s", url.c_str());
-            throw;
-        } catch (const std::exception& ex) {
-            std::fclose(out);
-            std::remove(destinationPath.c_str());    // nada pela metade fica no cartao
-            lastError = ex.what();
-            DebugLog::log("[themeshop] package download failed (%d/%d): %s -> %s",
-                          attempt, kRequestAttemptCount, url.c_str(), lastError.c_str());
-            if (g_cancelScope.cancelled(token) || userCancelled())
-                throw themeshop::http::Cancelled(); // no retry once cancelled
-            if (attempt < kRequestAttemptCount)
-                shutdownRuntimeLocked();
-        }
-    }
-
-    throw std::runtime_error(lastError);
-}
-
 std::string getText(const std::string& url,
                     const std::list<std::string>& headers) {
     auto bytes = performBytes(url, headers);
-    return std::string(bytes.begin(), bytes.end());
-}
-
-std::string postJson(const std::string& url,
-                     const std::string& jsonBody,
-                     const std::list<std::string>& headers) {
-    std::list<std::string> allHeaders = headers;
-    allHeaders.push_back("Content-Type: application/json");
-    auto bytes = performBytes(url, allHeaders, {}, jsonBody);
     return std::string(bytes.begin(), bytes.end());
 }
 

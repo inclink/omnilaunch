@@ -453,22 +453,6 @@ std::vector<uint8_t> AppListLoader::loadIconData(uint64_t titleId) {
 }
 
 
-void AppListLoader::load(GridModel& model, IconStreamer& streamer) {
-    try {
-        fetchApps(m_pending, m_prefetchIcons);
-    } catch (const std::exception& ex) {
-        DebugLog::log("[loader] synchronous load failed: %s", ex.what());
-        m_pending.clear();
-    } catch (...) {
-        DebugLog::log("[loader] synchronous load failed: unknown exception");
-        m_pending.clear();
-    }
-    if (m_pendingTransform)
-        m_pendingTransform(m_pending);
-    registerEntries(m_pending, model, streamer);
-    m_pending.clear();
-}
-
 
 void AppListLoader::startAsync(nxui::ThreadPool& pool) {
     if (m_future.valid()) {

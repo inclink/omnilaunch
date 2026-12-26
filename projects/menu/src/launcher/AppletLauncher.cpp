@@ -182,23 +182,6 @@ void AppletLauncher::reboot() {
     switchu::menu::smi_cmd::reboot();
 }
 
-Result AppletLauncher::leaveSafeMode() {
-    quiesceForPower("leave-safe-mode");
-    DebugLog::log("[launcher] asking the daemon to leave safe mode");
-    return switchu::menu::smi_cmd::leaveSafeMode();
-}
-
-Result AppletLauncher::requestSelfUninstall() {
-    quiesceForPower("self-uninstall");
-    DebugLog::log("[launcher] requesting staged SwitchU removal");
-    return switchu::menu::smi_cmd::requestSelfUninstall();
-}
-
-Result AppletLauncher::refreshCatalog() {
-    DebugLog::log("[launcher] requesting catalog refresh");
-    return switchu::menu::smi_cmd::sendSimple(switchu::smi::SystemMessage::RefreshCatalog);
-}
-
 Result AppletLauncher::rotateLogs() {
     DebugLog::log("[launcher] rotating logs on request");
     // The menu holds menu.log open for as long as it runs, and the daemon does
@@ -210,11 +193,6 @@ Result AppletLauncher::rotateLogs() {
     const Result rc = switchu::menu::smi_cmd::sendSimple(switchu::smi::SystemMessage::RotateLogs);
     DebugLog::log("[launcher] log rotation rc=0x%X", rc);
     return rc;
-}
-
-Result AppletLauncher::rebuildControlCache() {
-    DebugLog::log("[launcher] requesting control cache rebuild");
-    return switchu::menu::smi_cmd::sendSimple(switchu::smi::SystemMessage::RebuildControlCache);
 }
 
 Result AppletLauncher::prepareApplication(uint64_t titleId, AccountUid uid,
@@ -341,9 +319,6 @@ void AppletLauncher::terminateApplicationForce() {
                   (uint64_t)m_suspendedTitleId, rc);
 }
 #endif
-
-void AppletLauncher::checkRunningApplication() {
-}
 
 namespace {
 constexpr const char* kHblDir = "sdmc:/switch/OmniLaunch/bin/hbl";
@@ -732,21 +707,12 @@ bool AppletLauncher::launchNro(const std::string&, uint64_t, AccountUid, bool, c
 bool AppletLauncher::prepareHbl()              { return false; }
 bool AppletLauncher::installLoader()           { return false; }
 void AppletLauncher::restoreUserHbmenu()       {}
-Result AppletLauncher::requestSelfUninstall()  {
-    return MAKERESULT(Module_Libnx, LibnxError_NotInitialized);
-}
-Result AppletLauncher::leaveSafeMode()         {
-    return MAKERESULT(Module_Libnx, LibnxError_NotInitialized);
-}
 Result AppletLauncher::prepareApplication(uint64_t, AccountUid,
                                           switchu::smi::LaunchTransitionTrace&) { return 0; }
 void AppletLauncher::launchApplication(uint64_t, AccountUid,
                                        switchu::smi::LaunchTransitionTrace) {}
-Result AppletLauncher::refreshCatalog()        { return 0; }
 Result AppletLauncher::rotateLogs()            { return 0; }
-Result AppletLauncher::rebuildControlCache()   { return 0; }
 void AppletLauncher::resumeApplication(switchu::smi::LaunchTransitionTrace) {}
 void AppletLauncher::terminateApplication()    {}
-void AppletLauncher::checkRunningApplication() {}
 
 #endif

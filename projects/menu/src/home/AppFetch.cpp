@@ -12,12 +12,38 @@
 
 namespace home {
 
+namespace {
+// The other BrowseNX: a small program (ours is 14 MB) with that text in it.
+bool isOtherBrowser(const char* path) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(path, ec);
+    if (ec || size > 4u * 1024u * 1024u)
+        return false;
+    std::string data(static_cast<std::size_t>(size), '\0');
+    std::FILE* f = std::fopen(path, "rb");
+    if (!f)
+        return false;
+    data.resize(std::fread(data.data(), 1, data.size(), f));
+    std::fclose(f);
+    return data.find("to choose url") != std::string::npos;
+}
+} // namespace
+
 std::string installedBrowserPath() {
     std::error_code ec;
     for (const char* candidate : {kBrowserNro, kLegacyBrowserNro})
-        if (std::filesystem::is_regular_file(candidate, ec) && std::filesystem::file_size(candidate, ec) > 0)
+        if (std::filesystem::is_regular_file(candidate, ec) && std::filesystem::file_size(candidate, ec) > 0 && !isOtherBrowser(candidate))
             return candidate;
     return {};
+}
+
+std::string browserDownloadPath() {
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(kBrowserNro, ec) && isOtherBrowser(kBrowserNro)) {
+        DebugLog::log("[fetch] %s is the other BrowseNX", kBrowserNro);
+        return kLegacyBrowserNro;
+    }
+    return kBrowserNro;
 }
 
 bool AppFetch::start(net::NetService& net, nxui::ThreadPool& pool, const std::string& url,

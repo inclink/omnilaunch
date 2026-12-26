@@ -97,7 +97,7 @@ int main(int argc, char** argv) {
         sheet.render(ren, chrome, svc);
         t += 1.f / 60.f;
     };
-    auto settle = [&](int n = 50) { for (int i = 0; i < n; ++i) { frame(); std::this_thread::sleep_for(std::chrono::milliseconds(4)); } };
+    auto settle = [&](int n = 50) { for (int i = 0; i < n; ++i) { ren.skipMesh = i + 1 < n; frame(); std::this_thread::sleep_for(std::chrono::milliseconds(4)); } ren.skipMesh = false; };
     auto press = [&](B b) { nxui::Input in; in.down = static_cast<std::uint64_t>(b); frame(in); settle(12); };
     auto shot = [&](const char* name) { settle(40); cairo_surface_write_to_png(surf, (out + "/" + name + ".png").c_str()); std::printf("  -> %s.png\n", name); };
 
@@ -119,6 +119,16 @@ int main(int argc, char** argv) {
     press(B::B); // back to now playing
     settle(60);
     shot("04-reproduciendo");
+    std::printf("  triangles of the background: %d corners in a frame\n", (ren.vertices = 0, frame({}), ren.vertices));
+    // The button beside Library: the cover's colours, and back.
+    CHECK(cfg.cards.musicSynthwave);
+    press(B::DRight); { nxui::Input in; in.down = static_cast<std::uint64_t>(B::A); frame(in); }
+    settle(16); cairo_surface_write_to_png(surf, (out + "/04b-cambiando.png").c_str());
+    shot("04c-colores-de-la-portada");
+    CHECK(!cfg.cards.musicSynthwave);
+    { nxui::Input d; d.pressed = d.touching = true; d.x = 331; d.y = 653; frame(d); nxui::Input u; u.up = true; u.x = d.x; u.y = d.y; frame(u); }
+    CHECK(cfg.cards.musicSynthwave);
+    press(B::DLeft); settle(60);
     svc.audio.paused = true;
     settle(60);
     shot("05-en-pausa");

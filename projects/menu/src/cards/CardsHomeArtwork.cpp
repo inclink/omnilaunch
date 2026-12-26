@@ -128,14 +128,6 @@ void CardsHomeActivity::drawFramingHint(nxui::Renderer& ren) {
     m_chrome.textMid(ren, f, zoom, zb.x + 16.f, zb.y + 20.f, CardsChrome::kWhite);
 }
 
-void CardsHomeActivity::typeSgdbKey() {
-    auto& t = nxui::I18n::instance();
-    requestText(t.tr("cards.art_sgdb_key", "SteamGridDB API key"),
-                t.tr("cards.art_sgdb_key_desc", "Free at steamgriddb.com (Preferences > API)"),
-                m_core.config().steamGridDbApiKey,
-                [this](const std::string& entered) { saveSgdbKey(entered); });
-}
-
 // OmniLaunch-Mod: read the key from a text file on the SD card, so it can be
 // pasted on a PC instead of typed with the pad. The phone pairing used the
 // original author's service, which this community build cannot reach.
@@ -165,63 +157,6 @@ void CardsHomeActivity::saveSgdbKey(const std::string& entered) {
     showToast(key.empty()
         ? tr.tr("cards.art_sgdb_key_removed", "SteamGridDB key removed")
         : tr.tr("cards.art_sgdb_key_saved", "SteamGridDB key saved"));
-}
-
-void CardsHomeActivity::startSgdbKeyPairing() {
-    if (!m_userSelect) return;
-    auto& t = nxui::I18n::instance();
-    auto cancel = [this]() {
-        m_sgdbPairingOpen = false;
-        m_sgdbPairing.stop();
-    };
-    m_sgdbPairing.start();
-    m_sgdbPairingOpen = true;
-    m_sgdbPairingShown = steamgriddb::KeyPairing::Phase::Requesting;
-    m_userSelect->show(t.tr("settings.steamgriddb.pair_title", "SteamGridDB key from phone"),
-                       t.tr("settings.steamgriddb.pair_preparing", "Preparing the code..."),
-                       {{t.tr("button.cancel", "Cancel"), cancel, true}}, 0, cancel);
-    focusManager().setFocus(m_userSelect.get());
-}
-
-void CardsHomeActivity::updateSgdbKeyPairing() {
-    if (!m_sgdbPairingOpen || !m_userSelect)
-        return;
-    using Phase = steamgriddb::KeyPairing::Phase;
-    std::string key;
-    if (m_sgdbPairing.takeKey(key)) {
-        m_sgdbPairingOpen = false;
-        m_sgdbPairing.stop();
-        if (m_userSelect->isActive()) m_userSelect->hide();
-        saveSgdbKey(key);
-        return;
-    }
-    const auto snap = m_sgdbPairing.snapshot();
-    if (snap.phase == m_sgdbPairingShown)
-        return;
-    m_sgdbPairingShown = snap.phase;
-    auto& t = nxui::I18n::instance();
-    auto cancel = [this]() {
-        m_sgdbPairingOpen = false;
-        m_sgdbPairing.stop();
-    };
-    if (snap.phase == Phase::ShowQr) {
-        m_userSelect->showQr(t.tr("settings.steamgriddb.pair_title", "SteamGridDB key from phone"),
-                             t.tr("settings.steamgriddb.pair_scan",
-                                  "Scan with your phone's camera and paste your SteamGridDB API key on the page that opens."),
-                             snap.qrModules, snap.qrSize,
-                             {{t.tr("button.cancel", "Cancel"), cancel, true}}, cancel);
-        m_userSelect->setQrStatus(t.tr("settings.steamgriddb.pair_waiting", "Waiting for the phone..."));
-        focusManager().setFocus(m_userSelect.get());
-    } else if (snap.phase == Phase::Expired || snap.phase == Phase::Failed) {
-        m_sgdbPairingOpen = false;
-        m_sgdbPairing.stop();
-        m_userSelect->show(t.tr("settings.steamgriddb.pair_title", "SteamGridDB key from phone"),
-                           snap.phase == Phase::Expired
-                               ? t.tr("settings.steamgriddb.pair_expired", "The code expired. Open it again to get a new one.")
-                               : t.tr("settings.steamgriddb.pair_failed", "The code could not be created. Check the internet connection."),
-                           {{t.tr("button.ok", "OK"), []() {}, true}}, 0, {});
-        focusManager().setFocus(m_userSelect.get());
-    }
 }
 
 bool CardsHomeActivity::artOnline(const CardEntry& card) const {

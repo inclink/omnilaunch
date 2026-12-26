@@ -69,6 +69,37 @@ constexpr TabName kTabNames[] = {
     {12, "Game Boy Advance"}, {13, "Nintendo 64"}, {14, "PlayStation"}, {15, "PSP"}, {16, "PlayStation 2"},
     {17, "GameCube"}, {18, "Sega"}, {19, "Nintendo DS"}, {20, "PS Vita"}, {21, "Nintendo 3DS"},
 };
+// The places that are not a tab, for their songs (CardsPlaces.cpp).
+constexpr const char* kPlaceNames[] = {
+    "Ajustes", "Galeria", "Biblioteca", "Musica", "Actividad", "Mandos", "Internet", "Almacenamiento",
+    "Actualizaciones", "Jugar en linea", "Enviar y recibir", "Noticias",
+};
+std::string small(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+bool isSound(const std::string& ext) { return ext == ".wav" || ext == ".ogg" || ext == ".mp3"; }
+
+void writePlaceMusicNote() {
+    const std::string path = std::string(kPlaceMusic) + "/LEEME.txt";
+    std::error_code ec;
+    if (fs::exists(path, ec))
+        return;
+    std::FILE* f = std::fopen(path.c_str(), "w");
+    if (!f)
+        return;
+    std::fputs("Una canci\xC3\xB3n para cada apartado de Prisma HOME.\r\n"
+               "Copia aqu\xC3\xAD el archivo con el nombre del apartado. Por ejemplo: Ajustes.mp3\r\n"
+               "MP3, OGG o WAV, de cualquier duraci\xC3\xB3n: se repite mientras est\xC3\xA9s ah\xC3\xAD.\r\n"
+               "Donde no haya canci\xC3\xB3n sigue la m\xC3\xBAsica del men\xC3\xBA.\r\n\r\nApartados:\r\n", f);
+    for (const char* name : kPlaceNames)
+        std::fprintf(f, "%s\r\n", name);
+    std::fputs("\r\nPesta\xC3\xB1" "as:\r\n", f);
+    for (const auto& t : kTabNames)
+        std::fprintf(f, "%s\r\n", t.name);
+    std::fclose(f);
+}
+
 void writeStartSoundsNote() {
     const std::string path = std::string(kStartSounds) + "/LEEME.txt";
     std::error_code ec;
@@ -86,20 +117,32 @@ void writeStartSoundsNote() {
 }
 } // namespace
 
-std::string startSound(int page) {
-    const auto lower = [](std::string s) {
-        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return s;
-    };
-    std::string want;
+const char* tabName(int page) {
     for (const auto& t : kTabNames)
-        if (t.page == page) want = lower(t.name);
-    if (want.empty())
+        if (t.page == page) return t.name;
+    return nullptr;
+}
+
+std::map<std::string, std::string> placeSongs() {
+    std::map<std::string, std::string> out;
+    std::error_code ec;
+    for (fs::directory_iterator it(kPlaceMusic, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string name = small(it->path().stem().string());
+        std::error_code e;
+        if (!name.empty() && name[0] != '.' && isSound(small(it->path().extension().string())) && it->is_regular_file(e) && !e)
+            out.emplace(name, it->path().string());
+    }
+    return out;
+}
+
+std::string startSound(int page) {
+    const char* tab = tabName(page);
+    if (!tab)
         return {};
+    const std::string want = small(tab);
     std::error_code ec;
     for (fs::directory_iterator it(kStartSounds, ec), end; !ec && it != end; it.increment(ec)) {
-        const std::string ext = lower(it->path().extension().string());
-        if ((ext == ".wav" || ext == ".ogg" || ext == ".mp3") && lower(it->path().stem().string()) == want)
+        if (isSound(small(it->path().extension().string())) && small(it->path().stem().string()) == want)
             return it->path().string();
     }
     return {};
@@ -114,13 +157,14 @@ void prepareFolders() {
         if (fs::is_directory(m.from, ec) && !ec)
             moveInto(m.from, m.to, r);
     }
-    for (const char* dir : {kMusic, kMenuMusic, kSounds, kCartSounds, kStartSounds, kImages, kDownloads}) {
+    for (const char* dir : {kMusic, kMenuMusic, kSounds, kCartSounds, kStartSounds, kPlaceMusic, kImages, kDownloads}) {
         ec.clear();
         fs::create_directories(dir, ec);
         if (ec)
             DebugLog::log("[prisma] could not create %s: %s", dir, ec.message().c_str());
     }
     writeStartSoundsNote();
+    writePlaceMusicNote();
     if (r.moved > 0) {
         switchu::commitSdCard("prisma folders");
         DebugLog::log("[prisma] folders: %u moved, %u left in place", r.moved, r.kept);
@@ -149,9 +193,7 @@ std::string noticeSound() {
         if (!it->is_regular_file(e) || e)
             continue;
         const std::string name = it->path().filename().string();
-        std::string ext = it->path().extension().string();
-        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (name.empty() || name[0] == '.' || (ext != ".wav" && ext != ".ogg" && ext != ".mp3"))
+        if (name.empty() || name[0] == '.' || !isSound(small(it->path().extension().string())))
             continue;
         const std::string path = it->path().string();
         if (best.empty() || path < best)

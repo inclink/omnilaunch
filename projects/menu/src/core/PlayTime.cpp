@@ -269,13 +269,4 @@ std::string format(std::uint64_t nanoseconds) {
     return std::to_string(minutes) + " min";
 }
 
-std::string formatCompact(std::uint64_t nanoseconds) {
-    const std::uint64_t minutes = nanoseconds / kNanosecondsPerMinute;
-    if (nanoseconds == 0)
-        return {};
-    if (minutes >= 60)
-        return std::to_string(minutes / 60) + " h";
-    return std::to_string(minutes) + " min";
-}
-
 } // namespace switchu::menu::playtime

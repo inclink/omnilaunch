@@ -171,16 +171,4 @@ std::string GameTdbIndex::coverUrl(std::string_view gid, char region, int attemp
     return "https://art.gametdb.com/switch/coverM/" + std::string(regStr) + "/" + std::string(gid) + ".jpg";
 }
 
-void GameTdbIndex::unload() {
-    std::lock_guard<std::mutex> lock(s_mutex);
-    s_rows.clear();
-    s_buffer.clear();
-    s_loaded = false;
-}
-
-bool GameTdbIndex::isLoaded() {
-    std::lock_guard<std::mutex> lock(s_mutex);
-    return s_loaded;
-}
-
 } // namespace cards

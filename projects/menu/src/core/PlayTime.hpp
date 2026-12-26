@@ -58,8 +58,4 @@ std::optional<std::uint32_t> queryLaunches(std::uint64_t titleId, Profile profil
 // "12 h 5 min", or "40 min" under an hour. Empty for zero.
 std::string format(std::uint64_t nanoseconds);
 
-// "152 h", or "40 min" under an hour -- the grid badge has room for one unit.
-// Empty for zero.
-std::string formatCompact(std::uint64_t nanoseconds);
-
 } // namespace switchu::menu::playtime

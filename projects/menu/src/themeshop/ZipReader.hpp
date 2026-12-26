@@ -55,13 +55,6 @@ struct ZipExtractPolicy {
     std::vector<std::string> onlyRoots;
 };
 
-// Runs every check extraction would run -- path safety, file types, the
-// required roots, duplicates -- and writes nothing. Lets an update be refused
-// while a screen is still up to say why, instead of at boot with nobody
-// watching.
-ZipExtractResult inspectZipFile(const std::string& archivePath,
-                                const ZipExtractPolicy& policy = {});
-
 // onProgress receives how many entries are done out of the total.
 ZipExtractResult extractZipFile(const std::string& archivePath,
                                 const std::string& destinationDir,

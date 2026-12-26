@@ -73,12 +73,6 @@ OmniLaunch combines software licensed under GNU General Public License version 3
 - **Pinned Revision:** `82f1553c4c7e68364f7e630b1c68f2aee8681dee`
 - **Source:** https://github.com/Atmosphere-NX/Atmosphere
 
-### eSpeak NG
-- **Copyright:** (c) 2015-2026 Jonathan Duddington and eSpeak NG contributors
-- **License:** GNU General Public License version 3.0 (GPL-3.0)
-- **Pinned Revision:** `fbe4b3764285c35b1f035cb8d09ad9fc19f71c30`
-- **Source:** https://github.com/espeak-ng/espeak-ng
-
 ### stb_image
 - **Author:** Sean Barrett and contributors
 - **License:** Public Domain / MIT
@@ -147,12 +141,8 @@ OmniLaunch combines software licensed under GNU General Public License version 3
 
 ## 6. Media and Assets
 
-### Classic and Metro Icons
+### Classic Icons
 - **Copyright:** (c) 2026 Natã Carvalho (`ncarvalho99`)
-- **License:** GNU General Public License v3.0
-
-### Animalese Voice Sounds
-- **Copyright:** (c) 2026 PoloNX / SwitchU contributors
 - **License:** GNU General Public License v3.0
 
 ### Audio Clearance Notice

@@ -33,10 +33,6 @@ float vibrationVolume() {
     return std::clamp(vol, 0.f, 1.f);
 }
 
-bool setVibrationVolume(float value) {
-    return R_SUCCEEDED(setsysSetVibrationMasterVolume(std::clamp(value, 0.f, 1.f)));
-}
-
 std::vector<std::string> timezoneNames() {
     std::vector<std::string> out;
     s32 total = 0;
@@ -163,25 +159,6 @@ bool dockedNativeRender() {
 
 bool setDockedNativeRender(bool enabled) {
     return writeFlag(kDockedNativeFlag, enabled);
-}
-
-namespace {
-constexpr const char* kInGameDiscordFlag = "sdmc:/config/OmniLaunch/ingame_discord";
-constexpr const char* kUltrahandNotifications = "sdmc:/config/ultrahand/notifications";
-}
-
-bool inGameDiscord() {
-    std::error_code ec;
-    return std::filesystem::exists(kInGameDiscordFlag, ec);
-}
-
-bool setInGameDiscord(bool enabled) {
-    return writeFlag(kInGameDiscordFlag, enabled);
-}
-
-bool ultrahandNotificationsPresent() {
-    std::error_code ec;
-    return std::filesystem::is_directory(kUltrahandNotifications, ec);
 }
 
 } // namespace settings::system_prefs

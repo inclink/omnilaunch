@@ -75,9 +75,6 @@ public:
     /// A transfer that has not moved for `seconds` is given up (the sender
     /// vanished): its files are marked failed and the session ends.
     void abandonIfStalled(float seconds);
-    /// Stops the transfer in progress (B on the Receive screen): files not
-    /// finished are dropped and the sender's uploads are refused.
-    void cancelTransfer();
 
     /// Devices heard from in the last minute, newest first (OmniLaunch-Mod).
     std::vector<Peer> peers() const;

@@ -85,11 +85,6 @@ public:
         ManualCandidate
     };
 
-    bool start(const std::string& apiKey, const std::vector<AppEntry>& apps,
-               const std::string& language = "auto",
-               ScrapeScope scope = ScrapeScope::GlobalIncremental,
-               std::function<bool(std::uint64_t)> isPortPredicate = nullptr);
-
     // Single authoritative tri/four-state probe.
     /// OmniLaunch-Mod (Ronda 74): one small search with the key. Bad: the
     /// site refused it (401/403); Offline: no answer to tell.
@@ -97,27 +92,19 @@ public:
     static KeyCheck checkKey(const std::string& apiKey);
     static ArtworkStatus probeArtwork(const std::string& path, ArtworkKind kind);
 
-    // Backward-compatible display helper: returns true only for confirmed Valid artwork.
-    static bool isPhysicalImageValid(const std::string& path, ArtworkKind kind);
-
     // Pure metadata validation (split from physical check to prevent duplicate probes).
     static bool isLogoMetadataCompatible(std::uint64_t titleId, long long canonicalGameId,
                                          const nlohmann::json& meta);
 
     static bool isLogoValidForGame(std::uint64_t titleId, long long canonicalGameId = 0);
-    static bool hasValidLogo(std::uint64_t titleId, long long canonicalGameId = 0);
-    static bool isCategoryManual(std::uint64_t titleId, ArtworkKind kind);
 
     // Seam for decoder allocation refusal counter (e.g. &nxui::image::allocRefusals).
     using AllocRefusalCounterFn = unsigned (*)();
-    static void setAllocRefusalCounterFn(AllocRefusalCounterFn fn);
     static unsigned sampleAllocRefusals();
 
     using MetadataRefusalHookFn = bool (*)(std::uint64_t titleId);
-    static void setMetadataRefusalHookFn(MetadataRefusalHookFn fn);
 
     using PostMetadataRenameHookFn = void (*)();
-    static void setPostMetadataRenameHookFn(PostMetadataRenameHookFn fn);
 
     // Coordinated transactional backup for atomic image + metadata publication.
     struct ArtworkPublicationBackup {
@@ -158,9 +145,6 @@ public:
 
         void commit();
     };
-
-    static bool stageWithBackup(const std::string& stagedPath, const std::string& destination, ArtworkPublicationBackup& pub);
-    static bool stageAndRename(const std::string& stagedPath, const std::string& destination);
 
     // Shared per-title guard coordinating SteamGridDbManager and CardsArtSources.
     // Lock hierarchy: TitleGuard FIRST, metadata mutex SECOND.
@@ -215,19 +199,13 @@ public:
         std::unique_lock<std::recursive_mutex> m_lock;
     };
 
-    bool startSelectNext(const std::string& apiKey, std::uint64_t titleId,
-                         const std::string& title, ArtworkKind kind, int direction);
     void wait();
     void cancelAndWait();
-    Status status() const;
     bool running() const { return m_running.load(); }
 
     static BrowseResult browse(const std::string& apiKey, std::uint64_t titleId,
                                const std::string& title, const std::string& query,
                                ArtworkKind kind, const std::string& fallbackQuery = "");
-    static ApplyResult applyCandidate(const BrowseResult& browse,
-                                      const Candidate& candidate,
-                                      const ProgressCallback& onProgress = {});
 
     static constexpr int kMatcherVersion = 4;
     static constexpr const char* kCacheRoot = "sdmc:/config/OmniLaunch/steamgriddb";
@@ -236,14 +214,8 @@ public:
     static std::string validLogoPath(std::uint64_t titleId);
     static std::string iconPath(std::uint64_t titleId);
     static std::string coverPath(std::uint64_t titleId);
-    static bool hasArtwork(std::uint64_t titleId);
     static std::string expandQueryAlias(const std::string& query);
-    static std::string extractSequelToken(const std::string& text);
-    static bool hasSequelMismatch(const std::string& requested, const std::string& candidate);
     static long long resolvedGameId(std::uint64_t titleId, const std::string& currentQuery = "");
-    static void setResolvedGameId(std::uint64_t titleId, long long gameId, const std::string& gameName = "", const std::string& query = "");
-    static void clearResolvedGameId(std::uint64_t titleId);
-    static nlohmann::json readMetadata(std::uint64_t titleId);
     // Mutates metadata under s_metadataFileMutex.
     // NOTE: mutator callback is executed while holding s_metadataFileMutex (non-recursive).
     // Do NOT call readMetadata, mutateMetadata, or advanceBindingGeneration inside mutator.
@@ -251,20 +223,10 @@ public:
     static bool mutateMetadataIfGeneration(std::uint64_t titleId, std::uint64_t expectedGeneration,
                                           const std::function<bool(nlohmann::json&)>& mutator,
                                           bool advanceGeneration = false);
-    static void clearMetadata(std::uint64_t titleId);
     static std::uint64_t currentBindingGeneration(std::uint64_t titleId);
     static std::uint64_t advanceBindingGeneration(std::uint64_t titleId);
-    static bool setResolvedGameIdIfGeneration(std::uint64_t titleId, std::uint64_t expectedGeneration,
-                                             long long gameId, const std::string& gameName = "",
-                                             const std::string& query = "");
 
 private:
-    void scrape(std::string apiKey, std::vector<AppEntry> apps, std::string language = "auto",
-                ScrapeScope scope = ScrapeScope::GlobalIncremental,
-                std::function<bool(std::uint64_t)> isPortPredicate = nullptr);
-    void selectNext(std::string apiKey, std::uint64_t titleId,
-                    std::string title, ArtworkKind kind, int direction);
-    void updateStatus(const std::function<void(Status&)>& change);
 
     mutable std::mutex m_mutex;
     Status m_status;

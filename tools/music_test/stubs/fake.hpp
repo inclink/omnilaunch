@@ -86,6 +86,34 @@ struct Renderer {
     void rr(const Rect& r, float rad) { rad = std::max(0.f, std::min({rad, r.width / 2, r.height / 2})); cairo_new_sub_path(c);
         cairo_arc(c, r.right() - rad, r.y + rad, rad, -M_PI / 2, 0); cairo_arc(c, r.right() - rad, r.bottom() - rad, rad, 0, M_PI / 2);
         cairo_arc(c, r.x + rad, r.bottom() - rad, rad, M_PI / 2, M_PI); cairo_arc(c, r.x + rad, r.y + rad, rad, M_PI, 1.5 * M_PI); cairo_close_path(c); }
+    // As the GPU: each pixel whose centre is inside, colours blended between the corners.
+    void drawMesh(const Vec2* p, const Color* k, int n) {
+        vertices += n;
+        if (skipMesh) return; // a frame nobody looks at
+        cairo_surface_t* t = cairo_get_target(c); cairo_surface_flush(t);
+        unsigned char* px = cairo_image_surface_get_data(t); const int st = cairo_image_surface_get_stride(t), W = cairo_image_surface_get_width(t), H = cairo_image_surface_get_height(t);
+        for (int i = 0; i + 2 < n; i += 3) {
+            const Vec2 &a = p[i], &b = p[i + 1], &d = p[i + 2]; const float area = (b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x);
+            if (std::fabs(area) < 1e-6f) continue;
+            const int y0 = std::max(0, (int)std::floor(std::min({a.y, b.y, d.y}))), y1 = std::min(H - 1, (int)std::ceil(std::max({a.y, b.y, d.y})));
+            const int x0 = std::max(0, (int)std::floor(std::min({a.x, b.x, d.x}))), x1 = std::min(W - 1, (int)std::ceil(std::max({a.x, b.x, d.x})));
+            const float inv = 1.f / area, stepV = (d.y - a.y) * inv, stepW = -(b.y - a.y) * inv;
+            for (int y = y0; y <= y1; ++y) {
+                const float fy = y + 0.5f - a.y, fx = x0 + 0.5f - a.x;
+                float v = (fx * (d.y - a.y) - fy * (d.x - a.x)) * inv, w = (fy * (b.x - a.x) - fx * (b.y - a.y)) * inv; bool in = false;
+                for (int x = x0; x <= x1; ++x, v += stepV, w += stepW) {
+                    const float u = 1.f - v - w;
+                    if (u < 0 || v < 0 || w < 0) { if (in) break; continue; }
+                    in = true;
+                    const float al = k[i].a * u + k[i + 1].a * v + k[i + 2].a * w; unsigned char* o = px + y * st + x * 4;
+                    const float ch[3] = {k[i].b * u + k[i + 1].b * v + k[i + 2].b * w, k[i].g * u + k[i + 1].g * v + k[i + 2].g * w, k[i].r * u + k[i + 1].r * v + k[i + 2].r * w};
+                    for (int q = 0; q < 3; ++q) o[q] = (unsigned char)std::clamp(ch[q] * al * 255.f + o[q] * (1.f - al) + 0.5f, 0.f, 255.f);
+                    o[3] = 255;
+                }
+            }
+        }
+        cairo_surface_mark_dirty(t); }
+    int vertices = 0; bool skipMesh = false;
     void ink(const Color& k) { cairo_set_source_rgba(c, k.r, k.g, k.b, k.a); }
     void drawRect(const Rect& r, const Color& k) { cairo_rectangle(c, r.x, r.y, r.width, r.height); ink(k); cairo_fill(c); }
     void drawRoundedRect(const Rect& r, const Color& k, float rad) { rr(r, rad); ink(k); cairo_fill(c); }
@@ -141,7 +169,7 @@ public:
 struct AppConfig {
     std::vector<std::string> musicFavorites, menuTracks; std::map<std::string, int> musicPlays;
     float playerVolume = 0.7f; bool customBgmShuffle = false, bgmRepeat = false, playerRepeatAll = false, musicEnabled = true;
-    struct { bool bgMotion = true; } cards;
+    struct { bool bgMotion = true, musicSynthwave = true; } cards;
 };
 struct ThemePreset {};
 namespace home {

@@ -516,17 +516,6 @@ void CardsHomeActivity::goToPage(int page, int dir) {
     DebugLog::log("[cards] page %d (%d cards)", page, m_catalog.count());
 }
 
-void CardsHomeActivity::drawPageDots(nxui::Renderer& ren, const nxui::Rect& p) {
-    const auto list = pages::shown(m_core.config().cards);
-    const float gap = 14.f;
-    float x = p.right() - 40.f - gap * static_cast<float>(list.size() - 1);
-    for (int page : list) {
-        const bool cur = page == m_page;
-        ren.drawCircle({x, p.bottom() - 16.f}, cur ? 4.5f : 3.5f, {1.f, 1.f, 1.f, cur ? 0.95f : 0.35f}, 12);
-        x += gap;
-    }
-}
-
 // ── Sort and Move mode (E2, C-IN-5) ─────────────────────────────────────────
 void CardsHomeActivity::openSortSheet() {
     auto& i18n = nxui::I18n::instance();

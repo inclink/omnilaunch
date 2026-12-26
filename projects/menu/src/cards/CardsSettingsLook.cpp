@@ -129,6 +129,21 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
     };
     s.rows.push_back(std::move(wave));
 
+    Row player; // 3.0
+    player.label = i18n.tr("cards.set_music_bg", "Player background");
+    player.detail = i18n.tr("cards.set_music_bg_desc", "An animated retro sunset, or the colours of each cover");
+    player.value = [this]() {
+        auto& t = nxui::I18n::instance();
+        return m_core.config().cards.musicSynthwave ? t.tr("cards.music_bg_synthwave", "Synthwave")
+                                                    : t.tr("cards.music_bg_cover", "Cover colours");
+    };
+    player.onChange = [this](int) {
+        auto& c = m_core.config().cards;
+        c.musicSynthwave = !c.musicSynthwave;
+        saveConfig("cards player background");
+    };
+    s.rows.push_back(std::move(player));
+
     Row waveS;
     waveS.label = i18n.tr("cards.set_wave_style", "Wave style");
     waveS.detail = i18n.tr("cards.set_wave_style_desc", "Classic and Rainbow use their own colours");
@@ -395,6 +410,7 @@ void CardsHomeActivity::addSoundSettings(SettingsMap& all) {
     s.rows.push_back(std::move(led));
     // The owner's notice sound: one file in Prisma HOME/Sonidos.
     m_core.audioServices().refreshNotice(m_core.threadPool());
+    m_core.audioServices().refreshPlaces(m_core.threadPool());
     Row tone;
     tone.label = i18n.tr("cards.set_notice_sound", "Notice sound");
     tone.detail = i18n.tr("cards.set_notice_sound_desc", "The music gets quieter during a notice");
@@ -439,6 +455,25 @@ void CardsHomeActivity::addSoundSettings(SettingsMap& all) {
     bgm.opens = true; // Ronda 73: drawn with ›
     bgm.onA = [this]() { openMenuMusicSheet(); };
     s.rows.push_back(std::move(bgm));
+    Row place; // 3.0: a song of its own for each place
+    place.label = i18n.tr("cards.set_place_music", "Music for each place");
+    place.detail = i18n.tr("cards.set_place_music_desc", "Settings, Gallery and each tab with a song of its own");
+    place.toggle = [this]() { return m_core.config().cards.placeMusic; };
+    place.onChange = [this](int) {
+        auto& c = m_core.config().cards;
+        c.placeMusic = !c.placeMusic;
+        saveConfig("cards place music");
+    };
+    s.rows.push_back(std::move(place));
+    Row songs;
+    songs.label = i18n.tr("cards.place_music_files", "Songs found");
+    songs.detail = i18n.tr("cards.place_music_files_desc",
+                           "Copy them to Prisma HOME/Musica por apartado. The names are in LEEME.txt");
+    songs.value = [this]() {
+        const auto n = m_core.audioServices().placeSongCount();
+        return n == 0 ? nxui::I18n::instance().tr("cards.place_music_none", "None") : std::to_string(n);
+    };
+    s.rows.push_back(std::move(songs));
     all["sound"] = std::move(s);
 }
 

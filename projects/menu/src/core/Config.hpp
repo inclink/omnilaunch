@@ -143,6 +143,8 @@ struct AppConfig {
         bool tutorialDone = false;
         int musicScreen = 1; // OmniLaunch-Mod: music idle screen: 0 off, 1 wave over game art, 2 wave on black
         bool musicScreen30Fps = false; // OmniLaunch-Mod: present the music idle screen at 30 FPS
+        bool musicSynthwave = true;  // 3.0: the player's background: synthwave, or the cover's colours
+        bool placeMusic = true;      // 3.0: a song of its own for each place (Prisma HOME/Musica por apartado)
         std::string friendCode;      // 2.5: this person's own code (core/Friends.hpp); made the first time
         std::vector<std::string> friends; // "K7Q2M8XD Name"
         bool friendNotices = true;   // say when a friend has a room open

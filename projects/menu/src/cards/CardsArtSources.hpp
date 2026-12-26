@@ -86,9 +86,6 @@ public:
     /// other letters). What `to` already has stays.
     static void movePictures(std::uint64_t from, std::uint64_t to);
 
-    /// Deletes local cover, hero, logo and associated decode caches for title.
-    static void forgetArt(std::uint64_t titleId);
-
     /// Fetches a verified image from GameTDB or nlib.cc using NetService.
     static std::vector<std::uint8_t> fetchGametdbCover(net::NetService& net,
                                                        std::string_view title,

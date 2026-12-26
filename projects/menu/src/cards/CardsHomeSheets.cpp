@@ -571,6 +571,4 @@ void CardsHomeActivity::openAchievementsSheet(std::uint64_t titleId) {
 // tutorial state in CardsHomeActivity (always 0) needs no other changes.
 void CardsHomeActivity::maybeShowTutorial() {}
 
-void CardsHomeActivity::drawTutorial(nxui::Renderer&) {}
-
 } // namespace cards

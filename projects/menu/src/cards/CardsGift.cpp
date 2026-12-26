@@ -13,7 +13,6 @@ namespace cards {
 #ifdef SWITCHU_MENU
 
 namespace {
-constexpr float kTie = 1.05f;    // the ribbon goes on
 constexpr float kUntie = 1.35f;  // and comes off
 constexpr float kLetGo = 0.26f;  // pulled until here; then it lets go
 constexpr float kPi = 3.14159265f;

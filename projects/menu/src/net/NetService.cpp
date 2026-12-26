@@ -121,10 +121,6 @@ NetService::~NetService() {
     shutdown();
 }
 
-const char* NetService::certDir() {
-    return kCertDir;
-}
-
 bool NetService::ensureRuntime() {
     // Caller holds m_mutex.
     if (m_closed)

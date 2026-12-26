@@ -287,7 +287,6 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
             i18n.setLanguageAuto();
         else
             i18n.setLanguage(c.uiLanguageOverride);
-        m_core.audioServices().configureAccessibility(c, i18n.activeLanguageTag());
         saveConfig("cards language");
         reopen(); // every label of the sheet in the new language
     };

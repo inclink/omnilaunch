@@ -63,22 +63,6 @@ public:
                             TimezoneSearchCallback onSearch,
                             CancelCallback onCancel = {});
 
-    // Same dialog with a create tile after the accounts, which is what the top
-    // avatar opens. Passing no create callback leaves it out, so the launch
-    // flow keeps the plain selector it already had.
-    void showUserSwitcher(UserSelectCallback onSelect,
-                          std::function<void()> onCreate,
-                          std::string createLabel,
-                          CancelCallback onCancel = {});
-
-    // A QR code (size x size modules, 1 = dark) under the message, with the
-    // usual buttons. setQrStatus() changes the line under the code while open.
-    void showQr(const std::string& title,
-                const std::string& message,
-                std::vector<std::uint8_t> modules,
-                int size,
-                std::vector<ButtonDef> buttons,
-                CancelCallback onCancel = {});
     void setQrStatus(const std::string& status) { m_qrStatus = status; }
     bool isQrMode() const { return m_mode == DialogMode::Qr && (m_active && !m_animatingOut); }
 

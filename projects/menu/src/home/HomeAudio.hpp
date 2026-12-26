@@ -1,11 +1,12 @@
 #pragma once
 #include "core/AudioManager.hpp"
-#include "core/AccessibilityManager.hpp"
 #include "core/Config.hpp"
 #include "core/ThemePreset.hpp"
 #include <nxui/core/ThreadPool.hpp>
+#include <array>
 #include <chrono>
 #include <future>
+#include <map>
 #include <mutex>
 
 namespace home {
@@ -17,15 +18,9 @@ class HomeAudio {
 public:
     HomeAudio();
     void shutdown();
-    void startTutorial();
-    void endTutorial();
-    void configureAccessibility(const AppConfig& config, const std::string& language,
-                                bool tutorial = false);
     void waitForLoad();
     void startClassic(nxui::ThreadPool& pool, const AppConfig& config,
                       const std::vector<ThemePreset>& themes);
-    void queuePreset(nxui::ThreadPool& pool, const std::string& preset,
-                     const AppConfig& config, const std::vector<ThemePreset>& themes);
     std::string resolveSoundPresetId(const std::string& preset,
                                     const std::vector<ThemePreset>& themes) const;
     void loadSoundPreset(const std::string& preset, const AppConfig& config,
@@ -38,7 +33,6 @@ public:
     // installed-theme music are separate playback queues on the same mixer.
     enum class Queue { Home, User, Themes };
     bool playHomeTrack(int index, const AppConfig& config);
-    void playThemeTrack(const std::vector<TrackInfo>& themes, int index);
     void finishUserSession(const AppConfig& config, const std::vector<ThemePreset>& themes);
     // mayPlay: the HOME is in front and unlocked, so silence there is a fault.
     // mayPark: nothing on screen needs the paused song loaded (see Parked).
@@ -64,6 +58,16 @@ public:
     /// Loads the notice sound again when the file in the folder is another one.
     void refreshNotice(nxui::ThreadPool& pool);
     std::string noticePath() const;
+    // 3.0: each place of the menu (Settings, the Gallery, a tab...) may have a
+    // song of its own (Prisma HOME/Musica por apartado). `names`: where one is
+    // now, the closest first; the first with a song sounds, and without any
+    // the menu's own music, from where it was. One melts into the other.
+    // Only in place of the menu music: never over the owner's song.
+    using Places = std::array<const char*, 3>; // nullptr: nothing there
+    void setPlace(const Places& names) { m_placeNames = names; }
+    /// Reads the folder again, off this thread.
+    void refreshPlaces(nxui::ThreadPool& pool);
+    std::size_t placeSongCount() const;
     // Unlock/wake restoration: resume what lock suspended, or restart only the
     // automatic theme queue. A stopped user session is never restarted here.
     void resumeAfterLock(const AppConfig& config);
@@ -87,7 +91,6 @@ public:
                                        std::size_t index, std::size_t count);
 
     AudioManager audio;
-    AccessibilityManager accessibility;
     std::future<void> loadFuture;
     bool started = false;
     bool presetChangePending = false;
@@ -105,7 +108,24 @@ private:
     void park(const AppConfig& config, const std::vector<ThemePreset>& themes);
     void loadNoticeFile(const std::string& path);
 
+    void updatePlace(const AppConfig& config, bool mayPlay);
+    std::string placeSong() const;
+    void switchPlace(const std::string& path);
+    void leavePlace(); // the owner's song takes the mixer
+    void readPlaces();
+
     std::string m_assets;
+    Places m_placeNames{};
+    mutable std::mutex m_placesMutex;
+    std::map<std::string, std::string> m_places; // name -> file; under m_placesMutex
+    std::future<void> m_placesJob;
+    std::string m_placePath;        // the place's song in the mixer; empty: the menu's list
+    std::string m_placeWant;        // where it is going
+    std::vector<TrackInfo> m_menuList; // the menu's list while a place has the mixer
+    std::string m_menuAt;           // and the song and second it was left at
+    double m_menuPos = 0.0;
+    bool m_placeStarted = false;    // the first one starts by itself, nothing to melt from
+    std::chrono::steady_clock::time_point m_placeWantAt{}, m_placeClock{};
     Song m_parked;
     std::chrono::steady_clock::time_point m_pausedSince{};
     mutable std::mutex m_noticeMutex;

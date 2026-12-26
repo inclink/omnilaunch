@@ -18,7 +18,5 @@ constexpr int kPresetCount = 4;
 bool available();
 /// Applies a preset. False when sys-clk is missing or refuses.
 bool applyPreset(int preset);
-/// CPU / GPU of a preset, in MHz (0 = automatic).
-void presetMhz(int preset, int& cpu, int& gpu);
 
 } // namespace sysclk

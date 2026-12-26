@@ -47,7 +47,6 @@ void setActive(const std::string& id);
 // Bumps generation() without changing the pack: its files were replaced (an
 // update of the active pack) and every icon has to be read again.
 void refresh();
-std::string activeId();
 // Folder of the active pack, "" for the built-in icons.
 std::string activeDir();
 // Increments whenever the active pack changes; loaders compare it with the
@@ -62,23 +61,6 @@ std::string resolve(const std::string& fileName, const std::string& fallbackPath
 // candidates in order; the caller loads the first that succeeds.
 std::vector<std::string> candidates(const std::string& fileName);
 
-// Loads the first of candidates(fileName) that decodes. Render thread only.
-bool loadInto(nxui::Texture& tex, nxui::Renderer& ren, const std::string& fileName, int maxSide = 128);
-
-// Packs on the SD card (reads every pack folder; call off the render thread
-// when it matters, it walks ~35 files per pack).
-std::vector<Installed> scanInstalled();
 std::string installPath(const std::string& id);
-
-// Resolves a file specifically for packId ("" or "default" = built-in; otherwise
-// checks the pack folder before falling back to romfs:/icons/<fileName>).
-// Never uses the active applied pack when previewing another pack.
-std::string resolveForPack(const std::string& packId, const std::string& fileName);
-
-// Returns the ordered list of icon filenames available in a pack (installed or built-in).
-std::vector<std::string> packIconFiles(const std::string& packId);
-
-// Six canonical representative preview icons for icon packs.
-const std::vector<std::string>& canonicalPreviewFiles();
 
 } // namespace iconpack

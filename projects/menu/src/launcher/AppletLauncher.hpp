@@ -30,21 +30,9 @@ public:
     void enterSleep();
     void shutdown();
     void reboot();
-    // Requests a reboot after the caller has written the staged removal marker.
-    // The daemon alone changes the live qlaunch override at the following boot.
-    Result requestSelfUninstall();
-    // Leaves the daemon's safe mode. The daemon reboots into a normal start.
-    Result leaveSafeMode();
-    // Pede ao daemon que releia os titulos instalados, jogando fora nomes e
-    // icones em cache. Sem daemon nao ha catalogo para reler, e a versao
-    // homebrew simplesmente nao faz nada.
-    Result refreshCatalog();
     // Closes both logs and starts fresh ones, so the finished files can be
     // copied off the card while the console is running.
     Result rotateLogs();
-    // Forgets every cached name and icon. About a second per installed title,
-    // so it is offered separately from the ordinary catalogue refresh.
-    Result rebuildControlCache();
 
     Result prepareApplication(uint64_t titleId, AccountUid uid,
                               switchu::smi::LaunchTransitionTrace& trace);
@@ -74,8 +62,6 @@ public:
     void terminateApplicationHold();
     void terminateApplicationForce();
 #endif
-
-    void checkRunningApplication();
 
     bool     isAppRunning()  const;
     bool     appHasForeground() const;

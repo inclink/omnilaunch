@@ -1,8 +1,8 @@
 #pragma once
 // The Music app (Ronda 78: in the style of Apple Music on iOS). Two screens:
-// - Now playing: the song's colours drifting behind, the cover big on the
-//   left (a little smaller while paused); name, artist, a progress bar that
-//   seeks, the controls, the volume, and the library's five tabs below.
+// - Now playing: a synthwave evening behind (CardsSynthwave), or the song's
+//   colours drifting; the cover on the left (a little smaller while paused);
+//   name, artist, a progress bar that seeks, the controls and the volume.
 // - Library: Songs, Albums (a grid of covers), Artists, Favourites and Most
 //   played, each song with its small cover, artist and length; a bar at the
 //   bottom with the song that plays.
@@ -87,7 +87,6 @@ private:
     void setList(List list);
     void playRow(int row, home::HomeAudio& service, AppConfig& config);
     void deleteRow(int row, home::HomeAudio& service, AppConfig& config);
-    void pollThemeScan();
     // The rows of the current tab. Built once and kept until the library, the
     // tab, the favourites or the play counts change (it was rebuilt, with two
     // copies of the whole library, several times every frame).
@@ -109,7 +108,7 @@ private:
     float m_bass = 0.f;
     float m_viz[AudioManager::kBands]{}; // eased bars
     // Now playing: 6 the heart, 4 progress, 0 controls, 1 volume, 3 the
-    // library button. Library: 2 the songs (or the grid), 5 the bar at the
+    // library button (0) and the background (1). Library: 2 the songs (or the grid), 5 the bar at the
     // bottom (0 the song, 1 previous, 2 play / pause, 3 next).
     int m_zone = 0;
     bool m_listOpen = false; // the songs panel over the player
@@ -121,6 +120,10 @@ private:
     std::vector<std::string> m_multiShareSelection;
     float m_listK = 0.f;     // its rise, 0..1
     float m_playK = 1.f;     // 1 playing, 0 paused (the cover shrinks)
+    // The synthwave background (3.0): how much of it is in (linear and eased;
+    // the player gets smaller with it), its clock and how far the road went.
+    float m_neonT = 0.f, m_neonK = 0.f, m_neonTime = 0.f, m_neonTravel = 0.f;
+    void toggleSynthwave();
     double m_scrub = -1.0;   // seconds being chosen on the progress bar (-1 none)
     bool m_scrubDrag = false;
     float m_scrubIdle = 0.f; // time since the last step; the jump happens after a short rest
@@ -184,9 +187,6 @@ private:
     float m_coverOldAt = 0.f;
     std::function<void()> m_onSave;
     std::function<void()> m_onMenuTracks;
-    std::vector<TrackInfo> m_themeTracks;
-    std::shared_ptr<std::vector<TrackInfo>> m_themeScanResult;
-    std::future<void> m_themeScan;
     nxui::ThreadPool* m_pool = nullptr;
     mutable bool m_backdropCacheValid = false;
     const nxui::Theme* m_classicTheme = nullptr;

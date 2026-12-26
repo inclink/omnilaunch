@@ -4,7 +4,6 @@
 #include "cards/CardsPages.hpp"
 #include "core/Config.hpp"
 #include "core/DebugLog.hpp"
-#include "home/AppFetch.hpp"
 #include "homebrew/HomebrewStore.hpp"
 #include "launcher/AppListLoader.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
@@ -156,6 +155,7 @@ void CardsCatalog::refreshPageFiles(nxui::ThreadPool& pool, const AppConfig& con
             result->psVita = scanHomebrewDirectory(pages::psVitaFolder(romsBasePath), 0, "roms");
             if (std::filesystem::exists(pages::kTikTokNro, ec)) result->tiktok = pages::kTikTokNro;
             result->browser = home::installedBrowserPath();
+            if (result->browser.empty()) result->browserDest = home::browserDownloadPath();
 #endif
             // Retro systems (OmniLaunch-Mod): their ROM folders, off the UI thread.
             for (const auto& sys : retro::systems())
@@ -298,7 +298,7 @@ void CardsCatalog::publishOptionalPages(const AppConfig& config) {
 
 void CardsCatalog::noteInstalled(std::uint64_t titleId) {
     if (titleId == pages::homebrewId(pages::kTikTokNro)) m_files.tiktok = pages::kTikTokNro;
-    if (titleId == pages::homebrewId(home::kBrowserNro)) m_files.browser = home::kBrowserNro;
+    if (titleId == pages::homebrewId(home::kBrowserNro)) m_files.browser = m_files.browserDest;
 }
 
 void CardsCatalog::setPage(int page, const AppConfig& config) {
@@ -455,7 +455,7 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
                 c.author = "ad3333m";
             } else {
                 c.needsDownload = true;
-                c.homebrewPath = home::kBrowserNro;
+                c.homebrewPath = m_files.browserDest;
                 c.downloadUrl = home::kBrowserUrl;
                 c.author = i18n.tr("cards.download_from_github", "Download from GitHub");
                 c.iconFile = m_assetsRoot + "/icons/cards/download.png";

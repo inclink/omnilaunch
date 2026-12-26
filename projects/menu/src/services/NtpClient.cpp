@@ -139,19 +139,6 @@ static void ntpWorkerThreadFunc(void* arg) {
 
 } // namespace
 
-void NtpClient::detachCallback() {
-    // Wait for a callback that is already running, then drop the pending one.
-    // The worker takes the callback under s_ntpSyncMutex while holding the run
-    // mutex, so once both are released here no callback can reach the owner.
-    std::lock_guard<std::mutex> invoke(s_ntpCallbackRunMutex);
-    std::lock_guard<std::mutex> lock(s_ntpSyncMutex);
-    s_ntpCallback = nullptr;
-}
-
-const std::vector<std::string>& NtpClient::serverList() {
-    return s_ntpServers;
-}
-
 uint64_t NtpClient::queryNetworkTime(int timeoutSeconds) {
     if (s_cancelRequested.load())
         return 0;

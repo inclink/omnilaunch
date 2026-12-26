@@ -584,22 +584,6 @@ void OverlayDialog::show(const std::string& title,
     m_pendingInitialAccessibilityFrames = 2;
 }
 
-void OverlayDialog::showQr(const std::string& title,
-                           const std::string& message,
-                           std::vector<std::uint8_t> modules,
-                           int size,
-                           std::vector<ButtonDef> buttons,
-                           CancelCallback onCancel) {
-    m_qrModules = std::move(modules);
-    m_qrSize = (size > 0 && m_qrModules.size() == static_cast<std::size_t>(size) * size) ? size : 0;
-    m_qrStatus.clear();
-    m_qrRequest = true;
-    show(title, message, std::move(buttons), 0, std::move(onCancel));
-    m_qrRequest = false;
-    if (m_qrSize > 0)
-        m_mode = DialogMode::Qr;
-}
-
 void OverlayDialog::renderQrContent(nxui::Renderer& ren, const nxui::Rect& panel, float alpha) {
     if (m_qrSize <= 0) return;
     const float s = scale();
@@ -628,54 +612,6 @@ void OverlayDialog::renderQrContent(nxui::Renderer& ren, const nxui::Rect& panel
         ren.drawText(m_qrStatus, {panel.x + (panel.width - w) * 0.5f, statusY + 6.f * s},
                      font, text.withAlpha(text.a * alpha), textScale);
     }
-}
-
-void OverlayDialog::showUserSwitcher(UserSelectCallback onSelect,
-                                     std::function<void()> onCreate,
-                                     std::string createLabel,
-                                     CancelCallback onCancel) {
-    m_allowCreateUser = static_cast<bool>(onCreate);
-    m_onCreateUser = std::move(onCreate);
-    m_createUserLabel = std::move(createLabel);
-    // Unlike the launch flow, this one is worth opening with no accounts at
-    // all: creating the first one is exactly what it is for.
-    m_title = nxui::I18n::instance().tr("userselect.switch_title", "Accounts");
-    m_message.clear();
-    m_buttons.clear();
-    m_selected = std::clamp(m_selected, 0, std::max(0, userSlotCount() - 1));
-    m_onUserSelect = std::move(onSelect);
-    m_onCancel = std::move(onCancel);
-
-    m_active = true;
-    m_animatingOut = false;
-    m_backdropCacheValid = false;
-    m_cachedPreBlurRadius = -1.f;
-    m_cachedBlurIterations = -1;
-
-    buildUserSelect();
-
-    m_overlayAlpha.setImmediate(0.f);
-    m_panelScale.setImmediate(0.92f);
-    m_contentReveal.setImmediate(0.f);
-    m_overlayAlpha.set(1.f, 0.18f, nxui::Easing::outCubic);
-    m_panelScale.set(1.f, 0.22f, nxui::Easing::outCubic);
-    m_contentReveal.set(1.f, 0.22f, nxui::Easing::outCubic);
-    m_cursor.setCornerRadius(kUserAvatarSize * 0.5f);
-    m_cursor.moveTo(userAvatarRect(m_selected).expanded(4.f), kUserAvatarSize * 0.5f, 0.001f);
-
-    // Missed when this was split off showUserSelect, and the dialog came up
-    // reachable by touch alone: the direction actions live in setupUserActions,
-    // and without focus nothing would route to them anyway.
-    setFocusable(true);
-    setVisible(true);
-    setupUserActions();
-
-    m_touchHitButton = -1;
-    m_touchHitUser = -1;
-    m_touchOnSelected = false;
-    m_ignoreInitialTouchRelease = true;
-    m_pendingInitialAccessibilityFrames = 2;
-    announceCurrentSelection();
 }
 
 void OverlayDialog::showUserSelect(UserSelectCallback onSelect, CancelCallback onCancel) {

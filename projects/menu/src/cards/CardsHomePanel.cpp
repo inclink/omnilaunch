@@ -132,36 +132,6 @@ const nxui::Texture* CardsHomeActivity::pinIcon(int i) {
     return slot ? slot.get() : nullptr;
 }
 
-void CardsHomeActivity::togglePin(const CardEntry& card) {
-    auto& c = m_core.config().cards;
-    const std::uint64_t id = card.app.titleId;
-    auto& t = nxui::I18n::instance();
-    const auto it = std::find(c.panelPins.begin(), c.panelPins.end(), id);
-    c.panelPinIcons.resize(c.panelPins.size());
-    if (it != c.panelPins.end()) {
-        const auto k = static_cast<std::size_t>(it - c.panelPins.begin());
-        c.panelPins.erase(it);
-        c.panelPinIcons.erase(c.panelPinIcons.begin() + static_cast<std::ptrdiff_t>(k));
-        showToast(t.tr("cards.panel_unpinned", "Removed from the shortcuts"));
-    } else {
-        if (c.panelPins.size() >= 3) {
-            showToast(t.tr("cards.panel_full", "3 shortcuts maximum"));
-            return;
-        }
-        c.panelPins.push_back(id);
-        c.panelPinIcons.push_back(!card.iconFile.empty() ? "file:" + card.iconFile
-                                  : !card.homebrewPath.empty() ? "hb:" + card.homebrewPath : std::string());
-        c.panelButtonEnabled = true;
-        showToast(t.tr("cards.panel_pinned_toast", "Placed next to Play"));
-    }
-    c.panelTitleId = c.panelPins.empty() ? 0 : c.panelPins.front();
-    m_pinIcons.erase(id);
-    m_pinJobs.erase(id);
-    if (m_panelIndex >= 2 + pinCount())
-        m_panelIndex = 1;
-    saveConfig("cards panel pins");
-}
-
 // Icon file of a System page tile (and the other built-in tiles).
 const char* CardsHomeActivity::systemTileIcon(std::uint64_t id) {
     using T = pages::SystemTile;
@@ -179,128 +149,6 @@ const char* CardsHomeActivity::systemTileIcon(std::uint64_t id) {
     case T::LiveTv: return "tv.png";
     default: return nullptr;
     }
-}
-
-std::string CardsHomeActivity::pinTitle(int i) const {
-    const auto& c = m_core.config().cards;
-    if (i < 0 || i >= static_cast<int>(c.panelPins.size()))
-        return {};
-    const std::uint64_t id = c.panelPins[static_cast<std::size_t>(i)];
-    const int idx = m_catalog.indexOf(id);
-    if (idx >= 0)
-        return m_catalog.at(idx).app.title;
-    for (const auto& a : m_catalog.all())
-        if (a.titleId == id)
-            return a.title;
-    auto& t = nxui::I18n::instance();
-    using T = pages::SystemTile;
-    if (pages::isSystemId(id)) {
-        switch (pages::systemTileOf(id)) {
-        case T::Music: return t.tr("cards.menu_music", "Music");
-        case T::Receive: return t.tr("cards.tile_receive", "Receive files");
-        case T::QuickSettings: return t.tr("sidebar.settings", "Settings");
-        case T::Activity: return t.tr("cards.tile_activity", "Activity");
-        case T::Album: return t.tr("cards.tile_album", "Album");
-        case T::Controllers: return t.tr("cards.tile_controllers", "Controllers");
-        case T::Internet: return t.tr("cards.tile_internet", "Internet");
-        case T::Users: return t.tr("cards.tile_users", "Users");
-        case T::MiiEditor: return t.tr("cards.tile_mii", "Mii Maker");
-        case T::Updates: return t.tr("cards.menu_updates", "Updates");
-        case T::LiveTv: return t.tr("cards.tile_tv", "Live TV");
-        default: break;
-        }
-    }
-    const std::string how = i < static_cast<int>(c.panelPinIcons.size()) ? c.panelPinIcons[static_cast<std::size_t>(i)]
-                                                                          : std::string();
-    if (how.rfind("hb:", 0) == 0) {
-        const std::string p = how.substr(3);
-        const auto slash = p.find_last_of('/');
-        const auto dot = p.find_last_of('.');
-        return p.substr(slash + 1, dot != std::string::npos && dot > slash ? dot - slash - 1 : std::string::npos);
-    }
-    return t.tr("cards.panel_shortcut", "Shortcut");
-}
-
-// + on a shortcut next to Play: remove it or move it within the row.
-void CardsHomeActivity::openPinOptions(int i) {
-    if (!m_userSelect || i < 0 || i >= pinCount())
-        return;
-    auto& t = nxui::I18n::instance();
-    auto move = [this, i](int d) {
-        auto& c = m_core.config().cards;
-        c.panelPinIcons.resize(c.panelPins.size());
-        const int j = i + d;
-        if (j < 0 || j >= static_cast<int>(c.panelPins.size()))
-            return;
-        std::swap(c.panelPins[static_cast<std::size_t>(i)], c.panelPins[static_cast<std::size_t>(j)]);
-        std::swap(c.panelPinIcons[static_cast<std::size_t>(i)], c.panelPinIcons[static_cast<std::size_t>(j)]);
-        c.panelTitleId = c.panelPins.front();
-        m_panelIndex = 2 + j;
-        saveConfig("cards panel pins order");
-        m_audio.playSfx(Sfx::Navigate);
-    };
-    std::vector<OverlayDialog::ButtonDef> buttons;
-    buttons.push_back({t.tr("button.cancel", "Cancel"), []() {}, true});
-    if (i > 0)
-        buttons.push_back({t.tr("cards.pin_left", "Move left"), [move]() { move(-1); }, true});
-    if (i + 1 < pinCount())
-        buttons.push_back({t.tr("cards.pin_right", "Move right"), [move]() { move(1); }, true});
-    buttons.push_back({t.tr("cards.panel_unpin2", "Remove from the shortcuts"), [this, i]() {
-        auto& c = m_core.config().cards;
-        c.panelPinIcons.resize(c.panelPins.size());
-        if (i < static_cast<int>(c.panelPins.size())) {
-            m_pinIcons.erase(c.panelPins[static_cast<std::size_t>(i)]);
-            m_pinJobs.erase(c.panelPins[static_cast<std::size_t>(i)]);
-            c.panelPins.erase(c.panelPins.begin() + i);
-            c.panelPinIcons.erase(c.panelPinIcons.begin() + i);
-        }
-        c.panelTitleId = c.panelPins.empty() ? 0 : c.panelPins.front();
-        m_panelIndex = pinCount() > 0 ? std::min(m_panelIndex, 1 + pinCount()) : 1;
-        saveConfig("cards panel pins");
-        m_audio.playSfx(Sfx::ToggleOff);
-        showToast(nxui::I18n::instance().tr("cards.panel_unpinned", "Removed from the shortcuts"));
-    }, true});
-    m_audio.playSfx(Sfx::ModalShow);
-    m_userSelect->show(pinTitle(i), t.tr("cards.pin_options_body", "Shortcut next to Play"), std::move(buttons), 0, {});
-    focusManager().setFocus(m_userSelect.get());
-}
-
-void CardsHomeActivity::activatePanelPin(int i) {
-    const auto& c = m_core.config().cards;
-    if (i < 0 || i >= pinCount())
-        return;
-    std::uint64_t id = c.panelPins[static_cast<std::size_t>(i)];
-    // Remember where this shortcut was used: the return comes back here,
-    // even though the launch first moves to the card's own page.
-    m_launchOrigin.valid = true;
-    m_launchOrigin.page = m_page;
-    m_launchOrigin.focusId = (m_selected >= 0 && m_selected < m_catalog.count())
-        ? m_catalog.at(m_selected).app.titleId : 0;
-    m_launchOrigin.panel = 2 + i;
-    m_launchOriginAt = m_time;
-    if (id == pages::systemId(pages::SystemTile::Browser))
-        id = pages::homebrewId(home::kBrowserNro);
-    // System tiles (Music, Receive files, Album...) open right here.
-    if (pages::isSystemId(id)) {
-        openSystemTile(id);
-        return;
-    }
-    const std::string how = i < static_cast<int>(c.panelPinIcons.size()) ? c.panelPinIcons[static_cast<std::size_t>(i)]
-                                                                          : std::string();
-    const bool builtInMedia = id == pages::homebrewId(home::kBrowserNro);
-    const int page = (builtInMedia || c.isMedia(id)) ? AppConfig::CardsPrefs::kMedia
-                   : (pages::isHomebrewId(id) || how.rfind("hb:", 0) == 0) ? AppConfig::CardsPrefs::kHomebrew
-                                                                             : AppConfig::CardsPrefs::kGames;
-    if (m_page != page)
-        goToPage(page, 0);
-    const int index = findCard(id); // in the library when it is not a recent one
-    if (index < 0) {
-        showToast(nxui::I18n::instance().tr("cards.panel_missing", "Software unavailable"));
-        return;
-    }
-    m_selected = index;
-    m_scroll = static_cast<float>(index);
-    activateSelected();
 }
 
 void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
@@ -533,10 +381,6 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
         ren.popClipRect();
         ren.setOpacity(was);
     }
-}
-
-void CardsHomeActivity::activatePanelShortcut() {
-    activatePanelPin(0);
 }
 
 } // namespace cards

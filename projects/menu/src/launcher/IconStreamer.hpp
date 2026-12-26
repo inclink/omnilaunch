@@ -32,51 +32,15 @@ public:
     // Prepare icon metadata for all apps after the app list has been fetched.
     void init(int appCount);
     void setIconDataLoader(IconDataLoader loader);
-    void setArtworkDataLoader(IconDataLoader loader);
     void setThreadPool(nxui::ThreadPool* pool) { m_threadPool = pool; }
     void setTitleId(int appIndex, uint64_t titleId);
     void setIconData(int appIndex, std::vector<uint8_t> compressed);
-    void resize(int appCount);
     // The dynamic line is a ring: the icons drawn either side of the first one
     // are the last ones. Without this the cache window stays linear and clamps
     // at both ends, so those wrapped neighbours are never requested and sit on
     // their loading spinner.
     void setRingMode(bool ring) { m_ringMode = ring; }
-    void setPinnedIndex(int appIndex);
-    void clearPinnedIndex();
 
-    // Call when the visible page changes (or on first display).
-    // Decodes + uploads textures for the new visible range and evicts
-    // textures that are no longer needed.  Updates GlossyIcon texture
-    // pointers directly.
-    void onPageChanged(int currentPage, int iconsPerPage,
-                       nxui::GpuDevice& gpu, nxui::Renderer& ren,
-                       const std::vector<std::shared_ptr<GlossyIcon>>& allIcons);
-
-    // Force-reload textures for the current page (e.g. after a theme change
-    // that resets the GPU pool).
-    void forceReload(int currentPage, int iconsPerPage,
-                     nxui::GpuDevice& gpu, nxui::Renderer& ren,
-                     const std::vector<std::shared_ptr<GlossyIcon>>& allIcons);
-
-    // Reload one title in place (for an icon override) without destroying the
-    // complete GPU pool or stalling on unrelated textures.
-    void reloadTitle(uint64_t titleId, int currentPage, int iconsPerPage,
-                     nxui::GpuDevice& gpu, nxui::Renderer& ren,
-                     const std::vector<std::shared_ptr<GlossyIcon>>& allIcons);
-
-    // Temporarily allow more decodes and uploads per frame, e.g. right after a
-    // fast HOME return so the visible page fills in at once instead of an icon
-    // or two per frame. Reverts to the normal limits by itself.
-    void startBurst(float seconds);
-
-    // Visible-page snapshot (issue #4). The menu process is new on every HOME
-    // return and frontend switch, so the icons it showed last time are gone
-    // with it. The decoded icons of the last fully shown page are kept in one
-    // file; the next start reads it on a worker and puts those icons on screen
-    // in the first frames, then still decodes each one normally and replaces
-    // any that changed. Call once, before the first page is pumped.
-    void beginSnapshotLoad();
     // True while a complete page waits a moment before it is saved; the owner
     // keeps pumping onPageChanged until this clears.
     bool snapshotPending() const { return m_snapSettling; }
@@ -85,19 +49,7 @@ public:
     void clear();
     void cancelPending();
 
-    // Keep internal compressed data and loaded-slot mappings aligned when
-    // app entries are swapped in the grid model.
-    bool swapIndices(int a, int b);
-
-    // Update indices after a catalogue refresh while retaining textures for
-    // titles that still exist. This avoids tearing down the complete GPU icon
-    // cache just because one application was installed or removed.
-    void reconcileTitleIds(const std::vector<uint64_t>& titleIds);
-    void reconcileCatalog(IconStreamer&& catalog);
-
     int  iconCount()         const { return (int)m_appToSlot.size(); }
-    bool hasData(int index)  const;
-    bool needsVisibleLoads(int currentPage, int iconsPerPage) const;
 
 private:
     struct DecodeState {
@@ -123,15 +75,6 @@ public:
     using SnapshotList = std::vector<std::pair<uint64_t, uint64_t>>; // titleId, key
 
 private:
-    bool uploadIcon(int appIndex, const DecodedIcon& icon, bool customArtwork,
-                    nxui::GpuDevice& gpu, nxui::Renderer& ren,
-                    const std::vector<std::shared_ptr<GlossyIcon>>& allIcons);
-    void consumeSnapshotLoad();
-    void rememberDecoded(uint64_t titleId, uint64_t key, bool customArtwork,
-                         std::shared_ptr<const DecodedIcon> icon);
-    bool snapshotLoadInFlight() const;
-    void maybeWriteSnapshot(const std::vector<int>& window);
-    void forgetSnapshotTitle(uint64_t titleId);
 
     std::shared_ptr<std::vector<SnapshotEntry>> m_snapLoadResult;
     std::future<void> m_snapLoadFuture;
@@ -195,7 +138,6 @@ private:
     std::unordered_map<uint64_t, ParkedTexture> m_parked;
     std::vector<uint64_t> m_parkedOrder;
     static constexpr std::size_t kParkedTextures = 40;
-    void dropParked(uint64_t titleId);
 
     int m_lastPage = -1;
     int m_lastIconsPerPage = -1;

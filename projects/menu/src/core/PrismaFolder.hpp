@@ -2,6 +2,7 @@
 // OmniLaunch-Mod: one folder on the SD card for everything the owner puts in
 // by hand or receives (names without accents: they survive USB / MTP copies).
 
+#include <map>
 #include <string>
 
 namespace prisma {
@@ -16,6 +17,9 @@ inline constexpr const char* kCartSounds = "sdmc:/Prisma HOME/Sonidos/Cartuchos"
 // One sound for each tab, when a game of it opens: "PlayStation 2.wav" (the
 // names are in kStartSoundsNote, written there).
 inline constexpr const char* kStartSounds = "sdmc:/Prisma HOME/Sonidos/Inicio";
+// 3.0: a song of its own for each place of the menu, by name: "Ajustes.mp3"
+// (the names are in the note written there).
+inline constexpr const char* kPlaceMusic = "sdmc:/Prisma HOME/Musica por apartado";
 inline constexpr const char* kImages = "sdmc:/Prisma HOME/Imagenes";
 inline constexpr const char* kDownloads = "sdmc:/Prisma HOME/Descargas";
 
@@ -38,6 +42,12 @@ std::string movedPath(const std::string& path);
 
 /// The notice sound: the first WAV / OGG / MP3 of kSounds by name, or empty.
 std::string noticeSound();
+
+/// The songs of kPlaceMusic: name of the place (small letters) and file.
+std::map<std::string, std::string> placeSongs();
+
+/// The name of a tab in those folders, or nullptr.
+const char* tabName(int page);
 
 /// The sound of a tab (its HomeNX page id) when a game opens, or empty.
 std::string startSound(int page);

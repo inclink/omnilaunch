@@ -69,6 +69,14 @@ public:
     void setMusicFade(float fade);
     float musicFade() const { return m_musicFade; }
 
+    /// 3.0: from one song to another without a cut (HomeAudio, the music of
+    /// each place). On top of the volume, the fade and the duck.
+    void setPlaceFade(float fade);
+    float placeFade() const { return m_placeFade; }
+    /// Opens a song on a worker, for the next playTrack of that file. Call it
+    /// until it says true: then it starts without holding the frame.
+    bool prepareTrack(const std::string& path);
+
     // OmniLaunch-Mod: the notice sound. Its own channel and volume; the music
     // sinks under it (setDuck 0..1, on top of the volume and the fade).
     void setDuck(float duck);
@@ -120,8 +128,6 @@ public:
     void loadSfx(Sfx id, const std::string& path);
     void clearSfx();
     void playSfx(Sfx id);
-    void loadNamedSfx(const std::string& id, const std::string& path, float volumeScale = 1.f);
-    void playNamedSfx(const std::string& id);
     void setSfxVolume(float vol);
     float sfxVolume() const { return m_sfxVolume; }
 
@@ -130,7 +136,6 @@ public:
     /// The spectrum is only computed (on the audio thread) while something
     /// shows it: the wave or the player. Off, the mixer skips the FFTs.
     void setSpectrumWanted(bool wanted) { m_vizWanted.store(wanted, std::memory_order_relaxed); }
-    float bassLevel() const;
 
     /// Sound from outside the mixer (a video of the gallery): called on the
     /// audio thread to ADD its samples to the output. Empty = none. Once this
@@ -155,6 +160,9 @@ private:
     void dropPreload();
     struct Preloaded { std::string path; Mix_Music* music = nullptr; };
     std::future<Preloaded> m_preload;
+    Preloaded m_opened; // what the worker left, until a song starts
+    void collectPreloadLocked();
+    void openAheadLocked(const std::string& path);
 
     mutable std::mutex m_vizMutex;
     std::array<std::array<float, kBands>, 4> m_viz{};
@@ -182,6 +190,7 @@ private:
     float m_volume  = 0.5f;
     float m_musicFade = 1.f;
     float m_duck = 1.f;
+    float m_placeFade = 1.f;
     std::mutex m_noticeMutex;
     Mix_Chunk* m_notice = nullptr;
     Mix_Chunk* m_cart[2] = {}; // out, in; under m_noticeMutex too
@@ -197,11 +206,8 @@ private:
 
     std::mutex m_sfxMutex;
     std::unordered_map<int, Mix_Chunk*> m_sfx;
-    std::unordered_map<std::string, Mix_Chunk*> m_namedSfx;
-    std::unordered_map<std::string, float> m_namedSfxVolumeScales;
     // Effects decode on first play instead of all at start-up (issue #2
     // item 8): these keep the registered path until that moment.
     std::unordered_map<int, std::string> m_sfxPaths;
-    std::unordered_map<std::string, std::string> m_namedSfxPaths;
     float m_sfxVolume = 0.7f;
 };

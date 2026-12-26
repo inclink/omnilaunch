@@ -21,7 +21,6 @@ namespace cards {
 
 namespace {
 
-constexpr int kButtons = 1;      // search again (or turn Wi-Fi on): after the networks in the focus order
 constexpr float kNoteFor = 3.f;
 constexpr float kRowStep = 66.f, kRowTall = 58.f;
 // Ronda 76: the window is only as wide as the list (it had 1160 px with

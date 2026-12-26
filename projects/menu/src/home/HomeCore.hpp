@@ -145,8 +145,6 @@ public:
     /// order holds even if a caller skips one. Idempotent.
     void runShutdownPhase(ShutdownPhase phase);
 
-    bool hasRun(ShutdownPhase phase) const;
-
 private:
     struct NamedHook {
         const char* name;

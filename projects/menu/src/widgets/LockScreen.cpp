@@ -96,10 +96,6 @@ void LockScreen::lockNow() {
     if (m_lockedCb) m_lockedCb();
 }
 
-void LockScreen::unlockNow() {
-    beginRelease();
-}
-
 void LockScreen::reveal() {
     if (hidesScene())
         m_reveal = 1.f;

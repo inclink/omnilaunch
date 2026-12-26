@@ -48,7 +48,6 @@ public:
     ActivityLogManager() = default;
     ~ActivityLogManager() = default;
 
-    void refresh(const std::vector<std::pair<std::uint64_t, std::string>>& installedTitles);
     // Asks a refresh running on a worker to stop at its next pdm query, so a
     // frontend leaving does not wait for the whole scan. resetCancel() before
     // starting a new one. The data of a cancelled refresh is incomplete.
@@ -56,21 +55,11 @@ public:
     void resetCancel() { m_cancel.store(false); }
 
     const std::vector<TitlePlayStats>& allTimeRankings() const { return m_allTimeRankings; }
-    const TitlePlayStats* findTitleStats(std::uint64_t titleId) const;
 
-    DailyLogDay queryDay(int year, int month, int day) const;
-    MonthlyLogSummary queryMonth(int year, int month) const;
-
-    bool hasData() const { return !m_allTimeRankings.empty() || !m_dailyRecords.empty(); }
-
-    static int daysInMonth(int year, int month);
-    static bool isUtilityOrLauncher(std::uint64_t titleId, const std::string& titleName);
     static std::uint64_t canonicalTitleId(std::uint64_t titleId);
     static std::string resolveTitleName(std::uint64_t titleId);
 
 private:
-    void queryPdmStatistics(const std::vector<std::pair<std::uint64_t, std::string>>& installedTitles);
-    void queryPdmAppletEvents(const std::unordered_map<std::uint64_t, std::string>& titleNames);
 
     static int makeDayKey(int year, int month, int day) {
         return year * 10000 + month * 100 + day;

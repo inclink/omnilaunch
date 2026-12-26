@@ -233,8 +233,6 @@ struct CardsHomeActivity::SubScreen {
 
 bool CardsHomeActivity::screenOpen() const { return m_screen && m_screen->open; }
 
-bool CardsHomeActivity::screenShows(SubScreenKind kind) const { return screenOpen() && m_screen->kind == kind; }
-
 void CardsHomeActivity::openScreen(SubScreenKind kind, bool fromSettings) {
     if (screenOpen())
         return;

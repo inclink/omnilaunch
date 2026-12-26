@@ -104,10 +104,6 @@ public:
     /// of the HOME or the game is left on screen for the wake to show.
     void goDark();
     bool fullyShown() const { return m_state == State::Locked && m_fade >= 0.995f; }
-    /// Unlock immediately for a system-owned gesture such as HOME. Unlike the
-    /// ordinary button sequence, the gesture has already been authenticated by
-    /// the console's system layer.
-    void unlockNow();
 
     /// PIN (widgets/LockPin.hpp). `length` 0 = none: the three presses unlock.
     /// Otherwise any press brings up the keypad, and `check` decides.

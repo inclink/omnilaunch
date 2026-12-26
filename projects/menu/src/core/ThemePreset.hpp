@@ -104,23 +104,11 @@ struct ThemePreset {
     // theme owns). Never read from a manifest: deletion trusts it.
     bool            looseVideo = false;
 
-    nxui::Theme toTheme() const;
-
     static ThemeColorSet extractColors(const nxui::Theme& theme);
 
     static const std::vector<ThemePreset>& builtInPresets();
 
-    static std::vector<ThemePreset> loadUserPresets();
-
-    static std::vector<ThemePreset> loadInstalledPackages();
-
     static std::optional<ThemePreset> loadSinglePackage(const std::string& packageId);
-
-    static bool saveUserPresets(const std::vector<ThemePreset>& presets);
-
-    // Removes the folders a theme install leaves behind when it is interrupted.
-    // Returns how many went. Never touches an installed theme.
-    static int sweepInstallLeftovers();
 
     // Folders under the installed-themes dir that hold NO loadable theme.json
     // (missing or unparsable) and are not installer leftovers. These are what
@@ -132,5 +120,4 @@ struct ThemePreset {
         std::string name;
         std::uint64_t sizeBytes = 0;
     };
-    static std::vector<OrphanDir> orphanThemeDirs();
 };

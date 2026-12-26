@@ -17,13 +17,20 @@ namespace home {
 
 /// BrowseNX (ad3333m): not shipped in the package, fetched on first use.
 inline constexpr const char* kBrowserNro = "sdmc:/switch/BrowseNX/BrowseNX.nro";
-/// A copy left by an older package is still opened.
+/// A copy left by an older package is still opened; and the place of ours when
+/// kBrowserNro is another program.
 inline constexpr const char* kLegacyBrowserNro = "sdmc:/switch/OmniLaunch/apps/BrowseNX.nro";
 inline constexpr const char* kBrowserUrl =
     "https://github.com/ad3333m/browsenx/releases/download/latest/BrowseNX.nro";
 
 /// Installed BrowseNX path, or empty when it still has to be downloaded.
+/// An older program (crc-32) has the same name and the same folder: it only
+/// opens Nintendo's hidden browser after a menu of its own ("Press [L] to
+/// choose url"), so it does not count.
 std::string installedBrowserPath();
+/// Where the download goes: kBrowserNro, or beside it when that other program
+/// is there (it is the owner's file: it stays).
+std::string browserDownloadPath();
 
 class AppFetch {
 public:

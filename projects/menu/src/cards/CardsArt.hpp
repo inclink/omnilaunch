@@ -25,8 +25,6 @@ class CardsArt {
 public:
     /// Portrait cover for the card face, or nullptr while loading / absent.
     const nxui::Texture* cover(std::uint64_t titleId) const;
-    /// Every cover loaded right now, any page (OmniLaunch-Mod: music screen).
-    std::vector<std::uint64_t> residentCovers() const;
     /// Backgrounds on screen (fading layers): never dropped while listed.
     void setPinnedBackgrounds(std::vector<std::uint64_t> ids) { m_pinnedBg = std::move(ids); }
     /// Wide background (hero, else the cover), or nullptr.

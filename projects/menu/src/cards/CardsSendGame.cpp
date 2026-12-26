@@ -42,14 +42,6 @@ constexpr std::size_t kMaxFiles = 4000;
 constexpr std::size_t kMaxTogether = 100; // as the module (Transfer.hpp)
 constexpr const char* kArrived = "sdmc:/config/OmniLaunch/share/arrived.txt";
 
-std::string sizeText(long long bytes) {
-    char b[32];
-    if (bytes >= 1ll << 30) std::snprintf(b, sizeof(b), "%.1f GB", static_cast<double>(bytes) / (1ll << 30));
-    else if (bytes >= 1ll << 20) std::snprintf(b, sizeof(b), "%.1f MB", static_cast<double>(bytes) / (1ll << 20));
-    else std::snprintf(b, sizeof(b), "%.0f KB", std::max(1.0, static_cast<double>(bytes) / 1024.0));
-    return b;
-}
-
 std::string lower(std::string s) {
     for (char& c : s)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);

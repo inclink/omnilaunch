@@ -130,25 +130,4 @@ void clear() {
     std::filesystem::remove(kLegacyPath, ec);
 }
 
-bool loadSessionOnly(LeaveFrameSession& session) {
-    session = {};
-    std::ifstream in(kPath, std::ios::binary);
-    if (!in) {
-        in.open(kLegacyPath, std::ios::binary);
-        if (!in)
-            return false;
-    }
-
-    Header header{};
-    if (!readHeader(in, header))
-        return false;
-
-    session.valid = true;
-    session.page = static_cast<int>(header.page);
-    session.openFolderId = header.openFolderId;
-    session.focusTitleId = header.focusTitleId;
-    session.drift = header.drift;
-    return true;
-}
-
 } // namespace LeaveFrameCache

@@ -216,11 +216,6 @@ static ZipExtractResult walkArchive(const std::string& archivePath,
                                     const ZipExtractPolicy& policy,
                                     bool inspectOnly);
 
-ZipExtractResult inspectZipFile(const std::string& archivePath,
-                                const ZipExtractPolicy& policy) {
-    return walkArchive(archivePath, std::string(), {}, policy, true);
-}
-
 ZipExtractResult extractZipFile(const std::string& archivePath,
                                 const std::string& destinationDir,
                                 const std::function<void(int, int)>& onProgress,

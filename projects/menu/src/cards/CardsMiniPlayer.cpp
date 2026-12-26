@@ -25,15 +25,6 @@ namespace cards {
 
 namespace {
 
-std::string clockText(double s) {
-    if (!(s >= 0.0) || s > 360000.0)
-        return "--:--";
-    const int t = static_cast<int>(s);
-    char buf[16];
-    std::snprintf(buf, sizeof(buf), "%d:%02d", t / 60, t % 60);
-    return buf;
-}
-
 } // namespace
 
 void CardsHomeActivity::openMiniPlayer() {

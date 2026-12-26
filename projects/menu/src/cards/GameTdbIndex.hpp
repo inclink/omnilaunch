@@ -35,11 +35,6 @@ public:
     /// Returns empty string if attempt >= 3 or id is empty.
     static std::string coverUrl(std::string_view gid, char region, int attempt = 0);
 
-    /// Frees the cached index data from memory.
-    static void unload();
-
-    /// Returns true if the index is currently loaded in memory.
-    static bool isLoaded();
 };
 
 } // namespace cards

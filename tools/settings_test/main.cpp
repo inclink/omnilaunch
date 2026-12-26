@@ -148,8 +148,8 @@ int main(int argc, char** argv) {
         press(nxui::Button::DRight); press(nxui::Button::B); picture("seccion-propia-b"); assert(!inIt && sheet.isOpen() && !sheet.isClosing());
         press(nxui::Button::A); busy = true; press(nxui::Button::L); press(nxui::Button::B); assert(sheet.section() == 9); busy = false; // an order half done
         press(nxui::Button::L); assert(sheet.section() == 8);
-        sheet.open("otra", {{"x", {row("a", 4)}}}); sheet.open("Ajustes", with, 9, 0); sheet.enterContent(); picture("directo"); assert(inIt);
-        press(nxui::Button::B); assert(sheet.isClosing()); // opened straight on it: B goes out
+        sheet.open("otra", {{"x", {row("a", 4)}}}); sheet.open("Ajustes", with, 9, 0); sheet.enterPage(); picture("directo"); assert(inIt);
+        press(nxui::Button::B); assert(!sheet.isClosing()); press(nxui::Button::B); assert(sheet.isClosing()); // opened straight on it: the list first (2.6)
     }
     // 2.0: a sheet that is only that section: a window, with nothing beside it.
     {
@@ -178,7 +178,7 @@ int main(int argc, char** argv) {
         place("display", 2, {T("grp_tv"), R("tv_size", 4), R("tv_sound", 2), R("tv_cec", 1), R("tv_burn_in", 1), T("pg_handheld"), R("set_auto_brightness", 1), R("set_batt_number", 1), R("set_batt_color", 2), T("pg_lock"), R("set_pin", 1), R("set_pin_change", 4), R("set_lock_boot", 1), R("set_lock_dim", 3)});
         place("sound", 3, {T("pg_volume"), R("set_music", 1), R("set_music_volume", 3), R("set_sounds", 1), R("set_sfx_volume", 3), T("set_menu_music"), R("set_menu_music", 4), R("set_shuffle", 1), R("set_repeat", 1)});
         place("notices", 4, {R("set_notice_sound", 1), R("set_rumble", 1), R("set_notice_led", 1)}); place("connections", 5, {R("net_ip", 0)});
-        for (const char* k : {"tile_controllers", "map_title"}) { place(k, 6, {}); all.back().title = tr(k); all.back().panel.draw = [](nxui::Renderer& r, const nxui::Rect& a, float k2, bool) { r.drawRoundedRect(a, {1, 1, 1, 0.1f * k2}, 24); }; all.back().panel.input = [](nxui::Input&) { ++got; return false; }; }
+        for (const char* k : {"tile_controllers", "map_title"}) { place(k, 6, {}); all.back().inside = std::string(k) == "map_title"; all.back().title = tr(k); all.back().panel.draw = [](nxui::Renderer& r, const nxui::Rect& a, float k2, bool) { r.drawRoundedRect(a, {1, 1, 1, 0.1f * k2}, 24); }; all.back().panel.input = [](nxui::Input&) { ++got; return false; }; }
         place("storage", 7, {R("sto_title", 4)}); place("console", 8, {R("set_language", 2)}); place("updates", 9, {R("report", 4)});
         const auto finger = [&](float x, float y, bool down, bool up) { nxui::Input in; in.x = x; in.y = y; in.td = down; in.tt = !up; in.tu = up; sheet.handleInput(in, .016f); };
         const auto tap = [&](float x, float y) { finger(x, y, true, false); finger(x, y, false, true); };
@@ -194,9 +194,11 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 30; ++i) { press(nxui::Button::DUp); assert(!all[0].rows[std::size_t(sheet.row())].header); } assert(sheet.row() == 1); picture("arriba");
         // By finger: a place, a switch, and nothing outside the list.
         open(); picture("inicio-2"); tap(100, 98 + 58 * 4 + 20); assert(sheet.sectionKey() == "notices"); picture("avisos"); tap(600, 640); assert(sheet.sectionKey() == "notices"); tap(600, 180); assert(sheet.row() == 1); tap(100, 98 + 58 * 6 + 20); assert(sheet.sectionKey() == "tile_controllers");
-        picture("mandos"); tap(1190, 62); assert(sheet.sectionKey() == "map_title"); press(nxui::Button::ZL); assert(sheet.sectionKey() == "tile_controllers"); press(nxui::Button::A); press(nxui::Button::B); assert(!sheet.isClosing()); press(nxui::Button::B); assert(sheet.isClosing());
+        picture("mandos"); tap(1190, 62); assert(sheet.sectionKey() == "tile_controllers"); press(nxui::Button::A); sheet.goInside("map_title"); assert(sheet.sectionKey() == "map_title"); picture("asignar"); press(nxui::Button::B); assert(sheet.sectionKey() == "tile_controllers" && !sheet.isClosing()); /* one step at a time (2.6) */ press(nxui::Button::B); assert(!sheet.isClosing()); press(nxui::Button::B); assert(sheet.isClosing());
         open(); picture("inicio-3"); finger(700, 500, true, false); finger(700, 100, false, false); finger(700, 100, false, true); picture("arrastrado"); assert(sheet.row() > 3 && sheet.isOpen());
-        open(sheet.find("map_title"), 0); sheet.enterContent(); assert(sheet.sectionKey() == "map_title"); press(nxui::Button::B); assert(got > 0 && sheet.isClosing()); // opened straight on it
+        open(sheet.find("notices"), 0); sheet.enterPage(); press(nxui::Button::B); assert(!sheet.isClosing()); press(nxui::Button::B); assert(sheet.isClosing()); // straight on a page: to the list, then out
+        // One opened over Settings: solid, and back without coming in again.
+        open(); sheet.open("Amigos", {{"", {row("a", 4)}}}); assert(sheet.covers() && sheet.inSettings()); picture("encima"); sheet.open("Ajustes", all, 0, 0); assert(sheet.covers()); sheet.close(); sheet.open("Amigos", {{"", {row("a", 4)}}}); assert(!sheet.covers());
     }
     // "Play with friends" (2.4, 2.5: CardsOnlinePlay.cpp) and "Friends" (CardsFriends.cpp): a group title in a small
     // sheet, and the list made again while it is open.

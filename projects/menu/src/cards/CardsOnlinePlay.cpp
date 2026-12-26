@@ -126,7 +126,10 @@ void CardsHomeActivity::showOnlineSheet(int row) {
     pals.label = t.tr("cards.friends_title", "Friends");
     pals.detail = t.tr("cards.friends_desc", "Know when they play retro games and join them");
     pals.opens = true;
-    pals.onA = [this]() { openFriendsSheet(false); };
+    pals.onA = [this]() {
+        openFriendsSheet(false);
+        sheetBackTo([this]() { showOnlineSheet(3); });
+    };
     rows.push_back(std::move(pals));
     Row title;
     title.header = true;

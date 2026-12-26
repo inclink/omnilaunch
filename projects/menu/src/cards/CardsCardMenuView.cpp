@@ -44,16 +44,19 @@ float CardsHomeActivity::layoutCardOptions(std::vector<nxui::Rect>& out) const {
         }
         if (it.group == 9) { // apart, at the foot of the window when there is room
             y = std::max(y + 14.f, kList.height - kDeleteH);
-            out[here[k++]] = {0.f, y, kList.width, kDeleteH};
+            out[here[k++]] = {0.f, y, (kList.width - kGap) * 0.5f, kDeleteH};
             y += kDeleteH + kGap;
             continue;
         }
-        const float h = it.primary ? kMainH : it.about.empty() ? kRowH : kTallH;
-        const bool two = it.half && next && next->half; // the main one takes more of the line
-        const float w = !two ? kList.width : it.primary ? kList.width * 0.55f : (kList.width - kGap) * 0.5f;
+        // Two on a line (2.6): one alone on it was far too wide for its words.
+        const float w = (kList.width - kGap) * 0.5f;
+        const bool two = next && !next->picture && next->group != 9;
+        const auto tall = [](const CardOptionItem& i) { return i.primary ? kMainH : i.about.empty() ? kRowH : kTallH; };
+        const float h = two ? std::max(tall(it), tall(*next)) : tall(it);
+        const bool main = it.primary || (two && next->primary);
         out[here[k++]] = {0.f, y, w, h};
-        if (two) out[here[k++]] = {w + kGap, y, kList.width - w - kGap, h};
-        y += h + (it.primary ? 14.f : kGap);
+        if (two) out[here[k++]] = {w + kGap, y, w, h};
+        y += h + (main ? 14.f : kGap);
     }
     return std::max(0.f, y - kGap);
 }
@@ -240,11 +243,13 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
     const CardEntry* entry = m_cardOptIndex >= 0 && m_cardOptIndex < m_catalog.count() ? &m_catalog.at(m_cardOptIndex) : nullptr;
 
     // ── The game ────────────────────────────────────────────────────────────
-    // Its box art on the Games page; everywhere else its square tile, as in
-    // the row.
+    // Its box art, on every tab and in the shape it has (2.6: the ones of a
+    // Super Nintendo are wide); without one, its square tile.
     const float mid = kWin.x + kSide * 0.5f;
-    const bool square = m_cardOptSystem || m_page != AppConfig::CardsPrefs::kGames || !m_art.cover(id);
-    const nxui::Rect art{mid - kLeftW * 0.5f, kWin.y + 36.f, kLeftW, square ? kLeftW : 336.f};
+    const nxui::Texture* box = m_cardOptSystem ? nullptr : m_art.cover(id);
+    const bool square = !box || box->width() <= 0 || box->height() <= 0;
+    const float boxH = square ? kLeftW : std::clamp(kLeftW * static_cast<float>(box->height()) / static_cast<float>(box->width()), 150.f, 336.f);
+    const nxui::Rect art{mid - kLeftW * 0.5f, kWin.y + 36.f, kLeftW, boxH};
     const float rad = 16.f;
     ren.drawRoundedRect({art.x - 3.f, art.y + 8.f, art.width + 6.f, art.height + 6.f}, {0.f, 0.f, 0.f, 0.34f * a}, rad + 3.f);
     const auto tile = [&](const nxui::Rect& r, float round) {
@@ -262,7 +267,7 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
     if (square)
         tile(art, rad);
     else
-        CardsChrome::drawCover(ren, m_art.cover(id), art, rad, white(1.f));
+        CardsChrome::drawCover(ren, box, art, rad, white(1.f));
     float ty = art.bottom() + 32.f;
     for (const auto& line : m_chrome.wrap(lf, m_cardOptTitle, kLeftW, square ? 3 : 2)) {
         const float w = std::min(kLeftW, lf.measure(line).x);
@@ -422,7 +427,7 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
                 continue;
             }
             const float round = 16.f, cy = r.y + r.height * 0.5f;
-            if (it.group == 9) ren.drawRect({r.x, r.y - 14.f, r.width, 1.f}, ink(0.09f));
+            if (it.group == 9) ren.drawRect({r.x, r.y - 14.f, kList.width, 1.f}, ink(0.09f));
             const nxui::Color strong = CardsChrome::accent(la);
             if (it.primary) {
                 ren.drawRoundedRect(r, strong, round);
@@ -454,9 +459,11 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
                 right -= vw + 14.f;
             }
             const float tx = r.x + 64.f;
-            m_chrome.textMarquee(ren, lf, label, tx, it.about.empty() ? cy : r.y + 27.f, right - tx, words);
-            if (!it.about.empty())
-                m_chrome.textMarquee(ren, sf, it.about, tx, r.y + 54.f, right - tx, chosen ? ink(0.8f) : palette::soft(la));
+            const float ly = it.about.empty() ? cy : cy - 12.f, ay = cy + 15.f;
+            if (chosen) m_chrome.textMarquee(ren, lf, label, tx, ly, right - tx, words);
+            else m_chrome.textMid(ren, lf, m_chrome.fit(lf, label, right - tx), tx, ly, words);
+            if (!it.about.empty() && chosen) m_chrome.textMarquee(ren, sf, it.about, tx, ay, right - tx, ink(0.8f));
+            else if (!it.about.empty()) m_chrome.textMid(ren, sf, m_chrome.fit(sf, it.about, right - tx), tx, ay, palette::soft(la));
         }
         ren.popClipRect();
         if (m_cardOptScroll < most - 1.f) // there is more below

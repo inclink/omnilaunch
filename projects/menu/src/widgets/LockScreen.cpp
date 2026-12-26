@@ -771,11 +771,12 @@ void LockScreen::renderPs5(nxui::Renderer& ren, float w, float h, float full, fl
     const nxui::Color white{1.f, 1.f, 1.f, ease};
     const nxui::Color soft{1.f, 1.f, 1.f, 0.80f * ease};
 
-    // Battery, top right: the same one as the HOME's.
+    // Battery, top right: the HOME's, in its very place (2.6): unlocking
+    // leaves it where it was.
     m_batteryRect = nxui::Rect();
     if (textF && info.batteryPercent >= 0)
-        m_batteryRect = battery_icon::draw(ren, w - 58.f - battery_icon::kWidth, 52.f, info.batteryPercent,
-                                           info.charging, m_chargeColor, textF, full);
+        m_batteryRect = battery_icon::draw(ren, m_batteryPlace.x, m_batteryPlace.y, info.batteryPercent,
+                                           info.charging, m_chargeColor, m_batteryFont ? m_batteryFont : textF, full);
 
     if (pad > 0.001f)
         renderPad(ren, w, h, full * pad);

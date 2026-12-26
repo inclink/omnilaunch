@@ -14,6 +14,8 @@
 #include "core/FrameProbe.hpp"
 #include "core/PlayTime.hpp"
 #include "home/HomeCore.hpp"
+#include "cards/CardsLayout.hpp"
+#include "widgets/BatteryIcon.hpp"
 #include "home/HomeFrontend.hpp"
 #include "themeshop/ThemeHttp.hpp"
 #include "widgets/OverlayDialog.hpp"
@@ -181,6 +183,7 @@ bool CardsHomeActivity::onCreate() {
     // Lock screen (Classic's widget). The clock font loads on first lock.
     m_lock.setFonts(&m_fontClock, &m_fontSmall);
     m_lock.setPs5Fonts(&m_fontClock, &m_fontLockText);
+    m_lock.setBattery({layout::kPillRight - battery_icon::kNub - battery_icon::kWidth, layout::kTopY}, &m_chrome.pillFont());
     m_lock.setTheme(&m_lockTheme);
     m_lock.setUse12HourClock(m_core.config().clockUse12Hour);
     // OmniLaunch-Mod: PS5-style lock screen on wake (no password): the focused
@@ -251,8 +254,6 @@ bool CardsHomeActivity::onCreate() {
         m_sheet.close();
         if (m_galleryVideoPlayer)
             m_galleryVideoPlayer->setPaused(true); // no sound behind the lock screen
-        if (m_quick && m_quick->isActive())
-            m_quick->hide();
         if (m_text && m_text->isActive())
             m_text->hide(false);
         if (m_picker && m_picker->isActive())
@@ -365,6 +366,11 @@ bool CardsHomeActivity::onCreate() {
         }
         m_subSheetTitle.clear();
         m_btAudioSheet = false;
+        if (m_sheetBack.run && m_sheet.title() == m_sheetBack.title) {
+            const auto run = std::move(m_sheetBack.run);
+            m_sheetBack = {};
+            run();
+        }
     });
     m_fontIcons.load(gpu, ren, std::string(kAssets) + "/fonts/switch_icons.ttf", 24);
     m_text = std::make_shared<TextEntryScreen>();
@@ -575,7 +581,6 @@ void CardsHomeActivity::onDestroy() {
     // The pool is idle (above), so a delete worker has finished with `this`.
     m_deleteProgress.reset();
     m_fetchProgress.reset();
-    m_quick.reset();
     m_text.reset();
     m_padTest.reset();
     endPads();
@@ -612,8 +617,6 @@ nxui::Widget* CardsHomeActivity::focusRoot() {
         return m_picker.get();
     if (m_padTest && m_padTest->isActive())
         return m_padTest.get();
-    if (m_quick && m_quick->isActive())
-        return m_quick.get();
     // The row and the sheets handle their own input.
     return nullptr;
 }
@@ -1093,6 +1096,10 @@ void CardsHomeActivity::onUpdate(float dt) {
     updateLock(dt);
     pollUsbPrompt();
     focusInsertedGameCard();
+    if (m_cartLandAt >= 0.f && m_time >= m_cartLandAt) {
+        m_cartLandAt = -1.f;
+        if (!m_lock.isLocked() && !m_launching && !m_leaving) playCartSound(true);
+    }
     startUsbArrival();
     m_rumble.update(m_time);
     CardsChrome::setChargeColorChoice(m_core.config().batteryChargeColor);
@@ -1102,8 +1109,6 @@ void CardsHomeActivity::onUpdate(float dt) {
     m_sheet.update(dt);
     m_musicSheet.update(dt, m_core.audioServices());
     m_newsSheet.update(dt, app().gpu(), app().renderer(), m_core.threadPool(), m_chrome, m_time);
-    if (m_quick)
-        m_quick->update(dt);
     if (m_text && m_text->isActive())
         m_text->update(dt);
     if (m_profiles && m_profiles->isActive()) {
@@ -1321,10 +1326,13 @@ void CardsHomeActivity::onUpdate(float dt) {
                 const bool back = app().input().isDown(nxui::Button::B);
                 m_sheet.handleInput(app().input(), dt);
                 // A sheet opened from the + menu: B goes back to that menu.
-                if (back && !m_sheet.isOpen() && m_cardOptReturn.valid)
+                const bool left = !m_sheet.isOpen() || m_sheet.isClosing();
+                if (back && left && m_cardOptReturn.valid)
                     reopenCardOptions();
                 else if (!m_sheet.isOpen() && !(m_picker && m_picker->isActive()))
                     m_cardOptReturn.valid = false; // left for good (not to a picker)
+                if (!m_sheet.isOpen())
+                    m_sheetBack = {};
             } else if (m_shareOpen) {
                 handleShareInput();
             } else if (m_musicSheet.isOpen()) {
@@ -1872,7 +1880,6 @@ void CardsHomeActivity::handleInput() {
     // OmniLaunch-Mod: the HOME row is always "recent"; sorting lives in the
     // Game library (Y there). On the row Y does nothing: the library opens
     // from its own tile at the end of the row.
-    if (in.isDown(B::LStick)) { openQuickSettings(); return; }
     if (in.isDown(B::Plus)) {
         openCardOptions();
         return;
@@ -2083,7 +2090,6 @@ void CardsHomeActivity::focusInsertedGameCard() {
         return;
     m_selected = index;
     m_detailChangedAt = m_time;
-    playCartSound(true);
     DebugLog::log("[cards] game card inserted: %016llX", static_cast<unsigned long long>(id));
 }
 
@@ -2116,6 +2122,7 @@ void CardsHomeActivity::trackGameCards(bool firstLoad) {
         for (auto id : now)
             if (std::find(m_insertedCards.begin(), m_insertedCards.end(), id) == m_insertedCards.end()) {
                 m_gameCardFocus = id;
+                m_cardSeats[id] = CardSeat{false, 0.f, -10.f}; // also the first time it is seen: it comes in
                 // Put in again: its pictures may be gone since (deleted with
                 // the game); allow another automatic try.
                 m_autoArtTried.erase(std::remove(m_autoArtTried.begin(), m_autoArtTried.end(), id),

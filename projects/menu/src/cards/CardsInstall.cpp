@@ -4,7 +4,6 @@
 // top) and tells how it ended.
 
 #include "cards/CardsHomeActivity.hpp"
-#include "cards/CardsSolid.hpp"
 #include "cards/CardsMotion.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
@@ -158,17 +157,6 @@ void CardsHomeActivity::drawInstallDialog(nxui::Renderer& ren) {
     const nxui::Rect art{card.x + 40.f, card.y + 40.f, 220.f, 308.f};
     const int at = m_catalog.indexOf(m_installDlgId);
     const nxui::Texture* icon = at >= 0 && m_catalog.at(at).icon && m_catalog.at(at).icon->valid() ? m_catalog.at(at).icon.get() : nullptr;
-    if (!m_installDlgUsb) {
-        // The game card itself (2.1), with the game on its label: it goes round
-        // twice as it comes in and stays swaying.
-        const float t = std::max(0.f, m_time - m_installDlgAt), k = std::clamp(t / 1.5f, 0.f, 1.f), left = 1.f - k;
-        const float spin = -6.2831853f * 2.f * left * left * left;
-        const solid::Turn turn{spin - 0.42f + 0.16f * std::sin(t * 1.1f), 0.10f + 0.05f * std::sin(t * 0.8f)};
-        const nxui::Texture* cover = m_art.cover(m_installDlgId);
-        const float cx = art.x + art.width * 0.5f, cy = art.y + art.height * 0.5f - 60.f * left * left * left;
-        ren.drawRoundedRect({cx - 84.f, art.bottom() + 6.f, 168.f, 14.f}, {0.f, 0.f, 0.f, 0.30f * k * a}, 7.f);
-        solid::drawGameCard(m_chrome, ren, icon ? icon : cover, cx, cy, 292.f, turn, a);
-    } else {
     ren.drawRoundedRect({art.x - 3.f, art.y + 8.f, art.width + 6.f, art.height + 6.f}, {0.f, 0.f, 0.f, 0.32f * a}, 27.f);
     if (const nxui::Texture* cover = m_art.cover(m_installDlgId)) {
         CardsChrome::drawCover(ren, cover, art, 24.f, CardsChrome::kWhite.withAlpha(a));
@@ -185,8 +173,7 @@ void CardsHomeActivity::drawInstallDialog(nxui::Renderer& ren) {
     {
         const nxui::Rect badge{art.right() - 54.f, art.bottom() - 54.f, 42.f, 42.f};
         ren.drawCircle({badge.x + 21.f, badge.y + 21.f}, 21.f, {0.05f, 0.06f, 0.09f, 0.85f * a}, 32);
-        m_chrome.icon(ren, "usb", badge.x + 21.f, badge.y + 21.f, 26.f, CardsChrome::kInstallInk.withAlpha(a));
-    }
+        m_chrome.icon(ren, m_installDlgUsb ? "usb" : "gamecard", badge.x + 21.f, badge.y + 21.f, 26.f, CardsChrome::kInstallInk.withAlpha(a));
     }
 
     const float tx = art.right() + 40.f;

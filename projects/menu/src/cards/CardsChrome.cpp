@@ -5,6 +5,7 @@
 #include <nxui/core/GpuDevice.hpp>
 #include <nxui/core/Renderer.hpp>
 #include <algorithm>
+#include <unordered_map>
 #include <cmath>
 #include <chrono>
 #include <cstdio>
@@ -137,6 +138,10 @@ const nxui::Texture* CardsChrome::iconTexture(const char* name) {
         return nullptr; // a circle with no glyph (e.g. a picture drawn over it)
     auto it = m_icons.find(name);
     if (it == m_icons.end()) {
+        if (m_newLeft == 0)
+            return nullptr; // in the next frame
+        if (m_newLeft > 0)
+            --m_newLeft;
         auto tex = std::make_unique<nxui::Texture>();
         const auto clock = std::chrono::steady_clock::now();
         if (clock < m_iconRetry)
@@ -197,6 +202,11 @@ void CardsChrome::textMid(nxui::Renderer& r, nxui::Font& f, const std::string& s
                           const nxui::Color& c) {
     if (s.empty())
         return;
+    if (m_newLeft >= 0 && !f.cached(s)) {
+        if (m_newLeft == 0)
+            return; // in the next frame
+        --m_newLeft;
+    }
     const nxui::Vec2 m = f.measure(s);
     r.drawText(s, {x, cy - m.y * 0.5f}, &f, c);
 }
@@ -210,7 +220,20 @@ void CardsChrome::textMarquee(nxui::Renderer& r, nxui::Font& f, const std::strin
     }
     using clock = std::chrono::steady_clock;
     static const clock::time_point start = clock::now();
-    const float now = std::chrono::duration<float>(clock::now() - start).count();
+    const float clockNow = std::chrono::duration<float>(clock::now() - start).count();
+    // Each text counts from when it appeared, or from when its room last
+    // changed: with one clock for all, a window that was opening made the
+    // text race to where it "should" be (2.6).
+    struct Run { float room, from, seen; };
+    static std::unordered_map<std::string, Run> runs;
+    const auto [it, isNew] = runs.try_emplace(s, Run{maxW, clockNow, clockNow});
+    Run& run = it->second;
+    if (!isNew && (clockNow - run.seen > 0.4f || std::abs(run.room - maxW) > 0.5f))
+        run = {maxW, clockNow, clockNow};
+    run.seen = clockNow;
+    const float now = clockNow - run.from;
+    if (runs.size() > 64)
+        std::erase_if(runs, [clockNow](const auto& e) { return clockNow - e.second.seen > 1.f; });
     const float travel = w - maxW + 8.f, speed = 28.f, move = travel / speed, rest = 1.6f;
     const float cycle = (rest + move) * 2.f;
     const float t = std::fmod(now, cycle);
@@ -704,7 +727,13 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
                 if (tw > avail) {
                     const float travel = tw - avail, speed = 26.f, move = travel / speed;
                     const float cycle = 1.8f + move + 1.8f + move;
-                    const float t = std::fmod(time, cycle);
+                    // From the start once the capsule is as wide as it gets: it
+                    // raced along while it opened (2.6).
+                    if (st.localSong != m_songShown || m_islandW[kMusic] != target[kMusic]) {
+                        m_songShown = st.localSong;
+                        m_songAt = time;
+                    }
+                    const float t = std::fmod(std::max(0.f, time - m_songAt), cycle);
                     off = t < 1.8f ? 0.f : t < 1.8f + move ? (t - 1.8f) * speed
                         : t < 3.6f + move ? travel : travel - (t - 3.6f - move) * speed;
                 }

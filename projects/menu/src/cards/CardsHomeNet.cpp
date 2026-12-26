@@ -131,7 +131,6 @@ void CardsHomeActivity::startNetCheck() {
     // The pool is shut down only on the main thread, after this frontend.
     if (!m_core.threadPool().acceptingTasks())
         return;
-    m_sheet.close();
     showToast(tr.tr("cards.net_checking", "Checking the connection..."));
     net::NetService* service = &m_core.net();
     auto promise = std::make_shared<std::promise<std::string>>();
@@ -252,8 +251,12 @@ void CardsHomeActivity::openSpeedTest() {
     run.label = i18n.tr("cards.speed_start", "Start test");
     run.detail = i18n.tr("cards.speed_note", "About 20 seconds");
     run.onA = [this]() { startSpeedTest(); };
-    m_sheet.open(i18n.tr("cards.speed_test", "Connection test"),
-                 {{std::string(), {run, status, signal, ping, down, up}}});
+    const std::string name = i18n.tr("cards.speed_test", "Connection test");
+    std::vector<CardsSheet::Section> sections{{std::string(), {run, status, signal, ping, down, up}}};
+    if (m_subSheetTitle == name && m_sheet.title() == name)
+        m_sheet.open(name, std::move(sections));
+    else
+        openSubSheet(name, std::move(sections));
 }
 
 void CardsHomeActivity::startSpeedTest() {

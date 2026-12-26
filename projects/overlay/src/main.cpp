@@ -974,10 +974,9 @@ struct NoticeWatch {
                 n.pad = e.pad.kind;
                 n.body = e.pad.body;
                 n.bodyR = e.pad.bodyR;
-                const std::string player = "  ·  " + t.player + std::to_string(e.pad.slot + 1);
                 const std::string& name = t.padNames[static_cast<int>(e.pad.kind)];
-                n.text = e.kind == K::Low ? t.noticeBattery + "  ·  " + name + player
-                                          : name + " " + (e.kind == K::Arrived ? t.noticeArrived : t.noticeLeft) + player;
+                n.text = e.kind == K::Low ? t.noticeBattery + ": " + name
+                                          : name + " " + (e.kind == K::Arrived ? t.noticeArrived : t.noticeLeft);
                 logf("[notice] controller %d: %d", e.pad.slot + 1, static_cast<int>(e.kind));
                 island.push(std::move(n));
             }
@@ -1041,9 +1040,6 @@ void loadAssets(ovl::Assets& as) {
     icon("gear", 28, as.gear);
     icon("moon", 28, as.moonTile);
     icon("pad", 32, as.padTile);
-    SetSysProductModel model = SetSysProductModel_Invalid;
-    const bool oled = g_setsysReady && R_SUCCEEDED(setsysGetProductModel(&model)) && model == SetSysProductModel_Aula;
-    icon(oled ? "pads/console_oled" : "pads/console", ovl::kConsoleArtSize, as.console);
     for (int i = 0; i < 7; ++i) {
         icon((std::string("pads/") + ovl::kPadArt[i] + "_body").c_str(), ovl::padArtSize(i), as.padBody[i]);
         icon((std::string("pads/") + ovl::kPadArt[i] + "_top").c_str(), ovl::padArtSize(i), as.padTop[i]);

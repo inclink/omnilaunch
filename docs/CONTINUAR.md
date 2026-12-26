@@ -172,6 +172,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 96 | ver `git log` («Prisma HOME 2.3») | **Versión 2.3**: Ajustes con las categorías siempre a la izquierda y una sola lista por categoría; menú + con ventana nueva |
 | 97 | ver `git log` («Prisma HOME 2.4») | **Versión 2.4**: jugar ROMs en línea (crear sala o unirse, con código) |
 | 98 | ver `git log` («Prisma HOME 2.5») | **Versión 2.5**: amigos con aviso y Unirse, salas en el mismo Wi-Fi, ROMs con ñ, aviso de fecha mal y captura al instante |
+| 99 | ver `git log` («Prisma HOME 2.6») | **Versión 2.6**: Ajustes regresa un paso a la vez y es sólido, panel de HOME reordenado, cartucho nuevo, menú + en dos columnas, textos revisados |
 | 86 | ver `git log` («Prisma HOME 1.4») | **Versión 1.4**: ventana con las consolas cercanas, tarjeta del juego que se llena con su %, animación de la isla nueva, y el envío que no arrancaba |
 
 ## Pendientes (en orden)
@@ -612,6 +613,20 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
      - Preguntó si dejar todo siempre abierto: se decidió **elegir la sala antes de jugar** (siempre abierto pide red, agrega retraso, publica la IP y quita el guardado automático).
   5. **Capturas al instante** (overlay): cada captura cambia la foto en el mismo aviso, sin esperar; `ShotWatch` junta el mensaje de la consola con su foto (antes ignoraba las de menos de 2.5 s). Va antes que otros avisos.
   - Pruebas en la PC: `online_test` (también `near`: dos RetroArch reales en la misma red, uno encontrado y unido; si la dirección de la PC no es privada, `ADDRESS=` una que sí), `overlay_test` (`capture_again*`), `settings_test`.
+- **2.5 probada en parte (2026-12-25):** crear sala y unirse en línea a Snow Bros. **funciona** (y abrir en la otra consola, 2.4.2). El personaje del otro da saltitos (relevo en Nueva York): pulirlo en una ronda aparte de juego en línea.
+- **Lista del dueño del 2026-12-25 (noche), repartida en tres versiones. Va antes que lo demás.** No quiso respaldo de partidas ni buscador.
+  - **2.6, lo que vio mal: hecha (Ronda 99). Sin probar en su consola.** Menú y overlay (hay que reiniciar **dos** veces o esperar a que el overlay nuevo se copie: ver Ronda 81); daemon sin cambios.
+    1. **Regresar un paso siempre:** `CardsSheet::goInside` (una sección `inside` se abre en el lugar de otra y B vuelve a ella), `sheetBackTo` (hojas que abren otra), y las filas de Ajustes ya no cierran la hoja para preguntar algo. Quitado `m_direct`: B desde una página va a la lista de categorías y de ahí a HOME. El menú + no regresaba porque la hoja seguía «abierta» mientras se cerraba.
+    2. **Nada de HOME detrás de Ajustes:** `m_onGround` (la hoja abierta desde Ajustes conserva su fondo), ventanas y diálogos sólidos (`drawGlassCard`, `OverlayDialog::setSolid`).
+    3. **Tirón al entrar en Ajustes (visto en su reporte: 300 ms + 150 ms):** los 599 husos horarios ocupaban el reloj de la consola mientras Ajustes preguntaba la suya; ahora con pausas. Y el primer dibujo se reparte en varios cuadros (`CardsChrome::setNewPerFrame`).
+    4. **Panel de HOME:** fichas arriba, volumen y brillo abajo, sin los Joy-Con acoplados, ayudas fijas (Boost lleva una X en su ficha). Quitado el menú del stick izquierdo (`QuickSettingsOverlay` ya no se usa en Cards).
+    5. **Cartucho:** sin 3D (tampoco en Instalar; `CardsSolid` quedó sin uso). El ícono baja a su lugar, hace clic y sube al sacarlo (`cardFlight`, `kCartFall`).
+    6. **Mandos:** «Asignar botones», sin pestañas; «Jugador 1» en lugar de J1; el aviso lleva el dibujo del mando y su batería.
+    7. **Menú +:** dos columnas; portada en todas las pestañas con su forma real. **Íconos** que llenan su cuadro (`fillTile` quita bordes transparentes).
+    8. Pestañas siempre en el primer juego; batería de la pantalla bloqueada en el lugar de HOME; texto de la canción con su propio reloj; almacenamiento en tres tarjetas; luz de HOME que parpadea con un aviso sin ver (hasta tocar un botón, solo con HOME a la vista).
+    9. **Textos:** unas 300 frases de `es-ES` reescritas. Tono: infinitivos y sustantivos cortos, «Eliminar», «Seleccionar», sin preguntas coloquiales. Seguir así.
+  - **2.7:** biblioteca hacia los lados, salida con la animación de entrada al revés, número de juegos bajo el título y más grande; vistas de la fila (lista con portada, estilo PSP); pantalla de horas de juego.
+  - **2.8:** batería (salud y límite, ver «Ronda Batería»); pulir Wi-Fi, Mandos y PIN.
 - **Juegos de Switch en línea (2026-12-25): dejado para después; él lo quiere.** El modo local cercano ya funciona solo: no tocarlo.
   Pretendo dijo que no hará Switch. **Nextendo** (Mario Kart 8, Splatoon 2, Smash) cerró sus servidores el 2026-12-10 y no publicó los de juego. Queda llevar el modo local por internet:
   `ryu_ldn_nx` (sin PC, servidor de otra persona, sin cifrar, contraseña en su `config.ini`; último cambio visto 2026-06) o `ldn_mitm` (necesita lan-play en una PC por casa).

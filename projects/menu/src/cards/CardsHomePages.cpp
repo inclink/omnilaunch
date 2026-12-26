@@ -286,7 +286,6 @@ void CardsHomeActivity::openDotsMenu() {
     tile(i18n.tr("cards.menu_news", "News"), "news", nxui::Color(0.95f, 0.25f, 0.25f, 1.f), [this]() { openNewsSheet(); });
     tile(i18n.tr("cards.menu_users", "Users"), "friends", nxui::Color(1.f, 0.6f, 0.2f, 1.f), [this]() { openUsersSheet(); });
     tile(i18n.tr("cards.menu_music", "Music"), "music", nxui::Color(0.95f, 0.35f, 0.6f, 1.f), [this]() { openMusicSheet(); });
-    tile(i18n.tr("cards.menu_quick", "Quick settings"), "sun", nxui::Color(1.f, 0.78f, 0.25f, 1.f), [this]() { openQuickSettings(); });
     tile(homebrewUpdateCount() > 0
              ? i18n.tr("cards.menu_updates", "Updates") + " (" + std::to_string(homebrewUpdateCount()) + ")"
              : i18n.tr("cards.menu_updates", "Updates"),
@@ -475,8 +474,6 @@ void CardsHomeActivity::goToPage(int page, int dir) {
         return;
     if (m_moving)
         finishMove(true);
-    if (m_selected >= 0 && m_selected < m_catalog.count())
-        m_pageFocus[m_page] = m_catalog.at(m_selected).app.titleId;
     if (dir == 0) {
         const auto list = pages::shown(m_core.config().cards);
         const auto a = std::find(list.begin(), list.end(), m_page);
@@ -487,10 +484,8 @@ void CardsHomeActivity::goToPage(int page, int dir) {
     m_deferredPageFocus = 0; // explicit navigation supersedes a pending HOME focus
     m_page = page;
     m_catalog.setPage(page, m_core.config());
-    const auto it = m_pageFocus.find(page);
-    const int idx = it != m_pageFocus.end() ? m_catalog.indexOf(it->second) : -1;
-    m_selected = std::max(0, idx);
-    m_scroll = static_cast<float>(m_selected);
+    m_selected = 0; // a tab always opens on its first one (2.6)
+    m_scroll = 0.f;
     m_pageDir = dir > 0 ? 1 : -1;
     m_pageIn = 0.f;
     m_panelZone = false;

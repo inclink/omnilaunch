@@ -17,7 +17,7 @@ struct Texts {
     std::string powerTitle, sleep, reboot, off, sleepAbout, rebootAbout, offAbout;
     std::string gamesClose, cancel, select, back;
     // Ronda 81, parte 2: the menu of holding HOME (the menu's own words).
-    std::string brightness, volume, autoBrightness, pads, nobody, wired, change, player, onConsole;
+    std::string brightness, volume, autoBrightness, pads, wired, change, player;
     // Ronda 81, parte 3: the tiles (only how they look for now).
     std::string tileAirplane, tileSleep, tileBoost, tileReceive, tileMusic, tileQuiet, tilePads, tileSettings;
     std::string turnOn, turnOff, openIt;
@@ -38,7 +38,7 @@ struct Assets {
     Image speaker, power, moon, restart, powerTile;
     Image sun, bolt, pad; // the menu of holding HOME
     // Its tiles (Ronda 81, parte 3).
-    Image airplane, gauge, download, music, bellOff, gear, moonTile, padTile, console;
+    Image airplane, gauge, download, music, bellOff, gear, moonTile, padTile;
     // The controllers as Mandos draws them (tools/make_pad_art.py): the body,
     // tinted with the real colour, and the rest over it. By PadArt.
     Image padBody[7], padTop[7];
@@ -168,7 +168,6 @@ constexpr float kPadArtH = 42.f; // how tall they are drawn
 // The size they are loaded at (their longer side): 240x176, the Joy-Con 84x176.
 constexpr int padArtSize(int art) { return art == ArtLeft || art == ArtRight ? 42 : 57; }
 
-constexpr int kConsoleArtSize = 66; // 278x176, as tall as the Joy-Con
 
 struct PadInfo {
     int slot = 0;            // 0-7 = J1-J8, 8 = the Joy-Con on the console

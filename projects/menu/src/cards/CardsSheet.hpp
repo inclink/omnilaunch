@@ -82,6 +82,9 @@ public:
         std::string key;                          // which one it is, for the owner
         Panel panel;                              // `draw` set: used instead of `rows`
         int category = 0;                         // its place, on the left (setCategories)
+        // One step inside another section (its buttons, 2.6): not chosen by
+        // itself, only with goInside(); B goes back to where it was opened.
+        bool inside = false;
     };
     // Settings has its places always on the left (2.3). A place is one section,
     // its groups under titles (Row::header); only what has its own content
@@ -100,7 +103,9 @@ public:
     /// that row), not in the list of places.
     void enterPage();
     /// All of the screen is this sheet: nothing under it needs drawing.
-    bool covers() const { return m_open && !m_closing && m_in >= 1.f && twoColumns(); }
+    bool covers() const { return m_open && !m_closing && (m_onGround || (m_in >= 1.f && twoColumns())); }
+    /// Settings, or one opened from it.
+    bool inSettings() const { return m_open && (m_onGround || twoColumns()); }
     void close();
     bool isOpen() const { return m_open; }
     /// True while the close animation plays (still drawn, takes no input).
@@ -114,9 +119,10 @@ public:
     void onToggle(std::function<void(bool)> cb) { m_toggled = std::move(cb); }
     void onStep(std::function<void(int)> cb) { m_stepped = std::move(cb); }
 
-    /// Straight into the content of the section it opened on: B closes the
-    /// sheet from there instead of going to the list of sections.
-    void enterContent() { enterPage(); m_direct = true; }
+    /// To a section with `inside`, in the place of the one on screen.
+    void goInside(const std::string& key);
+    /// On screen at once, without coming in (back from a full screen).
+    void showNow() { m_in = 1.f; }
     /// Out of a page's own content, as B on it.
     void leaveContent();
     /// The key of the section on screen (empty if the sheet is closed).
@@ -145,6 +151,11 @@ private:
     int visibleRows() const;
     bool twoColumns() const;
     bool window() const; // a single section with its own content
+    int sections() const; // the ones chosen by themselves
+    bool isInside() const { return !m_sections.empty() && m_sections[static_cast<std::size_t>(m_section)].inside; }
+    void leaveInside();
+    int m_insideFrom = 0;
+    bool m_onGround = false; // opened from Settings: its background stays, not HOME
     // Row heights: a detail that does not fit one line wraps to a second, and
     // that row is taller. Line counts are measured while drawing (fonts live
     // there) and cached; until then every row counts as one line.
@@ -179,7 +190,6 @@ private:
     int m_scroll = 0;
     bool m_open = false;
     bool m_focusInContent = false;
-    bool m_direct = false;     // opened on its content (enterContent)
     bool m_panelTouch = false; // a finger that began in a section's own content
     bool handlePanel(nxui::Input& in);
     float m_in = 0.f;          // 0 -> 1 open animation

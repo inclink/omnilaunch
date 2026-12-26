@@ -54,6 +54,10 @@ public:
     void release();
 
     nxui::Font& pillFont() { return m_pill; }
+    /// A screen full of new texts takes too long for one frame, and the sound
+    /// stops with it (Settings, 2.6): at most `n` new ones in this frame, the
+    /// rest in the next ones. -1: no limit.
+    void setNewPerFrame(int n) { m_newLeft = n; }
     nxui::Font& titleFont() { return m_title; }
     nxui::Font& labelFont() { return m_label; }
     nxui::Font& smallFont() { return m_small; }
@@ -153,6 +157,7 @@ private:
     const nxui::Texture* iconTexture(const char* name);
     std::chrono::steady_clock::time_point m_iconRetry{}; // an icon did not fit: not before
     nxui::Font m_pill;
+    int m_newLeft = -1;
     nxui::Font m_title;
     nxui::Font m_label;
     nxui::Font m_small;
@@ -167,6 +172,8 @@ private:
     float m_islandW[4]{};
     float m_islandV[4]{};       // spring velocity of each width (Dynamic Island feel)
     float m_islandTime = 0.f;
+    std::string m_songShown;    // the title in the song's capsule, and since when it moves
+    float m_songAt = 0.f;
     float m_islandsLeft = 640.f; // islands never reach left of this (the page tabs end there)
     void drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float right, float y, float time,
                      bool musicFocus, float pulse);

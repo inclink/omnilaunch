@@ -17,6 +17,7 @@
 #include <nxui/core/I18n.hpp>
 #include <nxui/core/ThreadPool.hpp>
 #include <algorithm>
+#include <thread>
 #include <cctype>
 #include <chrono>
 #include <future>
@@ -379,10 +380,13 @@ void CardsHomeActivity::readZoneOffsets() {
     try {
         (void)m_core.threadPool().submit([]() {
             std::map<std::string, int> got;
+            // With pauses: the console's clock answers one question at a time,
+            // and Settings waited 0.3 s for its own behind these 599 (2.6).
             for (const auto& name : settings::system_prefs::timezoneNames()) {
                 int sec = 0;
                 if (settings::system_prefs::utcOffsetOf(name, sec))
                     got[name] = sec;
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
             }
             ZoneOffsets& zz = zoneOffsets();
             std::lock_guard<std::mutex> lock(zz.mutex);

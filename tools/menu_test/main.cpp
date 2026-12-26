@@ -21,11 +21,11 @@ int main(int, char** v) {
     const auto add = [&](CardsHomeActivity& a, const char* label, const char* icon, int group, bool danger = false, bool primary = false) -> Item& { Item i; i.label = label; i.icon = icon; i.group = group; i.danger = danger; i.primary = primary; i.run = [&a, l = std::string(label)] { a.ran.push_back(l); }; a.m_cardOptItems.push_back(i); return a.m_cardOptItems.back(); };
     h.fill = [&](CardsHomeActivity& a) {
         add(a, running ? "Continuar" : "Jugar", "play", 0, false, true).half = running; if (running) add(a, "Cerrar programa", "power", 0, true).half = true;
-        add(a, "Enviar", "wifi", 0).half = true; add(a, "Enviar varios", "copy", 0).half = true; add(a, "Mover al almacenamiento externo", "usb", 0);
-        { auto& i = add(a, keep ? "Al volver al HOME: mantener abierto" : "Al volver al HOME: cerrar", "home", 3); i.stays = true; i.run = [&] { keep = !keep; }; }
+        add(a, "Enviar", "wifi", 0).half = true; add(a, "Enviar varios", "copy", 0).half = true; add(a, "Mover a disco externo", "usb", 0);
+        { auto& i = add(a, keep ? "Segundo plano: Sí" : "Segundo plano: No", "home", 3); i.stays = true; i.run = [&] { keep = !keep; }; }
         add(a, "Mover", "arrows", 1).about = "Cambia su lugar en la fila"; { auto& i = add(a, "Mover a pestaña", "dots", 1); i.opens = true; i.about = "Pásalo a otra pestaña del HOME"; } add(a, "Renombrar", "tag", 1).about = "Cambia el nombre que se muestra";
         int k = 0; for (const char* n : {"Ícono", "Portada", "Fondo", "Logo"}) add(a, n, "copy", 2).picture = ++k;
-        add(a, "Descargar imágenes nuevas", "restart", 2); add(a, "Ajustar fondo", "arrows", 2); add(a, "Qué se muestra", "grid", 2).opens = true;
+        add(a, "Actualizar imágenes", "restart", 2); add(a, "Ajustar fondo", "arrows", 2); add(a, "Qué se muestra", "grid", 2).opens = true;
         add(a, "Borrar", "trash", 9, true); };
     const auto shot = [&](const std::string& name) { auto* s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1280, 720); nxui::Renderer r; r.c = cairo_create(s); r.drawGradientRect({0, 0, 1280, 720}, {.13f, .27f, .50f, 1}, {.05f, .09f, .20f, 1}); h.drawCardOptions(r); if (!name.empty()) cairo_surface_write_to_png(s, (out + "/" + name + ".png").c_str()); cairo_destroy(r.c); cairo_surface_destroy(s); };
     const auto run = [&](int n) { for (int i = 0; i < n; ++i) { h.m_time += 1 / 60.f; shot(""); } };
@@ -34,9 +34,9 @@ int main(int, char** v) {
     const auto tap = [&](float x, float y) { nxui::Input in; in.x = x; in.y = y; in.pressed = in.touching = true; h.handleCardOptionsInput(in); in.pressed = in.touching = false; in.up = true; h.handleCardOptionsInput(in); };
     h.openCardOptions(); run(30); shot("menu0-actions"); CHECK(on() == "Continuar");
     press(B::DRight); CHECK(on() == "Cerrar programa"); press(B::DDown); CHECK(on() == "Enviar varios"); press(B::DLeft); CHECK(on() == "Enviar"); press(B::DUp); CHECK(on() == "Continuar");
-    press(B::DUp); CHECK(on() == "Borrar"); run(20); shot("menu1-delete"); press(B::DUp); CHECK(on().rfind("Al volver", 0) == 0); press(B::A); CHECK(keep && h.m_cardOptOpen && on() == "Al volver al HOME: mantener abierto");
-    press(B::R); CHECK(h.m_cardOptTab == 1 && on() == "Mover"); run(4); shot("menu2-moving"); run(30); shot("menu3-organise"); press(B::DRight); CHECK(h.m_cardOptTab == 2 && on() == "Ícono");
-    press(B::DRight); press(B::DRight); CHECK(on() == "Fondo"); run(30); shot("menu4-pictures"); press(B::DDown); CHECK(on() == "Descargar imágenes nuevas"); press(B::DUp); CHECK(on() == "Portada" || on() == "Fondo");
+    press(B::DUp); CHECK(on() == "Borrar"); run(20); shot("menu1-delete"); press(B::DUp); press(B::DRight); CHECK(on().rfind("Segundo plano", 0) == 0); press(B::A); CHECK(keep && h.m_cardOptOpen && on() == "Segundo plano: Sí");
+    press(B::R); CHECK(h.m_cardOptTab == 1 && on() == "Mover"); run(4); shot("menu2-moving"); run(30); shot("menu3-organise"); press(B::DRight); CHECK(on() == "Mover a pestaña"); press(B::DRight); CHECK(h.m_cardOptTab == 2 && on() == "Ícono");
+    press(B::DRight); press(B::DRight); CHECK(on() == "Fondo"); run(30); shot("menu4-pictures"); press(B::DDown); CHECK(on() == "Actualizar imágenes" || on() == "Ajustar fondo"); press(B::DUp); CHECK(on() == "Portada" || on() == "Fondo");
     press(B::R); CHECK(h.m_cardOptTab == 3 && on() == "-"); run(30); shot("menu5-info"); press(B::A); CHECK(h.m_cardOptOpen); press(B::DLeft); CHECK(h.m_cardOptTab == 2); press(B::L); press(B::L); CHECK(h.m_cardOptTab == 0); press(B::L); CHECK(h.m_cardOptTab == 0);
     press(B::DDown); press(B::A); CHECK(h.ran.back() == "Enviar" && !h.m_cardOptOpen && h.m_cardOptReturn.valid && h.m_cardOptReturn.sel == 2);
     h.openCardOptions(); run(20); shot(""); const auto t = h.m_cardOptTabRects[2]; tap(t.x + 20, t.y + 20); CHECK(h.m_cardOptTab == 2); run(20); tap(540, 240); CHECK(h.ran.back() == "Ícono"); h.openCardOptions(); tap(20, 20); CHECK(!h.m_cardOptOpen);

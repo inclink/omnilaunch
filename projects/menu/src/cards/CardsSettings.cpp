@@ -412,7 +412,7 @@ void CardsHomeActivity::openSettingsSection(const char* key) {
     openSettingsAt(0, 0);
     if (const int at = m_sheet.find(key); at >= 0)
         openSettingsAt(at, 0);
-    m_sheet.enterContent();
+    m_sheet.enterPage();
 }
 
 void CardsHomeActivity::openSettingsSheet() {

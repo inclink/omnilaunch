@@ -47,6 +47,7 @@ void CardsHomeActivity::showToast(const std::string& text, const char* icon) {
     m_toastChangedAt = showing ? m_time : -10.f;
     m_toast = text;
     m_toastIcon = icon ? icon : "";
+    m_toastArt = nullptr;
     m_toastUntil = m_time + std::clamp(1.8f + 0.03f * static_cast<float>(text.size()), 2.2f, 4.5f);
     playNoticeSound(m_toastUntil);
     // Ronda 76: every island also taps the controllers (Ajustes › Vibrar con avisos).
@@ -110,11 +111,12 @@ void CardsHomeActivity::drawToast(nxui::Renderer& ren) {
     const float size = static_cast<float>(blob::kSize);
     auto& f = m_chrome.labelFont();
     const bool hasIcon = !m_toastIcon.empty();
+    const float iconW = m_toastArt ? 62.f : hasIcon ? 34.f : 0.f;
     const auto lines = m_chrome.wrap(f, m_toast, 720.f, 2);
     float textW = 0.f;
     for (const auto& l : lines) textW = std::max(textW, f.measure(l).x);
     const float lineH = 28.f;
-    const float fullW = std::clamp(textW + 56.f + (hasIcon ? 34.f : 0.f), 180.f, 900.f);
+    const float fullW = std::clamp(textW + 56.f + iconW, 180.f, 900.f);
     const float fullH = 28.f + lineH * static_cast<float>(std::max<std::size_t>(1, lines.size()));
     // A changed text: the island reshapes to it.
     const float ch = std::clamp((m_time - m_toastChangedAt) / 0.35f, 0.f, 1.f);
@@ -140,14 +142,16 @@ void CardsHomeActivity::drawToast(nxui::Renderer& ren) {
     float x = fx + 28.f;
     if (hasIcon) {
         const float iy = fy + fullH * 0.5f;
-        if (m_toastIcon == "bolt") {
+        if (m_toastArt) {
+            m_toastArt(ren, x + 20.f, iy, ta);
+        } else if (m_toastIcon == "bolt") {
             const nxui::Color g = CardsChrome::chargeColor().withAlpha(ta);
             if (battery_icon::g_bolt && battery_icon::g_bolt->valid())
                 ren.drawTexture(battery_icon::g_bolt, {std::round(x + 1.f), std::round(iy - 12.f), 16.f, 24.f}, g);
         } else {
             m_chrome.icon(ren, m_toastIcon.c_str(), x + 10.f, iy, 22.f, CardsChrome::kWhite.withAlpha(ta));
         }
-        x += 34.f;
+        x += iconW;
     }
     float y = fy + 14.f + lineH * 0.5f;
     for (const auto& l : lines) {

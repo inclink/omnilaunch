@@ -95,11 +95,9 @@ Texts textsFor(bool spanish) {
         t.volume = "Volumen";
         t.autoBrightness = "Automático";
         t.pads = "Mandos";
-        t.nobody = "No hay mandos conectados";
         t.wired = "Con cable";
         t.change = "Cambiar";
-        t.player = "J";
-        t.onConsole = "Consola";
+        t.player = "Jugador";
         t.tileAirplane = "Modo avión";
         t.tileSleep = "Suspender";
         t.tileBoost = "Boost";
@@ -153,11 +151,9 @@ Texts textsFor(bool spanish) {
         t.volume = "Volume";
         t.autoBrightness = "Automatic";
         t.pads = "Controllers";
-        t.nobody = "No controllers connected";
         t.wired = "Wired";
         t.change = "Change";
-        t.player = "P";
-        t.onConsole = "Console";
+        t.player = "Player";
         t.tileAirplane = "Airplane";
         t.tileSleep = "Sleep";
         t.tileBoost = "Boost";
@@ -503,10 +499,11 @@ constexpr float kPanelW = static_cast<float>(HomeMenu::kWidth);
 constexpr float kPanelX = 1280.f - kPanelW;
 // Ronda 81, parte 3: a shorter header and sliders, to make room for the tiles.
 constexpr float kHeadH = 96.f;
-constexpr float kRowY = 106.f, kRowH = 50.f, kRowGap = 4.f;
-constexpr float kTileY = kRowY + 2.f * (kRowH + kRowGap) + 10.f, kTileH = 84.f, kQuickGap = 8.f;
+// 2.6: the tiles at the top and the sliders at the bottom, under the thumb.
+constexpr float kRowH = 50.f, kRowGap = 4.f, kRowY = 676.f - 2.f * kRowH - kRowGap;
+constexpr float kTileY = kHeadH + 14.f, kTileH = 84.f, kQuickGap = 8.f;
 constexpr float kTileW = (kPanelW - 32.f - static_cast<float>(kTilesAcross - 1) * kQuickGap) / static_cast<float>(kTilesAcross);
-constexpr float kPadCardH = 96.f, kPadHead = 44.f; // a controller, and the line over them
+constexpr float kPadCardH = 92.f, kPadHead = 44.f; // a controller, and the line over them
 constexpr float kHintsY = 700.f;
 // How dark the game gets beside the panel, on the layer's own steps.
 constexpr float kPanelDim = 6.f / 15.f;
@@ -531,13 +528,18 @@ void drawBattery(Canvas& c, float x, float cy, int percent, bool charging, float
         c.fillRoundRect({body.x + 3.f, body.y + 3.f, std::max(4.f, (w - 6.f) * frac), h - 6.f}, 2.5f, fill);
 }
 
+// The controllers apart from the console: the ones on its sides need no card.
+void onlyApart(std::vector<PadInfo>& pads) {
+    std::erase_if(pads, [](const PadInfo& p) { return p.slot == 8; });
+}
+
 Rect grow(Rect r, float by) { return {r.x - by, r.y - by, r.w + by * 2.f, r.h + by * 2.f}; }
 } // namespace
 
 Rect HomeMenu::panel() { return {kPanelX, 0.f, kPanelW, 720.f}; }
 Rect HomeMenu::header() { return {kPanelX, 0.f, kPanelW, kHeadH}; }
 Rect HomeMenu::hints() { return {kPanelX, kHintsY - 20.f, kPanelW, 40.f}; }
-Rect HomeMenu::padsArea() const { return {kPanelX, padsY() - 6.f, kPanelW, kHintsY - 24.f - (padsY() - 6.f)}; }
+Rect HomeMenu::padsArea() const { return {kPanelX, padsY() - 6.f, kPanelW, kRowY - 10.f - (padsY() - 6.f)}; }
 
 // Over a game, nothing here leaves it: the second row (Recibir, Música,
 // Mandos, Ajustes) is about Prisma's HOME. The first is the same in both.
@@ -555,7 +557,7 @@ float HomeMenu::padsY() const {
 }
 
 int HomeMenu::padRows() const {
-    return static_cast<int>((kHintsY - 24.f - (padsY() + kPadHead) + kQuickGap) / (kPadCardH + kQuickGap));
+    return static_cast<int>((kRowY - 14.f - (padsY() + kPadHead) + kQuickGap) / (kPadCardH + kQuickGap));
 }
 
 int boostCpuStep(const BoostState& b) {
@@ -622,6 +624,7 @@ void HomeMenu::open(float now, const HomeStatus& st, bool inGame) {
     m_boostDrag = -1;
     m_boostTouchAt = -1.f;
     m_st = st;
+    onlyApart(m_st.pads);
     m_brightAt = m_volumeAt = -100.f;
     m_allDirty = true;
 }
@@ -672,6 +675,7 @@ void HomeMenu::update(const HomeStatus& st, float now) {
     const bool keepBright = m_dragging == kBright || now - m_brightAt < 1.f;
     const bool keepVol = m_dragging == kVolume || now - m_volumeAt < 1.f;
     m_st = st;
+    onlyApart(m_st.pads);
     if (keepBright) {
         m_st.brightness = old.brightness;
         m_st.autoBrightness = old.autoBrightness;
@@ -801,6 +805,10 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
             c.image(*icon, boost ? cx - 13.f : cx, cy, size, ink);
         const float px = 13.f;
         textCentered(c, as.font, fit(as.font, *label, px, r.w - 6.f), px, cx, r.y + 65.f, ink.withAlpha(on ? 1.f : 0.9f));
+        if (boost && i + kTile0 == m_sel) { // its page, with X
+            c.fillCircle(r.right() - 15.f, r.y + 15.f, 9.f, ink.withAlpha(0.92f));
+            textCentered(c, as.font, "X", 11.f, r.right() - 15.f, r.y + 15.f, on ? as.accent : Color{0.05f, 0.06f, 0.09f, 1.f});
+        }
         // Boost: three small bars beside its picture, one more lit per level.
         if (boost)
             for (int b = 0; b < 3; ++b) {
@@ -809,38 +817,23 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
                 c.fillRoundRect({cx + 9.f + 8.f * static_cast<float>(b), cy + 11.f - h, 5.f, h}, 2.f, ink.withAlpha(lit ? 1.f : 0.28f));
             }
     }
-    c.fillRect({pn.x + 24.f, padsY() - 8.f, pn.w - 48.f, 1.f}, kWhite.withAlpha(0.10f));
+    c.fillRect({pn.x + 24.f, kRowY - 8.f, pn.w - 48.f, 1.f}, kWhite.withAlpha(0.10f));
     drawPads(c, as);
     drawHints(c, as);
 }
-
-namespace {
-// The Joy-Con on the rails: with the console between them, as they are.
-void drawOnConsole(Canvas& c, const Assets& as, const PadInfo& p, float cx, float cy) {
-    const float px = kPadArtH / 176.f, side = (139.f + 27.f) * px; // sizes of make_pad_art.py
-    if (p.kind != PadKind::Right)
-        drawPadArt(c, as, PadKind::Left, p.body, p.body, cx - side, cy, 1.f);
-    if (p.kind != PadKind::Left)
-        drawPadArt(c, as, PadKind::Right, p.bodyR, p.bodyR, cx + side, cy, 1.f);
-    c.image(as.console, cx, cy, static_cast<float>(kConsoleArtSize), kWhite);
-}
-} // namespace
 
 // The controllers: each one drawn with its colours, who plays with it and
 // its battery (version 1.1; it was a list).
 void HomeMenu::drawPads(Canvas& c, const Assets& as) const {
     const Texts& t = as.text;
+    const int all = static_cast<int>(m_st.pads.size());
+    if (all == 0)
+        return;
     const float cy = padsY() + 18.f;
     const Color soft{0.80f, 0.83f, 0.90f, 0.85f};
+    c.fillRect({kPanelX + 24.f, padsY() - 8.f, kPanelW - 48.f, 1.f}, kWhite.withAlpha(0.10f));
     c.image(as.pad, kPanelX + 34.f, cy, 24.f, kWhite);
     c.text(as.font, t.pads, 19.f, kPanelX + 56.f, cy, kWhite);
-    const int all = static_cast<int>(m_st.pads.size());
-    if (all == 0) {
-        const Rect r = padCard(0, 1);
-        c.fillRoundRect(r, kTileRadius, kWhite.withAlpha(0.05f));
-        textCentered(c, as.font, t.nobody, kSmall, r.x + r.w * 0.5f, r.y + r.h * 0.5f, soft);
-        return;
-    }
     const int room = padRows() * 3;
     const int cards = std::min(all, room);
     for (int i = 0; i < cards; ++i) {
@@ -852,12 +845,9 @@ void HomeMenu::drawPads(Canvas& c, const Assets& as) const {
             break;
         }
         const PadInfo& p = m_st.pads[static_cast<std::size_t>(i)];
-        c.text(as.font, p.slot == 8 ? t.onConsole : t.player + std::to_string(p.slot + 1), 14.f, r.x + 12.f, r.y + 16.f, as.accent);
-        if (p.slot == 8)
-            drawOnConsole(c, as, p, mid, r.y + 45.f);
-        else
-            drawPadArt(c, as, p.kind, p.body, p.bodyR, mid, r.y + 45.f, 1.f);
-        const std::string text = p.wired && p.slot != 8 ? t.wired : std::to_string(std::clamp(p.bars, 0, 4) * 25) + " %";
+        c.text(as.font, t.player + " " + std::to_string(p.slot + 1), 14.f, r.x + 12.f, r.y + 16.f, as.accent);
+        drawPadArt(c, as, p.kind, p.body, p.bodyR, mid, r.y + 45.f, 1.f);
+        const std::string text = p.wired ? t.wired : std::to_string(std::clamp(p.bars, 0, 4) * 25) + " %";
         const float by = r.y + r.h - 15.f, bolt = p.charging ? 15.f : 0.f;
         const float w = as.font.measure(text, 14.f) + bolt;
         const float x = std::round(mid - w * 0.5f);
@@ -879,21 +869,10 @@ void HomeMenu::drawHints(Canvas& c, const Assets& as) const {
                 hs.push_back({"A", m_boost.on() ? &t.turnOff : &t.turnOn});
             else if (!boostFixed(m_boostSel))
                 hs.push_back({"\u25C0\u25B6", &t.change});
-        } else if (m_sel >= kTile0) {
-            const HomeTile k = selectedTile();
-            if (k == HomeTile::Boost) {
-                hs.push_back({"A", &t.boostNext});
-                hs.push_back({"X", &t.boostAdjust});
-            } else if (k == HomeTile::Sleep)
-                hs.push_back({"A", &t.tileSleep});
-            else if (homeTileSwitch(k))
-                hs.push_back({"A", tileOn(k) ? &t.turnOff : &t.turnOn});
-            else
-                hs.push_back({"A", &t.openIt});
         } else {
-            if (m_sel == kBright && m_st.brightnessKnown)
-                hs.push_back({"A", &t.autoBrightness});
-            hs.push_back({"\u25C0\u25B6", &t.change});
+            // The same words wherever the focus is (2.6): they changed with
+            // every step, and the eye went to them.
+            hs.push_back({"A", &t.select});
         }
         hs.push_back({"B", &t.back});
         float x = pn.right() - 24.f;
@@ -926,7 +905,6 @@ void HomeMenu::select(int i) {
     dirty(grow(focusRect(i), 6.f));
     if (i >= kTile0)
         m_col = (i - kTile0) % kTilesAcross;
-    dirty(hints());
     m_sel = i;
 }
 
@@ -934,8 +912,6 @@ void HomeMenu::dirtyTile(HomeTile t) const {
     for (int i = 0; i < tileCount(); ++i)
         if (tiles()[static_cast<std::size_t>(i)] == t) {
             dirty(grow(tile(i), 6.f));
-            if (m_sel == kTile0 + i)
-                dirty(hints());
         }
 }
 
@@ -1229,17 +1205,18 @@ HomeAction HomeMenu::input(const PadInput& in, float now) {
         }
         return inside(panel()) ? HomeAction::None : HomeAction::Close;
     }
-    // Up and down: the sliders, then the rows of tiles (same column).
+    // Up and down: the rows of tiles (same column), then the sliders.
     if (in.up || in.down) {
         int next = m_sel;
+        const int lastRow = (tileCount() - 1) / kTilesAcross * kTilesAcross;
         if (m_sel == kBright)
-            next = in.down ? kVolume : kBright;
+            next = in.down ? kVolume : kTile0 + std::min(lastRow + m_col, tileCount() - 1);
         else if (m_sel == kVolume)
-            next = in.down ? kTile0 + m_col : kBright;
+            next = in.down ? kVolume : kBright;
         else if (in.up)
-            next = m_sel - kTile0 < kTilesAcross ? kVolume : m_sel - kTilesAcross;
-        else if (m_sel - kTile0 + kTilesAcross < tileCount())
-            next = m_sel + kTilesAcross;
+            next = m_sel - kTile0 < kTilesAcross ? m_sel : m_sel - kTilesAcross;
+        else
+            next = m_sel - kTile0 + kTilesAcross < tileCount() ? m_sel + kTilesAcross : static_cast<int>(kBright);
         select(next);
     }
     if (in.b) return HomeAction::Close;

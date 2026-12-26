@@ -64,7 +64,7 @@ inline void drawHintBar(nxui::Renderer&, nxui::Font&, nxui::Font&, const std::ve
     lastHints.clear(); for (const auto& x : h) lastHints += (lastHints.empty() ? "" : " | ") + x.b + " " + x.t; } }
 
 namespace cards {
-struct CardsChrome {
+struct CardsChrome { void setNewPerFrame(int) {}
     static inline const nxui::Color kWhite{1, 1, 1, 1};
     static inline const nxui::Color kGreen{0.3f, 0.85f, 0.4f, 1};
     nxui::Font t{30}, l{22}, s{18}, i{20};

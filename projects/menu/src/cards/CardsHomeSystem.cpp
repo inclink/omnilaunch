@@ -206,11 +206,6 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             m_waitRelease = true;
             break;
         }
-        if (m_quick && m_quick->isActive()) {
-            closeQuickSettings();
-            m_overlayLatch = true;
-            break;
-        }
         if (m_tutorialCard > 0) {
             m_tutorialCard = 0;
             m_core.config().cards.tutorialDone = true;

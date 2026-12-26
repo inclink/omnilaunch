@@ -452,7 +452,14 @@ void CardsHomeActivity::addImagesSettings(SettingsMap& all) {
     r.opens = true; // Ronda 73: drawn with ›
     r.onA = [this]() {
         if (m_selected >= 0 && m_selected < m_catalog.count() && !m_catalog.at(m_selected).system)
+        {
+            const int section = m_sheet.section(), row = m_sheet.row();
             openArtSheet(m_catalog.at(m_selected).app.titleId);
+            sheetBackTo([this, section, row]() {
+                openSettingsAt(section, row);
+                m_sheet.enterPage();
+            });
+        }
         else showToast(nxui::I18n::instance().tr("cards.ach_pick", "Choose a game first"));
     };
     s.rows.push_back(std::move(r));

@@ -339,9 +339,14 @@ bool CardsHomeActivity::handlePowerInput(nxui::Input& in) {
 }
 
 void CardsHomeActivity::drawGlassCard(nxui::Renderer& ren, const nxui::Rect& card, float radius, float a) {
-    bool glass = false;
+    // Over Settings: solid. Its rows showing through made it hard to read (2.6).
+    bool glass = m_sheet.inSettings();
+    if (glass) {
+        ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.60f * a});
+        ren.drawRoundedRect(card, {0.105f, 0.118f, 0.160f, a}, radius);
+    }
 #ifdef SWITCHU_MENU
-    if (ren.gpu().offscreenReady()) {
+    if (!glass && ren.gpu().offscreenReady()) {
         if (!m_popupBackdropValid) {
             ren.captureToOffscreenSharp();
             ren.applyBlur(2.5f, 2);

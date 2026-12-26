@@ -50,7 +50,6 @@ int main(int argc, char** argv) {
     icon("gear", 28, as.gear);
     icon("moon", 28, as.moonTile);
     icon("pad", 32, as.padTile);
-    icon("pads/console", kConsoleArtSize, as.console);
     for (int i = 0; i < 7; ++i) {
         icon((std::string("pads/") + kPadArt[i] + "_body").c_str(), padArtSize(i), as.padBody[i]);
         icon((std::string("pads/") + kPadArt[i] + "_top").c_str(), padArtSize(i), as.padTop[i]);
@@ -425,10 +424,16 @@ int main(int argc, char** argv) {
             std::puts("FAIL: volume right");
             ++failures;
         }
-        // Ronda 81, parte 3: down goes through the three rows of tiles.
-        h.input(down, 2.3f);
+        // 2.6: the tiles are over the sliders. Down from the last one stays.
+        PadInput up;
+        up.up = true;
+        h.input(down, 2.25f);
+        if (h.selected() != HomeMenu::kVolume) { std::puts("FAIL: under volume there is nothing"); ++failures; }
+        h.input(up, 2.26f); h.input(up, 2.27f);
+        if (h.selected() != HomeMenu::kTile0 + 4) { std::puts("FAIL: up from brightness is not the last row"); ++failures; }
+        h.input(up, 2.3f);
         if (h.selected() != HomeMenu::kTile0) {
-            std::puts("FAIL: down from volume is not the first tile");
+            std::puts("FAIL: the first row of tiles");
             ++failures;
         }
         PadInput a0;
@@ -469,8 +474,8 @@ int main(int argc, char** argv) {
             }
         }
         h.input(down, 2.5f);
-        if (h.selected() != HomeMenu::kTile0 + 4) {
-            std::puts("FAIL: down from the last row moves");
+        if (h.selected() != HomeMenu::kBright) {
+            std::puts("FAIL: down from the last row is not brightness");
             ++failures;
         }
         // The first row is the same in a game and in the HOME.
@@ -483,7 +488,7 @@ int main(int argc, char** argv) {
         PadInput t;
         t.touchDown = t.touching = true;
         t.tx = 860.f + 16.f + 58.f;
-        t.ty = 106.f + 25.f;
+        t.ty = 572.f + 25.f;
         if (h.input(t, 3.5f) != HomeAction::Brightness || std::fabs(h.brightness() - 0.05f) > 0.001f) {
             std::printf("FAIL: touching brightness (%.2f)\n", h.brightness());
             ++failures;
@@ -516,7 +521,7 @@ int main(int argc, char** argv) {
             PadInput tt;
             tt.touchDown = tt.touching = true;
             tt.tx = 1280.f - 16.f - 40.f; // the fourth
-            tt.ty = 106.f + 2.f * 54.f + 10.f + 30.f;
+            tt.ty = 110.f + 30.f;
             if (tm.input(tt, 1.f) != HomeAction::Tile || tm.lastTile() != HomeTile::Sleep || tm.tileOn(HomeTile::Sleep)) {
                 std::puts("FAIL: touching the Sleep tile");
                 ++failures;
@@ -571,7 +576,7 @@ int main(int argc, char** argv) {
             x.x = true;
             float at = 2.f;
             auto press = [&](const PadInput& in) { at += 0.1f; return g.input(in, at); };
-            press(down); press(down); press(right);
+            press(PadInput{.up = true}); press(right);
             if (g.selectedTile() != HomeTile::Boost) { std::puts("FAIL: Boost is not second"); ++failures; }
             const std::uint32_t cpu[5] = {1224000000u, 1581000000u, 1785000000u, 1020000000u, 1224000000u};
             const std::uint32_t gpu[5] = {460800000u, 537600000u, 614400000u, 307200000u, 460800000u};
@@ -627,7 +632,7 @@ int main(int argc, char** argv) {
             // A finger: a tap is the next level, holding opens the page.
             PadInput f;
             f.touchDown = f.touching = true;
-            f.tx = 1020.f; f.ty = 250.f;
+            f.tx = 1020.f; f.ty = 150.f;
             press(f);
             if (press(no) != HomeAction::Boost || g.boost().level != 0) { std::puts("FAIL: tapping Boost"); ++failures; }
             press(f);

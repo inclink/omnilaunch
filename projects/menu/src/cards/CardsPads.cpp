@@ -117,7 +117,7 @@ std::string padName(PadKind k) {
     }
 }
 
-std::string playerMark() { return nxui::I18n::instance().tr("cards.pads_player", "P"); } // P1, J1
+std::string playerName(int i) { return nxui::I18n::instance().tr("cards.pads_player", "Player") + " " + std::to_string(i + 1); }
 
 // Where each one goes in `area`: one row of big ones up to four, two rows from there.
 nxui::Rect placeRect(const nxui::Rect& area, int rank, int total) {
@@ -273,8 +273,13 @@ struct CardsHomeActivity::Pads {
     nxui::Rect frame{353.f, 96.f, 876.f, 548.f};
     nxui::Rect places() const { return {frame.x, frame.y + 36.f, frame.width, frame.height - 112.f}; }
     nxui::Rect button(int i, int count) const {
-        const float w = (frame.width - 16.f * static_cast<float>(count - 1)) / static_cast<float>(count);
-        return {frame.x + static_cast<float>(i) * (w + 16.f), frame.bottom() - 60.f, w, 54.f};
+        // As wide as their words (2.6), one after another in the middle.
+        float all = 16.f * static_cast<float>(count - 1), before = 0.f;
+        for (int k = 0; k < count; ++k) {
+            if (k < i) before += wide[static_cast<std::size_t>(k)] + 16.f;
+            all += wide[static_cast<std::size_t>(k)];
+        }
+        return {frame.x + (frame.width - all) * 0.5f + before, frame.bottom() - 58.f, wide[static_cast<std::size_t>(i)], 50.f};
     }
     nxui::Rect askWindow() const {
         return {frame.x + (frame.width - kAskW) * 0.5f, frame.y + 70.f, kAskW, 92.f + 58.f * static_cast<float>(items.size())};
@@ -282,6 +287,7 @@ struct CardsHomeActivity::Pads {
     Mode mode = Mode::Browse;
     std::array<Slot, kPlaces> slots; // P1..P8, and the Joy-Con on the console
     int focus = 0;                // 0..8 slots, 9.. buttons
+    std::array<float, kButtons> wide{230.f, 230.f, 230.f};
     int from = -1;                // the one being moved, or whose menu is open
     float askIn = 0.f;            // the menu of one, over the rest
     float searchIn = 0.f;         // the search takes the place of the controllers
@@ -540,9 +546,12 @@ void CardsHomeActivity::watchPadArrivals() {
         return;
     auto& t = nxui::I18n::instance();
     DebugLog::log("[pads] notice: P%d arrived (kind %d)", arrived + 1, static_cast<int>(look.kind));
-    showToast(padName(look.kind) + " " + t.tr("cards.pads_arrived", "connected") + "  ·  " + playerMark() +
-                  std::to_string(arrived + 1),
-              "pad");
+    // The controller itself, with its colours, and what is left of its battery.
+    std::string text = padName(look.kind) + " " + t.tr("cards.pads_arrived", "connected");
+    if (!look.wired && !look.power)
+        text += "  \u00B7  " + std::to_string(std::clamp(look.bars, 0, 4) * 25) + " %";
+    showToast(text, "pad");
+    m_toastArt = [this, look](nxui::Renderer& r, float cx, float cy, float a) { drawLook(m_chrome, r, look, cx, cy, 0.40f, a); };
 }
 
 CardsSheet::Section CardsHomeActivity::padsSection() {
@@ -561,7 +570,7 @@ void CardsHomeActivity::openPads() {
     CardsSheet::Section s = padsSection();
     const std::string title = s.title;
     m_sheet.close();
-    m_sheet.open(title, {std::move(s)});
+    m_sheet.open(title, {std::move(s), remapSection()});
 }
 
 // The section came on screen.
@@ -880,7 +889,7 @@ void CardsHomeActivity::openPadMenu(int slot) {
         const PadKind other = s.look.kind == PadKind::Left ? PadKind::Right : PadKind::Left;
         for (int i = 0; i < kSlots; ++i)
             if (p.slots[static_cast<std::size_t>(i)].here && p.slots[static_cast<std::size_t>(i)].look.kind == other) {
-                p.items.push_back({t.tr("cards.pads_together", "Use together with") + " " + playerMark() + std::to_string(i + 1),
+                p.items.push_back({t.tr("cards.pads_together", "Use together with") + " " + playerName(i),
                                    Pads::ActTogether});
                 break;
             }
@@ -986,8 +995,8 @@ void CardsHomeActivity::runPadButton(int button) {
         m_audio.playSfx(Sfx::ModalShow);
         break;
     default:
-        m_sheet.close();
-        openSettingsSection("buttons");
+        m_audio.playSfx(Sfx::Activate);
+        m_sheet.goInside("buttons");
         break;
     }
 }
@@ -1186,7 +1195,7 @@ void CardsHomeActivity::drawPads(nxui::Renderer& ren, const nxui::Rect& area, fl
             m_chrome.textMid(ren, sf, m_chrome.fit(sf, t.tr("cards.pads_console", "On the console"), place.width - 36.f),
                              place.x + 18.f, place.y + 26.f, white.withAlpha(0.8f * pa));
         } else {
-            m_chrome.textMid(ren, lf, playerMark() + std::to_string(i + 1), place.x + 18.f, place.y + 26.f, white.withAlpha(pa));
+            m_chrome.textMid(ren, lf, playerName(i), place.x + 18.f, place.y + 26.f, white.withAlpha(pa));
             drawPlayerLights(ren, place.right() - 58.f, place.y + 26.f, i, true, pa);
         }
         // A ring that opens when it has just arrived.
@@ -1265,6 +1274,8 @@ void CardsHomeActivity::drawPads(nxui::Renderer& ren, const nxui::Rect& area, fl
         t.tr("cards.pads_remap", "Change buttons"),
     };
     const int n = p.buttons();
+    for (int i = 0; i < n; ++i)
+        p.wide[static_cast<std::size_t>(i)] = std::clamp(sf.measure(labels[i]).x + 56.f, 130.f, 290.f);
     for (int i = 0; i < n; ++i) {
         const nxui::Rect r = moved(p.button(i, n));
         const bool sel = inIt && (searching || (!ordering && p.focus == kPlaces + i));
@@ -1285,7 +1296,7 @@ void CardsHomeActivity::drawPads(nxui::Renderer& ren, const nxui::Rect& area, fl
         ren.drawRoundedRectOutline(w, {1.f, 1.f, 1.f, 0.16f * q}, 28.f, 1.5f);
         if (p.from >= 0) {
             m_chrome.textMid(ren, lf, (p.from == kConsole ? t.tr("cards.pads_console", "On the console")
-                                                          : playerMark() + std::to_string(p.from + 1)) + "  ·  " +
+                                                          : playerName(p.from)) + "  ·  " +
                                           padName(p.slots[static_cast<std::size_t>(p.from)].look.kind),
                              w.x + 30.f, w.y + 40.f, white.withAlpha(q));
             for (std::size_t i = 0; i < p.items.size(); ++i) {

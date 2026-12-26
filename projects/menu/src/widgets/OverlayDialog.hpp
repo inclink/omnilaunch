@@ -104,6 +104,9 @@ public:
 
     SelectionCursor& cursor() { return m_cursor; }
 
+    /// Over Settings: a solid panel, nothing shows through it.
+    static void setSolid(bool on) { s_solid = on; }
+    inline static bool s_solid = false;
     static void renderGlassPanel(nxui::Renderer& ren,
                                  const nxui::Theme* theme,
                                  const nxui::Rect& panel,

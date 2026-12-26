@@ -77,6 +77,17 @@ HidsysNotificationLedPattern pattern(Mode mode) {
         p.totalMiniCycles = 0x1;
         break;
     }
+    case Mode::Unseen: {
+        // One soft flash about every four seconds, until a button is pressed.
+        p.baseMiniCycleDuration = 0x8; // 100 ms
+        p.totalFullCycles = 0x0;
+        p.startIntensity = 0x0;
+        p.miniCycles[0] = {0xC, 0x3, 0x1, 0};
+        p.miniCycles[1] = {0x0, 0x5, 0xF, 0};
+        p.miniCycles[2] = {0x0, 0x0, 0xF, 0};
+        p.totalMiniCycles = 0x2;
+        break;
+    }
     case Mode::NoticeOut: {
         // Away little by little as the island draws back up (~0.7 s).
         static const u8 lv[] = {0x9, 0x6, 0x3, 0x1, 0x0};

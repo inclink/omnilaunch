@@ -36,7 +36,7 @@ namespace cards {
 bool CardsHomeActivity::overlayActive(bool ignoreFetch) const {
     return (m_userSelect && m_userSelect->isActive()) || (m_text && m_text->isActive()) ||
            (m_profiles && m_profiles->isActive()) ||
-           (m_quick && m_quick->isActive()) || (m_deleteProgress && m_deleteProgress->isActive()) ||
+           (m_deleteProgress && m_deleteProgress->isActive()) ||
            (!ignoreFetch && m_fetchProgress && m_fetchProgress->isActive()) ||
            (m_picker && m_picker->isActive()) || (m_padTest && m_padTest->isActive()) || m_installDlgOpen || m_send.open ||
            m_recv.open || storageOpen() || wifiOpen() || screenOpen();
@@ -221,7 +221,6 @@ void CardsHomeActivity::openSystemTile(std::uint64_t id, bool nintendo) {
     if (tile == T::Album) { openShare(true); return; }
     if (tile == T::Music) { openMusicSheet(); return; }
     if (tile == T::Updates) { openUpdates(true); return; }
-    if (tile == T::QuickSettings) { openQuickSettings(); return; }
     if (tile == T::Receive) { toggleReceive(); return; } // OmniLaunch-Mod: no screen, just on / off
     if (tile == T::Controllers) { openPads(); return; }
     if (tile == T::Internet && !nintendo) { openWifi(false); return; }
@@ -565,130 +564,6 @@ void CardsHomeActivity::openAchievementsSheet(std::uint64_t titleId) {
 }
 
 // ── Quick settings (E6, C-UI-8) ─────────────────────────────────────────────
-void CardsHomeActivity::openQuickSettings() {
-    if (!m_quick) {
-        m_quick = std::make_shared<QuickSettingsOverlay>();
-        m_quick->setFont(&m_font);
-        m_quick->setSmallFont(&m_fontSmall);
-        m_quick->setIconFont(&m_fontIcons);
-        m_quick->setTheme(&m_overlayTheme);
-        m_quick->setInput(&app().input());
-        QuickSettingsOverlay::Callbacks cbs;
-        // "Music": the volume of whatever plays now (menu music or the player).
-        cbs.onBgmVolumeChanged = [this](float v) {
-            m_audio.setVolume(v);
-            if (m_core.audioServices().queue == home::HomeAudio::Queue::Home)
-                m_core.config().musicVolume = v;
-            else
-                m_core.config().playerVolume = v;
-        };
-        // Performance (OmniLaunch-Mod): sys-clk presets, never past the
-        // console's official clocks.
-        cbs.perfLabel = [this]() {
-            auto& t = nxui::I18n::instance();
-            static const char* kKeys[] = {"quicksettings.perf_auto", "quicksettings.perf_saver",
-                                          "quicksettings.perf_balanced", "quicksettings.perf_max"};
-            static const char* kFallback[] = {"Automatic", "Battery saver", "Balanced", "Maximum"};
-            const int p = std::clamp(m_core.config().clockPreset, 0, 3);
-            return t.tr(kKeys[p], kFallback[p]);
-        };
-        cbs.perfDetail = [this]() {
-            auto& t = nxui::I18n::instance();
-            if (!m_sysclkAvailable)
-                return t.tr("quicksettings.perf_missing", "Needs sys-clk");
-            int cpu = 0, gpu = 0;
-            sysclk::presetMhz(m_core.config().clockPreset, cpu, gpu);
-            if (cpu == 0)
-                return t.tr("quicksettings.perf_auto_desc", "The game decides");
-            return "CPU " + std::to_string(cpu) + " · GPU " + std::to_string(gpu) + " MHz";
-        };
-        cbs.onPerfStep = [this](int d) {
-            m_sysclkAvailable = sysclk::available();
-            if (!m_sysclkAvailable) {
-                showToast(nxui::I18n::instance().tr("quicksettings.perf_missing_toast",
-                                                    "Install sys-clk to change the performance"));
-                return;
-            }
-            auto& c = m_core.config();
-            const int next = (c.clockPreset + d + sysclk::kPresetCount) % sysclk::kPresetCount;
-            if (!sysclk::applyPreset(next)) {
-                showToast(nxui::I18n::instance().tr("quicksettings.perf_failed", "sys-clk did not accept the change"));
-                return;
-            }
-            c.clockPreset = next;
-            saveConfig("clock preset");
-        };
-        cbs.onSfxVolumeChanged = [this](float v) {
-            m_core.config().sfxVolume = v;
-            m_audio.setSfxVolume(m_core.config().cards.sounds ? v : 0.f);
-        };
-        // Every power action asks first (OmniLaunch-Mod).
-        cbs.onSleepRequested = [this]() { closeQuickSettings(); confirmPowerAction(0); };
-        cbs.onRebootRequested = [this]() { closeQuickSettings(); confirmPowerAction(1); };
-        cbs.onShutdownRequested = [this]() { closeQuickSettings(); confirmPowerAction(2); };
-        cbs.onActivityLogRequested = [this]() {
-            closeQuickSettings();
-            showToast(nxui::I18n::instance().tr("cards.coming_soon", "Coming in a later update"));
-        };
-        cbs.onClose = [this]() { closeQuickSettings(); };
-        // E6 (C-UI-8): mini player, Bluetooth toggle and the Hekate tile.
-        cbs.bluetoothEnabled = []() { return bluetooth::IsAvailable() && bluetooth::IsRadioEnabled(); };
-        cbs.onBluetoothToggled = [this](bool on) {
-            m_core.startBluetooth();
-            if (R_FAILED(bluetooth::SetRadioEnabled(on)))
-                showToast(nxui::I18n::instance().tr("cards.bluetooth_failed", "Bluetooth change failed"));
-        };
-        cbs.musicTitle = [this]() {
-            const auto song = m_core.audioServices().song(); // the owner's, paused or not, before the menu's
-            return song.any ? song.title : m_audio.isPlaying() ? m_audio.currentTrackTitle() : std::string();
-        };
-        cbs.musicPlaying = [this]() {
-            return !m_core.audioServices().hasParked() && m_audio.isPlaying() && !m_audio.isPaused();
-        };
-        cbs.onMusicToggle = [this]() {
-            if (m_core.audioServices().hasParked()) {
-                m_core.audioServices().unpark(m_core.config(), true);
-                return;
-            }
-            if (!m_audio.isPlaying()) {
-                m_core.config().musicEnabled = true;
-                m_audio.play();
-            } else {
-                m_audio.togglePlayPause();
-            }
-        };
-        cbs.onMusicSkip = [this](int dir) {
-            if (m_core.audioServices().hasParked())
-                m_core.audioServices().unpark(m_core.config(), true);
-            if (dir < 0) m_audio.previousTrack();
-            else m_audio.nextTrack();
-        };
-        cbs.onHekateRequested = [this]() { closeQuickSettings(); confirmPowerAction(3); };
-        cbs.onNavigateSfx = [this]() { m_audio.playSfx(Sfx::Navigate); };
-        cbs.onActivateSfx = [this]() { m_audio.playSfx(Sfx::Activate); };
-        cbs.onToggleOffSfx = [this]() { m_audio.playSfx(Sfx::ToggleOff); };
-        m_quick->setCallbacks(cbs);
-        m_quick->setExtended(true);
-    }
-    if (m_quick->isActive())
-        return;
-    m_sysclkAvailable = sysclk::available();
-    m_quick->setInitialValues(0.5f, wantedMusicVolume(), m_core.config().sfxVolume, false, true);
-    m_quick->setBatteryStatus(m_status.batteryPercent, m_status.charging);
-    m_quick->setChargeColor(CardsChrome::chargeColor());
-    m_quick->show();
-    m_overlayLatch = true;
-    focusManager().setFocus(m_quick.get());
-    m_audio.playSfx(Sfx::ModalShow);
-}
-
-void CardsHomeActivity::closeQuickSettings() {
-    if (!m_quick || !m_quick->isActive())
-        return;
-    m_quick->hide();
-    saveConfig("cards quick settings");
-}
-
 // ── Welcome tour ───────────────────────────────────────────────────────────
 // OmniLaunch-Mod: the welcome tour was removed. These stay as no-ops so the
 // tutorial state in CardsHomeActivity (always 0) needs no other changes.

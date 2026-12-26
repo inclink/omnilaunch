@@ -8,6 +8,7 @@
 #include "cards/CardsHomeActivity.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
+#include "home/HomeFrontend.hpp"
 #include "localsend/LocalSendServer.hpp"
 #include "widgets/OverlayDialog.hpp"
 #include <nxui/Application.hpp>
@@ -91,6 +92,17 @@ void CardsHomeActivity::updateHomeLed() {
         else if (m_time < m_toastUntil + homeled::kNoticeOutTime)
             want = M::NoticeOut;
     }
+    // As a phone (2.6): it goes on flashing if nobody touched anything since
+    // before the notice came; the first press puts it out.
+    if (home::anyInputHeld(app().input())) {
+        m_touchedAt = m_time;
+        m_unseen = false;
+    } else if (!m_toast.empty() && m_time >= m_toastUntil && m_toastAt > m_unseenOf) {
+        m_unseenOf = m_toastAt;
+        m_unseen = m_toastAt - m_touchedAt > 15.f;
+    }
+    if (m_unseen && want == M::Off && m_core.config().cards.noticeLed && !m_leaving && !m_launching && !quietNow())
+        want = M::Unseen;
     if (want == M::Off)
         m_homeLed.off();
     else

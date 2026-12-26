@@ -42,7 +42,7 @@ const nxui::Rect kPanel{60.f, 44.f, 1160.f, 632.f};
 constexpr float kListTop = 254.f, kRowH = 64.f, kStep = 71.f;
 constexpr int kRows = 5;
 const nxui::Rect kList{92.f, kListTop, 1096.f, kStep * kRows};
-constexpr int kTabs = 4; // all, micro SD, memory, ROMs
+constexpr int kTabs = 4; // all, system memory, micro SD, ROMs
 
 std::string sizeText(long long b) {
     char text[32];
@@ -95,7 +95,7 @@ struct CardsHomeActivity::StorageView {
         const std::uint64_t keep = sel >= 0 && sel < static_cast<int>(shown.size()) ? shown[static_cast<std::size_t>(sel)].id : 0;
         shown.clear();
         for (const auto& i : items)
-            if (tab == 0 || (tab == 1 && i.path.empty() && i.sd > 0) || (tab == 2 && i.memory > 0) || (tab == 3 && !i.path.empty()))
+            if (tab == 0 || (tab == 1 && i.memory > 0) || (tab == 2 && i.path.empty() && i.sd > 0) || (tab == 3 && !i.path.empty()))
                 shown.push_back(i);
         const auto it = std::find_if(shown.begin(), shown.end(), [keep](const Item& i) { return i.id == keep; });
         if (keep && it != shown.end()) sel = static_cast<int>(it - shown.begin());
@@ -308,8 +308,8 @@ void CardsHomeActivity::storageMenu(int row) {
     const auto add = [&](const std::string& name, long long b) {
         if (b > 0) where += (where.empty() ? "" : "\n") + name + ": " + sizeText(b);
     };
-    add(t.tr("cards.install_sd", "micro SD card"), item.sd);
     add(t.tr("cards.install_nand", "System memory"), item.memory);
+    add(t.tr("cards.install_sd", "micro SD card"), item.sd);
     std::vector<OverlayDialog::ButtonDef> buttons;
     buttons.push_back({t.tr("button.cancel", "Cancel"), []() {}, true});
     if (item.path.empty()) {
@@ -488,31 +488,44 @@ void CardsHomeActivity::drawStorage(nxui::Renderer& ren) {
     drawGlassCard(ren, panel, 32.f, a);
     m_chrome.textMid(ren, tf, t.tr("cards.sto_title", "Manage storage"), panel.x + 34.f, panel.y + 34.f, white(1.f));
 
-    // Each place: what is used of it and what is left.
-    for (int k = 0; k < 2; ++k) {
-        const auto& room = k == 0 ? s.sd : s.memory;
-        const nxui::Rect r = lowered({92.f + static_cast<float>(k) * 556.f, 104.f, 540.f, 82.f});
+    // The three places, always in this order: what is used and what is left.
+    // The ROMs are on the micro SD card: their part of it.
+    StorageView::Room roms;
+    int romCount = 0;
+    for (const auto& i : s.items)
+        if (!i.path.empty()) {
+            roms.free += i.sd;
+            ++romCount;
+        }
+    for (int k = 0; k < 3; ++k) {
+        const auto& room = k == 0 ? s.memory : s.sd;
+        const nxui::Rect r = lowered({92.f + static_cast<float>(k) * 370.f, 100.f, 356.f, 88.f});
         ren.drawRoundedRect(r, white(0.07f), 20.f);
-        if (k == 0) m_chrome.drawMicroSdIcon(ren, r.x + 42.f, r.y + 41.f, 44.f, a);
-        else m_chrome.drawConsoleIcon(ren, r.x + 42.f, r.y + 41.f, 27.f, -1.f, a);
-        const float x0 = r.x + 86.f, x1 = r.right() - 24.f;
-        m_chrome.textMid(ren, lf, k == 0 ? t.tr("cards.install_sd", "micro SD card") : t.tr("cards.install_nand", "System memory"),
-                         x0, r.y + 27.f, white(1.f));
-        const float used = room.total > 0 ? std::clamp(1.f - static_cast<float>(static_cast<double>(room.free) / static_cast<double>(room.total)), 0.f, 1.f) : 0.f;
-        if (room.total > 0)
-            rightText(sf, sizeText(room.free) + " " + t.tr("cards.install_free", "free"),
-                      x1, r.y + 27.f, white(0.7f));
-        const nxui::Rect bar{x0, r.y + 52.f, x1 - x0, 12.f};
-        ren.drawRoundedRect(bar, white(0.14f), 6.f);
+        if (k == 0) m_chrome.drawConsoleIcon(ren, r.x + 38.f, r.y + 34.f, 24.f, -1.f, a);
+        else if (k == 1) m_chrome.drawMicroSdIcon(ren, r.x + 38.f, r.y + 34.f, 38.f, a);
+        else m_chrome.icon(ren, "pad", r.x + 38.f, r.y + 34.f, 36.f, white(0.95f));
+        const float x0 = r.x + 74.f, x1 = r.right() - 20.f;
+        m_chrome.textMid(ren, lf, k == 0 ? t.tr("cards.install_nand", "System memory") : k == 1 ? t.tr("cards.install_sd", "micro SD card") : std::string("ROMs"),
+                         x0, r.y + 24.f, white(1.f));
+        const double total = static_cast<double>(room.total);
+        const float used = total <= 0.0 ? 0.f
+            : std::clamp(static_cast<float>(k == 2 ? static_cast<double>(roms.free) / total : 1.0 - static_cast<double>(room.free) / total), 0.f, 1.f);
+        const std::string says = k == 2 ? (s.read ? sizeText(roms.free) + "  \u00B7  " + std::to_string(romCount) : std::string())
+                               : room.total > 0 ? sizeText(room.free) + " " + t.tr("cards.install_free", "free") + " " + t.tr("cards.sto_of", "of") + " " + sizeText(room.total)
+                                                : std::string();
+        if (!says.empty())
+            m_chrome.textMid(ren, sf, m_chrome.fit(sf, says, x1 - x0), x0, r.y + 48.f, white(0.7f));
+        const nxui::Rect bar{r.x + 20.f, r.y + 68.f, r.width - 40.f, 8.f};
+        ren.drawRoundedRect(bar, white(0.14f), 4.f);
         if (used > 0.f) {
-            const nxui::Color ink = used > 0.95f ? nxui::Color(1.f, 0.45f, 0.42f, 1.f) : used > 0.85f ? nxui::Color(1.f, 0.72f, 0.30f, 1.f) : CardsChrome::accent(1.f);
-            ren.drawRoundedRect({bar.x, bar.y, std::max(12.f, bar.width * used), bar.height}, ink.withAlpha(a), 6.f);
+            const nxui::Color ink = k == 2 || used <= 0.85f ? CardsChrome::accent(1.f) : used > 0.95f ? nxui::Color(1.f, 0.45f, 0.42f, 1.f) : nxui::Color(1.f, 0.72f, 0.30f, 1.f);
+            ren.drawRoundedRect({bar.x, bar.y, std::max(8.f, bar.width * used), bar.height}, ink.withAlpha(a), 4.f);
         }
     }
 
     // What the list shows.
-    const std::string names[kTabs] = {t.tr("cards.sto_all", "All"), t.tr("cards.install_sd", "micro SD card"),
-                                      t.tr("cards.install_nand", "System memory"), "ROMs"};
+    const std::string names[kTabs] = {t.tr("cards.sto_all", "All"), t.tr("cards.install_nand", "System memory"),
+                                      t.tr("cards.install_sd", "micro SD card"), "ROMs"};
     float tx = 92.f;
     for (int i = 0; i < kTabs; ++i) {
         const float w = sf.measure(names[i]).x + 40.f;
@@ -524,7 +537,7 @@ void CardsHomeActivity::drawStorage(nxui::Renderer& ren) {
     }
     if (s.read && !s.shown.empty()) {
         long long sum = 0;
-        for (const auto& i : s.shown) sum += s.tab == 2 ? i.memory : s.tab == 1 ? i.sd : i.size();
+        for (const auto& i : s.shown) sum += s.tab == 1 ? i.memory : s.tab == 2 ? i.sd : i.size();
         rightText(sf, std::to_string(s.shown.size()) + "  \u00B7  " + sizeText(sum), 1188.f, 220.f + rise, white(0.65f));
     }
 
@@ -560,7 +573,7 @@ void CardsHomeActivity::drawStorage(nxui::Renderer& ren) {
             ren.drawRoundedRect(pic, white(0.12f), 10.f);
         // Where it is, and how much.
         const float cy = r.y + r.height * 0.5f;
-        const long long bytes = s.tab == 2 ? item.memory : s.tab == 1 ? item.sd : item.size();
+        const long long bytes = s.tab == 1 ? item.memory : s.tab == 2 ? item.sd : item.size();
         const std::string size = sizeText(bytes);
         rightText(lf, size, r.right() - 22.f, cy, white(1.f));
         float x1 = r.right() - 150.f;

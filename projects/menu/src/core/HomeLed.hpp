@@ -21,6 +21,7 @@ enum class Mode {
     NoticeIn,
     NoticeHold,
     NoticeOut,
+    Unseen,    // 2.6: a short flash now and then, a notice came with nobody there
 };
 /// How long NoticeIn and NoticeOut take, in seconds.
 constexpr float kNoticeInTime = 0.42f;

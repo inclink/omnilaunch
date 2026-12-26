@@ -214,7 +214,6 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
         std::snprintf(free, sizeof(free), "%.1f GB ", static_cast<double>(drive.free) / (1024.0 * 1024.0 * 1024.0));
         eject.value = [text = free + i18n.tr("cards.install_free", "free")]() { return text; };
         eject.onA = [this]() {
-            m_sheet.close();
             ejectUsb();
         };
         s.rows.push_back(std::move(eject));
@@ -226,7 +225,6 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
                                          : i18n.tr("cards.usb_format_desc_fat32", "FAT32. All contents will be deleted");
         format.value = [name = drive.formatName]() { return name; };
         format.onA = [this]() {
-            m_sheet.close();
             askFormatUsb();
         };
         s.rows.push_back(std::move(format));
@@ -237,7 +235,6 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     module.detail = i18n.tr("cards.usbmod_desc", "Games from external storage");
     module.value = [this]() { return usbModuleText(); };
     module.onA = [this]() {
-        m_sheet.close();
         askUsbModule();
     };
     s.rows.push_back(std::move(module));
@@ -250,8 +247,7 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
             missing.label = format ? i18n.tr("cards.usb_format", "Format external storage") : i18n.tr("cards.usb3", "USB 3.0");
             missing.detail = i18n.tr("cards.usbmod_needed", "Requires the new USB module");
             missing.onA = [this]() {
-                m_sheet.close();
-                askUsbModule();
+                    askUsbModule();
             };
             s.rows.push_back(std::move(missing));
         }
@@ -262,7 +258,6 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
         fast.detail = i18n.tr("cards.usb3_desc", "Faster in the dock. Applies after a restart");
         fast.toggle = [usb3]() { return usb3; };
         fast.onChange = [this](int) {
-            m_sheet.close();
             askUsb3();
         };
         s.rows.push_back(std::move(fast));
@@ -403,7 +398,6 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     const bool ovlOn = overlayOn();
     ovl.toggle = [ovlOn]() { return ovlOn; };
     ovl.onChange = [this](int) {
-        m_sheet.close();
         askOverlay();
     };
     s.rows.push_back(std::move(ovl));
@@ -557,7 +551,7 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
     Row r;
     r.label = i18n.tr("cards.internet_settings", "Open console network settings");
     r.opens = true; // Ronda 73: drawn with ›
-    r.onA = [this]() { m_sheet.close(); openSystemTile(pages::systemId(pages::SystemTile::Internet), true); };
+    r.onA = [this]() { openSystemTile(pages::systemId(pages::SystemTile::Internet), true); };
     s.rows.push_back(std::move(r));
     Row check;
     check.label = i18n.tr("cards.net_check", "Check connection");

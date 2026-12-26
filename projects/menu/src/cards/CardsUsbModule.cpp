@@ -498,7 +498,14 @@ void CardsHomeActivity::pollUsbModule() {
     if (usbModuleBusy())
         return;
     // Every answer below opens a dialog or restarts: in a calm moment.
-    if (overlayActive() || m_sheet.isOpen() || m_lock.isLocked() || m_launching || m_leaving)
+    // Over Settings only what was asked for there, and what follows from it.
+    bool wanted = m_usbModAsked;
+    {
+        std::lock_guard<std::mutex> lock(m_usbMod->mutex);
+        wanted = wanted || m_usbMod->job != UsbModule::Job::Check;
+    }
+    const bool question = m_userSelect && m_userSelect->isActive();
+    if (question || (overlayActive() && !(wanted && screenOpen())) || (m_sheet.isOpen() && !wanted) || m_lock.isLocked() || m_launching || m_leaving)
         return;
     auto& i18n = nxui::I18n::instance();
     UsbModule::Job job;

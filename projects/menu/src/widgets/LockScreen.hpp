@@ -72,6 +72,8 @@ public:
     void setBackdrop(std::function<void(nxui::Renderer&, float)> fn) { m_backdrop = std::move(fn); }
     void setInfo(std::function<Info()> fn) { m_info = std::move(fn); }
     /// Rounded faces for the PS5 skin (clock, and date / hint text).
+    /// Where HOME draws its battery (left edge, middle) and with which font.
+    void setBattery(nxui::Vec2 place, nxui::Font* font) { m_batteryPlace = place; m_batteryFont = font; }
     void setPs5Fonts(nxui::Font* clock, nxui::Font* text) { m_ps5Clock = clock; m_ps5Text = text; }
 
     void onLocked(std::function<void()> cb)   { m_lockedCb = std::move(cb); }
@@ -196,6 +198,8 @@ private:
     mutable bool m_mediaShown = false;
     bool handleMedia(nxui::Input& input);
     nxui::Font* m_ps5Text = nullptr;
+    nxui::Font* m_batteryFont = nullptr;
+    nxui::Vec2 m_batteryPlace{1177.f, 40.f};
     void renderPs5(nxui::Renderer& ren, float w, float h, float ease, float drift);
 
     // PIN keypad.

@@ -224,9 +224,7 @@ void CardsHomeActivity::addHomeSettings(SettingsMap& all) {
     scan.label = i18n.tr("cards.set_scan", "Look for new software");
     scan.detail = i18n.tr("cards.set_scan_desc", "Installed games and homebrew");
     scan.onA = [this]() {
-        m_sheet.close();
         refreshCatalogue();
-        m_catalog.setPage(m_page, m_core.config());
         showToast(nxui::I18n::instance().tr("cards.set_scan_done", "Looking for new software..."));
     };
     s.rows.push_back(std::move(scan));

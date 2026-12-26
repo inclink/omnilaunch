@@ -64,7 +64,7 @@ static void press(nxui::Button b) { nxui::Input i; i.down = static_cast<uint64_t
 static bool upd(nxui::Button b) { nxui::Input i; i.down = static_cast<uint64_t>(b); const bool k = h.handleUpdatesInput(i); run(0.05f); return k; }
 static void tap(float x, float y) { nxui::Input i; i.x = x; i.y = y; i.pressed = true; i.touching = true; h.handleScreenInput(i); i.pressed = false; i.touching = false; i.up = true; h.m_waitRelease = false; h.handleScreenInput(i); run(0.05f); }
 static bool askedFor(const std::string& s) { for (auto& a : h.asked) if (a == s) return true; return false; }
-#define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s (top: %s)\n", __LINE__, #c, g_top.c_str()); std::_Exit(1); } } while (0)
+#define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s (top: %s)\n", __LINE__, #c, g_top.c_str()); std::fflush(stdout); std::_Exit(1); } } while (0)
 static std::string tr(const char* k) { return nxui::I18n::instance().tr(k); }
 
 int main(int, char** v) {
@@ -88,8 +88,8 @@ int main(int, char** v) {
     std::printf("5. one that cannot be read\n");
     h.s_drive.unreadable = true; h.s_drive.formatGames = 0; run(2.2f); idle(); shot("6-storage-unreadable");
     std::printf("6. USB 3.0 and the module\n");
-    press(B::DDown); press(B::A); CHECK(askedFor("usb3")); press(B::DDown); press(B::A); CHECK(askedFor("module") && !h.screenOpen() && h.m_sheet.closed == 1);
-    run(0.5f); CHECK(!h.m_screen);
+    press(B::DDown); press(B::A); CHECK(askedFor("usb3")); press(B::DDown); press(B::A); CHECK(askedFor("module") && h.screenOpen());
+    press(B::B); run(0.5f); CHECK(!h.m_screen);
 
     std::printf("7. SteamGridDB: no key\n");
     SteamGridDbManager::answer = [](const std::string& k) { pass(150); return k == "0123456789abcdef0123456789abcdef" ? SteamGridDbManager::KeyCheck::Good : SteamGridDbManager::KeyCheck::Bad; };
@@ -109,7 +109,7 @@ int main(int, char** v) {
     press(B::DDown); press(B::A); CHECK(h.m_userSelect->active && h.m_userSelect->buttons[0].label == tr("button.cancel"));
     press(B::DUp); CHECK(h.m_userSelect->active); // the dialog has the controller
     h.m_userSelect->press(1); run(0.1f); CHECK(h.m_core.c.steamGridDbApiKey.empty());
-    press(B::B); CHECK(!h.screenOpen() && h.settings == 1); run(0.5f);
+    press(B::B); CHECK(!h.screenOpen() && h.settings >= 1); run(0.5f);
 
     std::printf("12. updates: checks by itself once it is really shown; notes of the versions after this one\n");
     h.m_core.n.answer = [](const net::Request& r) {

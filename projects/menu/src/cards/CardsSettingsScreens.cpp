@@ -666,9 +666,6 @@ void CardsHomeActivity::runScreenItem(int index, int dir) {
         s.readAt = m_time - kRefreshEvery + 0.5f;
         break;
     case Act::ActModule:
-        // As from Settings: the module's questions come with the HOME in front.
-        closeScreen();
-        m_sheet.close();
         askUsbModule();
         break;
     case Act::ActType:

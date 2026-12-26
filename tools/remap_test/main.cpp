@@ -47,7 +47,7 @@ int main(int, char** v) {
     press(Btn::DRight); press(Btn::DRight); press(Btn::A); press(Btn::DLeft); press(Btn::DLeft); press(Btn::A); CHECK(on(pro)); press(Btn::A); CHECK(on(pro)); run(20); CHECK(on(pro)); shot("map6-saved"); // kept
     press(Btn::DRight); press(Btn::A); press(Btn::DLeft); press(Btn::A); CHECK(!on(pro)); // as it came, without asking
     press(Btn::X); run(.5f); shot("map7-joycon"); press(Btn::DUp); press(Btn::DUp); press(Btn::A); press(Btn::DDown); press(Btn::A); for (int i = 0; i < 9; ++i) press(Btn::DDown); press(Btn::A); CHECK(on(jl) && !on(jr)); h.m_sheet.key = "home"; run(.1f); CHECK(!on(jl) && !h.m_remap); // left without answering
-    h.m_sheet.key = "buttons"; Fake::can = false; run(.5f); shot("map8-cannot"); press(Btn::A); CHECK(h.nintendo == 1 && h.m_sheet.key.empty()); h.m_sheet.key = "buttons"; Fake::can = true;
+    h.m_sheet.key = "buttons"; Fake::can = false; run(.5f); shot("map8-cannot"); press(Btn::A); CHECK(h.nintendo == 1 && !h.m_sheet.key.empty()); h.m_sheet.key = "buttons"; Fake::can = true;
     { Fake c; Session s; CHECK(s.load(c, {jl, jr})); auto m = s.current(); m[ZR] = Plus; CHECK(s.apply(m)); } Fake::kept.clear(); Fake::stale = true; g_pads = {{0, {jl, jr}}}; h.m_sheet.key = "home"; run(.1f); h.m_sheet.key = "buttons"; run(.5f); shot("map10-changed"); CHECK(on(jr));
     press(Btn::DRight); shot("map11-changed-b"); press(Btn::DLeft); CHECK(!press(Btn::DLeft)); Fake::stale = false; press(Btn::A); CHECK(!on(jr) && h.nintendo == 1 && h.m_sheet.key == "buttons"); run(.5f); shot("map12-back");
     g_pads.clear(); run(2); shot("map9-none"); CHECK(!press(Btn::B));

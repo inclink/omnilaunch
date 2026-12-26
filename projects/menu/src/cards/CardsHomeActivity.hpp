@@ -30,7 +30,6 @@
 #include "widgets/LockPin.hpp"
 #include "widgets/BatteryIcon.hpp"
 #include "widgets/ProfileCarouselScreen.hpp"
-#include "widgets/QuickSettingsOverlay.hpp"
 #include "settings/ControllerTestScreen.hpp"
 #include "settings/SteamGridDbPickerScreen.hpp"
 #include "settings/TextEntryScreen.hpp"
@@ -496,6 +495,10 @@ private:
     struct CardSeat { bool here; float from; float at; };
     std::unordered_map<std::uint64_t, CardSeat> m_cardSeats;
     float cardPresence(const AppEntry& app, float* waking);
+    // Its icon going into the console from above, or out of it (2.6): how far
+    // up it is (0 = in its place, in tiles) and how much it shows.
+    bool cardFlight(const AppEntry& app, float* up, float* ink) const;
+    float m_cartLandAt = -1.f; // the click of the one coming in
     struct IconSeen { float at; bool under; }; // when its icon arrived (-1 waiting); glass shown meanwhile
     std::unordered_map<std::uint64_t, IconSeen> m_iconShownAt;
     bool libraryReturnRect(int index, nxui::Rect& r) const;
@@ -682,6 +685,7 @@ private:
     void drawToast(nxui::Renderer& ren);
     float m_toastAt = -10.f, m_toastChangedAt = -10.f, m_toastFromW = 0.f, m_toastW = 0.f;
     std::string m_toastIcon;
+    std::function<void(nxui::Renderer&, float cx, float cy, float a)> m_toastArt; // a drawing instead of the icon
     void persistLastFocus();
     void finishAudioLoad();
     void pollPlaytime();
@@ -823,8 +827,6 @@ private:
     void openUsersSheet();
     void openNotificationsSheet();
     void openAchievementsSheet(std::uint64_t titleId);
-    void openQuickSettings();
-    void closeQuickSettings();
     void openMusicSheet();
     void openNewsSheet();
     void typeSgdbKey();
@@ -869,6 +871,10 @@ private:
     std::vector<CardsSheet::Category> settingsPlaces(); ///< the start screen of Settings
     CardsSheet::Profile settingsProfile(); // who and which console, above the sections (Ronda 73)
     void openSubSheet(std::string title, std::vector<CardsSheet::Section> sections);
+    // B on the sheet just opened goes to `run`, not out: one step back, always
+    // (2.6). For sheets that are neither of Settings nor of the + menu.
+    struct SheetBack { std::string title; std::function<void()> run; } m_sheetBack;
+    void sheetBackTo(std::function<void()> run) { m_sheetBack = {m_sheet.title(), std::move(run)}; }
     void openMenuMusicSheet(); // the songs of the menu (Settings > Sound)
     // Ronda 75/78: the tags, length and small cover of the owner's songs,
     // read on the pool and kept while the menu runs (Settings lists and the
@@ -999,7 +1005,6 @@ private:
 
     // Pages (E1): the shown page and the focus kept per page.
     int m_page = 0;
-    std::map<int, std::uint64_t> m_pageFocus;
     float m_pageIn = 1.f;   // 0 -> 1 page slide
     int m_pageDir = 1;
     // Move mode (E2).
@@ -1106,6 +1111,8 @@ private:
     bool m_gameCardsSeen = false;      // last cable type seen (USB prompt)
     bool m_sysclkAvailable = false;
     homeled::Controller m_homeLed;
+    float m_touchedAt = 0.f, m_unseenOf = 0.f; // the last press, and the notice already looked at
+    bool m_unseen = false; // it came with nobody there
     rumble::Notifier m_rumble;        // soft taps on the controller for notices
     void notifyBuzz();    // HOME button light while Receive files listens
     float m_receiveDoneAt = -100.f;   // files just arrived (the light flashes)
@@ -1201,7 +1208,6 @@ private:
     CardsSheet m_sheet;
     CardsMusicSheet m_musicSheet;
     CardsNewsSheet m_newsSheet;
-    std::shared_ptr<QuickSettingsOverlay> m_quick;
     std::shared_ptr<TextEntryScreen> m_text;
     std::shared_ptr<ProfileCarouselScreen> m_profiles; // HomeNX account picker (same as Classic)
     std::shared_ptr<SteamGridDbPickerScreen> m_picker;

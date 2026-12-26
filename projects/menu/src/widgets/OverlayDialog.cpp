@@ -236,9 +236,10 @@ void OverlayDialog::buildWidgetTree() {
     float btnW    = m_stackButtons ? contentW : ((contentW - kButtonGap * (btnCount - 1)) / (float)btnCount);
     // A single button (an "OK") is a short centred capsule, not the whole
     // width of the window (OmniLaunch-Mod).
-    const bool singleShort = !m_stackButtons && btnCount == 1;
+    // Prisma 2.6: neither are two or three wider than their words need.
+    const bool singleShort = !m_stackButtons;
     if (singleShort)
-        btnW = std::min(btnW, 240.f);
+        btnW = std::min(btnW, std::max(170.f, widestButton));
 
     m_buttonRow = std::make_shared<nxui::Box>(m_stackButtons ? nxui::Axis::COLUMN : nxui::Axis::ROW);
     m_buttonRow->setRect({0, 0, contentW, buttonStackH});
@@ -255,7 +256,7 @@ void OverlayDialog::buildWidgetTree() {
         btn->setRect({0, 0, btnW, btnH});
         btn->setVisualState(1.f, 0.f);
         btn->setWireframeEnabled(false);
-        btn->setGrow(1.f);
+        btn->setGrow(singleShort ? 0.f : 1.f);
 
         auto lbl = std::make_shared<nxui::Label>(m_buttons[i].label);
         lbl->setFont(labelFont);
@@ -1859,6 +1860,11 @@ void OverlayDialog::renderGlassPanel(nxui::Renderer& ren,
     if (alpha <= 0.01f)
         return;
 
+    if (s_solid) { // over Settings (Prisma 2.6): nothing shows through
+        ren.drawRoundedRect(panel, nxui::Color(0.105f, 0.118f, 0.160f, alpha), radius);
+        ren.drawRoundedRectOutline(panel, nxui::Color(1.f, 1.f, 1.f, 0.14f * alpha), radius, 1.5f);
+        return;
+    }
     const auto& tuning = settings::debug::settingsGlassTuning();
     nxui::LiquidGlassSettings savedGlass = ren.liquidGlassSettings();
     auto& glass = ren.liquidGlassSettings();

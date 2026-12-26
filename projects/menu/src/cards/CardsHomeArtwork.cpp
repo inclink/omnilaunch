@@ -330,7 +330,10 @@ void CardsHomeActivity::openArtKindSheet(std::uint64_t titleId, SteamGridDbManag
     Row sd;
     sd.label = tr.tr("cards.art_from_sd", "From the micro SD card");
     sd.detail = tr.tr("cards.art_from_sd_desc", "Prisma HOME/Imagenes");
-    sd.onA = [this, titleId, kind]() { openLocalImagePicker(titleId, kind); };
+    sd.onA = [this, titleId, kind]() {
+        openLocalImagePicker(titleId, kind);
+        sheetBackTo([this, titleId, kind]() { openArtKindSheet(titleId, kind); });
+    };
     rows.push_back(std::move(sd));
     if (CardsArtSources::hasOwn(titleId, kind)) {
         Row none;

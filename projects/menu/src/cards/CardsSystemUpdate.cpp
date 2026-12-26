@@ -448,7 +448,6 @@ void CardsHomeActivity::pollSystemUpdate() {
                 DebugLog::log("[sysupd] build %d is the latest (running %d)", sysUpdateLatest(), localBuild());
             return;
         }
-        m_sheet.close();
     }
     // Wait for a calm moment to speak (not over a dialog or a sheet).
     if (overlayActive() || m_launching || m_leaving)

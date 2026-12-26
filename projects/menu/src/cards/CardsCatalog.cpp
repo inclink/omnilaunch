@@ -384,7 +384,6 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             {pg::SystemTile::MiiEditor, "cards.tile_mii", "Mii Maker", "mii_editor.png"},
             {pg::SystemTile::Internet, "cards.tile_internet", "Internet", "network.png"},
             {pg::SystemTile::Users, "cards.tile_users", "Users", "switch_logo_white.png"},
-            {pg::SystemTile::QuickSettings, "cards.tile_quick", "Quick settings", "toggle.png"},
             {pg::SystemTile::Receive, "cards.tile_receive", "Receive files", "cards/download.png"},
         };
         if (config.cards.pageHidden(pg::Prefs::kMedia)) // its own tab is not shown
@@ -826,46 +825,28 @@ void CardsCatalog::dropIcon(std::uint64_t titleId) {
 }
 
 namespace {
-// A picture that is almost square (a Nintendo DS box) is shown whole, not cut
-// at the sides: what is left of the tile takes the picture's own colours, soft
-// and a little darker. The same for every tab.
-void fitAlmostSquare(nxui::DecodedImage& img) {
-    constexpr int kGrid = 6;
-    const int w = img.width, h = img.height, side = std::max(w, h);
-    float grid[kGrid][kGrid][3] = {};
-    int count[kGrid][kGrid] = {};
+// Every picture fills its tile (2.6). Empty edges are cut off first: many icons
+// of the community come with a see-through border and looked smaller than the
+// rest. Then the middle square is taken (from the top for a tall box).
+void fillTile(nxui::DecodedImage& img) {
+    const int w = img.width, h = img.height;
+    int x0 = w, y0 = h, x1 = -1, y1 = -1;
     for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            const std::uint8_t* p = &img.rgba[(static_cast<std::size_t>(y) * w + x) * 4];
-            const int gy = y * kGrid / h, gx = x * kGrid / w;
-            for (int c = 0; c < 3; ++c) grid[gy][gx][c] += p[c];
-            ++count[gy][gx];
-        }
-    for (int y = 0; y < kGrid; ++y)
-        for (int x = 0; x < kGrid; ++x)
-            for (int c = 0; c < 3; ++c) grid[y][x][c] *= 0.75f / static_cast<float>(std::max(1, count[y][x]));
+        for (int x = 0; x < w; ++x)
+            if (img.rgba[(static_cast<std::size_t>(y) * w + x) * 4 + 3] > 24) {
+                x0 = std::min(x0, x); x1 = std::max(x1, x);
+                y0 = std::min(y0, y); y1 = std::max(y1, y);
+            }
+    if (x1 < x0 || y1 < y0) return; // nothing in it
+    int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    if (bw < w / 3 || bh < h / 3) { x0 = y0 = 0; bw = w; bh = h; } // a small drawing: as it is
+    const int side = std::min(bw, bh);
+    if (side == w && side == h) return;
+    const int ox = x0 + (bw - side) / 2, oy = y0 + (bh > bw ? (bh - side) / 6 : 0);
     std::vector<std::uint8_t> sq(static_cast<std::size_t>(side) * side * 4);
-    const int ox = (side - w) / 2, oy = (side - h) / 2;
     for (int y = 0; y < side; ++y)
-        for (int x = 0; x < side; ++x) {
-            std::uint8_t* to = &sq[(static_cast<std::size_t>(y) * side + x) * 4];
-            to[3] = 255;
-            const bool inside = x >= ox && x < ox + w && y >= oy && y < oy + h;
-            const std::uint8_t* p = inside ? &img.rgba[(static_cast<std::size_t>(y - oy) * w + x - ox) * 4] : nullptr;
-            if (p && p[3] == 255) {
-                std::memcpy(to, p, 3);
-                continue;
-            }
-            const float fx = std::clamp((x + 0.5f) * kGrid / side - 0.5f, 0.f, kGrid - 1.f);
-            const float fy = std::clamp((y + 0.5f) * kGrid / side - 0.5f, 0.f, kGrid - 1.f);
-            const int x0 = std::min(static_cast<int>(fx), kGrid - 2), y0 = std::min(static_cast<int>(fy), kGrid - 2);
-            const float tx = fx - x0, ty = fy - y0, a = p ? p[3] / 255.f : 0.f;
-            for (int c = 0; c < 3; ++c) {
-                const float soft = (grid[y0][x0][c] * (1.f - tx) + grid[y0][x0 + 1][c] * tx) * (1.f - ty) +
-                                   (grid[y0 + 1][x0][c] * (1.f - tx) + grid[y0 + 1][x0 + 1][c] * tx) * ty;
-                to[c] = static_cast<std::uint8_t>(soft * (1.f - a) + (p ? p[c] * a : 0.f));
-            }
-        }
+        std::memcpy(&sq[static_cast<std::size_t>(y) * side * 4], &img.rgba[(static_cast<std::size_t>(y + oy) * w + ox) * 4],
+                    static_cast<std::size_t>(side) * 4);
     img.rgba = std::move(sq);
     img.width = img.height = side;
 }
@@ -887,23 +868,9 @@ void CardsCatalog::decodeCardIcon(IconStreamer::DecodedIcon& out, std::uint64_t 
     if (!iconFile.empty()) {
         // Nintendo page tile: a 256 px PNG from the assets.
         nxui::DecodedImage img = nxui::Texture::decodeFile(iconFile, 256);
-        if (img.valid() && img.width > 0 && img.height > 0 && img.width != img.height &&
-            std::max(img.width, img.height) * 5 <= std::min(img.width, img.height) * 6) {
-            fitAlmostSquare(img);
-        } else if (img.valid() && img.width != img.height && img.width > 0 && img.height > 0) {
-            // Cards are square (OmniLaunch-Mod): a cover or picture of another
-            // shape is cropped to its middle square (from the top for a tall box).
-            const int side = std::min(img.width, img.height);
-            const int ox = (img.width - side) / 2;
-            const int oy = img.height > img.width ? (img.height - side) / 6 : 0;
-            std::vector<std::uint8_t> sq(static_cast<std::size_t>(side) * side * 4);
-            for (int y = 0; y < side; ++y)
-                std::memcpy(&sq[static_cast<std::size_t>(y) * side * 4],
-                            &img.rgba[(static_cast<std::size_t>(y + oy) * img.width + ox) * 4],
-                            static_cast<std::size_t>(side) * 4);
-            img.rgba = std::move(sq);
-            img.width = img.height = side;
-        }
+        // A drawing of the menu keeps its air; a picture fills the tile.
+        if (img.valid() && img.width > 0 && img.height > 0 && (iconFile != file || img.width != img.height))
+            fillTile(img);
         if (img.valid()) {
             out.rgba = std::move(img.rgba);
             out.w = img.width;

@@ -3,7 +3,6 @@
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsHomeShared.hpp"
 #include "cards/CardsPages.hpp"
-#include "cards/CardsSolid.hpp"
 #include "core/ButtonGlyph.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
@@ -79,25 +78,44 @@ float CardsHomeActivity::iconFade(std::uint64_t id, bool hasIcon, bool* underlay
 // 1 = it can be opened, 0 = its game card is out and it is nowhere else (not
 // installed, not on the external storage). `waking`: 0..1 while the colour
 // comes back, else 1.
+namespace { constexpr float kCartFall = 0.34f; } // from above to its place
 float CardsHomeActivity::cardPresence(const AppEntry& app, float* waking) {
     *waking = 1.f;
     if (!app.isGameCard())
         return 1.f;
     const bool here = app.isGameCardInserted() || app.canLaunch();
+    const bool motion = m_core.config().cards.motion;
     const auto [it, added] = m_cardSeats.try_emplace(app.titleId, CardSeat{here, here ? 1.f : 0.f, -10.f});
     CardSeat& seat = it->second;
-    auto now = [&]() {
-        const float t = std::clamp((m_time - seat.at) / (seat.here ? 0.75f : 0.40f), 0.f, 1.f);
+    auto now = [&]() { // the colour comes back as it lands
+        const float t = std::clamp(seat.here ? (m_time - seat.at - kCartFall) / 0.20f : (m_time - seat.at) / 0.30f, 0.f, 1.f);
         return seat.from + ((seat.here ? 1.f : 0.f) - seat.from) * t * t * (3.f - 2.f * t);
     };
     if (!added && seat.here != here) {
         seat.from = now(); // taken out halfway through: from how it looks now
         seat.here = here;
         seat.at = m_time;
+        if (here) {
+            seat.at += motion ? 0.40f : -kCartFall; // the row makes room first
+            m_cartLandAt = seat.at + kCartFall;
+        }
     }
-    if (here)
-        *waking = std::clamp((m_time - seat.at) / 0.9f, 0.f, 1.f);
+    if (here && m_time >= seat.at + kCartFall)
+        *waking = std::clamp((m_time - seat.at - kCartFall) / 0.7f, 0.f, 1.f);
     return now();
+}
+
+bool CardsHomeActivity::cardFlight(const AppEntry& app, float* up, float* ink) const {
+    const auto it = m_cardSeats.find(app.titleId);
+    if (!app.isGameCard() || it == m_cardSeats.end() || !m_core.config().cards.motion)
+        return false;
+    const CardSeat& seat = it->second;
+    const float t = (m_time - seat.at) / (seat.here ? kCartFall : 0.38f);
+    if (t < 0.f || t >= 1.f)
+        return false;
+    *up = seat.here ? 1.15f * (1.f - t * t) : 1.15f * t * t; // falls faster and faster; out, the same backwards
+    *ink = seat.here ? std::min(1.f, t * 5.f) : 1.f - t * t;
+    return true;
 }
 
 void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rect& place, float chosen) {
@@ -106,10 +124,14 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
     const auto& entry = m_catalog.at(index);
     [[maybe_unused]] const std::uint64_t id = entry.app.titleId;
 #ifdef SWITCHU_MENU
-    const nxui::Rect card = giftRect(id, place);
+    nxui::Rect card = giftRect(id, place);
 #else
-    const nxui::Rect& card = place;
+    nxui::Rect card = place;
 #endif
+    if (entry.app.isGameCard() && m_core.config().cards.motion) // it clicks in: a short push down
+        if (const auto seat = m_cardSeats.find(id); seat != m_cardSeats.end() && seat->second.here)
+            if (const float k = (m_time - seat->second.at - kCartFall) / 0.18f; k > 0.f && k < 1.f)
+                card.y += 7.f * std::sin(k * 3.14159f);
     const bool wantsIcon = !entry.system && !entry.needsDownload && id != pages::libraryId();
     const bool iconHere = entry.icon && entry.icon->valid();
     if (wantsIcon && !iconHere && pageJustOpened()) {
@@ -171,15 +193,12 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
                              hasIcon ? card.bottom() - 18.f : card.y + card.height * 0.5f, CardsChrome::kWhite);
         }
     }
-    if (here < 1.f && entry.app.isGameCard()) {
-        // Its game card, out of the console (2.1): it floats over the dimmed
-        // tile, moving more on the chosen one. Put in, it goes round and down.
-        const float s = here * here * (3.f - 2.f * here);
-        const solid::Turn turn{-0.38f + 0.75f * chosen * std::sin(m_time * 1.2f) + 6.2831853f * s, 0.12f + 0.05f * std::sin(m_time * 0.9f)};
-        const float lift = 3.f * chosen * std::sin(m_time * 1.7f);
-        solid::drawGameCard(m_chrome, ren, hasIcon ? entry.icon.get() : nullptr, card.x + card.width * 0.5f,
-                            card.y + card.height * (0.5f + 0.34f * s) + lift, card.height * 0.70f * (1.f - 0.35f * s), turn,
-                            (1.f - s) * cardA);
+    if (float up = 0.f, ink = 0.f; hasIcon && cardFlight(entry.app, &up, &ink)) {
+        // The icon goes into its tile from above, as the game card into the
+        // console, or comes out of it the same way.
+        const nxui::Rect r{card.x, card.y - card.height * up, card.width, card.height};
+        ren.drawRoundedRect({r.x - 2.f, r.y + 6.f, r.width + 4.f, r.height + 4.f}, {0.f, 0.f, 0.f, 0.32f * ink}, layout::kCardRadius + 2.f);
+        ren.drawTextureRounded(entry.icon.get(), r, layout::kCardRadius, CardsChrome::kWhite.withAlpha(ink));
     }
     // Neighbours dimmed.
     if (chosen < 1.f)
@@ -611,6 +630,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
 
 // Settings (or another sheet) and everything that can be over it.
 void CardsHomeActivity::drawOverSheet(nxui::Renderer& ren) {
+    OverlayDialog::setSolid(m_sheet.inSettings());
     m_sheet.render(ren, m_chrome);
     // Opened from Settings they sit on top of it; Settings stays behind.
     drawWifi(ren);
@@ -621,8 +641,6 @@ void CardsHomeActivity::drawOverSheet(nxui::Renderer& ren) {
     m_musicSheet.render(ren, m_chrome, m_core.audioServices());
     drawShare(ren);
     m_newsSheet.render(ren, m_chrome, m_time);
-    if (m_quick && m_quick->isActive())
-        m_quick->render(ren);
     if (m_picker && m_picker->isActive())
         m_picker->render(ren);
     if (m_padTest && m_padTest->isActive())

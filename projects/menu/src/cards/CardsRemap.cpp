@@ -1,4 +1,4 @@
-// CardsHomeActivity, Settings > Controllers > Buttons (Prisma HOME 2.2): what
+// CardsHomeActivity, Settings > Controllers > Button layout (Prisma HOME 2.2): what
 // each button of a controller does, changed here instead of in the console's
 // own screen. The controller in the middle, its buttons at its sides; A on one
 // opens what it can do. Saving asks to keep it, and without an answer it goes
@@ -90,6 +90,7 @@ struct CardsHomeActivity::Remap {
     bool leaving = false;         // after the answer, out of the page
     bool keeping = false;         // written, not kept yet
     nxui::Rect frame{353.f, 96.f, 876.f, 548.f};
+    float wide[kActions]{180.f, 180.f, 240.f}; // the actions, as wide as their words
     std::vector<std::pair<int, nxui::Rect>> popRects;
 
     ~Remap() { giveBack(); }
@@ -108,8 +109,12 @@ struct CardsHomeActivity::Remap {
         return {s == 0 ? frame.x : frame.right() - kColW, frame.y + kTop + kPitch * static_cast<float>(i), kColW, kRowH};
     }
     nxui::Rect actionRect(int i) const {
-        const float w = (frame.width - 16.f * static_cast<float>(kActions - 1)) / static_cast<float>(kActions);
-        return {frame.x + (w + 16.f) * static_cast<float>(i), frame.bottom() - 54.f, w, 50.f};
+        float all = 16.f * static_cast<float>(kActions - 1), before = 0.f;
+        for (int k = 0; k < kActions; ++k) {
+            if (k < i) before += wide[k] + 16.f;
+            all += wide[k];
+        }
+        return {frame.x + (frame.width - all) * 0.5f + before, frame.bottom() - 54.f, wide[i], 48.f};
     }
     // The two ways out of a controller that cannot be read (one alone: the middle).
     nxui::Rect stuckRect(int i, bool two) const {
@@ -144,13 +149,14 @@ struct CardsHomeActivity::Remap {
         const std::string what = p.units.size() > 1 ? t.tr("cards.pads_pair", "Joy-Con (pair)")
             : p.units.front().kind == Kind::Full  ? t.tr("cards.pads_pro", "Pro Controller")
             : p.units.front().kind == Kind::Left  ? t.tr("cards.pads_left", "Joy-Con (left)") : t.tr("cards.pads_right", "Joy-Con (right)");
-        return (p.player > 0 ? t.tr("cards.pads_player", "P") + std::to_string(p.player) + "  \u00B7  " : std::string()) + what;
+        return (p.player > 0 ? t.tr("cards.pads_player", "Player") + " " + std::to_string(p.player) + "  \u00B7  " : std::string()) + what;
     }
 };
 
 CardsSheet::Section CardsHomeActivity::remapSection() {
     CardsSheet::Section s{nxui::I18n::instance().tr("cards.map_title", "Buttons"), {}, "pad", nxui::Color(0.5f, 0.5f, 0.5f)};
     s.key = "buttons";
+    s.inside = true;
     s.panel.draw = [this](nxui::Renderer& r, const nxui::Rect& area, float a, bool focus) { drawRemap(r, area, a, focus); };
     s.panel.input = [this](nxui::Input& in) { return handleRemapInput(in); };
     s.panel.busy = [this]() { return m_remap && m_remap->mode != Remap::Mode::Browse; };
@@ -229,7 +235,6 @@ bool CardsHomeActivity::handleRemapInput(nxui::Input& in) {
         }
         if (!p.pads.empty() && run == 1) {
             m_audio.playSfx(Sfx::Activate);
-            m_sheet.close();
             m_core.launcher().launchControllerRemapping();
             return true;
         }
@@ -579,6 +584,7 @@ void CardsHomeActivity::drawRemap(nxui::Renderer& ren, const nxui::Rect& area, f
     // What can be done with all of them.
     const bool dirty = p.dirty();
     const std::string names[kActions] = {t.tr("cards.map_save", "Save"), t.tr("cards.map_factory", "As they came"), t.tr("cards.map_swap", "Swap A/B and X/Y")};
+    for (int i = 0; i < kActions; ++i) p.wide[i] = std::clamp(lf.measure(names[i]).x + 56.f, 130.f, 290.f);
     for (int i = 0; i < kActions; ++i) {
         const nxui::Rect r = p.actionRect(i);
         const bool focus = inIt && p.side == 2 && p.row == i, on = i != 0 || dirty;

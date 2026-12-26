@@ -215,7 +215,8 @@ private:
     std::function<void(const std::string&)> m_padDone;
     std::function<void()> m_rejectedCb;
     std::string m_pinEntry, m_pinFirst;
-    bool m_pinMismatch = false; // the second PIN was not the first one
+    bool m_pinMismatch = false;
+    bool m_pinWrong = false; // the last one was not it // the second PIN was not the first one
     float m_pinShake = 0.f;
     int m_pinFails = 0;
     float m_pinWait = 0.f;      // seconds left before another try

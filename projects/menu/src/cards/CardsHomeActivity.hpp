@@ -808,6 +808,7 @@ private:
     void handleWifiInput(nxui::Input& in);
     void drawWifi(nxui::Renderer& ren);
     void chooseWifi(int row);
+    void showWifiOptions(int row);
     void runWifiButton(int button);
     void runWifiAsk(int item);
     void askWifiPassword();
@@ -873,6 +874,7 @@ private:
     void addAboutSettings(SettingsMap& all);
     void addInternetSettings(SettingsMap& all);
     void addBluetoothSettings(SettingsMap& all);
+    void addBatterySettings(SettingsMap& all); // 2.8, CardsBattery.cpp
     void addImagesSettings(SettingsMap& all);
     void arrangeSettings(SettingsMap& all);
     void reopenSettings();

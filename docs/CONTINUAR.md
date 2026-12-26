@@ -174,6 +174,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 98 | ver `git log` («Prisma HOME 2.5») | **Versión 2.5**: amigos con aviso y Unirse, salas en el mismo Wi-Fi, ROMs con ñ, aviso de fecha mal y captura al instante |
 | 99 | ver `git log` («Prisma HOME 2.6») | **Versión 2.6**: Ajustes regresa un paso a la vez y es sólido, panel de HOME reordenado, cartucho nuevo, menú + en dos columnas, textos revisados |
 | 100 | ver `git log` («Prisma HOME 2.7») | **Versión 2.7**: biblioteca hacia los lados, vistas de los juegos (íconos, portadas, lista vertical), pantalla de actividad |
+| 101 | ver `git log` («Prisma HOME 2.8») | **Versión 2.8**: batería (nivel, estado, límite de carga), eliminar redes Wi-Fi, avisos del PIN |
 | 86 | ver `git log` («Prisma HOME 1.4») | **Versión 1.4**: ventana con las consolas cercanas, tarjeta del juego que se llena con su %, animación de la isla nueva, y el envío que no arrancaba |
 
 ## Pendientes (en orden)
@@ -631,7 +632,12 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
     2. **Vista de los juegos** (`layout::View`, `cards.rowView`; Ajustes › Inicio › Juegos): íconos, portadas, lista vertical a la derecha. En la lista arriba/abajo mueve, izquierda va a los botones. Todo lo que coloca tarjetas pasa por `layout::cardRect`, `pitch()` y `extra()`: no usar `kCardPitch` directo.
     3. **Actividad** (`CardsActivity.cpp`, ficha en la pestaña del sistema): tiempo total, juegos jugados, últimos 7 días y más jugados; A lleva al juego. Los días salen del registro de la consola (`playtime::recentDays`, 14 días, partidos a medianoche), del perfil elegido. ROMs y homebrew no tienen horas: la consola no las lleva.
        Prueba en la PC: `bash tools/activity_test/test.sh <carpeta>`.
-  - **2.8:** batería (salud y límite, ver «Ronda Batería»); pulir Wi-Fi, Mandos y PIN.
+  - **2.8: hecha (Ronda 101). Sin probar en su consola.** Menú y daemon (hay que reiniciar); overlay sin cambios.
+    1. **Batería** (Ajustes › Sistema, `CardsBattery.cpp`): nivel, estado (`psmGetBatteryAgePercentage`) y límite 80/85/90/95 %, apagado de fábrica. El menú escribe `config/OmniLaunch/battery_limit.txt`; el daemon (`battery_care.cpp`, hilo de eventos, cada 15 s) detiene la carga al llegar y la reanuda 5 puntos abajo.
+       Reglas puras en `switchu/battery_limit.hpp`, prueba `bash tools/battery_test/test.sh`. Solo usa los comandos 2, 3 y 4 de `psm`. Se devuelve la carga antes de suspender, apagar o reiniciar, al desconectar el cargador y al quitar el límite. No se usa `IsEnoughPowerSupplied`: con la carga detenida podría dar falso y encender y apagar sin parar. Log del daemon: `[charge] …`.
+       Falta confirmar en su consola: que 2 y 3 funcionen en firmware 22.5.0, y que `GetBatteryAgePercentage` dé algo creíble. Quedan sin hacer: carga suave, temperatura, historial.
+    2. **Wi-Fi:** X en una red guardada (o A en la conectada) abre Conectar / Eliminar red / Cancelar (`Control::remove`).
+    3. **Mandos:** los botones que no aplican se ven apagados. **PIN:** dice «PIN incorrecto» y cuántos intentos quedan; textos nuevos.
 - **Juegos de Switch en línea (2026-12-25): dejado para después; él lo quiere.** El modo local cercano ya funciona solo: no tocarlo.
   Pretendo dijo que no hará Switch. **Nextendo** (Mario Kart 8, Splatoon 2, Smash) cerró sus servidores el 2026-12-10 y no publicó los de juego. Queda llevar el modo local por internet:
   `ryu_ldn_nx` (sin PC, servidor de otra persona, sin cifrar, contraseña en su `config.ini`; último cambio visto 2026-06) o `ldn_mitm` (necesita lan-play en una PC por casa).

@@ -1,5 +1,6 @@
 // The daemon: services, the event thread, the main loop and main(). The rest is
 // split by subject; daemon_state.hpp lists what those files share.
+#include "battery_care.hpp"
 #include "daemon_state.hpp"
 
 using namespace switchu;
@@ -647,6 +648,7 @@ static void eventManagerThreadFunc(void* arg) {
     }
 
     while (g_eventRunning.load()) {
+        daemon::battery_care::tick();
         s32 evIdx = -1;
         Result waitRc;
         if (hasGcEvent && hasPsmEvent) {

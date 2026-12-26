@@ -238,6 +238,8 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
             {"console", "cards.set_auto_time", "Set the time automatically"},
             {"console", "settings.system.manual_time", "Set Date and Time"},
             {"console", "settings.system.timezone", "Timezone"}}},
+        {"charge", 8, "cards.batt_title", "Battery", {
+            {"battery", "*", ""}}},
         {"power", 8, "cards.grp_power", "Power", {
             {"console", "cards.set_sleep_handheld", "Sleep in handheld mode"},
             {"console", "cards.set_sleep_tv", "Sleep on TV"},
@@ -319,12 +321,15 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
     addAboutSettings(all);
     addInternetSettings(all);
     addBluetoothSettings(all);
+#ifdef SWITCHU_MENU
+    addBatterySettings(all);
+#endif
     addImagesSettings(all);
     arrangeSettings(all);
     // One fixed, tidy order (OmniLaunch-Mod), as a phone's settings.
     static const char* kKeys[] = {"home", "tabs", "look", "backgrounds", "images", "display", "battery", "lock", "sound", "music",
                                   "visualizer", "notices", "connections", "bluetooth", "devices", "pads", "buttons", "storage",
-                                  "drive", "console", "power", "about", "updates"};
+                                  "drive", "console", "charge", "power", "about", "updates"};
     // One list for each place (2.3): its pages one after another, each under
     // its title. What has its own content stays apart.
     std::vector<CardsSheet::Section> out;

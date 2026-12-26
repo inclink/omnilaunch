@@ -1,5 +1,6 @@
 // Power, sleep and wake: shutting down, sleeping behind the menu, and the
 // clock speeds put back when a title ends.
+#include "battery_care.hpp"
 #include "daemon_state.hpp"
 
 namespace switchu::daemon::core {
@@ -181,6 +182,7 @@ void startSleepSequence(const char* source) {
         daemon::menu_la::isActive() ? 1 : 0);
     if (daemon::menu_la::isActive())
         pushNotification(smi::MenuMessage::SleepSequence);
+    daemon::battery_care::giveBack("sleep"); // asleep nobody would resume it
     // The drive loses its power asleep: nothing may be half written on it.
     daemon::cart_install::letGoForSleep();
     // The in-game notifier holds sockets and may be writing a toast.
@@ -213,6 +215,7 @@ void startPowerSequence(const char* source, smi::SystemMessage action) {
     if (switchu::boot_guard::onCleanExit(g_guard))
         guardPersist("power-action");
     g_powerSequenceStarted.store(true);
+    daemon::battery_care::giveBack("power");
 
     // The corruption is intermittent — roughly one reboot in three or four —
     // which rules out anything deterministic and points at a race: the reboot

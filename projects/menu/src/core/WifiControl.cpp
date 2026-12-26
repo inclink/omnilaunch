@@ -386,6 +386,27 @@ bool Control::search(bool turnOn) {
     });
 }
 
+bool Control::remove(const Network& n) {
+    if (!n.saved)
+        return false;
+    return start(Busy::Removing, [n](Shared& s, const std::function<bool()>&) {
+        s.held.close(); // nobody keeps asking for it
+        const Result rc = nifm::removeProfile(n.id);
+        DebugLog::log("[wifi] removed rc=0x%x", rc);
+        std::vector<Network> list;
+        {
+            std::lock_guard<std::mutex> g(s.lock);
+            list = s.snap.networks;
+        }
+        mark(list);
+        std::lock_guard<std::mutex> g(s.lock);
+        s.snap.networks = std::move(list);
+        s.snap.failure = R_SUCCEEDED(rc) ? Failure::None : Failure::Save;
+        ++s.snap.listId;
+        ++s.snap.removedId;
+    });
+}
+
 bool Control::connect(const Network& n, const std::string& password) {
     return start(Busy::Connecting, [n, password = std::string(password)](Shared& s, const std::function<bool()>& stop) mutable {
         Attempt a;

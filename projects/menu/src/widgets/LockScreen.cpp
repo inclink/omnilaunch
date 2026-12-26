@@ -263,7 +263,7 @@ void LockScreen::pressKey(int key) {
     if (m_pinEntry.size() >= wanted)
         return;
     m_pinEntry.push_back(key == kKeyZero ? '0' : static_cast<char>('1' + key));
-    m_pinMismatch = false;
+    m_pinMismatch = m_pinWrong = false;
     m_beadPop = kBeadPopDur;
     if (m_progressCb) m_progressCb();
     if (m_pad == Pad::Create || m_pinEntry.size() < wanted)
@@ -289,6 +289,7 @@ void LockScreen::pressKey(int key) {
             beginRelease();
         return;
     }
+    m_pinWrong = true;
     if (++m_pinFails >= kPinFreeTries)
         m_pinWait = kPinWait;
     DebugLog::log("[lock] wrong PIN (%d)", m_pinFails);
@@ -364,8 +365,15 @@ void LockScreen::renderPad(nxui::Renderer& ren, float w, float h, float alpha) {
                               : i18n.tr("lock_screen.pin_new", "Choose a PIN of 4 to 8 digits");
     } else if (m_pad == Pad::Confirm) {
         title = i18n.tr("lock_screen.pin_again", "Enter it again");
+    } else if (m_pinWrong && m_pinEntry.empty()) {
+        const int left = kPinFreeTries - m_pinFails;
+        title = left == 1 ? i18n.tr("lock_screen.pin_wrong_last", "Incorrect PIN. 1 attempt left")
+              : left > 1  ? i18n.tr("lock_screen.pin_wrong_left", "Incorrect PIN. {n} attempts left")
+                          : i18n.tr("lock_screen.pin_wrong", "Incorrect PIN");
+        if (const auto at = title.find("{n}"); at != std::string::npos)
+            title.replace(at, 3, std::to_string(left));
     } else {
-        title = i18n.tr("lock_screen.pin_enter", "Enter your PIN");
+        title = m_padModal ? i18n.tr("lock_screen.pin_current", "Enter your current PIN") : i18n.tr("lock_screen.pin_enter", "Enter your PIN");
     }
     centred(title, w * 0.5f, 134.f + rise, 0.86f, white);
 

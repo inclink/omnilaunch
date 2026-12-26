@@ -30,7 +30,7 @@ struct Network {
     Uuid id{};              ///< if saved
 };
 
-enum class Busy { No, Searching, Connecting };
+enum class Busy { No, Searching, Connecting, Removing };
 enum class Failure { None, Password, Portal, NoInternet, TimeOut, Save, Other };
 
 struct Snapshot {
@@ -41,6 +41,7 @@ struct Snapshot {
     std::vector<Network> networks;  ///< in use, saved, and then by signal
     int listId = 0;                 ///< changes with the list
     int endedId = 0;                ///< changes when a connection ends
+    int removedId = 0;              ///< changes when one is no longer saved
     Failure failure = Failure::None;
     std::string failedCode;         ///< "2110-2003"
     bool cancelled = false;
@@ -65,6 +66,8 @@ public:
     bool search(bool turnOn = false);
     /// `password` empty: the saved one, or none if the network is open.
     bool connect(const Network& n, const std::string& password);
+    /// No longer saved: the console does not join it by itself (2.8).
+    bool remove(const Network& n);
     void cancel();
     Snapshot now() const;
 

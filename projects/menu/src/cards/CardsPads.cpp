@@ -1152,6 +1152,9 @@ void CardsHomeActivity::drawPads(nxui::Renderer& ren, const nxui::Rect& area, fl
 
     // What to do now (or what has just happened).
     std::string line = t.tr("cards.pads_hint", "Select a controller");
+    const auto here = std::count_if(p.slots.begin(), p.slots.end(), [](const Pads::Slot& s) { return s.here; });
+    if (here == 0)
+        line.clear(); // the middle of the page says it
     if (m_time - p.noteAt < kNoteFor)
         line = p.note;
     else if (searching)
@@ -1279,7 +1282,9 @@ void CardsHomeActivity::drawPads(nxui::Renderer& ren, const nxui::Rect& area, fl
     for (int i = 0; i < n; ++i) {
         const nxui::Rect r = moved(p.button(i, n));
         const bool sel = inIt && (searching || (!ordering && p.focus == kPlaces + i));
-        const float dim = p.mode == Mode::Move ? 0.4f : 1.f;
+        // There is nothing to order with one, nor buttons to change with none.
+        const bool idle = !searching && !ordering && ((i == 1 && here < 2) || (i == 2 && here < 1));
+        const float dim = p.mode == Mode::Move || idle ? 0.4f : 1.f;
         ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (sel ? 0.20f : 0.09f) * dim * a}, 27.f);
         if (sel)
             ren.drawRoundedRectOutline(r.expanded(3.f), CardsChrome::accent((0.8f + 0.2f * std::sin(m_time * 5.f)) * a), 30.f, 2.5f);

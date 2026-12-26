@@ -86,7 +86,7 @@ int main(int c, char** v) {
 
     std::printf("1. search\n");
     h.openWifi(true); run(0.4f); shot("1-searching"); CHECK(g_top == tr("searching")); idle(300); shot("2-list"); CHECK(g_top == tr("hint"));
-    press(B::A); run(0.1f); CHECK(g_top == tr("already"));
+    press(B::A); run(.4f); shot("15-options-current"); press(B::A); press(B::DDown); press(B::DDown); press(B::X); press(B::DUp); press(B::X); run(.4f); shot("16-options"); press(B::B); CHECK(names() == "Casa|Abuela|"); press(B::DUp);
     std::printf("2. a short password is not sent; a wrong one is not left saved\n");
     press(B::DDown); press(B::DDown); press(B::A); CHECK(h.m_text->active); type("corta"); CHECK(g_top == tr("short")); CHECK(names() == "Casa|Abuela|");
     press(B::A); type("equivocada"); run(0.3f); shot("3-connecting"); idle(300); shot("4-wrong"); CHECK(names() == "Casa|Abuela|"); CHECK(eq(g_now, named("Casa")->uuid));
@@ -110,7 +110,8 @@ int main(int c, char** v) {
     std::printf("9. not supported; held, it stops at the last one; a finger moves the list\n");
     h.openWifi(false); idle(300); nxui::Input hold; hold.held = true; hold.down = static_cast<uint64_t>(B::DDown); for (int i = 0; i < 30; ++i) h.handleWifiInput(hold); run(1.f); shot("9-end"); press(B::A); CHECK(g_top == tr("unsupported"));
     press(B::DUp); for (int i = 0; i < 30; ++i) press(B::DUp); shot("10-buttons"); press(B::Y); run(0.2f); finger(400, 450, 0); for (int y = 440; y > 100; y -= 20) finger(400, y, 1); finger(400, 100, 2); CHECK(!h.m_text->active); for (int y = 200; y < 700; y += 20) finger(400, y, y == 200 ? 0 : 1); finger(400, 700, 2); run(1.f); shot("11-dragged"); CHECK(h.wifiOpen());
-    finger(400, 200, 0); finger(400, 200, 2); run(0.1f); CHECK(g_top == tr("already"));
+    finger(400, 200, 0); finger(400, 200, 2); run(0.1f); press(B::B);
+    { const auto keep = g_kept; const auto was = g_now; for (int i = 0; i < 30; ++i) press(B::DUp); press(B::DDown); const auto had = g_kept.size(); press(B::X); CHECK(g_kept.size() == had); press(B::DUp); press(B::A); idle(300); CHECK(g_kept.size() == had - 1); CHECK(g_top == tr("removed")); shot("17-removed"); g_kept = keep; g_now = was; }
     h.closeWifi(true); run(0.5f); CHECK(!h.m_wifi);
     std::printf("10. off, and on again; nothing around; a failed search\n");
     g_radio = false; h.openWifi(true); idle(200); shot("12-off"); press(B::A); idle(500); CHECK(g_radio && g_top == tr("hint")); h.closeWifi(true); run(0.5f); CHECK(h.settings == 1);

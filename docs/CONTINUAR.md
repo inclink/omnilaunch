@@ -100,7 +100,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 103 — hecha** (Prisma HOME 3.0, build BUILDNUM; lista directa del dueño, 2026-12-26). **Sin probar en su consola.** Solo menú: el daemon y el overlay no cambiaron (un reinicio).
+- **Ronda 103 — hecha** (Prisma HOME 3.0, build 160, compiló bien; lista directa del dueño, 2026-12-26). **Sin probar en su consola.** Solo menú: el daemon y el overlay no cambiaron (un reinicio).
   1. **Fondo synthwave en la Música** (`CardsSynthwave.{hpp,cpp}`, todo con `drawMesh`, sin imágenes; unos 5600 vértices): sol con franjas, montañas y cuadrícula que avanza; se frena en pausa y late con los graves. Encendido de fábrica.
      Se cambia con el botón del sol junto a «Biblioteca» (zona 3, columna 1) o en Ajustes › Sonido › Visualizador › «Fondo del reproductor» (`cards.musicSynthwave`). Con él, el reproductor es más chico (`playerAt(k)` en `CardsMusicLayout.hpp`: 0 el grande, 1 el chico); con los colores de la portada queda como antes.
   2. **Navegador:** no era una falla de Prisma. En `switch/BrowseNX/BrowseNX.nro` tenía **otro programa con el mismo nombre** (crc-32, «Press [L] to choose url»). `home::installedBrowserPath` ya lo reconoce (menos de 4 MB y con ese texto) y no lo usa: la tarjeta ofrece descargar el correcto (ad3333m, 14 MB) en `switch/OmniLaunch/apps/`. El otro no se borra.

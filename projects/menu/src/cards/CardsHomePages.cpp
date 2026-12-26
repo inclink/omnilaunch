@@ -184,9 +184,9 @@ void CardsHomeActivity::ensureVisibleIcons() {
     int last = static_cast<int>(std::ceil(m_scroll)) + layout::kVisibleAhead;
     if (m_libraryOpen) {
         // Library grid: the rows on screen plus one row each side.
-        // Two rows each side (OmniLaunch-Mod): ready before they scroll in.
-        first = (static_cast<int>(std::floor(m_libraryScroll)) - 2) * layout::kLibCols;
-        last = (static_cast<int>(std::floor(m_libraryScroll)) + layout::kLibRowsVisible + 2) * layout::kLibCols - 1;
+        // Two columns each side (OmniLaunch-Mod): ready before they scroll in.
+        first = (static_cast<int>(std::floor(m_libraryScroll)) - 2) * layout::kLibRows;
+        last = (static_cast<int>(std::floor(m_libraryScroll)) + layout::kLibColsVisible + 2) * layout::kLibRows - 1;
         first = std::max(0, first);
     }
     // The landing window is decoded and saved too, on pages whose images all
@@ -254,6 +254,9 @@ void CardsHomeActivity::ensureVisibleIcons() {
             want(m_selected - d);
         }
     }
+    if (layout::g_view == layout::View::Covers && !m_libraryOpen && m_time - m_pageChangedAt > 0.25f)
+        for (int i = std::max(0, first); i <= last; ++i) // this view does draw them
+            want(i);
     if (m_installDlgId != 0)
         want(m_catalog.indexOf(m_installDlgId));
     // A small catalogue keeps every cover it has decoded (about 1 MB each).
@@ -636,13 +639,11 @@ void CardsHomeActivity::handleMoveInput() {
         finishMove(true);
         return;
     }
-    const bool left = in.isHeld(B::DLeft) || in.isHeld(B::LStickL);
-    const bool right = in.isHeld(B::DRight) || in.isHeld(B::LStickR);
-    // In the Game library (a grid) up / down carry the game a whole row.
-    const bool up = m_libraryOpen && (in.isHeld(B::DUp) || in.isHeld(B::LStickU));
-    const bool down = m_libraryOpen && (in.isHeld(B::DDown) || in.isHeld(B::LStickD));
-    const int cols = m_libraryOpen ? layout::kLibCols : 1;
-    const int dir = left != right ? (left ? -1 : 1) : up != down ? (up ? -cols : cols) : 0;
+    // Along the row (or the list); in the library also a whole column.
+    const bool left = in.isHeld(B::DLeft) || in.isHeld(B::LStickL), right = in.isHeld(B::DRight) || in.isHeld(B::LStickR);
+    const bool up = in.isHeld(B::DUp) || in.isHeld(B::LStickU), down = in.isHeld(B::DDown) || in.isHeld(B::LStickD);
+    const int across = left != right ? (left ? -1 : 1) : 0, along = up != down ? (up ? -1 : 1) : 0;
+    const int dir = m_libraryOpen ? (across ? across * layout::kLibRows : along) : layout::isList() ? along : across;
     auto carry = [this](int d) {
         const int step = d > 0 ? 1 : -1;
         int at = m_selected;
@@ -657,13 +658,6 @@ void CardsHomeActivity::handleMoveInput() {
         if (at == m_selected)
             return;
         m_selected = at;
-        if (m_libraryOpen) {
-            const int row = m_selected / layout::kLibCols;
-            const float top = m_libraryScroll;
-            if (row < top) m_libraryScroll = static_cast<float>(row);
-            else if (row > top + (layout::kLibRowsVisible - 2))
-                m_libraryScroll = static_cast<float>(row - (layout::kLibRowsVisible - 2));
-        }
         m_audio.playSfx(Sfx::Navigate);
     };
     if (const int step = heldStep(dir, kMoveRepeatDelay, kMoveRepeatRate))
@@ -674,7 +668,7 @@ void CardsHomeActivity::drawMoveHint(nxui::Renderer& ren) {
     if (!m_moving)
         return;
     auto& i18n = nxui::I18n::instance();
-    const std::string hint = m_libraryOpen
+    const std::string hint = m_libraryOpen || layout::isList()
         ? i18n.tr("cards.move_hint_grid", "D-Pad  Move     A  Drop     B  Cancel")
         : i18n.tr("cards.move_hint", "Left/Right  Move     A  Drop     B  Cancel");
     auto& f = m_chrome.labelFont();

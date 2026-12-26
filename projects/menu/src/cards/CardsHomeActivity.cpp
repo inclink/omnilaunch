@@ -182,6 +182,7 @@ bool CardsHomeActivity::onCreate() {
 
     // Lock screen (Classic's widget). The clock font loads on first lock.
     m_lock.setFonts(&m_fontClock, &m_fontSmall);
+    layout::g_view = static_cast<layout::View>(m_core.config().cards.rowView);
     m_lock.setPs5Fonts(&m_fontClock, &m_fontLockText);
     m_lock.setBattery({layout::kPillRight - battery_icon::kNub - battery_icon::kWidth, layout::kTopY}, &m_chrome.pillFont());
     m_lock.setTheme(&m_lockTheme);
@@ -591,6 +592,7 @@ void CardsHomeActivity::onDestroy() {
     m_screen.reset();
 #ifdef SWITCHU_MENU
     m_storage.reset();
+    m_activity.reset();
     m_recv = {};
 #endif
     m_updates.reset();
@@ -743,6 +745,10 @@ void CardsHomeActivity::pollPlaytime() {
             config.lastOpenedAt(id) > config.playtimeCheckedSequence)
             ids.push_back(id);
     }
+    // Nothing new, but the days were never read (2.7): one title brings them.
+    if (ids.empty() && config.playDays.empty() && !m_playDaysAsked)
+        ids.push_back(m_catalog.all().front().titleId);
+    m_playDaysAsked = true;
     if (ids.empty())
         return;
     std::uint64_t confirms = config.lastOpenedSequence;
@@ -1095,6 +1101,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     switchu::menu::frame_probe::mark("cards-services");
     updateLock(dt);
     pollUsbPrompt();
+    updateLibraryOut();
     focusInsertedGameCard();
     if (m_cartLandAt >= 0.f && m_time >= m_cartLandAt) {
         m_cartLandAt = -1.f;
@@ -1128,6 +1135,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     updateScreen(dt);
 #ifdef SWITCHU_MENU
     updateStorage();
+    updateActivity();
 #endif
     updateUpdates(dt);
     pumpWallpaper();
@@ -1289,6 +1297,8 @@ void CardsHomeActivity::onUpdate(float dt) {
         } else if (screenOpen()) {
             handleScreenInput(app().input());
 #ifdef SWITCHU_MENU
+        } else if (activityOpen()) {
+            handleActivityInput(app().input());
         } else if (storageOpen()) {
             handleStorageInput(app().input());
         } else if (m_send.open) {
@@ -1934,7 +1944,14 @@ void CardsHomeActivity::handleInput() {
         const bool l = in.isDown(B::DLeft) || (in.isDown(B::LStickL) || in.isDown(B::RStickL));
         const bool r = in.isDown(B::DRight) || (in.isDown(B::LStickR) || in.isDown(B::RStickR));
         if (l && m_panelIndex > (empty ? 2 : 0)) { --m_panelIndex; m_audio.playSfx(Sfx::Navigate); }
-        if (r && m_panelIndex < 3) { ++m_panelIndex; m_audio.playSfx(Sfx::Navigate); }
+        if (r && m_panelIndex < 3) {
+            ++m_panelIndex;
+            m_audio.playSfx(Sfx::Navigate);
+        } else if (r && layout::isList() && !empty) { // the list is at their right
+            m_panelZone = false;
+            m_audio.playSfx(Sfx::Navigate);
+            return;
+        }
         if (in.isDown(B::DUp) || (in.isDown(B::LStickU) || in.isDown(B::RStickU)) || in.isDown(B::B)) {
             m_panelZone = false;
             m_audio.playSfx(Sfx::Navigate);
@@ -1955,20 +1972,23 @@ void CardsHomeActivity::handleInput() {
 #endif
         return;
     }
-    if (in.isDown(B::DUp) || (in.isDown(B::LStickU) || in.isDown(B::RStickU))) {
-        // Up never leaves the row (OmniLaunch-Mod): the top bar is reached by
-        // touch only (the song island), so a stick nudged up while scrolling
-        // no longer jumps there. L + R opens the player.
-        return;
-    }
-    if (in.isDown(B::DDown) || (in.isDown(B::LStickD) || in.isDown(B::RStickD))) {
+    const bool list = layout::isList(); // it goes up and down, and the buttons are at its left
+    if (list ? in.isDown(B::DLeft) || in.isDown(B::LStickL) || in.isDown(B::RStickL)
+             : in.isDown(B::DDown) || in.isDown(B::LStickD) || in.isDown(B::RStickD)) {
         m_panelZone = true;
         m_panelIndex = m_catalog.count() > 0 ? 0 : 2;
         m_audio.playSfx(Sfx::Navigate);
         return;
     }
-    const bool left = in.isHeld(B::DLeft) || (in.isHeld(B::LStickL) || in.isHeld(B::RStickL));
-    const bool right = in.isHeld(B::DRight) || (in.isHeld(B::LStickR) || in.isHeld(B::RStickR));
+    if (!list && (in.isDown(B::DUp) || in.isDown(B::LStickU) || in.isDown(B::RStickU))) {
+        // Up never leaves the row (OmniLaunch-Mod): the top bar is reached by
+        // touch only (the song island), so a stick nudged up while scrolling
+        // no longer jumps there. L + R opens the player.
+        return;
+    }
+    const auto held = [&in](B a, B b, B c) { return in.isHeld(a) || in.isHeld(b) || in.isHeld(c); };
+    const bool left = list ? held(B::DUp, B::LStickU, B::RStickU) : held(B::DLeft, B::LStickL, B::RStickL);
+    const bool right = list ? held(B::DDown, B::LStickD, B::RStickD) : held(B::DRight, B::LStickR, B::RStickR);
     const int dir = left == right ? 0 : (left ? -1 : 1);
     if (const int step = heldStep(dir, kRepeatDelay, kRepeatRate))
         moveSelection(step);

@@ -695,7 +695,7 @@ void CardsHomeActivity::drawLaunch(nxui::Renderer& ren) {
     nxui::Rect from;
     float chosen = 1.f;
     if (!layout::cardRect(m_leaveIndex, m_scroll, from, chosen))
-        from = {layout::kRowX, layout::kRowTop, layout::kTileB, layout::kTileB};
+        (void)layout::cardRect(0, 0.f, from, chosen);
     from.y -= 14.f * lift;
     from.x -= 7.f * lift;
     from.width += 14.f * lift;

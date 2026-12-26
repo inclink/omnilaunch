@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <string>
+#include <ctime>
 
 bool isGamePortPlatform(const std::string& platform);
 #include <unordered_map>
@@ -190,6 +191,7 @@ struct AppConfig {
         int accent = 1;       // 0 White, 1 Blue, 2 Green, 3 Pink, 4 Orange, 5 Purple, 6 Gold
         int glass = 1;        // 0 Clear, 1 Frosted, 2 Dark
         int lockDim = 45;       // OmniLaunch-Mod: lock screen darkening 0..90 %
+        int rowView = 0;           // 2.7: the row as icons, box arts or a list (layout::View)
         bool runGlowWhite = false; // OmniLaunch-Mod: glow of the open game: green / white
         int haze = 45;        // 0..90 %, darkening over the background art (OmniLaunch-Mod)
         bool bgMotion = true; // background zoom/pan drift
@@ -354,6 +356,7 @@ struct AppConfig {
         if (playtimeProfile == profile) return false;
         playtimeProfile = profile;
         playtime.clear();
+        playDays.clear();
         playtimeCheckedSequence = 0;
         return true;
     }
@@ -372,6 +375,9 @@ struct AppConfig {
             if (e.first == titleId) return true;
         return false;
     }
+    // What was played each of the last days (year month day as one number), for
+    // the activity screen: from the console's own log (2.7).
+    std::vector<std::pair<int, std::uint64_t>> playDays;
     // Whether the stored value changed.
     bool setPlaytime(std::uint64_t titleId, std::uint64_t nanoseconds) {
         for (auto& e : playtime) {

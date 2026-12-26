@@ -21,6 +21,7 @@ bool HomePlaytime::start(nxui::ThreadPool& pool, std::vector<std::uint64_t> titl
     m_future = pool.submit([state, titleIds = std::move(titleIds)]() {
 #ifdef SWITCHU_MENU
         state->playtime = switchu::menu::playtime::queryAll(titleIds, &state->cancelled, state->profile);
+        state->days = switchu::menu::playtime::recentDays(state->profile);
 #else
         (void)titleIds;
 #endif
@@ -51,6 +52,8 @@ int HomePlaytime::poll(AppConfig& config) {
     if (!failed && state && !state->cancelled.load()) {
         for (const auto& [titleId, nanoseconds] : state->playtime)
             changed += config.setPlaytime(titleId, nanoseconds) ? 1 : 0;
+        if (state->days)
+            config.playDays = std::move(*state->days);
         // Advanced only when every title answered: a stopped or failed batch
         // leaves the opened-since titles to be asked again next time.
         if (state->playtime.size() == state->requested &&

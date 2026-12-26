@@ -88,7 +88,7 @@ void CardsHomeActivity::loadReturnState() {
 void CardsHomeActivity::showLibraryCard(int index) {
     m_selected = std::max(0, index);
     m_scroll = static_cast<float>(m_selected);
-    m_libraryScroll = static_cast<float>(std::max(0, m_selected / layout::kLibCols - (layout::kLibRowsVisible - 2)));
+    m_libraryScroll = layout::libraryTarget(m_selected, 0.f);
 }
 
 int CardsHomeActivity::findCard(std::uint64_t id) {
@@ -115,6 +115,7 @@ void CardsHomeActivity::openLibrary(bool quiet) {
     if (m_libraryOpen)
         return;
     m_libraryOpen = true;
+    m_libraryOutAt = -1.f;
     m_libraryPage = m_page;
     m_returnToLibrary = false;
     m_libraryIn = m_time; // open time, for the fade-in
@@ -136,7 +137,9 @@ void CardsHomeActivity::openLibrary(bool quiet) {
 void CardsHomeActivity::closeLibrary() {
     if (!m_libraryOpen)
         return;
+    const bool played = m_libraryOutAt >= 0.f; // it already went out, with its sound
     m_libraryOpen = false;
+    m_libraryOutAt = -1.f;
     m_pick = false;
     m_libraryClosedAt = m_time; // the row springs back in
     m_catalog.setLibraryMode(false);
@@ -144,25 +147,48 @@ void CardsHomeActivity::closeLibrary() {
     const int lib = m_catalog.indexOf(pages::libraryId());
     m_selected = lib >= 0 ? lib : 0;
     m_scroll = static_cast<float>(m_selected);
-    m_audio.playSfx(Sfx::ModalHide);
+    if (!played)
+        m_audio.playSfx(Sfx::ModalHide);
     m_waitRelease = true;
+}
+
+// B: it goes as it came, backwards, and then the row comes in (2.7).
+void CardsHomeActivity::leaveLibrary() {
+    if (!m_libraryOpen || m_libraryOutAt >= 0.f)
+        return;
+    if (!m_core.config().cards.motion) {
+        closeLibrary();
+        return;
+    }
+    m_libraryOutAt = m_time;
+    m_audio.playSfx(Sfx::ModalHide);
+}
+
+namespace {
+constexpr float kLibraryOut = 0.40f;
+} // namespace
+
+void CardsHomeActivity::updateLibraryOut() {
+    if (m_libraryOutAt >= 0.f && (m_time - m_libraryOutAt >= kLibraryOut || !m_libraryOpen))
+        closeLibrary();
 }
 
 bool CardsHomeActivity::libraryCellRect(int index, nxui::Rect& out) const {
     if (index < 0)
         return false;
-    const int row = index / layout::kLibCols;
-    const int col = index % layout::kLibCols;
-    const float y = layout::kLibTop + (static_cast<float>(row) - m_libraryScroll) * layout::kLibPitchY;
-    if (y < layout::kLibTop - layout::kLibPitchY || y > 720.f)
+    const int col = index / layout::kLibRows, row = index % layout::kLibRows;
+    const float x = layout::kLibX + (static_cast<float>(col) - m_libraryScroll) * layout::kLibPitchX;
+    if (x < -layout::kLibPitchX || x > 1280.f)
         return false;
-    out = {layout::kLibX + col * (layout::kLibTile + layout::kLibGap), y, layout::kLibTile, layout::kLibTile};
+    out = {x, layout::kLibTop + static_cast<float>(row) * layout::kLibPitchY, layout::kLibTile, layout::kLibTile};
     return true;
 }
 
 void CardsHomeActivity::handleLibraryInput() {
     auto& in = app().input();
     using B = nxui::Button;
+    if (m_libraryOutAt >= 0.f)
+        return; // on its way out
     const int n = m_catalog.count();
 #ifdef SWITCHU_MENU
     if (m_pick && handlePick(in))
@@ -173,7 +199,7 @@ void CardsHomeActivity::handleLibraryInput() {
         return;
     }
     if (in.isDown(B::B)) {
-        closeLibrary();
+        leaveLibrary();
         return;
     }
     if (in.isDown(B::Y)) {
@@ -204,22 +230,21 @@ void CardsHomeActivity::handleLibraryInput() {
 #endif
     // Held down it keeps going, as on the row: a library can have thousands.
     const auto held = [&in](B a, B b, B c) { return in.isHeld(a) || in.isHeld(b) || in.isHeld(c); };
-    const int step = heldStep(held(B::DLeft, B::LStickL, B::RStickL)    ? -1
-                              : held(B::DRight, B::LStickR, B::RStickR) ? 1
-                              : held(B::DUp, B::LStickU, B::RStickU)    ? -layout::kLibCols
-                              : held(B::DDown, B::LStickD, B::RStickD)  ? layout::kLibCols
+    constexpr int kRows = layout::kLibRows;
+    const int step = heldStep(held(B::DLeft, B::LStickL, B::RStickL)    ? -kRows
+                              : held(B::DRight, B::LStickR, B::RStickR) ? kRows
+                              : held(B::DUp, B::LStickU, B::RStickU)    ? -1
+                              : held(B::DDown, B::LStickD, B::RStickD)  ? 1
                                                                         : 0,
                               kRepeatDelay, kRepeatRate);
     int next = m_selected;
-    if (step == 1 || step == -1)
-        next = std::clamp(m_selected + step, 0, n - 1);
-    else if (step < 0)
+    if (step == 1 || step == -1) { // within its column
+        const int row = m_selected % kRows + step;
+        if (row >= 0 && row < kRows && m_selected + step < n) next = m_selected + step;
+    } else if (step < 0) {
         next = m_selected + step >= 0 ? m_selected + step : m_selected;
-    else if (step > 0) {
-        const int lastRow = (n - 1) / layout::kLibCols;
-        const int row = m_selected / layout::kLibCols;
-        if (row < lastRow)
-            next = std::min(n - 1, m_selected + layout::kLibCols);
+    } else if (step > 0 && m_selected / kRows < (n - 1) / kRows) {
+        next = std::min(n - 1, m_selected + kRows);
     }
     if (next != m_selected) {
         m_selected = next;
@@ -228,8 +253,30 @@ void CardsHomeActivity::handleLibraryInput() {
         m_audio.playSfx(Sfx::Navigate);
     }
 
-    // Touch: a tap selects a tile, a tap on the selected one opens it.
+    // Touch: a finger drags the columns; a tap selects a tile, and a tap on the
+    // selected one opens it.
+    if (in.touchDown())
+        m_libraryDrag = {true, false, m_libraryScroll};
+    if (m_libraryDrag.on && in.isTouching()) {
+        const float dx = in.touchX() - in.touchStartX();
+        if (std::abs(dx) > 14.f) m_libraryDrag.moved = true;
+        if (m_libraryDrag.moved) {
+            const float most = std::max(0.f, static_cast<float>((n - 1) / kRows - (layout::kLibColsVisible - 2)));
+            m_libraryScroll = std::clamp(m_libraryDrag.from - dx / layout::kLibPitchX, 0.f, most);
+            // The chosen one stays on screen.
+            const int col = std::clamp(m_selected / kRows, static_cast<int>(std::ceil(m_libraryScroll)),
+                                       static_cast<int>(std::floor(m_libraryScroll)) + layout::kLibColsVisible - 2);
+            if (col != m_selected / kRows) {
+                m_selected = std::min(n - 1, col * kRows + m_selected % kRows);
+                m_scroll = static_cast<float>(m_selected);
+            }
+        }
+    }
     if (in.touchUp()) {
+        const bool dragged = m_libraryDrag.moved;
+        m_libraryDrag = {};
+        if (dragged)
+            return;
         const float x = in.touchX(), y = in.touchY();
         for (int i = 0; i < n; ++i) {
             nxui::Rect r;
@@ -258,15 +305,14 @@ void CardsHomeActivity::handleLibraryInput() {
 void CardsHomeActivity::drawLibrary(nxui::Renderer& ren) {
     auto& tr = nxui::I18n::instance();
     const int n = m_catalog.count();
-    const float in = nxui::Easing::outCubic(std::clamp((m_time - m_libraryIn) / 0.25f, 0.f, 1.f));
+    // Out: the same, backwards.
+    const bool leaving = m_libraryOutAt >= 0.f;
+    const float gone = m_time - m_libraryOutAt;
+    const float in = leaving ? 1.f - nxui::Easing::inOutCubic(std::clamp((gone - 0.12f) / 0.26f, 0.f, 1.f))
+                             : nxui::Easing::outCubic(std::clamp((m_time - m_libraryIn) / 0.25f, 0.f, 1.f));
 
-    // Keep the selected row on screen (rows 0..kLibRowsVisible-1), smoothly.
-    const int row = std::max(0, m_selected) / layout::kLibCols;
-    float target = m_libraryScroll;
-    if (row < target)
-        target = static_cast<float>(row);
-    else if (row > target + (layout::kLibRowsVisible - 2))
-        target = static_cast<float>(row - (layout::kLibRowsVisible - 2));
+    // The chosen column stays on screen, smoothly.
+    const float target = m_libraryDrag.moved ? m_libraryScroll : layout::libraryTarget(m_selected, m_libraryScroll);
     m_libraryScroll += (target - m_libraryScroll) * 0.25f;
     if (std::abs(target - m_libraryScroll) < 0.002f)
         m_libraryScroll = target;
@@ -281,12 +327,11 @@ void CardsHomeActivity::drawLibrary(nxui::Renderer& ren) {
     const std::string title = m_pick ? tr.tr("cards.pick_title", "Choose what to send") : m_libraryPage == AppConfig::CardsPrefs::kGames
         ? tr.tr("cards.library", "Game library")
         : retro::pageName(m_libraryPage) + " " + tr.tr("cards.library_full", "Full library");
-    ren.drawText(title, {60.f, 44.f - 10.f * (1.f - in)}, &tf, white);
+    ren.drawText(title, {60.f, 22.f - 10.f * (1.f - in)}, &tf, white);
     const std::string count = m_pick ? std::to_string(m_picked.size()) + " " + tr.tr("cards.pick_marked", "chosen") : std::to_string(n) + " " +
         tr.tr(m_libraryPage == AppConfig::CardsPrefs::kGames ? "cards.library_games" : "cards.library_items",
               m_libraryPage == AppConfig::CardsPrefs::kGames ? "games" : "items");
-    m_chrome.textMid(ren, m_chrome.smallFont(), count, 62.f + tf.measure(title).x + 18.f, 44.f + tf.measure(title).y * 0.5f,
-                     dim);
+    m_chrome.textMid(ren, m_chrome.labelFont(), count, 61.f, 82.f - 10.f * (1.f - in), CardsChrome::kWhite.withAlpha(0.78f * in));
     const int sortMode = m_core.config().cardsSort;
     const std::string sortName = m_pick ? (m_picked.empty() ? tr.tr("cards.pick_all", "Choose all") : tr.tr("cards.pick_clear", "Clear"))
                                : sortMode == 1 ? tr.tr("cards.sort_title", "Title")
@@ -326,22 +371,22 @@ void CardsHomeActivity::drawLibrary(nxui::Renderer& ren) {
         return;
     }
 
-    // Tiles: clipped to the area under the header (a partial row at the bottom
-    // shows there is more below).
-    ren.pushClipRect({0.f, 120.f, 1280.f, 600.f});
-    const int firstRow = std::max(0, static_cast<int>(std::floor(m_libraryScroll)) - 1);
-    const int end = std::min(n, (firstRow + layout::kLibRowsVisible + 3) * layout::kLibCols);
-    for (int i = firstRow * layout::kLibCols; i < end; ++i) { // only the rows on screen
+    // Tiles: under the header; a partial column says there is more.
+    ren.pushClipRect({0.f, 118.f, 1280.f, 602.f});
+    const int firstCol = std::max(0, static_cast<int>(std::floor(m_libraryScroll)) - 1);
+    const int end = std::min(n, (firstCol + layout::kLibColsVisible + 3) * layout::kLibRows);
+    for (int i = firstCol * layout::kLibRows; i < end; ++i) { // only the columns on screen
         nxui::Rect r;
         if (!libraryCellRect(i, r))
             continue;
-        // Cascade in (OmniLaunch-Mod, the library only): tiles pop up row by
-        // row, left to right, without going past their size.
+        // Cascade in (OmniLaunch-Mod, the library only): tiles pop up column by
+        // column, without going past their size. Out, the last ones go first.
         {
-            const int vr = i / layout::kLibCols - static_cast<int>(std::floor(m_libraryScroll));
-            const int vc = i % layout::kLibCols;
-            const float d = 0.04f * static_cast<float>(std::max(0, vr) * 2 + vc);
-            const float t = std::clamp((m_time - m_libraryIn - d) / 0.36f, 0.f, 1.f);
+            const int col = std::clamp(i / layout::kLibRows - static_cast<int>(std::floor(m_libraryScroll)), 0, layout::kLibColsVisible);
+            const int order = col * 2 + i % layout::kLibRows;
+            constexpr int kLast = layout::kLibColsVisible * 2 + layout::kLibRows;
+            const float t = leaving ? 1.f - std::clamp((gone - 0.010f * static_cast<float>(kLast - order)) / 0.20f, 0.f, 1.f)
+                                    : std::clamp((m_time - m_libraryIn - 0.03f * static_cast<float>(order)) / 0.36f, 0.f, 1.f);
             if (t <= 0.f)
                 continue;
             if (t < 1.f) {
@@ -374,12 +419,20 @@ void CardsHomeActivity::drawLibrary(nxui::Renderer& ren) {
     }
     ren.popClipRect();
 
+    // Where one is among all of them.
+    if (const int cols = (n - 1) / layout::kLibRows + 1; cols > layout::kLibColsVisible - 1) {
+        const float whole = 1160.f, part = std::max(60.f, whole * static_cast<float>(layout::kLibColsVisible - 1) / static_cast<float>(cols));
+        const float most = static_cast<float>(cols - (layout::kLibColsVisible - 1));
+        ren.drawRoundedRect({60.f, 706.f, whole, 4.f}, nxui::Color(1.f, 1.f, 1.f, 0.10f * in), 2.f);
+        ren.drawRoundedRect({60.f + (whole - part) * std::clamp(m_libraryScroll / most, 0.f, 1.f), 706.f, part, 4.f}, nxui::Color(1.f, 1.f, 1.f, 0.55f * in), 2.f);
+    }
+
     // Name of the focused game under its tile, PS5 style.
     nxui::Rect fr;
-    if (m_selected >= 0 && m_selected < n && libraryCellRect(m_selected, fr) && fr.bottom() + 26.f < 712.f) {
-        const std::string name = m_chrome.fit(sf, m_catalog.at(m_selected).app.title, layout::kLibTile + 60.f);
+    if (m_selected >= 0 && m_selected < n && libraryCellRect(m_selected, fr) && !leaving) {
+        const std::string name = m_chrome.fit(sf, m_catalog.at(m_selected).app.title, layout::kLibTile + 22.f);
         const float w = sf.measure(name).x;
-        m_chrome.textMid(ren, sf, name, fr.x + (fr.width - w) * 0.5f, fr.bottom() + 16.f, white);
+        m_chrome.textMid(ren, sf, name, fr.x + (fr.width - w) * 0.5f, fr.bottom() + 17.f, white);
     }
 }
 

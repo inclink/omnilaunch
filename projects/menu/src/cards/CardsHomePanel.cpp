@@ -158,7 +158,8 @@ const char* CardsHomeActivity::systemTileIcon(std::uint64_t id) {
     case T::MiiEditor: return "mii_editor.png";
     case T::Internet: return "network.png";
     case T::Users: return "switch_logo_white.png";
-    case T::QuickSettings: return "toggle.png";
+    case T::QuickSettings: return "settings.png"; // retired: a shortcut kept from before opens Settings
+    case T::Activity: return "cards/gauge.png";
     case T::Receive: return "cards/download.png";
     case T::Music: return "music_player.png";
     case T::Updates: return "cards/arrows.png";
@@ -184,7 +185,8 @@ std::string CardsHomeActivity::pinTitle(int i) const {
         switch (pages::systemTileOf(id)) {
         case T::Music: return t.tr("cards.menu_music", "Music");
         case T::Receive: return t.tr("cards.tile_receive", "Receive files");
-        case T::QuickSettings: return t.tr("cards.tile_quick", "Quick settings");
+        case T::QuickSettings: return t.tr("sidebar.settings", "Settings");
+        case T::Activity: return t.tr("cards.tile_activity", "Activity");
         case T::Album: return t.tr("cards.tile_album", "Album");
         case T::Controllers: return t.tr("cards.tile_controllers", "Controllers");
         case T::Internet: return t.tr("cards.tile_internet", "Internet");

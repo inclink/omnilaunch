@@ -226,6 +226,8 @@ bool AppConfig::load() {
         readJsonOpt(c, "haze", cards.haze);
         readJsonOpt(c, "lockDim", cards.lockDim);
         readJsonOpt(c, "runGlowWhite", cards.runGlowWhite);
+        readJsonOpt(c, "rowView", cards.rowView);
+        cards.rowView = std::clamp(cards.rowView, 0, 2);
         readJsonOpt(c, "bgMotion", cards.bgMotion);
         readJsonOpt(c, "motion", cards.motion);
         readJsonOpt(c, "boxArt", cards.boxArt);
@@ -344,6 +346,12 @@ bool AppConfig::load() {
             playtime.emplace_back(std::strtoull(k.c_str(), nullptr, 16), ns);
         }
     }
+    playDays.clear();
+    if (auto it = j.find("playDays"); it != j.end() && it->is_object())
+        for (auto& [k, v] : it->items()) // in order: the keys are dates
+            if (v.is_number_unsigned() && std::atoi(k.c_str()) > 0)
+                playDays.emplace_back(std::atoi(k.c_str()), v.get<std::uint64_t>());
+    std::sort(playDays.begin(), playDays.end());
     gamePortPlatforms.clear();
     if (auto it = j.find("gamePorts"); it != j.end() && it->is_object()) {
         for (auto& [k, v] : it->items()) {
@@ -603,6 +611,7 @@ bool AppConfig::save() const {
         c["haze"] = cards.haze;
         c["lockDim"] = cards.lockDim;
         c["runGlowWhite"] = cards.runGlowWhite;
+        c["rowView"] = cards.rowView;
         c["bgMotion"] = cards.bgMotion;
         c["motion"] = cards.motion;
         c["boxArt"] = cards.boxArt;
@@ -659,6 +668,9 @@ bool AppConfig::save() const {
             played[key] = e.second;
         }
         j["playtime"] = std::move(played);
+        nlohmann::json days = nlohmann::json::object();
+        for (const auto& [day, ns] : playDays) days[std::to_string(day)] = ns;
+        j["playDays"] = std::move(days);
     }
     {
         nlohmann::json ports = nlohmann::json::object();

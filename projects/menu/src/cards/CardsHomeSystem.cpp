@@ -190,6 +190,10 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             answerTransfer("reject");
             break;
         }
+        if (activityOpen()) {
+            closeActivity();
+            break;
+        }
         if (storageOpen()) {
             closeStorage();
             m_sheet.close();

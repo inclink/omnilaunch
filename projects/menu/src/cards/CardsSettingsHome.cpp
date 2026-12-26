@@ -1,6 +1,7 @@
 // CardsHomeActivity, Settings: tabs and the HOME screen.
 
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/CardsLayout.hpp"
 #include "cards/CardsHomeShared.hpp"
 #include "cards/CardsPages.hpp"
 #include "home/HomeCore.hpp"
@@ -76,6 +77,23 @@ void CardsHomeActivity::addHomeSettings(SettingsMap& all) {
     using Row = CardsSheet::Row;
     // Home: sort, ask user, HOME behaviour.
     CardsSheet::Section s{i18n.tr("cards.set_home", "Home"), {}, "home", nxui::Color(0.5f, 0.5f, 0.5f)};
+    {
+        Row view; // 2.7
+        view.label = i18n.tr("cards.row_view", "Game view");
+        view.detail = i18n.tr("cards.row_view_desc", "How games are shown on the HOME screen");
+        view.value = [this]() {
+            auto& t = nxui::I18n::instance();
+            const int v = m_core.config().cards.rowView;
+            return v == 1 ? t.tr("cards.row_view_covers", "Covers") : v == 2 ? t.tr("cards.row_view_list", "Vertical list") : t.tr("cards.row_view_icons", "Icons");
+        };
+        view.onChange = [this](int d) {
+            int& v = m_core.config().cards.rowView;
+            v = (v + (d < 0 ? 2 : 1)) % 3;
+            layout::g_view = static_cast<layout::View>(v);
+            saveConfig("cards row view");
+        };
+        s.rows.push_back(std::move(view));
+    }
     {
         // The top bar's user icon (OmniLaunch-Mod): decorative, chosen here.
         Row user;

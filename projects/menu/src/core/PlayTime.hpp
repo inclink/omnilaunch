@@ -41,6 +41,11 @@ std::vector<std::pair<std::uint64_t, std::uint64_t>> queryAll(
     const std::vector<std::uint64_t>& titleIds,
     const std::atomic<bool>* cancelled = nullptr, Profile profile = {});
 
+// What the profile played each of the last days (year month day as one number,
+// nanoseconds), from the log the last queryAll() read; nullopt when it could
+// not read all of it.
+std::optional<std::vector<std::pair<int, std::uint64_t>>> recentDays(Profile profile);
+
 // When the system last recorded this title being played, as POSIX seconds;
 // zero for a title never played, nullopt when pdm could not answer. One IPC
 // round trip, so it belongs on a worker thread.

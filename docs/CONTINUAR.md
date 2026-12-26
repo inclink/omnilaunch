@@ -173,6 +173,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 97 | ver `git log` («Prisma HOME 2.4») | **Versión 2.4**: jugar ROMs en línea (crear sala o unirse, con código) |
 | 98 | ver `git log` («Prisma HOME 2.5») | **Versión 2.5**: amigos con aviso y Unirse, salas en el mismo Wi-Fi, ROMs con ñ, aviso de fecha mal y captura al instante |
 | 99 | ver `git log` («Prisma HOME 2.6») | **Versión 2.6**: Ajustes regresa un paso a la vez y es sólido, panel de HOME reordenado, cartucho nuevo, menú + en dos columnas, textos revisados |
+| 100 | ver `git log` («Prisma HOME 2.7») | **Versión 2.7**: biblioteca hacia los lados, vistas de los juegos (íconos, portadas, lista vertical), pantalla de actividad |
 | 86 | ver `git log` («Prisma HOME 1.4») | **Versión 1.4**: ventana con las consolas cercanas, tarjeta del juego que se llena con su %, animación de la isla nueva, y el envío que no arrancaba |
 
 ## Pendientes (en orden)
@@ -625,7 +626,11 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
     7. **Menú +:** dos columnas; portada en todas las pestañas con su forma real. **Íconos** que llenan su cuadro (`fillTile` quita bordes transparentes).
     8. Pestañas siempre en el primer juego; batería de la pantalla bloqueada en el lugar de HOME; texto de la canción con su propio reloj; almacenamiento en tres tarjetas; luz de HOME que parpadea con un aviso sin ver (hasta tocar un botón, solo con HOME a la vista).
     9. **Textos:** unas 300 frases de `es-ES` reescritas. Tono: infinitivos y sustantivos cortos, «Eliminar», «Seleccionar», sin preguntas coloquiales. Seguir así.
-  - **2.7:** biblioteca hacia los lados, salida con la animación de entrada al revés, número de juegos bajo el título y más grande; vistas de la fila (lista con portada, estilo PSP); pantalla de horas de juego.
+  - **2.7: hecha (Ronda 100). Sin probar en su consola.** Solo menú; overlay y daemon sin cambios.
+    1. **Biblioteca** (`CardsLibrary.cpp`): tres filas que siguen a la derecha, por columnas; se arrastra con el dedo; número de juegos bajo el título; B la saca con su entrada al revés (`leaveLibrary`, 0.40 s) y luego entra la fila.
+    2. **Vista de los juegos** (`layout::View`, `cards.rowView`; Ajustes › Inicio › Juegos): íconos, portadas, lista vertical a la derecha. En la lista arriba/abajo mueve, izquierda va a los botones. Todo lo que coloca tarjetas pasa por `layout::cardRect`, `pitch()` y `extra()`: no usar `kCardPitch` directo.
+    3. **Actividad** (`CardsActivity.cpp`, ficha en la pestaña del sistema): tiempo total, juegos jugados, últimos 7 días y más jugados; A lleva al juego. Los días salen del registro de la consola (`playtime::recentDays`, 14 días, partidos a medianoche), del perfil elegido. ROMs y homebrew no tienen horas: la consola no las lleva.
+       Prueba en la PC: `bash tools/activity_test/test.sh <carpeta>`.
   - **2.8:** batería (salud y límite, ver «Ronda Batería»); pulir Wi-Fi, Mandos y PIN.
 - **Juegos de Switch en línea (2026-12-25): dejado para después; él lo quiere.** El modo local cercano ya funciona solo: no tocarlo.
   Pretendo dijo que no hará Switch. **Nextendo** (Mario Kart 8, Splatoon 2, Smash) cerró sus servidores el 2026-12-10 y no publicó los de juego. Queda llevar el modo local por internet:

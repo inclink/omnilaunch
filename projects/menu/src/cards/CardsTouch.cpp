@@ -9,7 +9,12 @@ bool inCircle(float x, float y, float cx, float cy, float r) {
     return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r;
 }
 // PS5 layout: top bar ends ~y 75, the tile row spans y 100..264 (focused tile).
-constexpr float kRowTop = 85.f, kRowBottom = 285.f, kTopBarBottom = 78.f;
+constexpr float kTopBarBottom = 78.f;
+// In the list the name is part of the card.
+nxui::Rect reach(nxui::Rect r) {
+    if (cards::layout::isList()) r.width = 1250.f - r.x;
+    return r;
+}
 } // namespace
 
 Result hitTest(float x, float y, const Context& ctx) {
@@ -20,20 +25,20 @@ Result hitTest(float x, float y, const Context& ctx) {
         if (ctx.musicHit.width > 0.f && ctx.musicHit.contains(x, y)) return {Act::TopButton, kMusic};
         return none;
     }
-    if (y >= kRowTop && y <= kRowBottom) {
+    if (L::onRow(x, y)) {
         nxui::Rect selectedRect;
         float selectedAmount = 0.f;
         // The selected card is drawn last and therefore wins overlapping hits.
         if (ctx.selected >= 0 && ctx.selected < ctx.count &&
             L::cardRect(ctx.selected, ctx.scroll, selectedRect, selectedAmount) &&
-            selectedRect.contains(x, y))
+            reach(selectedRect).contains(x, y))
             return {Act::ActivateCard, ctx.selected};
         // Other cards are painted in increasing order, so test topmost first.
         for (int i = ctx.count - 1; i >= 0; --i) {
             if (i == ctx.selected) continue;
             nxui::Rect r;
             float chosen = 0.f;
-            if (L::cardRect(i, ctx.scroll, r, chosen) && r.contains(x, y))
+            if (L::cardRect(i, ctx.scroll, r, chosen) && reach(r).contains(x, y))
                 return {Act::SelectCard, i};
         }
         return none;
@@ -72,7 +77,7 @@ Result Gesture::update(const Pointer& p, const Context& ctx) {
         m_dragging = false;
         m_tapCancelled = false;
         m_startSelected = ctx.selected;
-        m_onRow = p.startY >= kRowTop && p.startY <= kRowBottom;
+        m_onRow = cards::layout::onRow(p.startX, p.startY);
         m_downHit = hitTest(p.startX, p.startY, ctx);
     }
     if (!m_armed) return {};  // a touch that began under an overlay is none of ours
@@ -81,11 +86,11 @@ Result Gesture::update(const Pointer& p, const Context& ctx) {
         m_tapCancelled = true;
     if (p.touching && !p.up) {
         if (m_onRow && ctx.count > 0) {
-            const float dx = p.x - p.startX;
+            const float dx = cards::layout::isList() ? p.y - p.startY : p.x - p.startX;
             if (!m_dragging && std::fabs(dx) > kDragSlop) m_dragging = true;
             if (m_dragging) {
                 const int idx = std::clamp(
-                    static_cast<int>(std::lround(static_cast<float>(m_startSelected) - dx / cards::layout::kCardPitch)),
+                    static_cast<int>(std::lround(static_cast<float>(m_startSelected) - dx / cards::layout::pitch())),
                     0, ctx.count - 1);
                 if (idx != ctx.selected) return {Act::DragSelect, idx};
             }

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <future>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -48,6 +49,7 @@ public:
 private:
     struct State {
         std::vector<std::pair<std::uint64_t, std::uint64_t>> playtime;
+        std::optional<std::vector<std::pair<int, std::uint64_t>>> days; // read from the log (2.7)
         std::array<std::uint64_t, 2> profile{};
         std::size_t requested = 0;
         std::uint64_t checkedSequence = 0;

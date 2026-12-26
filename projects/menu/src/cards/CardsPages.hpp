@@ -85,8 +85,8 @@ enum class SystemTile : int {
     Library, // OmniLaunch-Mod: "Game library" tile at the end of the recent games row
     Music,         // OmniLaunch-Mod: local MP3 player, on the Media page
     Updates,       // OmniLaunch-Mod: homebrew updates, on the Homebrew page
-    QuickSettings, // OmniLaunch-Mod: on the System (Nintendo) page
-    Achievements,  // retired (OmniLaunch-Mod round 6); id kept for saved orders
+    QuickSettings, // retired in 2.6; id kept for saved orders and shortcuts
+    Activity,      // 2.7: play activity, on the System page (it was the retired Achievements)
     Receive,       // OmniLaunch-Mod: "Receive files" (LocalSend), on the System page
     LiveTv         // OmniLaunch-Mod: "Live TV" on the Media page (opens an IPTV homebrew)
 };

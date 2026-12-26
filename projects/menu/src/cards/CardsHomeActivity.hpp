@@ -454,6 +454,16 @@ private:
     // Settings > System > Manage storage (CardsStorage.cpp).
     struct StorageView;
     std::shared_ptr<StorageView> m_storage;
+    // Play activity (2.7, CardsActivity.cpp).
+    struct ActivityView;
+    bool m_playDaysAsked = false;
+    std::shared_ptr<ActivityView> m_activity;
+    bool activityOpen() const;
+    void openActivity();
+    void closeActivity(bool sound = true);
+    void updateActivity();
+    void handleActivityInput(nxui::Input& in);
+    void drawActivity(nxui::Renderer& ren);
     bool storageOpen() const;
     void openStorage();
     void closeStorage(bool back = false);
@@ -1200,7 +1210,11 @@ private:
     int m_receivePhase = -1;
     std::unique_ptr<localsend::Server> m_receiver;
     float m_libraryIn = 0.f;     // open animation 0..1
-    float m_libraryScroll = 0.f; // first visible row (smoothed)
+    float m_libraryScroll = 0.f; // first visible column (smoothed)
+    float m_libraryOutAt = -1.f; // since when it is going away
+    struct { bool on = false, moved = false; float from = 0.f; } m_libraryDrag; // a finger on its columns
+    void leaveLibrary();
+    void updateLibraryOut();
     bool m_playtimeSortDeferred = false;
     int m_moveFrom = -1;
     std::vector<std::uint64_t> m_moveBackup;

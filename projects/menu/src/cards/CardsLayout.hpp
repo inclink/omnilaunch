@@ -59,16 +59,33 @@ inline constexpr float kPowerCx = kGearCx + kBtnD + 12.f;
 // Touch / focus region of the info area.
 inline const nxui::Rect kPanel{40.f, 300.f, 720.f, 290.f};
 
+/// How the row is shown (2.7, Settings > Home): the square icons, the box arts,
+/// or a list at the right that goes up and down, as a PSP's.
+enum class View { Icons = 0, Covers = 1, List = 2 };
+inline View g_view = View::Icons;
+inline bool isList() { return g_view == View::List; }
+// The same row with box arts: 2 wide, 3 tall.
+inline constexpr float kCoverW = 104.f, kCoverB = 142.f, kCoverTop = 98.f;
+// The list: its icons, where the chosen one is and what is between two.
+inline constexpr float kListX = 772.f, kListS = 62.f, kListB = 100.f, kListCy = 352.f, kListPitch = 82.f, kListText = 24.f;
+/// What moving one place takes, and how much bigger the chosen one is.
+inline float pitch() { return isList() ? kListPitch : g_view == View::Covers ? kCoverW + kTileGap : kCardPitch; }
+inline float extra() { return isList() ? kListB - kListS : g_view == View::Covers ? kCoverB - kCoverW : kTileB - kTileS; }
+/// Where a finger takes the row.
+bool onRow(float x, float y);
+
 /// Pure placement of card `index` for a row scrolled to `scroll` (in cards).
 /// Returns false when the card is off screen. `chosen` is 1 for the focused
 /// card and falls to 0 one card away.
 bool cardRect(int index, float scroll, nxui::Rect& out, float& chosen);
 
-// Game library grid (OmniLaunch-Mod).
-inline constexpr int kLibCols = 6;
-inline constexpr int kLibRowsVisible = 3;
-inline constexpr float kLibTile = 150.f, kLibGap = 26.f, kLibPitchY = 186.f;
-inline constexpr float kLibX = (1280.f - (kLibCols * kLibTile + (kLibCols - 1) * kLibGap)) * 0.5f;
-inline constexpr float kLibTop = 168.f;
+// Game library (2.7): three rows that go on to the right; the games are placed
+// down each column, then the next one.
+inline constexpr int kLibRows = 3;
+inline constexpr int kLibColsVisible = 7; // the last one, partly
+inline constexpr float kLibTile = 150.f, kLibPitchX = 176.f, kLibPitchY = 184.f;
+inline constexpr float kLibX = 72.f, kLibTop = 146.f;
+/// The first column on screen that keeps `index` in sight, from `scroll` on.
+float libraryTarget(int index, float scroll);
 
 } // namespace cards::layout

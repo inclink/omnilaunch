@@ -3,6 +3,7 @@
 #include "core/DebugLog.hpp"
 #include <algorithm>
 #include <cstdio>
+#include <ctime>
 #include <limits>
 #include <map>
 #include <switch.h>
@@ -17,6 +18,7 @@ struct EventCache {
     s32 first = 0, last = -1, count = 0;
     bool attempted = false, valid = false;
     std::map<std::uint64_t, PlayTotal> totals;
+    std::vector<std::pair<int, std::uint64_t>> days;
 };
 EventCache g_events; // accessed only under queryMutex
 
@@ -45,7 +47,8 @@ bool readEvents(Profile user, const std::atomic<bool>* cancelled) {
     constexpr s32 kChunk = 256;
     constexpr std::uint64_t kMaxEvents = 1'000'000, kMaxNs = 2'000'000'000ULL;
     std::vector<PdmPlayEvent> events(kChunk);
-    EventTotals totals(user);
+    const std::uint64_t today = static_cast<std::uint64_t>(std::max<std::time_t>(0, std::time(nullptr)));
+    EventTotals totals(user, today - std::min<std::uint64_t>(today, 14ull * 24 * 3600));
     std::uint64_t offset = static_cast<std::uint64_t>(first);
     std::uint64_t scanned = 0;
     bool ok = false;
@@ -85,7 +88,7 @@ bool readEvents(Profile user, const std::atomic<bool>* cancelled) {
                 default: continue;
                 }
                 totals.push({kind, (std::uint64_t{a.program_id[0]} << 32) | a.program_id[1],
-                             {}, event.timestamp_steady});
+                             {}, event.timestamp_steady, event.timestamp_user});
             }
         }
         if (offset > static_cast<std::uint64_t>(last)) { ok = true; break; }
@@ -96,7 +99,18 @@ bool readEvents(Profile user, const std::atomic<bool>* cancelled) {
              latestCount == countAvailable && latestFirst == first && latestLast == last;
     }
     // Never publish a truncated/cancelled/changing scan. PDM statistics remain the fallback.
-    if (ok) g_events.totals = totals.values();
+    if (ok) {
+        g_events.totals = totals.values();
+        const auto dayOf = [](std::uint64_t at) {
+            const std::time_t when = static_cast<std::time_t>(at);
+            std::tm tm{};
+            localtime_r(&when, &tm);
+            return std::pair<int, std::uint64_t>{(tm.tm_year + 1900) * 10000 + (tm.tm_mon + 1) * 100 + tm.tm_mday,
+                static_cast<std::uint64_t>(tm.tm_hour) * 3600 + static_cast<std::uint64_t>(tm.tm_min) * 60 + static_cast<std::uint64_t>(tm.tm_sec)};
+        };
+        for (const auto& [day, seconds] : playedByDay(totals.stretches(), dayOf))
+            g_events.days.emplace_back(day, std::min<std::uint64_t>(seconds, 24 * 3600) * 1'000'000'000ULL);
+    }
     g_events.valid = ok;
     if (cancelled && cancelled->load()) g_events.attempted = false;
     DebugLog::log("[playtime] events=%llu ms=%llu complete=%d",
@@ -234,6 +248,16 @@ std::vector<std::pair<std::uint64_t, std::uint64_t>> queryAll(
     (void)ids; (void)cancelled; (void)user;
 #endif
     return result;
+}
+
+std::optional<std::vector<std::pair<int, std::uint64_t>>> recentDays(Profile user) {
+#ifdef SWITCHU_MENU
+    std::lock_guard<std::mutex> guard(g_pdmMutex);
+    if (g_events.valid && g_events.user == user) return g_events.days;
+#else
+    (void)user;
+#endif
+    return std::nullopt;
 }
 
 std::string format(std::uint64_t nanoseconds) {

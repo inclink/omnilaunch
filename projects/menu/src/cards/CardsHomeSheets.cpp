@@ -39,7 +39,7 @@ bool CardsHomeActivity::overlayActive(bool ignoreFetch) const {
            (m_deleteProgress && m_deleteProgress->isActive()) ||
            (!ignoreFetch && m_fetchProgress && m_fetchProgress->isActive()) ||
            (m_picker && m_picker->isActive()) || (m_padTest && m_padTest->isActive()) || m_installDlgOpen || m_send.open ||
-           m_recv.open || storageOpen() || wifiOpen() || screenOpen();
+           m_recv.open || activityOpen() || storageOpen() || wifiOpen() || screenOpen();
 }
 
 namespace {
@@ -221,6 +221,8 @@ void CardsHomeActivity::openSystemTile(std::uint64_t id, bool nintendo) {
     if (tile == T::Album) { openShare(true); return; }
     if (tile == T::Music) { openMusicSheet(); return; }
     if (tile == T::Updates) { openUpdates(true); return; }
+    if (tile == T::Activity) { openActivity(); return; }
+    if (tile == T::QuickSettings) { openSettingsSheet(); return; }
     if (tile == T::Receive) { toggleReceive(); return; } // OmniLaunch-Mod: no screen, just on / off
     if (tile == T::Controllers) { openPads(); return; }
     if (tile == T::Internet && !nintendo) { openWifi(false); return; }

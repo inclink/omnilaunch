@@ -58,6 +58,7 @@ bool Renderer::initialize() {
 }
 
 void Renderer::beginFrame() {
+    m_opacity = 1.f;
     m_vtxCount = 0;
     m_vtxBatchStart = 0;
     m_curTexSlot = -1;
@@ -186,7 +187,7 @@ void Renderer::addVertex(float x, float y, float u, float v, const Color& c) {
     auto& vtx  = m_vtxBase[m_vtxCount++];
     vtx.x = x; vtx.y = y;
     vtx.u = u; vtx.v = v;
-    vtx.r = c.r; vtx.g = c.g; vtx.b = c.b; vtx.a = c.a;
+    vtx.r = c.r; vtx.g = c.g; vtx.b = c.b; vtx.a = c.a * m_opacity;
 }
 
 void Renderer::addQuad(float x0, float y0, float x1, float y1,

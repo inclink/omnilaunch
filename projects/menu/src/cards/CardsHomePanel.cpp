@@ -5,6 +5,7 @@
 #include "core/IconPack.hpp"
 #include "cards/CardsPages.hpp"
 #include "core/PlayTime.hpp"
+#include "core/ButtonGlyph.hpp"
 #include "home/HomeCore.hpp"
 #include "widgets/OverlayDialog.hpp"
 #include <sys/stat.h>
@@ -55,7 +56,19 @@ void CardsHomeActivity::activatePanelSlot(int index) {
     } else if (index == 3) {
         m_topIndex = static_cast<int>(TopButton::Power);
         openPowerMenu();
+    } else if (index == 4 && canCloseChosen()) {
+#ifdef SWITCHU_MENU
+        confirmCloseSuspended();
+#endif
     }
+}
+
+bool CardsHomeActivity::canCloseChosen() const {
+#ifdef SWITCHU_MENU
+    return m_selected >= 0 && m_selected < m_catalog.count() && isRunningCard(m_catalog.at(m_selected).app.titleId);
+#else
+    return false;
+#endif
 }
 
 const nxui::Texture* CardsHomeActivity::pinIcon(int i) {
@@ -366,8 +379,15 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
     const bool suspended = false;
 #endif
 
-    if (suspended) {
+    // What only an open one has comes and goes softly (2.9).
+    if (m_closeK < 0.f || !prefs.motion)
+        m_closeK = suspended ? 1.f : 0.f;
+    m_closeK += ((suspended ? 1.f : 0.f) - m_closeK) * 0.15f;
+    if (m_closeK < 0.004f) m_closeK = 0.f;
+    if (m_closeK > 0.f) {
         // "Now playing" pill above the logo (OmniLaunch-Mod).
+        const float was = ren.opacity();
+        ren.setOpacity(was * m_closeK);
         auto& sf = m_chrome.smallFont();
         const std::string tag = i18n.tr("cards.now_playing", "Now playing");
         const float tw = sf.measure(tag).x;
@@ -379,6 +399,7 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
         const nxui::Color dot = m_core.config().cards.runGlowWhite ? nxui::Color(1.f, 1.f, 1.f, 1.f) : CardsChrome::kGreen;
         ren.drawCircle({pill.x + 17.f, pill.y + 16.f}, 5.f, dot.withAlpha(pulse * d), 20);
         m_chrome.textMid(ren, sf, tag, pill.x + 30.f, pill.y + 16.f, white);
+        ren.setOpacity(was);
     }
 
     // Play time and recency, as "1h 35m    Played 54 minutes ago".
@@ -405,7 +426,7 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
             }
         }
     } else if (suspended) {
-        const std::string openNow = i18n.tr("cards.open_now_desc", "Open now: Resume carries on");
+        const std::string openNow = i18n.tr("cards.open_now_desc", "Paused");
         line = played > 0 ? switchu::menu::playtime::format(played) + "    " + openNow : openNow;
     } else if (played > 0) {
         line = switchu::menu::playtime::format(played);
@@ -483,10 +504,34 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
     }
     m_chrome.glassCircle(ren, layout::kGearCx, cy, layout::kBtnD, m_panelZone && m_panelIndex == 2, "gear", 36.f, m_time);
     m_chrome.glassCircle(ren, layout::kPowerCx, cy, layout::kBtnD, m_panelZone && m_panelIndex == 3, "power", 34.f, m_time);
-    if (suspended) {
-        const std::string hint = i18n.tr("cards.hint_close", "X  Close software");
-        const float hx = layout::kPowerCx + layout::kBtnD * 0.5f + 22.f;
-        m_chrome.textMid(ren, m_chrome.smallFont(), hint, hx, cy, dim);
+    m_closeHit = {};
+    if (m_closeK > 0.f) {
+        // Close (2.9): a red button like the others, with X on it; it grows out
+        // of Power and goes back the same way. Short in the list view, where
+        // the names begin at its right.
+        const bool list = layout::isList(), focus = m_panelZone && m_panelIndex == 4;
+        auto& f = list ? m_chrome.smallFont() : lf;
+        const std::string word = i18n.tr("button.close", "Close");
+        const std::string key = ui::glyph::button(nxui::Button::X);
+        const nxui::Vec2 ks = m_fontIcons.measure(key);
+        const float pad = list ? 12.f : 24.f, gap = list ? 7.f : 11.f;
+        const float whole = std::min(list ? 112.f : 240.f, pad * 2.f + ks.x + gap + f.measure(word).x);
+        const float e = m_closeK * m_closeK * (3.f - 2.f * m_closeK);
+        const nxui::Rect b{layout::kCloseX - 16.f * (1.f - e), layout::kBtnTop, layout::kBtnD + (whole - layout::kBtnD) * e, layout::kBtnD};
+        if (suspended)
+            m_closeHit = {layout::kCloseX, b.y, whole, b.height};
+        const float was = ren.opacity();
+        ren.setOpacity(was * e);
+        const float round = b.height * 0.5f;
+        ren.drawRoundedRect(b, {0.f, 0.f, 0.f, 0.30f}, round);
+        ren.drawRoundedRect(b, focus ? nxui::Color(0.93f, 0.27f, 0.30f, 1.f) : nxui::Color(0.80f, 0.20f, 0.24f, 0.88f), round);
+        if (focus)
+            ren.drawRoundedRectOutline(b.expanded(5.f), CardsChrome::accent(0.8f + 0.2f * std::sin(m_time * 5.f)), round + 5.f, 3.f);
+        ren.pushClipRect(b);
+        ren.drawText(key, {b.x + pad, cy - ks.y * 0.5f}, &m_fontIcons, CardsChrome::kWhite);
+        m_chrome.textMarquee(ren, f, word, b.x + pad + ks.x + gap, cy, whole - pad * 1.5f - ks.x - gap, CardsChrome::kWhite);
+        ren.popClipRect();
+        ren.setOpacity(was);
     }
 }
 

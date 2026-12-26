@@ -488,7 +488,7 @@ int main(int argc, char** argv) {
         PadInput t;
         t.touchDown = t.touching = true;
         t.tx = 860.f + 16.f + 58.f;
-        t.ty = 572.f + 25.f;
+        t.ty = 300.f + 25.f;
         if (h.input(t, 3.5f) != HomeAction::Brightness || std::fabs(h.brightness() - 0.05f) > 0.001f) {
             std::printf("FAIL: touching brightness (%.2f)\n", h.brightness());
             ++failures;
@@ -555,6 +555,19 @@ int main(int argc, char** argv) {
             h3.open(1.f, many);
             renderFrame(fb3.data(), 1280, canvas, as, v, p, h3, 2.f, st3);
             save(fb3, out + "/home7.raw");
+        }
+        // 2.9: one controller alone, both sliders full, in the HOME and in a game.
+        for (int game = 0; game < 2; ++game) {
+            HomeStatus one = s;
+            one.pads = {{0, PadKind::Pro, 3, false, false}, {8, PadKind::Pair, 4, false, false}};
+            one.brightness = 1.f;
+            one.volume = one.volumeMax;
+            HomeMenu h4;
+            FrameState st4;
+            std::vector<std::uint16_t> fb4(1280 * 720, 0);
+            h4.open(1.f, one, game == 1);
+            renderFrame(fb4.data(), 1280, canvas, as, v, p, h4, 2.f, st4);
+            save(fb4, out + "/one" + std::to_string(game) + ".raw");
         }
         // Ronda 82: over a game nothing leaves it, and Boost has its page.
         {

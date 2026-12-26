@@ -280,13 +280,14 @@ public:
     static Rect panel();
 
 private:
-    static Rect row(int i);
-    static Rect bar(int i);
+    float rowY() const;    // the sliders, under the tiles
+    Rect row(int i) const;
+    Rect bar(int i) const;
     const std::vector<HomeTile>& tiles() const { return homeTiles(m_inGame); }
     int tileCount() const { return static_cast<int>(tiles().size()); }
-    float padsY() const;   // under the tiles: fewer rows of them, higher up
+    float padsY() const;   // at the bottom: more rows of them, higher up
     int padRows() const;   // how many rows of controllers fit
-    Rect padCard(int i, int count) const;
+    Rect padCard(int i) const;
     void drawPads(Canvas& c, const Assets& a) const;
     static Rect tile(int i);
     Rect focusRect(int sel) const;

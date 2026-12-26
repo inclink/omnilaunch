@@ -815,6 +815,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     switchu::menu::frame_probe::begin();
     m_core.status().poll(m_core.threadPool(), home::HomeStatus::Clock::now(), m_core.config().cards.showFree);
     m_time += dt;
+    m_calm += std::min(dt, 1.f / 30.f);
     m_inputDt = dt;
 #ifdef SWITCHU_MENU
     // Startup logs line by line (a hang leaves a trace); after the first
@@ -1102,8 +1103,9 @@ void CardsHomeActivity::onUpdate(float dt) {
     updateLock(dt);
     pollUsbPrompt();
     updateLibraryOut();
+    warmSettings();
     focusInsertedGameCard();
-    if (m_cartLandAt >= 0.f && m_time >= m_cartLandAt) {
+    if (m_cartLandAt >= 0.f && m_calm >= m_cartLandAt) {
         m_cartLandAt = -1.f;
         if (!m_lock.isLocked() && !m_launching && !m_leaving) playCartSound(true);
     }
@@ -1143,7 +1145,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     pumpBluetoothAudioSheet();
     switchu::menu::frame_probe::mark("cards-overlays");
     if (m_pageIn < 1.f)
-        m_pageIn = std::min(1.f, m_pageIn + dt / 0.36f); // OmniLaunch-Mod: a softer, staggered page change
+        m_pageIn = std::min(1.f, m_pageIn + std::min(dt, 1.f / 30.f) / 0.50f); // OmniLaunch-Mod: a softer page change
     if (m_tutorialCard > 0)
         m_tutorialIn = std::min(1.f, m_tutorialIn + dt / 0.2f);
     if (m_lock.isLocked() && m_text)
@@ -1254,6 +1256,7 @@ void CardsHomeActivity::onUpdate(float dt) {
                         goToPage(back, 0);
                         m_pageQuiet = false;
                         m_pageIn = 1.f;
+                        m_rowGhosts.clear();
                         // Its art straight back (no pass through the plain background).
                         if (m_selected >= 0 && m_selected < m_catalog.count())
                             m_bgId = m_catalog.at(m_selected).app.titleId;
@@ -1272,6 +1275,7 @@ void CardsHomeActivity::onUpdate(float dt) {
                     goToPage(AppConfig::CardsPrefs::kGames, 0);
                     m_pageQuiet = false;
                     m_pageIn = 1.f;
+                    m_rowGhosts.clear();
                 }
             }
         }
@@ -1820,7 +1824,9 @@ bool CardsHomeActivity::handleTouchInput() {
     c.scroll = m_scroll;
     c.panelButtonEnabled = pinCount() > 0;
     c.panelPins = pinCount();
-    c.interactive = m_pageIn >= 1.f;
+    c.interactive = m_pageIn >= 0.7f; // it is all but there
+    if (canCloseChosen())
+        c.closeHit = m_closeHit;
     c.musicHit = m_chrome.musicHit();
     c.playersHit = m_chrome.playersHit();
     const touch::Result r = m_touch.update(p, c);
@@ -1937,14 +1943,17 @@ void CardsHomeActivity::handleInput() {
         return;
     }
     if (m_panelZone) {
-        // Play, Options, Settings, Power (OmniLaunch-Mod).
+        // Play, Options, Settings, Power (OmniLaunch-Mod) and, with it open, Close.
         const bool empty = m_catalog.count() == 0;
+        const int last = canCloseChosen() ? 4 : 3;
+        if (m_panelIndex > last)
+            m_panelIndex = 0; // it closed
         if (empty && m_panelIndex < 2)
             m_panelIndex = 2; // no card: only Settings and Power
         const bool l = in.isDown(B::DLeft) || (in.isDown(B::LStickL) || in.isDown(B::RStickL));
         const bool r = in.isDown(B::DRight) || (in.isDown(B::LStickR) || in.isDown(B::RStickR));
         if (l && m_panelIndex > (empty ? 2 : 0)) { --m_panelIndex; m_audio.playSfx(Sfx::Navigate); }
-        if (r && m_panelIndex < 3) {
+        if (r && m_panelIndex < last) {
             ++m_panelIndex;
             m_audio.playSfx(Sfx::Navigate);
         } else if (r && layout::isList() && !empty) { // the list is at their right
@@ -2163,7 +2172,12 @@ void CardsHomeActivity::trackGameCards(bool firstLoad) {
             if (a.isGameCard())
                 DebugLog::log("[cards] game card %016llX flags=%08X in=%d opens=%d", static_cast<unsigned long long>(a.titleId),
                               a.viewFlags, a.isGameCardInserted(), a.canLaunch());
-    if (out && !cartInstallActive() && m_time - m_cartInstalledAt > 15.f && m_time - m_usbLeftSoundAt > 3.f &&
+    const bool pulled = out && !cartInstallActive() && m_time - m_cartInstalledAt > 15.f;
+    if (pulled) // it pops out of its tile, with the sound (2.9)
+        for (auto id : m_insertedCards)
+            if (std::find(now.begin(), now.end(), id) == now.end())
+                m_cardSeats.try_emplace(id, CardSeat{true, 1.f, -10.f}).first->second.outAt = m_calm;
+    if (pulled && m_time - m_usbLeftSoundAt > 3.f &&
         !m_lock.isLocked() && !m_launching && !m_leaving) {
         m_usbLeftSoundAt = m_time;
         playCartSound(false);

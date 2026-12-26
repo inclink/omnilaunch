@@ -25,6 +25,7 @@ struct Context {
     bool interactive = true;    // false while the page slides in or the row is moving
     bool showPlayers = false;   // Nextendo pill entry is drawn
     nxui::Rect musicHit;        // mini player (empty when hidden)
+    nxui::Rect closeHit;        // "Close" of what is open (empty when hidden)
     nxui::Rect playersHit;      // pill players count, from the last drawTopBar
 };
 

@@ -4,6 +4,7 @@
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsHomeShared.hpp"
 #include "home/HomeCore.hpp"
+#include <nxui/Application.hpp>
 #include "core/DebugLog.hpp"
 #include <algorithm>
 #include <unordered_set>
@@ -419,6 +420,42 @@ void CardsHomeActivity::openSettingsSection(const char* key) {
     if (const int at = m_sheet.find(key); at >= 0)
         openSettingsAt(at, 0);
     m_sheet.enterPage();
+}
+
+// The first time after a game Settings had everything to do at once: its rows
+// asked of the console and every word drawn for the first time. With HOME still
+// and nobody touching it, that is done ahead, a little in each frame (2.9).
+void CardsHomeActivity::warmSettings() {
+    if (m_warmAt == -2 || m_sheet.isOpen())
+        return;
+    if (m_time < 1.2f || leaveSplashActive() || m_lock.isLocked() || m_launching || m_leaving || m_libraryOpen || overlayActive() ||
+        m_catalog.loading() || m_time - m_touchedAt < 0.4f || m_pageIn < 1.f)
+        return;
+    auto& tr = nxui::I18n::instance();
+    if (m_warmAt == -1) {
+        auto *title = &m_chrome.titleFont(), *label = &m_chrome.labelFont(), *small = &m_chrome.smallFont();
+        m_warmTexts.emplace_back(title, tr.tr("sidebar.settings", "Settings"));
+        for (const auto& place : settingsPlaces())
+            m_warmTexts.emplace_back(label, place.title);
+        const auto sections = settingsSections();
+        if (!sections.empty())
+            for (std::size_t i = 0; i < sections.front().rows.size() && i < 12; ++i) {
+                const auto& row = sections.front().rows[i];
+                m_warmTexts.emplace_back(row.header ? small : label, row.label);
+                if (row.value && !row.toggle)
+                    m_warmTexts.emplace_back(small, row.value());
+            }
+        m_warmAt = 0;
+        return;
+    }
+    if (m_warmAt >= static_cast<int>(m_warmTexts.size())) {
+        m_warmAt = -2;
+        m_warmTexts.clear();
+        return;
+    }
+    const auto& [font, text] = m_warmTexts[static_cast<std::size_t>(m_warmAt++)];
+    if (!text.empty() && !font->cached(text))
+        font->draw(app().renderer(), text, {-4000.f, 0.f}, nxui::Color(1.f, 1.f, 1.f, 0.f)); // off the screen: only kept
 }
 
 void CardsHomeActivity::openSettingsSheet() {

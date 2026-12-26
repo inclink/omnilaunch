@@ -107,6 +107,7 @@ void CardsHomeActivity::updateHomeLed() {
         m_homeLed.off();
     else
         m_homeLed.update(want, m_time);
+    m_status.receiveGlow = want == M::Breathing ? m_homeLed.level(m_time) : -1.f; // its icon breathes with it
 }
 
 void CardsHomeActivity::pollReceive() {

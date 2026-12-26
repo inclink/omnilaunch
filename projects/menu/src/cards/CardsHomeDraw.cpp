@@ -2,6 +2,7 @@
 
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsHomeShared.hpp"
+#include "cards/CardsMotion.hpp"
 #include "cards/CardsPages.hpp"
 #include "core/ButtonGlyph.hpp"
 #include "core/DebugLog.hpp"
@@ -23,21 +24,107 @@
 
 namespace cards {
 
-// Back from the library (OmniLaunch-Mod): the row's cards spring back in,
-// from the focused one outwards. False = not shown yet.
-bool CardsHomeActivity::libraryReturnRect(int index, nxui::Rect& r) const {
-    const float since = m_time - m_libraryClosedAt;
-    if (since >= 0.8f || true) // OmniLaunch-Mod: no cascade (the owner preferred it plain)
-        return true;
-    const float d = 0.045f * std::min(6.f, std::abs(static_cast<float>(index - m_selected)));
-    const float t = std::clamp((since - d) / 0.34f, 0.f, 1.f);
-    if (t <= 0.f)
-        return false;
-    const float k = 0.7f + 0.3f * nxui::Easing::outCubic(t);
-    const float cx = r.x + r.width * 0.5f, cy = r.y + r.height * 0.5f;
-    r = {cx - r.width * k * 0.5f, cy - r.height * k * 0.5f + 26.f * (1.f - nxui::Easing::outCubic(t)), r.width * k,
-         r.height * k};
-    return true;
+// Back from the library (2.9): the HOME comes in as a whole, rising a little
+// and settling softly. Going there it fades out first.
+float CardsHomeActivity::homeShown() const {
+    if (m_libraryOpen)
+        return 1.f - std::clamp((m_calm - m_libraryIn) / 0.20f, 0.f, 1.f);
+    const float t = std::clamp((m_calm - m_libraryClosedAt) / 0.38f, 0.f, 1.f);
+    return t * t * (3.f - 2.f * t);
+}
+
+void CardsHomeActivity::libraryReturnRect(nxui::Rect& r) const {
+    const float t = (m_calm - m_libraryClosedAt) / 0.70f;
+    if (t >= 1.f || !m_core.config().cards.motion)
+        return;
+    r.y += 26.f * (1.f - nxui::Easing::outCubic(std::clamp(t / 0.8f, 0.f, 1.f)));
+    motion::jelly(r, t, 0.12f);
+}
+
+// The row on its way out (2.9): the tab that is left goes to the other side as
+// the new one comes in, instead of vanishing.
+void CardsHomeActivity::leaveRow(int dir) {
+    m_rowGhosts.clear();
+    if (!m_core.config().cards.motion || m_libraryOpen || m_lock.isLocked())
+        return;
+    const float slide = pageSlideX();
+    for (int i = 0; i < m_catalog.count(); ++i) {
+        nxui::Rect r;
+        float chosen = 0.f;
+        if (!layout::cardRect(i, m_scroll, r, chosen))
+            continue;
+        r.x += slide;
+        const auto& e = m_catalog.at(i);
+        m_rowGhosts.push_back({e.app.titleId, r, e.app.title, e.system || e.needsDownload, !e.system || e.customIcon, chosen});
+    }
+    m_rowGhostsAt = m_calm;
+    m_rowGhostsDir = dir;
+}
+
+void CardsHomeActivity::drawRowGhosts(nxui::Renderer& ren) {
+    if (m_rowGhosts.empty())
+        return;
+    const float t = (m_calm - m_rowGhostsAt) / 0.24f;
+    if (t >= 1.f) {
+        m_rowGhosts.clear();
+        return;
+    }
+    const float was = ren.opacity();
+    ren.setOpacity(was * (1.f - t) * (1.f - t));
+    for (const auto& g : m_rowGhosts) {
+        nxui::Rect r = g.rect;
+        r.x -= 130.f * t * (0.6f + 0.4f * t) * static_cast<float>(m_rowGhostsDir);
+        if (m_rowGhostsDir == 0)
+            r = r.expanded(-0.05f * r.width * t);
+        if (g.id == pages::libraryId()) {
+            drawLibraryTile(ren, r, g.title);
+            continue;
+        }
+        const int at = m_catalog.indexOf(g.id);
+        const nxui::Texture* icon = at >= 0 && m_catalog.at(at).icon ? m_catalog.at(at).icon.get() : m_catalog.parkedIcon(g.id);
+        const bool tall = r.height > r.width * 1.2f;
+        if (const nxui::Texture* box = tall && !g.system ? m_art.cover(g.id) : nullptr) {
+            CardsChrome::drawCover(ren, box, r, layout::kCardRadius, CardsChrome::kWhite);
+        } else if (icon && icon->valid() && g.whole && !tall) {
+            ren.drawTextureRounded(icon, r, layout::kCardRadius, CardsChrome::kWhite);
+        } else {
+            ren.drawRoundedRect(r, {0.20f, 0.23f, 0.31f, 0.88f}, layout::kCardRadius);
+            if (icon && icon->valid()) {
+                const float side = r.width * (g.whole ? 1.f : 0.58f);
+                ren.drawTextureRounded(icon, {r.x + (r.width - side) * 0.5f, r.y + (r.height - side) * 0.5f, side, side}, 12.f, CardsChrome::kWhite);
+            }
+        }
+        if (g.chosen < 1.f)
+            ren.drawRoundedRect(r, {0.f, 0.f, 0.f, 0.30f * (1.f - g.chosen)}, layout::kCardRadius);
+    }
+    ren.setOpacity(was);
+}
+
+// The new tab's row: from the side it is on, slowing down gently.
+float CardsHomeActivity::pageSlideX() const {
+    if (m_pageIn >= 1.f)
+        return 0.f;
+    const float left = 1.f - m_pageIn;
+    return left * left * left * left * 200.f * static_cast<float>(m_pageDir);
+}
+
+// "Game library" tile (OmniLaunch-Mod): glass with a 3x3 grid glyph.
+void CardsHomeActivity::drawLibraryTile(nxui::Renderer& ren, const nxui::Rect& card, const std::string& title) {
+    ren.drawRoundedRect(card, {0.20f, 0.23f, 0.31f, 0.88f}, layout::kCardRadius);
+    ren.drawRoundedRectOutline(card, {1.f, 1.f, 1.f, 0.16f}, layout::kCardRadius, 1.f);
+    const float cell = card.width * 0.13f, gap = card.width * 0.05f;
+    const float gx = card.x + (card.width - (cell * 3.f + gap * 2.f)) * 0.5f;
+    const float gy = card.y + card.height * 0.22f;
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c)
+            ren.drawRoundedRect({gx + c * (cell + gap), gy + r * (cell + gap), cell, cell},
+                                {1.f, 1.f, 1.f, 0.9f}, cell * 0.25f);
+    auto& f = m_chrome.smallFont();
+    const std::string name = m_chrome.fit(f, title, card.width - 12.f);
+    const float w = f.measure(name).x;
+    const float scale = std::min(1.f, card.width / 150.f);
+    m_chrome.textMid(ren, f, name, card.x + (card.width - w) * 0.5f, card.bottom() - card.height * 0.16f,
+                     CardsChrome::kWhite.withAlpha(0.6f + 0.4f * scale));
 }
 
 // Icons that are still loading (OmniLaunch-Mod). Just after a page opens
@@ -47,8 +134,8 @@ bool CardsHomeActivity::libraryReturnRect(int index, nxui::Rect& r) const {
 // glass tile with its name, and its icon fades in over it. An icon that
 // replaces another shows at once.
 bool CardsHomeActivity::pageJustOpened() const {
-    const float since = m_time - std::max(m_pageChangedAt, m_libraryOpen ? m_libraryIn : -100.f);
-    return since < 0.7f || m_time < 1.5f;
+    return m_time - m_pageChangedAt < 0.7f || m_time < 1.5f ||
+           m_calm - (m_libraryOpen ? std::max(m_libraryIn, m_sortAt) : m_libraryClosedAt) < 0.7f;
 }
 
 float CardsHomeActivity::iconFade(std::uint64_t id, bool hasIcon, bool* underlay) {
@@ -79,7 +166,12 @@ float CardsHomeActivity::iconFade(std::uint64_t id, bool hasIcon, bool* underlay
 // 1 = it can be opened, 0 = its game card is out and it is nowhere else (not
 // installed, not on the external storage). `waking`: 0..1 while the colour
 // comes back, else 1.
-namespace { constexpr float kCartFall = 0.34f; } // from above to its place
+namespace {
+constexpr float kCartFall = 0.34f; // from above to its place
+// Out (2.9), as the console's own slot: it is pushed in, the spring lets it go
+// and it pops up, stays there a moment, and is taken away upwards.
+constexpr float kEjectPush = 0.10f, kEjectPop = 0.42f, kEjectRest = 0.56f, kEjectTime = 0.98f;
+} // namespace
 float CardsHomeActivity::cardPresence(const AppEntry& app, float* waking) {
     *waking = 1.f;
     if (!app.isGameCard())
@@ -88,21 +180,25 @@ float CardsHomeActivity::cardPresence(const AppEntry& app, float* waking) {
     const bool motion = m_core.config().cards.motion;
     const auto [it, added] = m_cardSeats.try_emplace(app.titleId, CardSeat{here, here ? 1.f : 0.f, -10.f});
     CardSeat& seat = it->second;
-    auto now = [&]() { // the colour comes back as it lands
-        const float t = std::clamp(seat.here ? (m_time - seat.at - kCartFall) / 0.20f : (m_time - seat.at) / 0.30f, 0.f, 1.f);
+    auto now = [&]() { // the colour comes back as it lands, and goes as it pops out
+        const float t = std::clamp(seat.here ? (m_calm - seat.at - kCartFall) / 0.20f
+                                             : (m_calm - seat.at - (motion ? kEjectPush : 0.f)) / 0.36f, 0.f, 1.f);
         return seat.from + ((seat.here ? 1.f : 0.f) - seat.from) * t * t * (3.f - 2.f * t);
     };
     if (!added && seat.here != here) {
         seat.from = now(); // taken out halfway through: from how it looks now
         seat.here = here;
-        seat.at = m_time;
+        seat.at = m_calm;
         if (here) {
             seat.at += motion ? 0.40f : -kCartFall; // the row makes room first
+            seat.outAt = -10.f;
             m_cartLandAt = seat.at + kCartFall;
+        } else if (m_calm - seat.outAt > 8.f) {
+            seat.outAt = m_calm; // trackGameCards said nothing: from here
         }
     }
-    if (here && m_time >= seat.at + kCartFall)
-        *waking = std::clamp((m_time - seat.at - kCartFall) / 0.7f, 0.f, 1.f);
+    if (here && m_calm >= seat.at + kCartFall)
+        *waking = std::clamp((m_calm - seat.at - kCartFall) / 0.7f, 0.f, 1.f);
     return now();
 }
 
@@ -111,11 +207,27 @@ bool CardsHomeActivity::cardFlight(const AppEntry& app, float* up, float* ink) c
     if (!app.isGameCard() || it == m_cardSeats.end() || !m_core.config().cards.motion)
         return false;
     const CardSeat& seat = it->second;
-    const float t = (m_time - seat.at) / (seat.here ? kCartFall : 0.38f);
-    if (t < 0.f || t >= 1.f)
+    if (const float s = m_calm - seat.outAt; s >= 0.f && s < kEjectTime) {
+        *ink = 1.f;
+        if (s < kEjectPush) {
+            *up = -0.05f * std::sin(s / kEjectPush * 1.5708f);
+        } else if (s < kEjectPop) {
+            const float t = (s - kEjectPush) / (kEjectPop - kEjectPush);
+            *up = -0.05f + 0.27f * nxui::Easing::outBack(t);
+        } else if (s < kEjectRest) {
+            *up = 0.22f; // just under the tabs
+        } else {
+            const float t = (s - kEjectRest) / (kEjectTime - kEjectRest);
+            *up = 0.22f + 1.15f * t * t;
+            *ink = 1.f - t * t;
+        }
+        return true;
+    }
+    const float t = (m_calm - seat.at) / kCartFall;
+    if (!seat.here || t < 0.f || t >= 1.f)
         return false;
-    *up = seat.here ? 1.15f * (1.f - t * t) : 1.15f * t * t; // falls faster and faster; out, the same backwards
-    *ink = seat.here ? std::min(1.f, t * 5.f) : 1.f - t * t;
+    *up = 1.15f * (1.f - t * t); // falls faster and faster
+    *ink = std::min(1.f, t * 5.f);
     return true;
 }
 
@@ -131,7 +243,7 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
 #endif
     if (entry.app.isGameCard() && m_core.config().cards.motion) // it clicks in: a short push down
         if (const auto seat = m_cardSeats.find(id); seat != m_cardSeats.end() && seat->second.here)
-            if (const float k = (m_time - seat->second.at - kCartFall) / 0.18f; k > 0.f && k < 1.f)
+            if (const float k = (m_calm - seat->second.at - kCartFall) / 0.18f; k > 0.f && k < 1.f)
                 card.y += 7.f * std::sin(k * 3.14159f);
     const bool wantsIcon = !entry.system && !entry.needsDownload && id != pages::libraryId();
     const bool iconHere = entry.icon && entry.icon->valid();
@@ -152,22 +264,7 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
 
     const bool hasIcon = entry.icon && entry.icon->valid();
     if (id == pages::libraryId()) {
-        // "Game library" tile (OmniLaunch-Mod): glass with a 3x3 grid glyph.
-        ren.drawRoundedRect(card, {0.20f, 0.23f, 0.31f, 0.88f}, layout::kCardRadius);
-        ren.drawRoundedRectOutline(card, {1.f, 1.f, 1.f, 0.16f}, layout::kCardRadius, 1.f);
-        const float cell = card.width * 0.13f, gap = card.width * 0.05f;
-        const float gx = card.x + (card.width - (cell * 3.f + gap * 2.f)) * 0.5f;
-        const float gy = card.y + card.height * 0.22f;
-        for (int r = 0; r < 3; ++r)
-            for (int c = 0; c < 3; ++c)
-                ren.drawRoundedRect({gx + c * (cell + gap), gy + r * (cell + gap), cell, cell},
-                                    {1.f, 1.f, 1.f, 0.9f}, cell * 0.25f);
-        auto& f = m_chrome.smallFont();
-        const std::string name = m_chrome.fit(f, entry.app.title, card.width - 12.f);
-        const float w = f.measure(name).x;
-        const float scale = std::min(1.f, card.width / 150.f);
-        m_chrome.textMid(ren, f, name, card.x + (card.width - w) * 0.5f, card.bottom() - card.height * 0.16f,
-                         CardsChrome::kWhite.withAlpha(0.6f + 0.4f * scale));
+        drawLibraryTile(ren, card, entry.app.title);
     } else if (const nxui::Texture* box = card.height > card.width * 1.2f && !entry.system && !entry.needsDownload ? m_art.cover(id) : nullptr) {
         // The row of box arts: it comes in over what was there.
         const float t = std::clamp(m_art.coverAge(id, m_time) / 0.25f, 0.f, 1.f);
@@ -212,8 +309,18 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
         // The icon goes into its tile from above, as the game card into the
         // console, or comes out of it the same way.
         const nxui::Rect r{card.x, card.y - card.height * up, card.width, card.height};
+        const nxui::Color all = CardsChrome::kWhite.withAlpha(ink);
         ren.drawRoundedRect({r.x - 2.f, r.y + 6.f, r.width + 4.f, r.height + 4.f}, {0.f, 0.f, 0.f, 0.32f * ink}, layout::kCardRadius + 2.f);
-        ren.drawTextureRounded(entry.icon.get(), r, layout::kCardRadius, CardsChrome::kWhite.withAlpha(ink));
+        const nxui::Texture* box = r.height > r.width * 1.2f ? m_art.cover(id) : nullptr;
+        if (box) {
+            CardsChrome::drawCover(ren, box, r, layout::kCardRadius, all);
+        } else if (r.height > r.width * 1.2f) {
+            ren.drawRoundedRect(r, {0.13f, 0.15f, 0.21f, ink}, layout::kCardRadius);
+            ren.drawTextureRounded(entry.icon.get(), {r.x, r.y + (r.height - r.width) * 0.5f, r.width, r.width}, 6.f, all);
+        } else {
+            ren.drawTextureRounded(entry.icon.get(), r, layout::kCardRadius, all);
+        }
+        ren.drawRoundedRectOutline(r, {1.f, 1.f, 1.f, 0.35f * ink}, layout::kCardRadius, 1.5f);
     }
     // Neighbours dimmed.
     if (chosen < 1.f)
@@ -369,14 +476,22 @@ void CardsHomeActivity::drawHintChips(nxui::Renderer& ren, const std::string& /*
     m_tabScroll += (want - m_tabScroll) * 0.2f;
     const float visible = std::min(total, room);
     ren.pushClipRect({x - 2.f, y - 26.f, visible + 4.f, 52.f});
-    float tx = x - (total > room ? m_tabScroll : 0.f);
-    for (std::size_t k = 0; k < shown.size(); ++k) {
-        const bool cur = shown[k] == m_page;
-        m_chrome.textMid(ren, lf, labels[k], tx, y, cur ? CardsChrome::kWhite : CardsChrome::kWhite.withAlpha(0.50f));
-        if (cur)
-            ren.drawRoundedRect({tx, y + 16.f, widths[k], 3.f}, CardsChrome::kWhite, 1.5f);
-        tx += widths[k] + 26.f;
+    // The line slides to the tab, and each name lights up as it gets there (2.9).
+    if (m_tabX < 0.f || !m_core.config().cards.motion) {
+        m_tabX = curStart;
+        m_tabW = curW;
     }
+    m_tabX += (curStart - m_tabX) * 0.19f;
+    m_tabW += (curW - m_tabW) * 0.19f;
+    const float tx0 = x - (total > room ? m_tabScroll : 0.f);
+    float at = 0.f;
+    for (std::size_t k = 0; k < shown.size(); ++k) {
+        const float over = std::min(m_tabX + m_tabW, at + widths[k]) - std::max(m_tabX, at);
+        const float lit = std::clamp(over / std::max(1.f, widths[k]), 0.f, 1.f);
+        m_chrome.textMid(ren, lf, labels[k], tx0 + at, y, CardsChrome::kWhite.withAlpha(0.50f + 0.50f * lit));
+        at += widths[k] + 26.f;
+    }
+    ren.drawRoundedRect({tx0 + m_tabX, y + 16.f, m_tabW, 3.f}, CardsChrome::kWhite, 1.5f);
     ren.popClipRect();
     x += visible + 14.f;
     ren.drawText(zr, {x, y - gh * 0.5f}, &m_fontIcons, CardsChrome::kWhite.withAlpha(0.8f), gs);
@@ -506,8 +621,11 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
                                   static_cast<float>(m_core.config().waveHeight), waveColor(),
                                   m_core.config().waveStyle, m_waveVis);
     }
-    if (!m_libraryOpen) {
+    const float homeA = homeShown();
+    if (homeA > 0.f) {
+        ren.setOpacity(homeA);
         m_chrome.drawTopBar(ren, m_status, static_cast<TopButton>(m_topIndex), m_topZone, m_time);
+        ren.setOpacity(1.f);
     }
     auto& tr = nxui::I18n::instance();
     const std::string pageLabel = retro::pageName(m_page);
@@ -573,14 +691,11 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     // Neighbours first, focused card last so its outline sits on top.
     const bool zoomLeaving = m_leaving && m_core.config().cardsLaunchStyle == 1;
     // Page change (E1): the new row slides in from the side it came from.
-    // OmniLaunch-Mod: each card follows the focused one a moment later, so
-    // the row glides in as a wave instead of jumping as a block.
-    auto pageSlide = [&](int i) {
-        (void)i; // the whole row together: smooth, no cascade
-        if (m_pageIn >= 1.f) return 0.f;
-        return (1.f - nxui::Easing::outCubic(m_pageIn)) * 140.f * static_cast<float>(m_pageDir);
-    };
-    const float slide = pageSlide(m_selected);
+    // The whole row together, no cascade, fading in as it comes (2.9).
+    const float slide = pageSlideX();
+    drawRowGhosts(ren); // under what comes in
+    if (!m_libraryOpen)
+        ren.setOpacity(homeA * std::clamp(m_pageIn / 0.55f, 0.f, 1.f));
     if (layout::isList() && !m_libraryOpen) {
         // Darker towards the edge, so the names read over any art; under the
         // top bar nothing.
@@ -620,13 +735,12 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
         nxui::Rect r;
         float chosen = 0.f;
         if (layout::cardRect(i, m_scroll, r, chosen)) {
-            r.x += pageSlide(i);
+            r.x += slide;
             if (!applyReflow(i, r))
                 continue;
             // Neighbours trail the focused card a little.
             r.y += unlockRise * (1.f + 0.12f * std::min(4.f, std::abs(static_cast<float>(i - m_selected))));
-            if (!libraryReturnRect(i, r))
-                continue;
+            libraryReturnRect(r);
             drawCard(ren, i, r, chosen);
             listName(i, r, chosen);
         }
@@ -643,7 +757,8 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
                 r.y += unlockRise;
                 if (m_moving)
                     r.y += 10.f; // the carried card drops below the row (C-IN-5)
-                if (here && libraryReturnRect(m_selected, r)) {
+                libraryReturnRect(r);
+                if (here) {
                     drawCard(ren, m_selected, r, chosen);
                     listName(m_selected, r, chosen);
                 }
@@ -655,11 +770,15 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     }
     if (layout::isList() && !m_libraryOpen)
         ren.popClipRect();
+    ren.setOpacity(1.f);
     drawUsbLeaving(ren);
-    if (!m_libraryOpen) {
+    if (homeA > 0.f) {
+        ren.setOpacity(homeA);
         if (!m_moving)
             drawHintChips(ren, pageLabel);
-        drawPanel(ren);
+        if (!m_libraryOpen)
+            drawPanel(ren);
+        ren.setOpacity(1.f);
     }
     if (m_launching && m_leaveCapturePending)
         m_leaveKeep = ren.keepFrame(); // the HOME for the way back, under the black

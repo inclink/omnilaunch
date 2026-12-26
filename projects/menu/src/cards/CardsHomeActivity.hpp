@@ -502,16 +502,47 @@ private:
     bool pageJustOpened() const;
     // A game whose card is out shows see-through, and gets its colour back
     // when the card goes in: from which look it goes, and since when.
-    struct CardSeat { bool here; float from; float at; };
+    // `outAt`: when the card was pulled out (2.9). All of it on m_calm.
+    struct CardSeat { bool here; float from; float at; float outAt = -10.f; };
     std::unordered_map<std::uint64_t, CardSeat> m_cardSeats;
     float cardPresence(const AppEntry& app, float* waking);
     // Its icon going into the console from above, or out of it (2.6): how far
     // up it is (0 = in its place, in tiles) and how much it shows.
     bool cardFlight(const AppEntry& app, float* up, float* ink) const;
+    // The same clock as m_time, but a slow frame counts as a short one: what
+    // moves on it never skips part of its way (2.9).
+    float m_calm = 0.f;
     float m_cartLandAt = -1.f; // the click of the one coming in
     struct IconSeen { float at; bool under; }; // when its icon arrived (-1 waiting); glass shown meanwhile
     std::unordered_map<std::uint64_t, IconSeen> m_iconShownAt;
-    bool libraryReturnRect(int index, nxui::Rect& r) const;
+    // The HOME coming back from the library, or going to it (2.9): 0..1.
+    float homeShown() const;
+    void libraryReturnRect(nxui::Rect& r) const;
+    // What was in the row, on its way out when a tab or the library takes its place.
+    struct RowGhost { std::uint64_t id; nxui::Rect rect; std::string title; bool system, whole; float chosen; };
+    std::vector<RowGhost> m_rowGhosts;
+    float m_rowGhostsAt = -10.f;
+    int m_rowGhostsDir = 0; // the side they leave by; 0: they only fade
+    void leaveRow(int dir);
+    void drawRowGhosts(nxui::Renderer& ren);
+    float pageSlideX() const;
+    float m_tabX = -1.f, m_tabW = 0.f; // the line under the tab, sliding
+    void drawLibraryTile(nxui::Renderer& ren, const nxui::Rect& card, const std::string& title);
+    // Another order in the library: where each one was on screen.
+    std::vector<std::pair<std::uint64_t, nxui::Rect>> m_libShown;
+    std::unordered_map<std::uint64_t, nxui::Rect> m_sortFrom;
+    std::vector<int> m_sortLeaving;
+    float m_sortAt = -10.f;
+    std::string m_sortWas; // the order before, its name fading out
+    static constexpr float kSortTime = 0.62f;
+    // "Close", beside Power, for the chosen one while it is open.
+    float m_closeK = -1.f; // how much it shows; -1: as it should be, at once
+    nxui::Rect m_closeHit;
+    bool canCloseChosen() const;
+    // Settings, made ready while nobody is touching anything.
+    void warmSettings();
+    int m_warmAt = -1;
+    std::vector<std::pair<nxui::Font*, std::string>> m_warmTexts;
     float m_libraryClosedAt = -10.f;
     float m_bgGoneAt = -1.f, m_bgGoneFor = -1.f; // when the art was known to go (its fade start)
     // The background's layers, bottom to top (OmniLaunch-Mod, drawHomeBackground).

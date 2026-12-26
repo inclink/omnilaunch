@@ -150,6 +150,8 @@ void CardsHomeActivity::settleReturnView() {
     m_leaveIndex = m_selected;
     m_reflowAt = -10.f;
     m_leavePreviewSuspendedTitleId = card;
+    m_closeK = -1.f; // as it will be, at once
+    m_rowGhosts.clear();
 #endif
 }
 

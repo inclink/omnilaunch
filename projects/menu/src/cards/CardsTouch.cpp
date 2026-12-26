@@ -43,6 +43,7 @@ Result hitTest(float x, float y, const Context& ctx) {
         }
         return none;
     }
+    if (ctx.closeHit.width > 0.f && ctx.closeHit.contains(x, y)) return {Act::PanelButton, 4};
     if (L::kPanel.contains(x, y)) {
         const float cy = L::kBtnCy;
         const float r = L::kBtnD * 0.5f + 4.f;

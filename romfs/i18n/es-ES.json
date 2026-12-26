@@ -2016,7 +2016,6 @@
     "library": "Biblioteca de juegos",
     "library_full": "Biblioteca completa",
     "library_games": "juegos",
-    "library_items": "elementos",
     "library_empty": "No hay juegos instalados",
     "tile_quick": "Panel rápido",
     "tile_achievements": "Logros",
@@ -2969,7 +2968,14 @@
     "wifi_remove": "Eliminar red",
     "wifi_removed": "Red eliminada",
     "wifi_not_removed": "No se pudo eliminar la red",
-    "wifi_options": "Opciones"
+    "wifi_options": "Opciones",
+    "open_now_desc": "En pausa",
+    "library_game": "juego",
+    "library_hb": "apps homebrew",
+    "library_hb_one": "app homebrew",
+    "library_apps": "apps",
+    "library_app": "app",
+    "suspended_hb_title": "Homebrew en pausa"
   },
   "news": {
     "empty_title": "Sin noticias",

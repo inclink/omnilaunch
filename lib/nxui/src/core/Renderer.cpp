@@ -349,6 +349,7 @@ void Renderer::pushFsUniforms(const FsUniforms& fs) {
 }
 
 void Renderer::beginFrame() {
+    m_opacity = 1.f;
     int slot = m_gpu.slot();
     m_vtxBase  = static_cast<Vertex2D*>(m_gpu.vtxCpuAddr(slot));
     m_vtxCount = 0;
@@ -1178,7 +1179,7 @@ void Renderer::addVertex(float x, float y, float u, float v, const Color& c) {
     vtx.sx = x - m_shapeCentre.x; vtx.sy = y - m_shapeCentre.y;
     vtx.hx = m_shapeHalf.x;       vtx.hy = m_shapeHalf.y;
     vtx.rad = m_shapeRadius;      vtx.thick = m_shapeThickness;
-    vtx.r = c.r; vtx.g = c.g; vtx.b = c.b; vtx.a = c.a;
+    vtx.r = c.r; vtx.g = c.g; vtx.b = c.b; vtx.a = c.a * m_opacity;
 }
 
 void Renderer::addQuad(float x0, float y0, float x1, float y1,

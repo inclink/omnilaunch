@@ -106,6 +106,8 @@ public:
     bool covers() const { return m_open && !m_closing && (m_onGround || (m_in >= 1.f && twoColumns())); }
     /// Settings, or one opened from it.
     bool inSettings() const { return m_open && (m_onGround || twoColumns()); }
+    /// Coming in or going out right now.
+    bool moving() const { return m_open && (m_closing || m_in < 1.f); }
     void close();
     bool isOpen() const { return m_open; }
     /// True while the close animation plays (still drawn, takes no input).
@@ -193,6 +195,10 @@ private:
     bool m_panelTouch = false; // a finger that began in a section's own content
     bool handlePanel(nxui::Input& in);
     float m_in = 0.f;          // 0 -> 1 open animation
+    // Settings waits this long at most for its words to be ready before it comes
+    // in (2.9): just after a game they popped up while it was moving.
+    float m_holdLeft = 0.f;
+    mutable bool m_fresh = false; // the last frame drew something for the first time
     mutable int m_secShown = -1;  // the section whose content is easing in
     mutable float m_secK = 1.f;
     mutable bool m_backdropCacheValid = false; // C-PF-3 cached backdrop

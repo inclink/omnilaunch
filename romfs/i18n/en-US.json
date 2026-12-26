@@ -2036,7 +2036,6 @@
     "library": "Game library",
     "library_full": "Full library",
     "library_games": "games",
-    "library_items": "items",
     "library_empty": "No games installed",
     "tile_quick": "Quick settings",
     "tile_achievements": "Achievements",
@@ -2989,7 +2988,13 @@
     "wifi_remove": "Delete network",
     "wifi_removed": "Network deleted",
     "wifi_not_removed": "The network could not be deleted",
-    "wifi_options": "Options"
+    "wifi_options": "Options",
+    "open_now_desc": "Paused",
+    "library_game": "game",
+    "library_hb": "homebrew apps",
+    "library_hb_one": "homebrew app",
+    "library_apps": "apps",
+    "library_app": "app"
   },
   "news": {
     "empty_title": "No news",

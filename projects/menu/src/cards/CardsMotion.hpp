@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 
 // OmniLaunch-Mod: one rule for how every window comes and goes, so none
 // pops in or vanishes "dry". A window keeps an In value (0..1): it rises
@@ -23,6 +24,19 @@ inline float step(float& in, bool open) {
 inline float rise(float in, float px = 16.f) {
     const float k = 1.f - in;
     return px * k * k;
+}
+
+/// 2.9: something that settles as jelly. `t` 0..1; it starts `amount` smaller,
+/// goes a hair past its size (its height a moment after its width) and rests.
+template <class R>
+inline void jelly(R& r, float t, float amount) {
+    if (t >= 1.f)
+        return;
+    t = std::max(0.f, t);
+    const float left = amount * std::exp(-5.f * t) * (1.f - t);
+    const float w = r.width * (1.f - left * std::cos(9.4f * t));
+    const float h = r.height * (1.f - left * std::cos(9.4f * t - 0.7f) / 0.765f);
+    r = {r.x + (r.width - w) * 0.5f, r.y + (r.height - h) * 0.5f, w, h};
 }
 
 } // namespace cards::motion

@@ -180,6 +180,8 @@ void CardsHomeActivity::pumpPageSnapshot(int first, int last, int landFirst, int
 }
 
 void CardsHomeActivity::ensureVisibleIcons() {
+    if (m_sheet.moving() && m_sheet.inSettings())
+        return; // Settings coming or going has the frame to itself (2.9)
     int first = static_cast<int>(std::floor(m_scroll)) - 1;
     int last = static_cast<int>(std::ceil(m_scroll)) + layout::kVisibleAhead;
     if (m_libraryOpen) {
@@ -224,7 +226,9 @@ void CardsHomeActivity::ensureVisibleIcons() {
         switchu::menu::frame_probe::mark("cards-icon-upload");
         return;
     }
-    m_catalog.pumpIcons(app().gpu(), app().renderer(), m_core.threadPool(), first, last, 4, m_libraryOpen ? 3 : 2);
+    // While they change places the ones that leave the screen keep their icons.
+    const bool sorting = m_libraryOpen && m_calm - m_sortAt < kSortTime;
+    m_catalog.pumpIcons(app().gpu(), app().renderer(), m_core.threadPool(), first, last, sorting ? 1 << 20 : 4, m_libraryOpen ? 3 : 2);
     if (m_core.config().safeMode()) {
         switchu::menu::frame_probe::mark("cards-icon-upload");
         return; // essential visible icons above; no optional artwork or snapshots
@@ -485,6 +489,7 @@ void CardsHomeActivity::goToPage(int page, int dir) {
     }
     m_returnToLibrary = false;
     m_deferredPageFocus = 0; // explicit navigation supersedes a pending HOME focus
+    leaveRow(dir > 0 ? 1 : -1);
     m_page = page;
     m_catalog.setPage(page, m_core.config());
     m_selected = 0; // a tab always opens on its first one (2.6)

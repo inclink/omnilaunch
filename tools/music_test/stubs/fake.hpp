@@ -161,7 +161,7 @@ public:
 } // namespace home
 
 namespace cards {
-struct CardsChrome { void setNewPerFrame(int) {}
+struct CardsChrome { void setNewPerFrame(int) {} int newLeft() const { return 5; }
     static inline const nxui::Color kWhite{1, 1, 1, 1};
     nxui::Font p{20}, t{30}, l{22}, s{17};
     nxui::Font& pillFont() { return p; } nxui::Font& titleFont() { return t; } nxui::Font& labelFont() { return l; } nxui::Font& smallFont() { return s; }

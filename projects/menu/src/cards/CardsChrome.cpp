@@ -700,8 +700,17 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
         const nxui::Rect cap{xr - w, y - h * 0.5f, w, h};
         xr -= w + kGap * std::min(1.f, w / kBadge);
         const bool focus = i == kMusic && musicFocus;
+        // Receive is on (2.9): the badge in the owner's colour, breathing with
+        // the light of the HOME button, and a ring that leaves it, as a signal.
+        const bool listening = i == kReceive && !receiving && st.receiveListening;
+        const float glow = st.receiveGlow >= 0.f ? st.receiveGlow : 0.5f - 0.5f * std::cos(time * 2.0944f);
+        if (listening) {
+            const float k = std::fmod(time, 3.f) / 3.f, grow = 2.f + 11.f * (1.f - (1.f - k) * (1.f - k));
+            r.drawRoundedRectOutline(cap.expanded(grow), accent(0.75f * (1.f - k) * a), h * 0.5f + grow, 2.f);
+        }
         r.drawRoundedRect(cap, {0.f, 0.f, 0.f, 0.42f * a}, h * 0.5f);
-        r.drawRoundedRect(cap, {1.f, 1.f, 1.f, (focus ? 0.22f : 0.10f) * a}, h * 0.5f);
+        r.drawRoundedRect(cap, listening ? accent((0.42f + 0.50f * glow) * a)
+                                         : nxui::Color(1.f, 1.f, 1.f, (focus ? 0.22f : 0.10f) * a), h * 0.5f);
         if (focus)
             r.drawRoundedRectOutline(cap.expanded(3.f), accent(pulse * a), h * 0.5f + 3.f, 2.5f);
         if (content <= 0.01f)
@@ -744,11 +753,10 @@ void CardsChrome::drawIslands(nxui::Renderer& r, const StatusSnapshot& st, float
             }
         } else if (i == kReceive) {
             // One icon for both states (OmniLaunch-Mod): a tray with an arrow.
-            // Listening: it rests and breathes softly. Receiving: the arrow
+            // Listening: it rests (its badge breathes). Receiving: the arrow
             // keeps dropping into the tray, with the progress beside it.
             const float p = std::clamp(st.receiveProgress, 0.f, 1.f);
-            const float breathe = receiving ? 1.f : 0.65f + 0.35f * (0.5f + 0.5f * std::sin(time * 2.2f));
-            const nxui::Color ink = kWhite.withAlpha(a * breathe);
+            const nxui::Color ink = kWhite.withAlpha(a);
             const float drop = receiving ? std::fmod(time * 1.6f, 1.f) : 0.f;
             const float ay = y - 3.f + (receiving ? (drop * 7.f - 3.f) : 0.f);
             const float aa = receiving ? std::sin(drop * 3.14159f) : 1.f;

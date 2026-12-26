@@ -18,4 +18,4 @@ void cards::CardsChrome::iconWide(nxui::Renderer& r, const char* n, float cx, fl
     const int w = cairo_image_surface_get_width(s2), hh = cairo_image_surface_get_height(s2);
     cairo_surface_t* tinted = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, hh); cairo_t* c = cairo_create(tinted);
     cairo_set_source_surface(c, s2, 0, 0); cairo_paint(c); cairo_set_operator(c, CAIRO_OPERATOR_MULTIPLY); cairo_set_source_rgb(c, k.r, k.g, k.b); cairo_mask_surface(c, s2, 0, 0); cairo_destroy(c);
-    cairo_save(r.c); const double z = h / hh; cairo_translate(r.c, cx - w * z / 2, cy - h / 2); cairo_scale(r.c, z, z); cairo_set_source_surface(r.c, tinted, 0, 0); cairo_paint_with_alpha(r.c, k.a); cairo_restore(r.c); cairo_surface_destroy(tinted); }
+    cairo_save(r.c); const double z = h / hh; cairo_translate(r.c, cx - w * z / 2, cy - h / 2); cairo_scale(r.c, z, z); cairo_set_source_surface(r.c, tinted, 0, 0); cairo_paint_with_alpha(r.c, k.a * r.op); cairo_restore(r.c); cairo_surface_destroy(tinted); }

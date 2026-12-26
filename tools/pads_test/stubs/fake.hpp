@@ -33,18 +33,18 @@ struct I18n {
 struct Texture { cairo_surface_t* s = nullptr; int width() const { return cairo_image_surface_get_width(s); } int height() const { return cairo_image_surface_get_height(s); } bool valid() const { return s != nullptr; } template <class... A> bool loadFromPixels(A...) { return false; } };
 struct Font { float size; Vec2 measure(const std::string& s); };
 struct Renderer {
-    cairo_t* c = nullptr;
+    cairo_t* c = nullptr; float op = 1.f; void setOpacity(float a) { op = a; } float opacity() const { return op; }
     void rr(const Rect& r, float rad) { rad = std::min({rad, r.width / 2, r.height / 2}); cairo_new_sub_path(c);
         cairo_arc(c, r.right() - rad, r.y + rad, rad, -M_PI / 2, 0); cairo_arc(c, r.right() - rad, r.bottom() - rad, rad, 0, M_PI / 2);
         cairo_arc(c, r.x + rad, r.bottom() - rad, rad, M_PI / 2, M_PI); cairo_arc(c, r.x + rad, r.y + rad, rad, M_PI, 1.5 * M_PI); cairo_close_path(c); }
-    void ink(const Color& k) { cairo_set_source_rgba(c, k.r, k.g, k.b, k.a); }
+    void ink(const Color& k) { cairo_set_source_rgba(c, k.r, k.g, k.b, k.a * op); }
     void drawRoundedRect(const Rect& r, const Color& k, float rad) { rr(r, rad); ink(k); cairo_fill(c); }
     void drawRoundedRectOutline(const Rect& r, const Color& k, float rad, float t = 1.f) { rr(r, rad); ink(k); cairo_set_line_width(c, t); cairo_stroke(c); }
     void pushClipRect(const Rect& r) { cairo_save(c); cairo_rectangle(c, r.x, r.y, r.width, r.height); cairo_clip(c); } void popClipRect() { cairo_restore(c); }
     void drawRect(const Rect& r, const Color& k) { cairo_rectangle(c, r.x, r.y, r.width, r.height); ink(k); cairo_fill(c); }
     void drawTriangle(const Vec2& a, const Vec2& b, const Vec2& d, const Color& k) { cairo_new_path(c); cairo_move_to(c, a.x, a.y); cairo_line_to(c, b.x, b.y); cairo_line_to(c, d.x, d.y); cairo_close_path(c); ink(k); cairo_fill(c); }
     void drawGradientRect(const Rect& r, const Color& a, const Color& b) { auto* p = cairo_pattern_create_linear(0, r.y, 0, r.bottom()); cairo_pattern_add_color_stop_rgba(p, 0, a.r, a.g, a.b, a.a); cairo_pattern_add_color_stop_rgba(p, 1, b.r, b.g, b.b, b.a); cairo_rectangle(c, r.x, r.y, r.width, r.height); cairo_set_source(c, p); cairo_fill(c); cairo_pattern_destroy(p); }
-    void drawTextureRounded(const Texture* t, const Rect& r, float rad, const Color& k) { cairo_save(c); rr(r, rad); cairo_clip(c); cairo_translate(c, r.x, r.y); cairo_scale(c, r.width / cairo_image_surface_get_width(t->s), r.height / cairo_image_surface_get_height(t->s)); cairo_set_source_surface(c, t->s, 0, 0); cairo_paint_with_alpha(c, k.a); cairo_restore(c); }
+    void drawTextureRounded(const Texture* t, const Rect& r, float rad, const Color& k) { cairo_save(c); rr(r, rad); cairo_clip(c); cairo_translate(c, r.x, r.y); cairo_scale(c, r.width / cairo_image_surface_get_width(t->s), r.height / cairo_image_surface_get_height(t->s)); cairo_set_source_surface(c, t->s, 0, 0); cairo_paint_with_alpha(c, k.a * op); cairo_restore(c); }
     void drawMesh(const Vec2* p, const Color* k, int n) { auto* m = cairo_pattern_create_mesh();
         for (int i = 0; i + 2 < n; i += 3) { cairo_mesh_pattern_begin_patch(m); cairo_mesh_pattern_move_to(m, p[i].x, p[i].y); cairo_mesh_pattern_line_to(m, p[i + 1].x, p[i + 1].y); cairo_mesh_pattern_line_to(m, p[i + 2].x, p[i + 2].y);
             for (int j = 0; j < 3; ++j) cairo_mesh_pattern_set_corner_color_rgba(m, j, k[i + j].r, k[i + j].g, k[i + j].b, k[i + j].a); cairo_mesh_pattern_end_patch(m); }
@@ -56,14 +56,15 @@ struct Renderer {
 };
 enum class Button : uint64_t { A = HidNpadButton_A, B = HidNpadButton_B, X = HidNpadButton_X, Y = HidNpadButton_Y, Plus = HidNpadButton_Plus, Minus = HidNpadButton_Minus,
     DLeft = HidNpadButton_Left, DRight = HidNpadButton_Right, DUp = HidNpadButton_Up, L = HidNpadButton_L, R = HidNpadButton_R, DDown = HidNpadButton_Down,
-    LStickL = HidNpadButton_StickLLeft, LStickR = HidNpadButton_StickLRight, LStickU = HidNpadButton_StickLUp, LStickD = HidNpadButton_StickLDown, ZL = HidNpadButton_ZL, ZR = HidNpadButton_ZR, LStick = HidNpadButton_StickL, RStick = HidNpadButton_StickR };
+    LStickL = HidNpadButton_StickLLeft, LStickR = HidNpadButton_StickLRight, LStickU = HidNpadButton_StickLUp, LStickD = HidNpadButton_StickLDown, ZL = HidNpadButton_ZL, ZR = HidNpadButton_ZR, LStick = HidNpadButton_StickL, RStick = HidNpadButton_StickR,
+    RStickL = HidNpadButton_StickRLeft, RStickR = HidNpadButton_StickRRight, RStickU = HidNpadButton_StickRUp, RStickD = HidNpadButton_StickRDown };
 struct Input { uint64_t down = 0; bool up = false; float x = 0, y = 0;
     bool isDown(Button b) const { return down & static_cast<uint64_t>(b); }
     bool held = false; // a repeat, not a press
     bool isStep(Button b) const { return isDown(b); } bool isRepeating() const { return held; }
     bool isHeld(Button) const { return false; }
     bool pressed = false, touching = false; bool touchDown() const { return pressed; } bool isTouching() const { return touching; }
-    bool touchUp() const { return up; } float touchX() const { return x; } float touchY() const { return y; } };
+    bool touchUp() const { return up; } float startX = 0; float touchStartX() const { return startX; } float touchX() const { return x; } float touchY() const { return y; } };
 struct ThreadPool { bool acceptingTasks() const { return false; } std::future<void> submit(std::function<void()>) { return {}; } };
 }
 namespace ui::glyph { struct ActionHint { std::string b, t; }; inline std::string button(nxui::Button) { return {}; }
@@ -77,7 +78,7 @@ enum class Sfx { Navigate, Activate, ModalShow, ModalHide, ToggleOff, ConfirmPos
 namespace cards {
 struct CardsSheet { struct Panel { std::function<void(nxui::Renderer&, const nxui::Rect&, float, bool)> draw; std::function<bool(nxui::Input&)> input; std::function<bool()> busy; };
     struct Section { std::string title; std::vector<int> rows; std::string icon; nxui::Color iconColor; std::string key; Panel panel; int category = 0; bool inside = false; }; };
-struct CardsChrome { void setNewPerFrame(int) {}
+struct CardsChrome { void setNewPerFrame(int) {} int newLeft() const { return 5; }
     static inline const nxui::Color kWhite{1, 1, 1, 1};
     nxui::Font t{30}, l{22}, s{18};
     nxui::Font& titleFont() { return t; } nxui::Font& labelFont() { return l; } nxui::Font& smallFont() { return s; }

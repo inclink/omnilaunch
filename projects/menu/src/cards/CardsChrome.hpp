@@ -35,6 +35,7 @@ struct StatusSnapshot {
     std::string localSong;    // the owner's song playing (mini player), empty = none
     bool localPaused = false;
     float receiveProgress = -1.f; // Receive files in progress (0..1), < 0 none
+    float receiveGlow = -1.f;    // how bright the light of HOME is while it listens (< 0: no light)
     bool receiveListening = false; // Receive files is on (its island shows, idle)
     bool usbConnected = false;    // SD shared with a computer (MTP)
     float installProgress = -1.f; // OmniLaunch-Mod: a game card being installed (0..1), < 0 none
@@ -58,6 +59,7 @@ public:
     /// stops with it (Settings, 2.6): at most `n` new ones in this frame, the
     /// rest in the next ones. -1: no limit.
     void setNewPerFrame(int n) { m_newLeft = n; }
+    int newLeft() const { return m_newLeft; }
     nxui::Font& titleFont() { return m_title; }
     nxui::Font& labelFont() { return m_label; }
     nxui::Font& smallFont() { return m_small; }

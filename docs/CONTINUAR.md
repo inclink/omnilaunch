@@ -175,6 +175,7 @@ El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12
 | 99 | ver `git log` («Prisma HOME 2.6») | **Versión 2.6**: Ajustes regresa un paso a la vez y es sólido, panel de HOME reordenado, cartucho nuevo, menú + en dos columnas, textos revisados |
 | 100 | ver `git log` («Prisma HOME 2.7») | **Versión 2.7**: biblioteca hacia los lados, vistas de los juegos (íconos, portadas, lista vertical), pantalla de actividad |
 | 101 | ver `git log` («Prisma HOME 2.8») | **Versión 2.8**: batería (nivel, estado, límite de carga), eliminar redes Wi-Fi, avisos del PIN |
+| 102 | ver `git log` («Prisma HOME 2.9») | **Versión 2.9**: cartucho que se expulsa, biblioteca suave con efecto gelatina y orden animado, botón Cerrar, pestañas, panel de HOME, luz al recibir |
 | 86 | ver `git log` («Prisma HOME 1.4») | **Versión 1.4**: ventana con las consolas cercanas, tarjeta del juego que se llena con su %, animación de la isla nueva, y el envío que no arrancaba |
 
 ## Pendientes (en orden)
@@ -638,6 +639,20 @@ aparte (solo si él lo pide); Mandos sigue con la pantalla propia, nunca la de N
        Falta confirmar en su consola: que 2 y 3 funcionen en firmware 22.5.0, y que `GetBatteryAgePercentage` dé algo creíble. Quedan sin hacer: carga suave, temperatura, historial.
     2. **Wi-Fi:** X en una red guardada (o A en la conectada) abre Conectar / Eliminar red / Cancelar (`Control::remove`).
     3. **Mandos:** los botones que no aplican se ven apagados. **PIN:** dice «PIN incorrecto» y cuántos intentos quedan; textos nuevos.
+- **2.8 probada en parte (2026-12-26).** Le gustó la animación al insertar el cartucho. No dijo nada de la batería, de eliminar redes ni del PIN: preguntarle.
+- **Ronda 102 — hecha** (Prisma HOME 2.9; lista directa del dueño, 2026-12-26). **Sin probar en su consola.** Menú y overlay (dos reinicios, o esperar a que el overlay nuevo se copie); daemon sin cambios.
+  - **Dos piezas nuevas para animar:** `Renderer::setOpacity` (todo lo que se dibuja después se ve así de tenue; vuelve a 1 en cada cuadro) y `m_calm` (como `m_time`, pero un cuadro lento cuenta como uno corto: la animación nunca se salta un pedazo). **Usar `m_calm` en lo que se mueve.** `motion::jelly` es el efecto gelatina.
+  1. **Cartucho al sacarlo** (`cardFlight`, `CardSeat::outAt`): se hunde, salta hacia arriba, espera y se va (0.98 s), junto con el sonido. No se vio en su consola por qué la de la 2.6 no se notaba: empezaba muy lento, se desvanecía a la vez y el aviso de «sin cartucho» puede llegar antes que el de «no se puede abrir». Ahora empieza en `trackGameCards`.
+  2. **Biblioteca** (`CardsLibrary.cpp`): entra por columnas con gelatina, sale en 0.30 s, y el HOME entra entero con opacidad (`homeShown`, `libraryReturnRect`). Al ordenar, cada juego se desliza de donde se ve a su lugar (`m_libShown`, `m_sortFrom`, `m_sortLeaving`). El nombre del orden tiene el ancho del más largo y se funde.
+     Cuenta: «juegos»; «apps homebrew» en Homebrew; «apps» en Sistema y Multimedia (`countText`).
+  3. **Cerrar** (`drawPanel`, `m_closeK`, índice 4 de la fila): botón rojo con X, también con el dedo y con la cruceta; aparece y se va suave. «Open now…» era un texto sin traducir (`cards.open_now_desc`): «En pausa».
+  4. **Nombre, tiempo y botones** 48 px más abajo (`CardsLayout.hpp`).
+  5. **Pestañas:** la fila que se va sale por el otro lado (`leaveRow`, `drawRowGhosts`), la nueva entra con opacidad en 0.50 s, y la raya se desliza de una pestaña a otra.
+  6. **Ajustes:** con el HOME quieto se prepara antes (`warmSettings`); al abrir espera hasta 0.20 s a que sus textos estén listos, y mientras se mueve no se cargan imágenes. Si sigue a tirones: en el registro, `[settings] ready in … ms`.
+  7. **Panel de HOME** (overlay): volumen y brillo debajo de las fichas, mandos hasta abajo, tarjetas de un solo tamaño desde la izquierda, más espacio antes del número.
+  8. **Luz al recibir** (`homeled::Mode::Breathing`): ahora es el patrón de ejemplo de libnx (sube 1.5 s, baja 1.5 s), repetido cada 10 respiraciones. **La causa de que no prendiera no se confirmó.** Si sigue apagada: ver que esté activada la opción «Luz del botón HOME» y buscar `[homeled] breathing: X of Y controllers took it` en el reporte.
+     El ícono de arriba tiene el color de resalte, respira con la luz y suelta un anillo.
+  - Prueba nueva en la PC: `bash tools/home_test/test.sh <carpeta>` (biblioteca, pestañas, cartucho y botones, con tiras de imágenes). `overlay_test` dibuja también un solo mando con las barras llenas (`one0`, `one1`).
 - **Juegos de Switch en línea (2026-12-25): dejado para después; él lo quiere.** El modo local cercano ya funciona solo: no tocarlo.
   Pretendo dijo que no hará Switch. **Nextendo** (Mario Kart 8, Splatoon 2, Smash) cerró sus servidores el 2026-12-10 y no publicó los de juego. Queda llevar el modo local por internet:
   `ryu_ldn_nx` (sin PC, servidor de otra persona, sin cifrar, contraseña en su `config.ini`; último cambio visto 2026-06) o `ldn_mitm` (necesita lan-play en una PC por casa).
@@ -1032,7 +1047,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsHomeDraw.cpp`: dibujo del HOME.
   - `onRender`; `drawHomeBackground`: el fondo como pila de capas, con fijado en `CardsArt::setPinnedBackgrounds`.
   - `drawCard` e `iconFade`: las tarjetas y los íconos que cargan.
-- `CardsHomePanel.cpp`: la fila bajo las tarjetas (Jugar, opciones, accesos fijados).
+- `CardsHomePanel.cpp`: la fila bajo las tarjetas (Jugar, Opciones, Ajustes, Apagar y Cerrar).
 - `CardsNoticeBlob.cpp`: la gota de los avisos. `CardsSolid.cpp`: el cartucho en 3D.
 - `CardsHomeNotices.cpp`: `showToast` y `drawToast` (la isla), sonido y vibración de avisos, animación de carga.
 - `CardsHomeLaunch.cpp`: abrir, reanudar y cerrar juegos, homebrew y ROMs; `drawLaunch`.
@@ -1067,7 +1082,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsSystemUpdate.cpp`: actualizador. `CardsUsbModule.cpp`: instalar el módulo USB.
 - `CardsOverlay.cpp`: activar, quitar y actualizar el overlay propio (Ajustes › Sistema › Menús de Prisma).
 - `CardsArtSources.cpp`: de dónde sale el arte y cómo se guarda; `CardsArt.cpp`: cargarlo; `CardsLocalImages.cpp`: imágenes de la SD.
-- `CardsLibrary.cpp`: biblioteca (cascada al entrar).
+- `CardsLibrary.cpp`: biblioteca (entrada, salida y cambio de orden).
 - `CardsHomeSettingsExtra.cpp`: sub-hojas de Ajustes (imagen de fondo, música de fondo, hora).
 - `CardsMotion.hpp`: la regla única de entrada y salida de ventanas.
 - `core/Config.{hpp,cpp}`: opciones (`cards.*`).

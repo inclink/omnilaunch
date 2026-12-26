@@ -1,0 +1,16 @@
+#!/bin/bash
+# The real library (CardsLibrary.cpp), the row's comings and goings, the tabs, a game card pulled out and the
+# buttons under the row, on the PC, with invented games: numbers checked and strips of pictures.
+#   bash tools/home_test/test.sh [folder for the pictures]
+# Needs the same as tools/pads_test/test.sh.
+set -e
+cd "$(dirname "$0")/../.."
+OUT=${1:-/tmp/home_test}; mkdir -p "$OUT" ~/.fonts; cp romfs/fonts/DejaVuSans.ttf ~/.fonts/
+S=projects/menu/src/cards
+sed -n '/^    struct CardSeat {/,/^    float m_libraryClosedAt/p' $S/CardsHomeActivity.hpp | grep -v 'cardPresence\|warmSettings\|m_warm' > "$OUT/state.inc"
+{ echo '#include "cards/CardsHomeActivity.hpp"'; echo '#define SWITCHU_MENU'; echo 'namespace cards {'
+  sed -n '/^\/\/ Back from the library (2.9)/,/^\/\/ Icons that are still loading/p;/^namespace {$/,/^void CardsHomeActivity::drawCard(/{/drawCard(/d;p};/^void CardsHomeActivity::drawHintChips/,/^}/p' $S/CardsHomeDraw.cpp
+  sed -n '/^bool CardsHomeActivity::canCloseChosen/,/^}/p;/^void CardsHomeActivity::drawPanel(/,/^}/p' $S/CardsHomePanel.cpp; echo '}'; } > "$OUT/parts.cpp"
+g++ -std=gnu++20 -O1 -g -fsanitize=address,undefined -fpermissive -w -I"$OUT" -Itools/home_test/stubs -Itools/pads_test/stubs -Iprojects/menu/src -idirafter /home/claude/libnx/nx/include -idirafter /home/claude/stubs -idirafter lib/nxui/include \
+  $(pkg-config --cflags cairo) tools/home_test/main.cpp "$OUT/parts.cpp" $S/CardsLibrary.cpp $S/CardsLayout.cpp -o "$OUT/home" $(pkg-config --libs cairo)
+ASAN_OPTIONS=detect_leaks=0 "$OUT/home" "$OUT"

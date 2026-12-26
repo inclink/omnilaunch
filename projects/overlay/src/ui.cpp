@@ -499,8 +499,10 @@ constexpr float kPanelW = static_cast<float>(HomeMenu::kWidth);
 constexpr float kPanelX = 1280.f - kPanelW;
 // Ronda 81, parte 3: a shorter header and sliders, to make room for the tiles.
 constexpr float kHeadH = 96.f;
-// 2.6: the tiles at the top and the sliders at the bottom, under the thumb.
-constexpr float kRowH = 50.f, kRowGap = 4.f, kRowY = 676.f - 2.f * kRowH - kRowGap;
+// 2.9: the tiles, the sliders right under them, and the controllers last, at
+// the bottom of the panel.
+constexpr float kRowH = 50.f, kRowGap = 4.f, kPadsBottom = 672.f;
+constexpr int kPadsAcross = 3;
 constexpr float kTileY = kHeadH + 14.f, kTileH = 84.f, kQuickGap = 8.f;
 constexpr float kTileW = (kPanelW - 32.f - static_cast<float>(kTilesAcross - 1) * kQuickGap) / static_cast<float>(kTilesAcross);
 constexpr float kPadCardH = 92.f, kPadHead = 44.f; // a controller, and the line over them
@@ -539,7 +541,10 @@ Rect grow(Rect r, float by) { return {r.x - by, r.y - by, r.w + by * 2.f, r.h + 
 Rect HomeMenu::panel() { return {kPanelX, 0.f, kPanelW, 720.f}; }
 Rect HomeMenu::header() { return {kPanelX, 0.f, kPanelW, kHeadH}; }
 Rect HomeMenu::hints() { return {kPanelX, kHintsY - 20.f, kPanelW, 40.f}; }
-Rect HomeMenu::padsArea() const { return {kPanelX, padsY() - 6.f, kPanelW, kRowY - 10.f - (padsY() - 6.f)}; }
+Rect HomeMenu::padsArea() const { // wherever they start: fewer or more of them
+    const float top = rowY() + 2.f * kRowH + kRowGap + 7.f;
+    return {kPanelX, top, kPanelW, kPadsBottom + 4.f - top};
+}
 
 // Over a game, nothing here leaves it: the second row (Recibir, Música,
 // Mandos, Ajustes) is about Prisma's HOME. The first is the same in both.
@@ -551,13 +556,20 @@ const std::vector<HomeTile>& homeTiles(bool inGame) {
     return inGame ? game : home;
 }
 
-float HomeMenu::padsY() const {
+float HomeMenu::rowY() const {
     const float rows = static_cast<float>((tileCount() + kTilesAcross - 1) / kTilesAcross);
-    return kTileY + rows * kTileH + (rows - 1.f) * kQuickGap + 20.f;
+    return kTileY + rows * kTileH + (rows - 1.f) * kQuickGap + 14.f;
 }
 
 int HomeMenu::padRows() const {
-    return static_cast<int>((kRowY - 14.f - (padsY() + kPadHead) + kQuickGap) / (kPadCardH + kQuickGap));
+    const float top = rowY() + 2.f * kRowH + kRowGap + 16.f;
+    return static_cast<int>((kPadsBottom - (top + kPadHead) + kQuickGap) / (kPadCardH + kQuickGap));
+}
+
+float HomeMenu::padsY() const {
+    const int shown = std::min(static_cast<int>(m_st.pads.size()), padRows() * kPadsAcross);
+    const float rows = static_cast<float>(std::max(1, (shown + kPadsAcross - 1) / kPadsAcross));
+    return kPadsBottom - rows * kPadCardH - (rows - 1.f) * kQuickGap - kPadHead;
 }
 
 int boostCpuStep(const BoostState& b) {
@@ -577,13 +589,14 @@ int boostMemStep(const BoostState& b) {
     return std::clamp(b.docked || (b.level >= 1 && b.level <= 3) ? 1 : b.level == 4 ? b.mem : 0, 0, kMemSteps - 1);
 }
 
-Rect HomeMenu::row(int i) {
-    return {kPanelX + 16.f, kRowY + static_cast<float>(i) * (kRowH + kRowGap), kPanelW - 32.f, kRowH};
+Rect HomeMenu::row(int i) const {
+    return {kPanelX + 16.f, rowY() + static_cast<float>(i) * (kRowH + kRowGap), kPanelW - 32.f, kRowH};
 }
 
-Rect HomeMenu::bar(int i) {
+Rect HomeMenu::bar(int i) const {
+    // Its number has the room of "100 %" and the knob before it (2.9).
     const Rect r = row(i);
-    return {r.x + 58.f, r.y + r.h * 0.5f - 4.f, r.w - 58.f - 80.f, 8.f};
+    return {r.x + 58.f, r.y + r.h * 0.5f - 4.f, r.w - 58.f - 104.f, 8.f};
 }
 
 Rect HomeMenu::tile(int i) {
@@ -594,13 +607,12 @@ Rect HomeMenu::tile(int i) {
 
 Rect HomeMenu::focusRect(int sel) const { return sel >= kTile0 ? tile(sel - kTile0) : row(sel); }
 
-// The controllers side by side: one takes the width, two or four go in
-// pairs, the rest in threes.
-Rect HomeMenu::padCard(int i, int count) const {
-    const int across = count <= 1 ? 1 : count == 2 || count == 4 ? 2 : 3;
-    const float w = (kPanelW - 32.f - static_cast<float>(across - 1) * kQuickGap) / static_cast<float>(across);
-    return {kPanelX + 16.f + static_cast<float>(i % across) * (w + kQuickGap),
-            padsY() + kPadHead + static_cast<float>(i / across) * (kPadCardH + kQuickGap), w, kPadCardH};
+// The controllers side by side from the left, all the same size however many
+// there are (2.9: one alone took the whole width).
+Rect HomeMenu::padCard(int i) const {
+    const float w = (kPanelW - 32.f - static_cast<float>(kPadsAcross - 1) * kQuickGap) / static_cast<float>(kPadsAcross);
+    return {kPanelX + 16.f + static_cast<float>(i % kPadsAcross) * (w + kQuickGap),
+            padsY() + kPadHead + static_cast<float>(i / kPadsAcross) * (kPadCardH + kQuickGap), w, kPadCardH};
 }
 
 float HomeMenu::progress(float now) const {
@@ -775,9 +787,9 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
                                        : std::to_string(m_st.volume);
         if (!known)
             num = "–";
-        textCentered(c, as.font, num, 20.f, r.right() - 40.f, cy, kWhite.withAlpha(on));
+        c.text(as.font, num, 20.f, std::round(r.right() - 16.f - as.font.measure(num, 20.f)), cy, kWhite.withAlpha(on));
         if (i == kBright && known && m_st.autoBrightness)
-            textCentered(c, as.font, "AUTO", 11.f, r.right() - 40.f, cy + 18.f, as.accent);
+            textCentered(c, as.font, "AUTO", 11.f, r.right() - 34.f, cy + 18.f, as.accent);
     }
     // The tiles: on = the accent, off = a light box.
     for (int i = 0; i < tileCount(); ++i) {
@@ -817,7 +829,6 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
                 c.fillRoundRect({cx + 9.f + 8.f * static_cast<float>(b), cy + 11.f - h, 5.f, h}, 2.f, ink.withAlpha(lit ? 1.f : 0.28f));
             }
     }
-    c.fillRect({pn.x + 24.f, kRowY - 8.f, pn.w - 48.f, 1.f}, kWhite.withAlpha(0.10f));
     drawPads(c, as);
     drawHints(c, as);
 }
@@ -834,10 +845,10 @@ void HomeMenu::drawPads(Canvas& c, const Assets& as) const {
     c.fillRect({kPanelX + 24.f, padsY() - 8.f, kPanelW - 48.f, 1.f}, kWhite.withAlpha(0.10f));
     c.image(as.pad, kPanelX + 34.f, cy, 24.f, kWhite);
     c.text(as.font, t.pads, 19.f, kPanelX + 56.f, cy, kWhite);
-    const int room = padRows() * 3;
+    const int room = padRows() * kPadsAcross;
     const int cards = std::min(all, room);
     for (int i = 0; i < cards; ++i) {
-        const Rect r = padCard(i, cards);
+        const Rect r = padCard(i);
         const float mid = r.x + r.w * 0.5f;
         c.fillRoundRect(r, kTileRadius, kWhite.withAlpha(0.06f));
         if (all > room && i == cards - 1) { // no room for the rest: how many more

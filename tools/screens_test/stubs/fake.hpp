@@ -93,7 +93,7 @@ struct OverlayDialog {
 };
 
 namespace cards {
-struct CardsChrome { void setNewPerFrame(int) {}
+struct CardsChrome { void setNewPerFrame(int) {} int newLeft() const { return 5; }
     static int consoleModel() { return 1; }
     static inline const nxui::Color kWhite{1, 1, 1, 1};
     static inline const nxui::Color kGreen{0.30f, 0.85f, 0.42f, 1};

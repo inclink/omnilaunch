@@ -189,6 +189,8 @@ void CardsSheet::open(std::string title, std::vector<Section> sections, int sect
         m_panelTouch = false;
         m_onGround = ground && !twoColumns();
         m_in = wasSub && twoColumns() ? 1.f : 0.f; // back to Settings: it never left
+        m_holdLeft = twoColumns() && m_in <= 0.f ? 0.20f : 0.f;
+        m_fresh = true;
         m_backdropCacheValid = false;
     }
     m_open = true;
@@ -604,8 +606,9 @@ void CardsSheet::dragSlider(int rowIndex, float x) {
 void CardsSheet::update(float dt) {
     if (!m_open)
         return;
+    dt = std::min(dt, 1.f / 30.f); // a slow frame never skips part of the way (2.9)
     if (m_closing) {
-        m_in = std::max(0.f, m_in - dt / 0.20f);
+        m_in = std::max(0.f, m_in - dt / (twoColumns() ? 0.26f : 0.20f));
         if (m_in <= 0.f) {
             m_open = false;
             m_closing = false;
@@ -614,7 +617,12 @@ void CardsSheet::update(float dt) {
         }
         return;
     }
-    m_in = std::min(1.f, m_in + dt / 0.24f);
+    if (m_holdLeft > 0.f && m_in <= 0.f && m_fresh) {
+        m_holdLeft -= dt;
+        clampFocus();
+        return;
+    }
+    m_in = std::min(1.f, m_in + dt / (twoColumns() ? 0.32f : 0.24f));
     // Row heights are measured while drawing; keep the focused row on screen
     // once a wrapped detail has made the rows above it taller.
     clampFocus();
@@ -716,6 +724,7 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
         chrome.setNewPerFrame(5);
         renderSide(ren, chrome, a);
         renderPage(ren, chrome, a);
+        m_fresh = chrome.newLeft() < 5;
         chrome.setNewPerFrame(-1);
         return;
     }

@@ -25,12 +25,15 @@ HidsysNotificationLedPattern pattern(Mode mode) {
     };
     switch (mode) {
     case Mode::Breathing: {
-        // ~4 s per breath, between a faint glow (1) and a soft peak (8).
-        static const u8 lv[] = {0x2, 0x4, 0x6, 0x8, 0x8, 0x6, 0x4, 0x2, 0x1, 0x1};
-        p.baseMiniCycleDuration = 0x3; // 37.5 ms per step
+        // 2.9: libnx's own breathing example (notification_led): up in 1.5 s,
+        // down in 1.5 s, 15 fading steps each, forever. The ten small steps of
+        // before (up to 8 of 15) did not light it on the owner's controllers.
+        p.baseMiniCycleDuration = 0x8; // 100 ms
         p.totalFullCycles = 0x0;       // forever
-        p.startIntensity = 0x1;
-        ramp(lv, 10, 0xA, 0x1);        // each mini cycle fades over 10 steps (~0.4 s)
+        p.startIntensity = 0x2;
+        p.miniCycles[0] = {0xF, 0xF, 0x0, 0};
+        p.miniCycles[1] = {0x2, 0xF, 0x0, 0};
+        p.totalMiniCycles = 0x1;
         break;
     }
     case Mode::Busy: {
@@ -136,10 +139,17 @@ bool Controller::refreshPads(float now) {
 void Controller::apply(Mode mode) {
 #ifdef __SWITCH__
     const HidsysNotificationLedPattern p = pattern(mode);
+    int took = 0;
+    Result last = 0;
     for (std::uint64_t id : m_pads) {
         HidsysUniquePadId pad{id};
-        hidsysSetNotificationLedPattern(&p, pad); // controllers without the light refuse it: fine
+        const Result rc = hidsysSetNotificationLedPattern(&p, pad); // controllers without the light refuse it: fine
+        if (R_SUCCEEDED(rc)) ++took;
+        else last = rc;
     }
+    if (mode == Mode::Breathing && m_applied != mode)
+        DebugLog::log("[homeled] breathing: %d of %d controllers took it (last refusal 0x%X)", took,
+                      static_cast<int>(m_pads.size()), last);
 #else
     (void)mode;
 #endif
@@ -207,7 +217,10 @@ void Controller::update(Mode want, float now) {
         want = Mode::Done;
     }
     const bool padsChanged = refreshPads(now);
-    if (want != m_applied || (padsChanged && want != Mode::Off)) {
+    // Breathing lasts for hours: said again now and then, always at the end of a
+    // breath so it is not seen, in case something else put the light out.
+    const bool again = want == Mode::Breathing && m_applied == want && now - m_appliedAt >= kBreath * 10.f;
+    if (want != m_applied || again || (padsChanged && want != Mode::Off)) {
         apply(want);
         m_appliedAt = now;
     }

@@ -44,6 +44,7 @@ inline constexpr const char* kPrismaDs = "sdmc:/switch/OmniLaunch/bin/prisma-ds.
 /// The owner's choice (Settings, Home): DS games with RetroArch instead.
 inline bool g_dsRetroArch = false;
 /// Whether this program is an emulator opened with a ROM (it closes on HOME, saving).
+bool isPrismaDs(const std::string& nroPath);
 bool isEmulator(const std::string& nroPath);
 /// Card id of a ROM (top byte 0xFD, never a real title id).
 std::uint64_t romId(const std::string& path);

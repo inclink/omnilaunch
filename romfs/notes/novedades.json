@@ -1,12 +1,14 @@
 {
-  "id": 111,
-  "version": "3.5.1",
+  "id": 112,
+  "version": "3.6",
   "es": [
-    [1, "pad", "Los juegos de DS se ven derechos", "En la 3.5 los fondos y el menú salían de cabeza. Ya se ven bien, con la consola en horizontal y en vertical."],
-    [1, "arrows", "Táctil de DS", "Al tocar la pantalla responde lo que está debajo de tu dedo, también en vertical."]
+    [0, "pad", "HOME ya no cierra los juegos de DS", "Se quedan abiertos, como cualquier juego de la consola. Vuelves justo donde ibas."],
+    [0, "wifi", "La pantalla de arriba en tu TV Roku", "Con el canal Prisma DS en la TV, la de arriba pasa a la TV por Wi-Fi y la táctil ocupa toda la consola. Es una primera prueba, sin sonido en la TV."],
+    [1, "play", "Retomar un juego de DS", "Se corrigió la falla que cerraba el juego al abrirlo donde lo habías dejado."]
   ],
   "en": [
-    [1, "pad", "DS games the right way up", "In 3.5 the backgrounds and the menu were upside down. They look right now, with the console sideways and upright."],
-    [1, "arrows", "DS touch", "Touching the screen reaches what is under your finger, upright too."]
+    [0, "pad", "HOME no longer closes DS games", "They stay open, like any other game on the console. You go back to the same moment."],
+    [0, "wifi", "The top screen on your Roku TV", "With the Prisma DS channel on the TV, the top screen goes there over Wi-Fi and the touch screen fills the console. A first try, without sound on the TV."],
+    [1, "play", "Going on with a DS game", "Fixed the fault that closed a game when it was opened where you had left it."]
   ]
 }

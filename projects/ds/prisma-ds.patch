@@ -1785,6 +1785,129 @@ index 0000000..965d43b
 +unsigned int bios_arm9_bin_len = 4096;
 +
 +#endif // FREEBIOS_H
+diff --git a/src/GPU2D_Deko.cpp b/src/GPU2D_Deko.cpp
+index 87825b7..0f2823e 100644
+--- a/src/GPU2D_Deko.cpp
++++ b/src/GPU2D_Deko.cpp
+@@ -5,6 +5,7 @@
+ #include <assert.h>
+ 
+ #include "frontend/switch/Gfx.h"
++#include "frontend/switch/PrismaTv.h"
+ 
+ #include "GPU3D_Deko.h"
+ 
+@@ -122,6 +123,7 @@ DekoRenderer::DekoRenderer() :
+     BGOBJTexture.initialize(intermedFbLayout, Gfx::TextureHeap->MemBlock, BGOBJTextureMemory.Offset);
+ 
+     DisplayCaptureMemory = Gfx::DataHeap->Alloc(256*192*4, 64);
++    TvMemory = Gfx::DataHeap->Alloc(256*192*4 * 2, 64);
+ 
+     dk::ImageLayout disabledBGLayout;
+     dk::ImageLayoutMaker{Gfx::Device}
+@@ -598,9 +600,21 @@ void DekoRenderer::DrawScanline(u32 line, Unit* unit)
+ 
+         if (unit->Num == 1)
+         {
++            // Prisma DS: the top screen for the TV, if one waits for a picture
++            const int tv = Prisma::Tv::Begin();
++            if (tv >= 0)
++            {
++                dk::ImageView src{FinalFramebuffers[GPU::FrontBuffer^1][0]};
++                EmuCmdBuf.copyImageToBuffer(src, {0, 0, 0, 256, 192, 1}, {Gfx::DataHeap->GpuAddr(TvMemory) + tv * 256*192*4});
++                EmuCmdBuf.signalFence(TvFence[tv], true);
++            }
++
+             EmuCmdBuf.signalFence(FramebufferReady[GPU::FrontBuffer^1]);
+             EmuQueue.submitCommands(CmdMem.End(EmuCmdBuf));
+             EmuQueue.flush();
++            if (tv >= 0)
++                Prisma::Tv::Submitted(tv, Gfx::DataHeap->CpuAddr<u8>(TvMemory) + tv * 256*192*4,
++                    [this, tv]() { return TvFence[tv].wait(1000000000) == DkResult_Success; });
+             UploadBuf.LastFlushBuffer = 0;
+ 
+             CmdBufOpen = false;
+diff --git a/src/GPU2D_Deko.h b/src/GPU2D_Deko.h
+index e89c8eb..0d54c62 100644
+--- a/src/GPU2D_Deko.h
++++ b/src/GPU2D_Deko.h
+@@ -50,6 +50,9 @@ private:
+     GpuMemHeap::Allocation DisplayCaptureMemory;
+     dk::Fence DisplayCaptureFence;
+ 
++    GpuMemHeap::Allocation TvMemory; // Prisma DS
++    dk::Fence TvFence[2] = {};
++
+     enum
+     {
+         fb_BG0,
+diff --git a/src/GPU3D.cpp b/src/GPU3D.cpp
+index c5a1c16..8f62c8b 100644
+--- a/src/GPU3D.cpp
++++ b/src/GPU3D.cpp
+@@ -491,7 +491,7 @@ void DoSavestate(Savestate* file)
+     if (file->Saving)
+     {
+         u32 id;
+-        if (LastStripPolygon) id = (u32)((LastStripPolygon - (&PolygonRAM[0])) / sizeof(Polygon));
++        if (LastStripPolygon) id = (u32)(LastStripPolygon - &PolygonRAM[0]);
+         else                  id = -1;
+         file->Var32(&id);
+     }
+@@ -499,7 +499,7 @@ void DoSavestate(Savestate* file)
+     {
+         u32 id;
+         file->Var32(&id);
+-        if (id == 0xFFFFFFFF) LastStripPolygon = NULL;
++        if (id >= 2048*2) LastStripPolygon = NULL;
+         else          LastStripPolygon = &PolygonRAM[id];
+     }
+ 
+@@ -537,7 +537,7 @@ void DoSavestate(Savestate* file)
+             {
+                 Vertex* ptr = poly->Vertices[j];
+                 u32 id;
+-                if (ptr) id = (u32)((ptr - (&VertexRAM[0])) / sizeof(Vertex));
++                if (ptr) id = (u32)(ptr - &VertexRAM[0]);
+                 else     id = -1;
+                 file->Var32(&id);
+             }
+@@ -548,7 +548,7 @@ void DoSavestate(Savestate* file)
+             {
+                 u32 id = -1;
+                 file->Var32(&id);
+-                if (id == 0xFFFFFFFF) poly->Vertices[j] = NULL;
++                if (id >= 6144*2) poly->Vertices[j] = NULL;
+                 else          poly->Vertices[j] = &VertexRAM[id];
+             }
+         }
+@@ -589,7 +589,7 @@ void DoSavestate(Savestate* file)
+ 
+             for (u32 j = 0; j < poly->NumVertices; j++)
+             {
+-                if (poly->Vertices[j]->Position[3] == 0)
++                if (!poly->Vertices[j] || poly->Vertices[j]->Position[3] == 0)
+                     poly->Degenerate = true;
+             }
+ 
+@@ -614,6 +614,17 @@ void DoSavestate(Savestate* file)
+         CurVertexRAM = &VertexRAM[CurRAMBank ? 6144 : 0];
+         CurPolygonRAM = &PolygonRAM[CurRAMBank ? 2048 : 0];
+ 
++        // Prisma DS: up to 8.0 the corners of each polygon were written wrong
++        // (their place divided twice), and drawing them hung the GPU. In those
++        // states the frame that was being prepared is left out.
++        if (!file->IsAtleastVersion(8, 1))
++        {
++            NumPolygons = 0;
++            NumOpaquePolygons = 0;
++            NumConsecutivePolygons = 0;
++            LastStripPolygon = NULL;
++        }
++
+         // better safe than sorry, I guess
+         // might cause a blank frame but atleast it won't shit itself
+         RenderNumPolygons = 0;
 diff --git a/src/NDS.cpp b/src/NDS.cpp
 index 090f2ba..041f9c7 100644
 --- a/src/NDS.cpp
@@ -2223,6 +2346,19 @@ index 40c0b3a..3005a93 100644
              
          if (!file)
          {
+diff --git a/src/Savestate.h b/src/Savestate.h
+index 489f9f1..88814ac 100644
+--- a/src/Savestate.h
++++ b/src/Savestate.h
+@@ -23,7 +23,7 @@
+ #include "types.h"
+ 
+ #define SAVESTATE_MAJOR 8
+-#define SAVESTATE_MINOR 0
++#define SAVESTATE_MINOR 1
+ 
+ class Savestate
+ {
 diff --git a/src/frontend/Util_ROM.cpp b/src/frontend/Util_ROM.cpp
 index 9da4190..4d073c6 100644
 --- a/src/frontend/Util_ROM.cpp
@@ -2327,18 +2463,19 @@ index 9da4190..4d073c6 100644
  
  int ImportSRAM(const char* filename)
 diff --git a/src/frontend/switch/CMakeLists.txt b/src/frontend/switch/CMakeLists.txt
-index fd86c48..3fa611c 100644
+index fd86c48..306080d 100644
 --- a/src/frontend/switch/CMakeLists.txt
 +++ b/src/frontend/switch/CMakeLists.txt
-@@ -2,6 +2,7 @@ project(switch)
+@@ -2,6 +2,8 @@ project(switch)
  
  SET(SOURCES_SWITCH
      main.cpp
 +    Prisma.cpp
++    PrismaTv.cpp
      Platform.cpp
      PlatformConfig.cpp
      Gfx.cpp
-@@ -93,7 +94,7 @@ string(REGEX MATCH "PROJECT_VERSION \"([0-9.]+)\"" _ ${VERSION_HEADER})
+@@ -93,7 +95,7 @@ string(REGEX MATCH "PROJECT_VERSION \"([0-9.]+)\"" _ ${VERSION_HEADER})
  set(PROJECT_VERSION ${CMAKE_MATCH_1})
  
  add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/control.nacp
@@ -2448,24 +2585,26 @@ index 7617a36..b36b2e1 100644
  
  FILE* OpenDataFile(const char* path)
 diff --git a/src/frontend/switch/PlatformConfig.cpp b/src/frontend/switch/PlatformConfig.cpp
-index ac36ce7..670ce34 100644
+index ac36ce7..e51b7ef 100644
 --- a/src/frontend/switch/PlatformConfig.cpp
 +++ b/src/frontend/switch/PlatformConfig.cpp
-@@ -4,6 +4,8 @@ namespace Config
+@@ -4,6 +4,9 @@ namespace Config
  {
  
  int GlobalRotation;
 +int AutoRotate;
 +int TiltSign;
++int TvScreen;
  
  int TouchscreenMode;
  int TouchscreenClickMode;
-@@ -46,17 +48,19 @@ int notification = 0;
+@@ -46,17 +49,20 @@ int notification = 0;
  ConfigEntry PlatformConfigFile[] =
  {
      {"GlobalRotation",          0, &GlobalRotation,         0, NULL, 0},
 +    {"AutoRotate",              0, &AutoRotate,             1, NULL, 0},
 +    {"TiltSign",                0, &TiltSign,               0, NULL, 0},
++    {"TvScreen",                0, &TvScreen,               1, NULL, 0},
      
      {"TouchscreenMode",         0, &TouchscreenMode,        0, NULL, 0},
      {"TouchscreenClickMode",    0, &TouchscreenClickMode,   0, NULL, 0},
@@ -2482,7 +2621,7 @@ index ac36ce7..670ce34 100644
      {"ScreenSwap",              0, &ScreenSwap,             0, NULL, 0},
      {"ScreenSizing",            0, &ScreenSizing,           0, NULL, 0},
      {"Filtering",               0, &Filtering,              1, NULL, 0},
-@@ -73,7 +77,7 @@ ConfigEntry PlatformConfigFile[] =
+@@ -73,7 +79,7 @@ ConfigEntry PlatformConfigFile[] =
  
      {"LastROMFolder",           1, LastROMFolder,           0, "/", 511},
  
@@ -2492,30 +2631,32 @@ index ac36ce7..670ce34 100644
      {"ConsoleType",             0, &ConsoleType,            0, NULL, 0},
      {"DirectBoot",              0, &DirectBoot,             1, NULL, 0},
 diff --git a/src/frontend/switch/PlatformConfig.h b/src/frontend/switch/PlatformConfig.h
-index 2d31df7..73d07de 100644
+index 2d31df7..bd624df 100644
 --- a/src/frontend/switch/PlatformConfig.h
 +++ b/src/frontend/switch/PlatformConfig.h
-@@ -7,6 +7,8 @@ namespace Config
+@@ -7,6 +7,9 @@ namespace Config
  {
  
  extern int GlobalRotation;
 +extern int AutoRotate; // Prisma DS: 0 no, 1 with the console, 2 the other way
-+extern int TiltSign;   // Prisma DS: what the sensor means (PrismaTilt.h)
++extern int TiltSign;
++extern int TvScreen;   // Prisma DS: what the sensor means (PrismaTilt.h)
  
  extern int TouchscreenMode;
  extern int TouchscreenClickMode;
 diff --git a/src/frontend/switch/Prisma.cpp b/src/frontend/switch/Prisma.cpp
 new file mode 100644
-index 0000000..5f6c68d
+index 0000000..7cf41bd
 --- /dev/null
 +++ b/src/frontend/switch/Prisma.cpp
-@@ -0,0 +1,398 @@
+@@ -0,0 +1,435 @@
 +// Prisma DS: what Prisma HOME adds to melonDS for Switch (GPL-3.0, as melonDS).
 +// - Opens the game HOME asks for, and continues it where it was left.
 +// - Brings the saves RetroArch had.
 +// - Turns the picture with the console.
 +#include "Prisma.h"
 +#include "PrismaTilt.h"
++#include "PrismaTv.h"
 +
 +#include "PlatformConfig.h"
 +#include "main.h"
@@ -2545,6 +2686,7 @@ index 0000000..5f6c68d
 +
 +bool FromHome = false;
 +bool Attached = false;
++bool OnTv = false;
 +
 +namespace
 +{
@@ -2554,6 +2696,8 @@ index 0000000..5f6c68d
 +bool Spanish = false;
 +Tilt Held;
 +double GuardUntil = -1;
++int ResumeIn = 0;       // frames until it goes back to where it was left
++int FramesAfter = -1;   // since then
 +bool HaveSeven = false;
 +
 +void Log(const char* format, ...)
@@ -2632,7 +2776,8 @@ index 0000000..5f6c68d
 +        {"Limit framerate", "Velocidad normal (60)"}, {"GUI", "Consola en vertical"},
 +        {"Turn with the console", "Girar con la consola"}, {"Off", "No"}, {"On", "Sí"}, {"On, the other way", "Sí, al revés"},
 +        {"Global rotation", "Giro fijo"}, {"Show performance metrics", "Mostrar rendimiento"}, {"Screens", "Pantallas"},
-+        {"Rotation", "Giro de las pantallas"}, {"Sizing", "Tamaño"}, {"Even", "Iguales"},
++        {"Rotation", "Giro de las pantallas"}, {"Top screen on the TV (Roku)", "La de arriba en la TV (Roku)"},
++        {"Sizing", "Tamaño"}, {"Even", "Iguales"},
 +        {"Emphasise top", "Más grande la de arriba"}, {"Emphasise bottom", "Más grande la de abajo"}, {"Auto", "Automático"},
 +        {"Top only", "Solo la de arriba"}, {"Bottom only", "Solo la de abajo"}, {"Gap", "Separación"},
 +        {"Layout", "Acomodo en horizontal"}, {"Natural", "Natural"}, {"Vertical", "Una sobre otra"},
@@ -2761,6 +2906,8 @@ index 0000000..5f6c68d
 +
 +void SaveOnExit()
 +{
++    Tv::Stop(); // before the GPU and the network close
++    if (ResumeIn > 0) return; // not back yet: what is saved is still the good one
 +    if (Config::hardcoreMode || Config::ConsoleType == 1 || Emulation::State == Emulation::emuState_Nothing
 +        || Frontend::ROMPath[Frontend::ROMSlot_NDS][0] == '\0')
 +        return;
@@ -2800,21 +2947,51 @@ index 0000000..5f6c68d
 +        Log("the last resume failed: starting from the title");
 +        return;
 +    }
++    // With the emulator already drawing, as when it is loaded from its menu.
++    ResumeIn = 6;
++}
++
++namespace
++{
++void Resume()
++{
++    const std::string state = AutoStatePath();
 +    if (FILE* f = fopen(kGuard, "w")) fclose(f);
 +    const bool ok = Frontend::LoadState(state.c_str());
 +    Frontend::SavestateLoaded = false; // nothing to undo
 +    GuardUntil = Gfx::AnimationTimestamp + 5;
 +    Log("resumed: %d", ok);
-+    if (!ok) remove(kGuard);
++    if (ok) FramesAfter = 0;
++    else remove(kGuard);
++}
 +}
 +
-+void Frame()
++bool Frame()
 +{
++    if (Emulation::State == Emulation::emuState_Running)
++    {
++        if (ResumeIn > 0 && --ResumeIn == 0) Resume();
++        else if (FramesAfter >= 0 && ++FramesAfter == 120)
++        {
++            FramesAfter = -1;
++            Log("two seconds after: going on well");
++        }
++    }
 +    if (GuardUntil >= 0 && Gfx::AnimationTimestamp > GuardUntil)
 +    {
 +        GuardUntil = -1;
 +        remove(kGuard);
 +    }
++
++    if ((Config::TvScreen != 0) != Tv::Running())
++    {
++        if (Config::TvScreen) Tv::Start([](const std::string& line) { Log("%s", line.c_str()); });
++        else Tv::Stop();
++    }
++    const bool now = Tv::Watching();
++    if (now == OnTv) return false;
++    OnTv = now;
++    return true;
 +}
 +
 +// ---------------------------------------------------------------- turning
@@ -2910,10 +3087,10 @@ index 0000000..5f6c68d
 +}
 diff --git a/src/frontend/switch/Prisma.h b/src/frontend/switch/Prisma.h
 new file mode 100644
-index 0000000..69d19c4
+index 0000000..a023eea
 --- /dev/null
 +++ b/src/frontend/switch/Prisma.h
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,22 @@
 +#pragma once
 +// Prisma DS: what Prisma HOME adds to this melonDS (GPL-3.0). See Prisma.cpp.
 +#include <switch.h>
@@ -2922,6 +3099,7 @@ index 0000000..69d19c4
 +namespace Prisma
 +{
 +extern bool Attached;                 // the Joy-Con are on the console: they turn with it
++extern bool OnTv;                     // a TV shows the top screen: the console, only the other
 +extern bool FromHome;                 // opened with a game: leaving it leaves the emulator
 +void Init(bool withGame);
 +const char* T(const char* text);      // the menu in the console's language (Spanish or as it is)
@@ -2929,11 +3107,221 @@ index 0000000..69d19c4
 +void BeforeLoad(const char* rom);     // brings the save RetroArch had, if this game has none here
 +void AfterLoad();                     // back to where it was left
 +void SaveOnExit();                    // where it is left
-+void Frame();
++bool Frame();                         // true when the screens have to be placed again
 +
 +bool UpdateRotation(PadState* pad);   // true when the picture turned
 +u64 TurnKeys(u64 keys);               // the directions and A B X Y as they are seen
 +void TurnStick(HidAnalogStickState& stick);
++}
+diff --git a/src/frontend/switch/PrismaJpeg.h b/src/frontend/switch/PrismaJpeg.h
+new file mode 100644
+index 0000000..86088aa
+--- /dev/null
++++ b/src/frontend/switch/PrismaJpeg.h
+@@ -0,0 +1,204 @@
++#pragma once
++// Prisma DS: a small JPEG writer for the picture that goes to the TV (baseline,
++// every pixel with its own colour: the DS draws with single pixels). No console
++// calls: tools/ds_test/tv.sh compares it on a computer.
++#include <cstdint>
++#include <cstring>
++#include <vector>
++
++namespace Prisma
++{
++
++class Jpeg
++{
++public:
++    explicit Jpeg(int quality)
++    {
++        static const uint8_t luma[64] = {
++            16,11,10,16,24,40,51,61,12,12,14,19,26,58,60,55,14,13,16,24,40,57,69,56,14,17,22,29,51,87,80,62,
++            18,22,37,56,68,109,103,77,24,35,55,64,81,104,113,92,49,64,78,87,103,121,120,101,72,92,95,98,112,100,103,99};
++        static const uint8_t chroma[64] = {
++            17,18,24,47,99,99,99,99,18,21,26,66,99,99,99,99,24,26,56,99,99,99,99,99,47,66,99,99,99,99,99,99,
++            99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99};
++        static const float aan[8] = {1.f, 1.387039845f, 1.306562965f, 1.175875602f, 1.f, 0.785694958f, 0.541196100f, 0.275899379f};
++        const int scale = quality < 50 ? 5000 / quality : 200 - quality * 2;
++        for (int i = 0; i < 64; i++)
++        {
++            for (int c = 0; c < 2; c++)
++            {
++                int q = ((c ? chroma[i] : luma[i]) * scale + 50) / 100;
++                q = q < 1 ? 1 : q > 255 ? 255 : q;
++                Quant[c][i] = (uint8_t)q;
++                Divide[c][i] = 1.f / (q * aan[i >> 3] * aan[i & 7] * 8.f);
++            }
++        }
++        for (int c = 0; c < 2; c++)
++        {
++            Codes(DcBits[c], DcValues, Dc[c]);
++            Codes(AcBits[c], AcValues[c], Ac[c]);
++        }
++    }
++
++    // rgba: 4 bytes a pixel, width and height multiples of 8.
++    void Encode(const uint8_t* rgba, int width, int height, std::vector<uint8_t>& out)
++    {
++        Out = &out;
++        out.clear();
++        Header(width, height);
++        Bits = 0; Count = 0;
++        int last[3] = {0, 0, 0};
++        float block[3][64];
++        for (int by = 0; by < height; by += 8)
++            for (int bx = 0; bx < width; bx += 8)
++            {
++                for (int y = 0; y < 8; y++)
++                {
++                    const uint8_t* p = rgba + ((by + y) * width + bx) * 4;
++                    for (int x = 0; x < 8; x++, p += 4)
++                    {
++                        const float r = p[0], g = p[1], b = p[2];
++                        block[0][y * 8 + x] = 0.299f * r + 0.587f * g + 0.114f * b - 128.f;
++                        block[1][y * 8 + x] = -0.168736f * r - 0.331264f * g + 0.5f * b;
++                        block[2][y * 8 + x] = 0.5f * r - 0.418688f * g - 0.081312f * b;
++                    }
++                }
++                for (int c = 0; c < 3; c++) Block(block[c], c ? 1 : 0, last[c]);
++            }
++        Put(0x7F, 7); // fill the last byte with ones
++        out.push_back(0xFF); out.push_back(0xD9);
++    }
++
++private:
++    struct Code { uint16_t bits; uint8_t length; };
++    std::vector<uint8_t>* Out = nullptr;
++    uint32_t Bits = 0;
++    int Count = 0;
++    uint8_t Quant[2][64];
++    float Divide[2][64];
++    Code Dc[2][256] = {}, Ac[2][256] = {};
++
++    static constexpr uint8_t Zigzag[64] = {
++        0,1,8,16,9,2,3,10,17,24,32,25,18,11,4,5,12,19,26,33,40,48,41,34,27,20,13,6,7,14,21,28,
++        35,42,49,56,57,50,43,36,29,22,15,23,30,37,44,51,58,59,52,45,38,31,39,46,53,60,61,54,47,55,62,63};
++    static constexpr uint8_t DcBits[2][16] = {{0,1,5,1,1,1,1,1,1,0,0,0,0,0,0,0}, {0,3,1,1,1,1,1,1,1,1,1,0,0,0,0,0}};
++    static constexpr uint8_t DcValues[12] = {0,1,2,3,4,5,6,7,8,9,10,11};
++    static constexpr uint8_t AcBits[2][16] = {{0,2,1,3,3,2,4,3,5,5,4,4,0,0,1,0x7d}, {0,2,1,2,4,4,3,4,7,5,4,4,0,1,2,0x77}};
++    static constexpr uint8_t AcValues[2][162] = {
++        {0x01,0x02,0x03,0x00,0x04,0x11,0x05,0x12,0x21,0x31,0x41,0x06,0x13,0x51,0x61,0x07,0x22,0x71,0x14,0x32,0x81,0x91,0xa1,0x08,
++         0x23,0x42,0xb1,0xc1,0x15,0x52,0xd1,0xf0,0x24,0x33,0x62,0x72,0x82,0x09,0x0a,0x16,0x17,0x18,0x19,0x1a,0x25,0x26,0x27,0x28,
++         0x29,0x2a,0x34,0x35,0x36,0x37,0x38,0x39,0x3a,0x43,0x44,0x45,0x46,0x47,0x48,0x49,0x4a,0x53,0x54,0x55,0x56,0x57,0x58,0x59,
++         0x5a,0x63,0x64,0x65,0x66,0x67,0x68,0x69,0x6a,0x73,0x74,0x75,0x76,0x77,0x78,0x79,0x7a,0x83,0x84,0x85,0x86,0x87,0x88,0x89,
++         0x8a,0x92,0x93,0x94,0x95,0x96,0x97,0x98,0x99,0x9a,0xa2,0xa3,0xa4,0xa5,0xa6,0xa7,0xa8,0xa9,0xaa,0xb2,0xb3,0xb4,0xb5,0xb6,
++         0xb7,0xb8,0xb9,0xba,0xc2,0xc3,0xc4,0xc5,0xc6,0xc7,0xc8,0xc9,0xca,0xd2,0xd3,0xd4,0xd5,0xd6,0xd7,0xd8,0xd9,0xda,0xe1,0xe2,
++         0xe3,0xe4,0xe5,0xe6,0xe7,0xe8,0xe9,0xea,0xf1,0xf2,0xf3,0xf4,0xf5,0xf6,0xf7,0xf8,0xf9,0xfa},
++        {0x00,0x01,0x02,0x03,0x11,0x04,0x05,0x21,0x31,0x06,0x12,0x41,0x51,0x07,0x61,0x71,0x13,0x22,0x32,0x81,0x08,0x14,0x42,0x91,
++         0xa1,0xb1,0xc1,0x09,0x23,0x33,0x52,0xf0,0x15,0x62,0x72,0xd1,0x0a,0x16,0x24,0x34,0xe1,0x25,0xf1,0x17,0x18,0x19,0x1a,0x26,
++         0x27,0x28,0x29,0x2a,0x35,0x36,0x37,0x38,0x39,0x3a,0x43,0x44,0x45,0x46,0x47,0x48,0x49,0x4a,0x53,0x54,0x55,0x56,0x57,0x58,
++         0x59,0x5a,0x63,0x64,0x65,0x66,0x67,0x68,0x69,0x6a,0x73,0x74,0x75,0x76,0x77,0x78,0x79,0x7a,0x82,0x83,0x84,0x85,0x86,0x87,
++         0x88,0x89,0x8a,0x92,0x93,0x94,0x95,0x96,0x97,0x98,0x99,0x9a,0xa2,0xa3,0xa4,0xa5,0xa6,0xa7,0xa8,0xa9,0xaa,0xb2,0xb3,0xb4,
++         0xb5,0xb6,0xb7,0xb8,0xb9,0xba,0xc2,0xc3,0xc4,0xc5,0xc6,0xc7,0xc8,0xc9,0xca,0xd2,0xd3,0xd4,0xd5,0xd6,0xd7,0xd8,0xd9,0xda,
++         0xe2,0xe3,0xe4,0xe5,0xe6,0xe7,0xe8,0xe9,0xea,0xf2,0xf3,0xf4,0xf5,0xf6,0xf7,0xf8,0xf9,0xfa}};
++
++    static void Codes(const uint8_t* bits, const uint8_t* values, Code* table)
++    {
++        int code = 0, k = 0;
++        for (int length = 1; length <= 16; length++, code <<= 1)
++            for (int i = 0; i < bits[length - 1]; i++)
++                table[values[k++]] = {(uint16_t)code++, (uint8_t)length};
++    }
++
++    void Byte(int v) { Out->push_back((uint8_t)v); }
++    void Word(int v) { Byte(v >> 8); Byte(v & 0xFF); }
++
++    void Header(int width, int height)
++    {
++        Word(0xFFD8);
++        Word(0xFFE0); Word(16);
++        for (int v : {0x4A, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0}) Byte(v);
++        for (int c = 0; c < 2; c++)
++        {
++            Word(0xFFDB); Word(67); Byte(c);
++            for (int i = 0; i < 64; i++) Byte(Quant[c][Zigzag[i]]);
++        }
++        Word(0xFFC0); Word(17); Byte(8); Word(height); Word(width); Byte(3);
++        for (int c = 0; c < 3; c++) { Byte(c + 1); Byte(0x11); Byte(c ? 1 : 0); }
++        for (int c = 0; c < 2; c++)
++        {
++            Word(0xFFC4); Word(19 + 12); Byte(c);
++            for (int i = 0; i < 16; i++) Byte(DcBits[c][i]);
++            for (int v : DcValues) Byte(v);
++            Word(0xFFC4); Word(19 + 162); Byte(0x10 | c);
++            for (int i = 0; i < 16; i++) Byte(AcBits[c][i]);
++            for (int v : AcValues[c]) Byte(v);
++        }
++        Word(0xFFDA); Word(12); Byte(3);
++        for (int c = 0; c < 3; c++) { Byte(c + 1); Byte(c ? 0x11 : 0); }
++        Byte(0); Byte(63); Byte(0);
++    }
++
++    void Put(uint32_t bits, int length)
++    {
++        Bits = (Bits << length) | (bits & ((1u << length) - 1));
++        Count += length;
++        while (Count >= 8)
++        {
++            const uint8_t b = (uint8_t)(Bits >> (Count - 8));
++            Out->push_back(b);
++            if (b == 0xFF) Out->push_back(0);
++            Count -= 8;
++        }
++    }
++
++    static int Size(int v)
++    {
++        const unsigned a = v < 0 ? -v : v;
++        return a ? 32 - __builtin_clz(a) : 0;
++    }
++
++    // Arai, Agui, Nakajima: the scale of each result is in Divide.
++    static void Line(float* d, int s)
++    {
++        const float t0 = d[0] + d[7 * s], t7 = d[0] - d[7 * s], t1 = d[s] + d[6 * s], t6 = d[s] - d[6 * s];
++        const float t2 = d[2 * s] + d[5 * s], t5 = d[2 * s] - d[5 * s], t3 = d[3 * s] + d[4 * s], t4 = d[3 * s] - d[4 * s];
++        const float a0 = t0 + t3, a3 = t0 - t3, a1 = t1 + t2, a2 = t1 - t2;
++        d[0] = a0 + a1; d[4 * s] = a0 - a1;
++        const float z1 = (a2 + a3) * 0.707106781f;
++        d[2 * s] = a3 + z1; d[6 * s] = a3 - z1;
++        const float b0 = t4 + t5, b1 = t5 + t6, b2 = t6 + t7;
++        const float z5 = (b0 - b2) * 0.382683433f, z2 = 0.541196100f * b0 + z5, z4 = 1.306562965f * b2 + z5, z3 = b1 * 0.707106781f;
++        const float z11 = t7 + z3, z13 = t7 - z3;
++        d[5 * s] = z13 + z2; d[3 * s] = z13 - z2; d[s] = z11 + z4; d[7 * s] = z11 - z4;
++    }
++
++    void Block(float* d, int c, int& last)
++    {
++        for (int i = 0; i < 8; i++) Line(d + i * 8, 1);
++        for (int i = 0; i < 8; i++) Line(d + i, 8);
++        int q[64];
++        for (int i = 0; i < 64; i++)
++        {
++            const float v = d[i] * Divide[c][i];
++            q[i] = (int)(v < 0 ? v - 0.5f : v + 0.5f);
++        }
++        const int diff = q[0] - last;
++        last = q[0];
++        int size = Size(diff);
++        Put(Dc[c][size].bits, Dc[c][size].length);
++        if (size) Put(diff < 0 ? diff - 1 : diff, size);
++        int run = 0;
++        for (int i = 1; i < 64; i++)
++        {
++            const int v = q[Zigzag[i]];
++            if (!v) { run++; continue; }
++            for (; run >= 16; run -= 16) Put(Ac[c][0xF0].bits, Ac[c][0xF0].length);
++            size = Size(v);
++            const Code code = Ac[c][run << 4 | size];
++            Put(code.bits, code.length);
++            Put(v < 0 ? v - 1 : v, size);
++            run = 0;
++        }
++        if (run) Put(Ac[c][0].bits, Ac[c][0].length);
++    }
++};
++
 +}
 diff --git a/src/frontend/switch/PrismaTilt.h b/src/frontend/switch/PrismaTilt.h
 new file mode 100644
@@ -3009,8 +3397,390 @@ index 0000000..cd3e1dd
 +inline int TurnedFrom(int logical, int rotation) { return (logical + (rotation == 1 ? 1 : rotation == 3 ? 3 : rotation == 2 ? 2 : 0)) % 4; }
 +
 +}
+diff --git a/src/frontend/switch/PrismaTv.cpp b/src/frontend/switch/PrismaTv.cpp
+new file mode 100644
+index 0000000..eb4f8a2
+--- /dev/null
++++ b/src/frontend/switch/PrismaTv.cpp
+@@ -0,0 +1,343 @@
++#include "PrismaTv.h"
++#include "PrismaJpeg.h"
++
++#include <arpa/inet.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <netinet/in.h>
++#include <netinet/tcp.h>
++#include <poll.h>
++#include <stdio.h>
++#include <string.h>
++#include <sys/socket.h>
++#include <unistd.h>
++#include <atomic>
++#include <chrono>
++#include <mutex>
++#include <vector>
++#ifdef __SWITCH__
++#include <switch.h>
++#else
++#include <thread>
++#endif
++
++namespace Prisma::Tv
++{
++namespace
++{
++constexpr int kBytes = 256 * 192 * 4;
++constexpr double kSilence = 4.0;      // the TV says something at least once a second
++
++struct Slot
++{
++    std::atomic<int> state{0};        // 0 free, 1 being drawn, 2 waiting to be sent
++    const void* pixels = nullptr;
++    std::function<bool()> done;
++    unsigned number = 0;
++};
++
++std::function<void(const std::string&)> Say;
++std::atomic<bool> Alive{false}, Seen{false};
++std::atomic<int> Wanted{0};           // pictures the TV is ready for
++Slot Slots[2];
++unsigned Next = 0;
++#ifdef __SWITCH__
++::Thread Worker;
++#else
++std::thread Worker;
++#endif
++
++int Listener = -1, Asked = -1, Client = -1;
++std::string ClientName;
++double LastHeard = 0, LastSent = 0, LastTold = 0, Since = 0;
++unsigned Sent = 0;
++double Bytes = 0, Work = 0;
++std::vector<uint8_t> Now, Before, Packet;
++
++double Clock()
++{
++    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
++}
++
++void Quiet(int fd) { fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK); }
++
++int Open(int type, int port)
++{
++    const int fd = socket(AF_INET, type, 0);
++    if (fd < 0) return -1;
++    const int yes = 1;
++    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
++    if (type == SOCK_DGRAM) setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &yes, sizeof(yes));
++    sockaddr_in a = {};
++    a.sin_family = AF_INET;
++    a.sin_port = htons(port);
++    a.sin_addr.s_addr = htonl(INADDR_ANY);
++    if (bind(fd, (sockaddr*)&a, sizeof(a)) || (type == SOCK_STREAM && listen(fd, 4)))
++    {
++        close(fd);
++        return -1;
++    }
++    Quiet(fd);
++    return fd;
++}
++
++void Drop(const char* why)
++{
++    if (Client < 0) return;
++    close(Client);
++    Client = -1;
++    Seen = false;
++    Wanted = 0;
++    const double t = Clock() - Since;
++    char line[200];
++    snprintf(line, sizeof(line), "TV %s: %s after %.0f s, %u pictures (%.1f per second, %.0f KB and %.1f ms each)", ClientName.c_str(), why, t,
++             Sent, t > 0 ? Sent / t : 0, Sent ? Bytes / Sent / 1024 : 0, Sent ? Work / Sent * 1000 : 0);
++    Say(line);
++}
++
++// All of it, or the TV is gone.
++bool Send(const uint8_t* data, size_t size)
++{
++    const double limit = Clock() + 3;
++    while (size)
++    {
++        const ssize_t n = send(Client, data, size, 0);
++        if (n > 0) { data += n; size -= n; continue; }
++        if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) return false;
++        if (Clock() > limit || !Alive) return false;
++        pollfd p = {Client, POLLOUT, 0};
++        poll(&p, 1, 20);
++    }
++    LastSent = Clock();
++    return true;
++}
++
++bool SendPacket(int kind, const std::vector<uint8_t>* data)
++{
++    const uint32_t size = data ? data->size() : 0;
++    Packet.assign({'P', 'D', (uint8_t)kind, 0, (uint8_t)size, (uint8_t)(size >> 8), (uint8_t)(size >> 16), (uint8_t)(size >> 24)});
++    if (data) Packet.insert(Packet.end(), data->begin(), data->end());
++    return Send(Packet.data(), Packet.size());
++}
++
++void Answer()
++{
++    char text[32];
++    sockaddr_in from = {};
++    socklen_t length = sizeof(from);
++    for (ssize_t n; (n = recvfrom(Asked, text, sizeof(text), 0, (sockaddr*)&from, &length)) > 0; length = sizeof(from))
++        if (n >= 10 && !memcmp(text, "PRISMA-DS?", 10))
++            sendto(Asked, "PRISMA-DS1", 10, 0, (sockaddr*)&from, sizeof(from));
++}
++
++void Tell()
++{
++    sockaddr_in to = {};
++    to.sin_family = AF_INET;
++    to.sin_port = htons(PortTell);
++    to.sin_addr.s_addr = 0xFFFFFFFF;
++    sendto(Asked, "PRISMA-DS1", 10, 0, (sockaddr*)&to, sizeof(to));
++#ifdef __SWITCH__
++    // Some networks only pass on the address of the home's own one.
++    const u32 own = gethostid();
++    if (own && own != 0xFFFFFFFF && own != htonl(INADDR_LOOPBACK))
++    {
++        to.sin_addr.s_addr = own | htonl(0xFF);
++        sendto(Asked, "PRISMA-DS1", 10, 0, (sockaddr*)&to, sizeof(to));
++    }
++#endif
++}
++
++void Accept()
++{
++    for (;;)
++    {
++        sockaddr_in from = {};
++        socklen_t length = sizeof(from);
++        const int fd = accept(Listener, (sockaddr*)&from, &length);
++        if (fd < 0) return;
++        Drop("another connection"); // the newest one counts: the same TV, after HOME
++        Client = fd;
++        Quiet(fd);
++        const int yes = 1, room = 128 * 1024;
++        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof(yes));
++        setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &room, sizeof(room));
++        char name[32] = "?";
++        inet_ntop(AF_INET, &from.sin_addr, name, sizeof(name));
++        ClientName = name;
++        Since = LastHeard = LastSent = Clock();
++        Sent = 0;
++        Bytes = Work = 0;
++        Wanted = 0;
++        Before.clear();
++        Say("TV " + ClientName + ": connected");
++    }
++}
++
++void Hear()
++{
++    char text[64];
++    for (;;)
++    {
++        const ssize_t n = recv(Client, text, sizeof(text), 0);
++        if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
++        {
++            Drop("left");
++            return;
++        }
++        if (n < 0) break;
++        LastHeard = Clock();
++        for (ssize_t i = 0; i < n; i++)
++            if (text[i] == 'N') { Seen = true; if (Wanted < 3) Wanted++; }
++    }
++    if (Clock() - LastHeard > kSilence) Drop("silent");
++}
++
++void Pictures()
++{
++    // The older one first; with two waiting, only the newer is worth sending.
++    Slot* pick = nullptr;
++    for (Slot& s : Slots)
++        if (s.state == 2)
++        {
++            if (!pick) pick = &s;
++            else
++            {
++                Slot* old = s.number - pick->number < 0x80000000u ? pick : &s;
++                pick = old == pick ? &s : pick;
++                old->done();
++                old->state = 0;
++            }
++        }
++    if (!pick) return;
++    const bool ready = pick->done();
++    if (ready && Client >= 0)
++    {
++        const double start = Clock();
++        Now.resize(kBytes);
++        memcpy(Now.data(), pick->pixels, kBytes);
++        pick->state = 0;
++        if (Before != Now && Wanted > 0)
++        {
++            static Jpeg writer(90);
++            static std::vector<uint8_t> file;
++            writer.Encode(Now.data(), 256, 192, file);
++            Work += Clock() - start;
++            Wanted--;
++            Before.swap(Now);
++            Sent++;
++            Bytes += file.size();
++            if (!SendPacket(1, &file)) Drop("no answer");
++        }
++    }
++    pick->state = 0;
++}
++
++void Loop()
++{
++    double tried = -10;
++    while (Alive)
++    {
++        if (Listener < 0 || Asked < 0)
++        {
++            // No network yet: again every few seconds.
++            if (Clock() - tried > 3)
++            {
++                tried = Clock();
++                if (Listener < 0) Listener = Open(SOCK_STREAM, PortPictures);
++                if (Asked < 0) Asked = Open(SOCK_DGRAM, PortAsk);
++            }
++            if (Listener < 0 || Asked < 0)
++            {
++                usleep(100000);
++                continue;
++            }
++        }
++        pollfd p[3] = {{Listener, POLLIN, 0}, {Asked, POLLIN, 0}, {Client, POLLIN, 0}};
++        // With a TV, the next picture is looked for every 2 ms.
++        if (poll(p, Client >= 0 ? 3 : 2, Client >= 0 ? 2 : 100) < 0) usleep(20000);
++        for (int i = 0; i < 2; i++)
++            if (p[i].revents & (POLLERR | POLLHUP | POLLNVAL)) // the network went away (sleep)
++            {
++                int& fd = i ? Asked : Listener;
++                close(fd);
++                fd = -1;
++                p[i].revents = 0;
++                tried = Clock();
++            }
++        if (p[0].revents) Accept();
++        if (p[1].revents) Answer();
++        if (Client >= 0) Hear();
++        Pictures();
++        const double now = Clock();
++        if (Client >= 0 && now - LastSent > 1 && !SendPacket(0, nullptr)) Drop("no answer");
++        if (Client < 0 && Asked >= 0 && now - LastTold > 2)
++        {
++            LastTold = now;
++            Tell();
++        }
++    }
++    Drop("closed");
++    for (int* fd : {&Listener, &Asked})
++    {
++        if (*fd >= 0) close(*fd);
++        *fd = -1;
++    }
++}
++}
++
++void Start(std::function<void(const std::string&)> log)
++{
++    if (Alive) return;
++    Say = std::move(log);
++    for (Slot& s : Slots) s.state = 0;
++    Alive = true;
++#ifdef __SWITCH__
++    // Not on the game's core.
++    if (R_FAILED(threadCreate(&Worker, [](void*) { Loop(); }, nullptr, nullptr, 64 * 1024, 0x30, 2)))
++    {
++        Alive = false;
++        return;
++    }
++    threadStart(&Worker);
++#else
++    Worker = std::thread(Loop);
++#endif
++}
++
++void Stop()
++{
++    if (!Alive) return;
++    Alive = false;
++#ifdef __SWITCH__
++    threadWaitForExit(&Worker);
++    threadClose(&Worker);
++#else
++    Worker.join();
++#endif
++}
++
++bool Running() { return Alive; }
++bool Watching() { return Seen; }
++
++int Begin()
++{
++    if (Wanted <= 0) return -1;
++    for (int i = 0; i < 2; i++)
++        if (Slots[i].state == 0)
++        {
++            Slots[i].state = 1;
++            return i;
++        }
++    return -1;
++}
++
++void Submitted(int slot, const void* pixels, std::function<bool()> done)
++{
++    Slot& s = Slots[slot];
++    s.pixels = pixels;
++    s.done = std::move(done);
++    s.number = Next++;
++    s.state = 2;
++}
++}
+diff --git a/src/frontend/switch/PrismaTv.h b/src/frontend/switch/PrismaTv.h
+new file mode 100644
+index 0000000..0dabf17
+--- /dev/null
++++ b/src/frontend/switch/PrismaTv.h
+@@ -0,0 +1,27 @@
++#pragma once
++// Prisma DS: the top screen on a TV, over the home network. The TV runs Prisma's
++// channel (projects/roku). Only plain sockets here: tools/ds_test/tv.sh runs it
++// on a computer against the channel itself.
++//
++// UDP 8791  the TV asks "PRISMA-DS?" to everyone, the console answers "PRISMA-DS1"
++// UDP 8792  the console says "PRISMA-DS1" to everyone while no TV is watching
++// TCP 8790  console -> TV: 'P' 'D' kind 0, length (4 bytes, low first), then the data
++//             kind 1 a JPEG of 256 x 192, kind 0 nothing (still here)
++//           TV -> console: 'N' ready for one more picture, 'K' still here
++#include <functional>
++#include <string>
++
++namespace Prisma::Tv
++{
++constexpr int PortPictures = 8790, PortAsk = 8791, PortTell = 8792;
++
++void Start(std::function<void(const std::string&)> log);
++void Stop();
++bool Running();
++bool Watching();                 // a TV is showing it
++
++// The renderer, once per frame. -1: nobody waits for a picture.
++int Begin();
++// Its copy is on its way: `done` waits for it, `pixels` is 256 x 192 x 4.
++void Submitted(int slot, const void* pixels, std::function<bool()> done);
++}
 diff --git a/src/frontend/switch/SettingsDialog.cpp b/src/frontend/switch/SettingsDialog.cpp
-index 0d7ec39..f274b24 100644
+index 0d7ec39..dae0bb6 100644
 --- a/src/frontend/switch/SettingsDialog.cpp
 +++ b/src/frontend/switch/SettingsDialog.cpp
 @@ -4,6 +4,7 @@
@@ -3065,7 +3835,17 @@ index 0d7ec39..f274b24 100644
              bool showPerformanceMetrics = Config::ShowPerformanceMetrics;
              DoCheckbox(settingsFrame, settingsSkewer, "Show performance metrics", showPerformanceMetrics);
              Config::ShowPerformanceMetrics = showPerformanceMetrics;
-@@ -750,7 +755,6 @@ void DoGui(BoxGui::Frame& parent)
+@@ -737,6 +742,9 @@ void DoGui(BoxGui::Frame& parent)
+         {
+             SectionHeader(settingsFrame, settingsSkewer, "Screens");
+ 
++            bool tvScreen = Config::TvScreen;
++            DoCheckbox(settingsFrame, settingsSkewer, "Top screen on the TV (Roku)", tvScreen);
++            Config::TvScreen = tvScreen;
+             DoCombobox(settingsFrame, settingsSkewer, "Rotation", "0°\090°\000180°\000270°\0", Config::ScreenRotation, true);
+             DoCombobox(settingsFrame, settingsSkewer, "Sizing", "Even\0Emphasise top\0Emphasise bottom\0Auto\0Top only\0Bottom only\0", Config::ScreenSizing);
+             DoCombobox(settingsFrame, settingsSkewer, "Gap", "0\0001\08\00016\00032\00064\0090\000128\0", Config::ScreenGap);
+@@ -750,7 +758,6 @@ void DoGui(BoxGui::Frame& parent)
              DoCheckbox(settingsFrame, settingsSkewer, "Integer scaling", integerScaling);
              Config::IntegerScaling = integerScaling;
              DoCombobox(settingsFrame, settingsSkewer, "Filtering", "Nearest\0Linear\0", Config::Filtering);
@@ -3073,7 +3853,7 @@ index 0d7ec39..f274b24 100644
          }
          Emulation::UpdateScreenLayout();
          break;
-@@ -853,12 +857,12 @@ void DoGui(BoxGui::Frame& parent)
+@@ -853,12 +860,12 @@ void DoGui(BoxGui::Frame& parent)
              }
  
              if (loadMapping) {
@@ -3149,7 +3929,7 @@ index edc4e8c..7d00fe9 100644
  
  }
 diff --git a/src/frontend/switch/main.cpp b/src/frontend/switch/main.cpp
-index b8bdf82..4f596f1 100644
+index b8bdf82..62ec254 100644
 --- a/src/frontend/switch/main.cpp
 +++ b/src/frontend/switch/main.cpp
 @@ -38,6 +38,7 @@
@@ -3209,16 +3989,20 @@ index b8bdf82..4f596f1 100644
  }
  
  void LoadBIOS()
-@@ -960,7 +969,7 @@ void UpdateScreenLayout()
+@@ -960,9 +969,10 @@ void UpdateScreenLayout()
      const int screengap[] = {0, 1, 8, 16, 32, 64, 90, 128};
      const float aspectratios[] = {1, (16.f/9.f)/(4.f/3.f)};
      Frontend::SetupScreenLayout(screenWidth, screenHeight,
 -        Config::ScreenLayout,
 +        (Config::GlobalRotation % 2) == 1 ? 1 : Config::ScreenLayout, // held upright: one above the other
          Config::ScreenRotation,
-         Config::ScreenSizing == 3 ? AutoScreenSizing : Config::ScreenSizing,
+-        Config::ScreenSizing == 3 ? AutoScreenSizing : Config::ScreenSizing,
++        Prisma::OnTv ? 5 // the top one is on the TV
++            : Config::ScreenSizing == 3 ? AutoScreenSizing : Config::ScreenSizing,
          screengap[Config::ScreenGap],
-@@ -1044,6 +1053,7 @@ int main(int argc, const char* argv[])
+         Config::IntegerScaling,
+         Config::ScreenSwap,
+@@ -1044,6 +1054,7 @@ int main(int argc, const char* argv[])
              fclose(f);
      }
  
@@ -3226,7 +4010,7 @@ index b8bdf82..4f596f1 100644
      ROMMetaDatabase::Init();
      Filebrowser::Init();
      StartMenu::Init();
-@@ -1058,7 +1068,7 @@ int main(int argc, const char* argv[])
+@@ -1058,7 +1069,7 @@ int main(int argc, const char* argv[])
      if (!pad_initialized) {
              padConfigureInput(1, HidNpadStyleSet_NpadStandard);
              padInitializeAny(&pad);
@@ -3235,7 +4019,7 @@ index b8bdf82..4f596f1 100644
              pad_initialized = true;
          }
  
-@@ -1069,6 +1079,14 @@ int main(int argc, const char* argv[])
+@@ -1069,6 +1080,15 @@ int main(int argc, const char* argv[])
      {
          Gfx::StartFrame();
  
@@ -3245,12 +4029,13 @@ index b8bdf82..4f596f1 100644
 +            Emulation::PlatformKeysHeld = 0; // the held keys are others now
 +            Emulation::UpdateScreenLayout();
 +        }
-+        Prisma::Frame();
++        if (Prisma::Frame())
++            Emulation::UpdateScreenLayout();
 +
          int rotation = Config::GlobalRotation;
          int screenWidth = 1280, screenHeight = 720;
          if ((rotation % 2) == 1)
-@@ -1077,9 +1095,8 @@ int main(int argc, const char* argv[])
+@@ -1077,9 +1097,8 @@ int main(int argc, const char* argv[])
          Gfx::PushScissor(0, 0, screenWidth, screenHeight);
          BoxGui::Frame rootFrame{Gfx::Vector2f{(float)screenWidth, (float)screenHeight}};
  
@@ -3262,7 +4047,7 @@ index b8bdf82..4f596f1 100644
  
          u64 logicalKeysDown = InputConfig::GetLogicalKeysDown(rawKeysDown);
          u64 logicalKeysUp = InputConfig::GetLogicalKeysDown(rawKeysUp);
-@@ -1092,7 +1109,7 @@ int main(int argc, const char* argv[])
+@@ -1092,7 +1111,7 @@ int main(int argc, const char* argv[])
          switch (CurrentUiScreen)
          {
          case uiScreen_Start:
@@ -3271,7 +4056,7 @@ index b8bdf82..4f596f1 100644
                  StartMenu::DoGui(rootFrame);
              break;
          case uiScreen_BrowseROM:
-@@ -1106,10 +1123,10 @@ int main(int argc, const char* argv[])
+@@ -1106,10 +1125,10 @@ int main(int argc, const char* argv[])
              break;
          }
  
@@ -3284,7 +4069,7 @@ index b8bdf82..4f596f1 100644
          }
  
          if (!BoxGui::HasModalDialog())
-@@ -1132,6 +1149,7 @@ int main(int argc, const char* argv[])
+@@ -1132,6 +1151,7 @@ int main(int argc, const char* argv[])
              ? Gfx::Color() : WallpaperColor, rotation);
      }
  

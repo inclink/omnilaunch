@@ -26,8 +26,10 @@ cp zl/zlib.h zl/zconf.h mds/src/
 cmake -S mds -B mds/a -DENABLE_OGLRENDERER=OFF -DBUILD_QT_SDL=OFF -DBUILD_SWITCH=OFF -DENABLE_DEKOGPU=OFF -DCMAKE_BUILD_TYPE=Release \
   -DENABLE_LTO=OFF -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 -DCMAKE_C_COMPILER=$X-gcc -DCMAKE_CXX_COMPILER=$X-g++ -DCMAKE_ASM_COMPILER=$X-gcc >/dev/null
 make -C mds/a core -j"$(nproc)" >/dev/null
-$X-g++ -std=c++17 -O2 -w -DJIT_ENABLED -DARCHITECTURE_ARM64=1 -DMELONDS_VERSION='"x"' -Imds/src -Imds/src/frontend -Imds/src/frontend/switch "$HERE/core.cpp" \
-  mds/src/frontend/Util_ROM.cpp mds/src/frontend/Util_Audio.cpp mds/a/src/libcore.a "$(find mds/a -name libteakra.a)" zl/libz.a -static -lpthread -o core
+build() { $X-g++ -std=c++17 -O2 -w -DJIT_ENABLED -DARCHITECTURE_ARM64=1 -DMELONDS_VERSION='"x"' -Imds/src -Imds/src/frontend -Imds/src/frontend/switch "$HERE/$1.cpp" \
+  mds/src/frontend/Util_ROM.cpp mds/src/frontend/Util_Audio.cpp mds/a/src/libcore.a "$(find mds/a -name libteakra.a)" zl/libz.a -static -lpthread -o "$1"; }
+build core; build geometry
+qemu-aarch64-static ./geometry 2>/dev/null | grep geometry
 cp "$ROM" game.nds; python3 -c "import zipfile;z=zipfile.ZipFile('zipped.zip','w',zipfile.ZIP_DEFLATED);z.write('game.nds','folder/game.nds')"
 for t in "game.nds plain 0" "game.nds jit 1" "zipped.zip zip 1"; do
   set -- $t; echo "== $t"; qemu-aarch64-static ./core $1 $2 $3 120 2>/dev/null | grep -E '^load|screen|^resume|^after'

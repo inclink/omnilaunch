@@ -226,9 +226,10 @@ std::string coreFor(const System& sys, const std::string& romPath) {
     return coreFor(sys);
 }
 
+bool isPrismaDs(const std::string& nroPath) { return lower(nroPath) == lower(kPrismaDs); }
+
 bool isEmulator(const std::string& nroPath) {
-    const std::string low = lower(nroPath);
-    return low.find("/retroarch/cores/") != std::string::npos || low == lower(kPrismaDs);
+    return lower(nroPath).find("/retroarch/cores/") != std::string::npos || isPrismaDs(nroPath);
 }
 
 int portPage(const std::string& nroPath) {

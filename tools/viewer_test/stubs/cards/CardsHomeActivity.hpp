@@ -37,7 +37,7 @@ struct CardsHomeActivity {
     struct { bool playing = true, paused = false, source = false; void playSfx(Sfx) {} bool isPlaying() { return playing; } bool isPaused() { return paused; } void pause() { paused = true; } void resume() { paused = false; } void setExternalSource(std::function<void(Sint16*, int)> f) { source = bool(f); } } m_audio;
     void stopGalleryVideo() { closeGalleryPlayer(); if (m_galleryPausedMusic) { m_galleryPausedMusic = false; m_audio.resume(); } }
     void closeGalleryPlayer() { m_audio.setExternalSource({}); m_galleryVideoPlayer.reset(); m_viewPlayerIndex = -1; }
-    int sent = -1, deleted = -1, picked = -9; static constexpr int kPickWaves = -2;
+    int sent = -1, deleted = -1, picked = -9;
     void beginShareSend(int i) { sent = i; } void requestGalleryDelete() { deleted = m_sharePreview >= 0 ? m_sharePreview : 1000 + shareSelectedCount(); } void pickBackground(int i) { picked = i; } void toggleGalleryVideo();
 #include "state.inc"
     void drawGlassCard(nxui::Renderer& r, const nxui::Rect& c, float rad, float a) { r.drawRect({0, 0, 1280, 720}, {0, 0, 0, .5f * a}); r.drawRoundedRect(c, {.12f, .135f, .18f, .96f * a}, rad); r.drawRoundedRectOutline(c, {1, 1, 1, .16f * a}, rad, 1.5f); }

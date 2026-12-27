@@ -2,7 +2,7 @@
 // The rest of the class lives by subject in CardsHome*.cpp and CardsSettings*.cpp.
 
 #include "cards/CardsHomeActivity.hpp"
-#include "cards/CardsSilkWaves.hpp"
+#include "cards/Ps3Background.hpp"
 #include "cards/CardsHomeShared.hpp"
 #include "localsend/LocalSendServer.hpp"
 #include "usb/Mtp.hpp"
@@ -191,9 +191,7 @@ bool CardsHomeActivity::onCreate() {
         const bool wall = m_wallTex && m_wallTex->valid();
         if (wall) {
             CardsChrome::drawArt(r, m_wallTex.get(), alpha);
-        } else if (wavesFixed()) {
-            scene::drawSilkWaves(r, m_core.config().cards.bgMotion ? driftTime() : 0.f, alpha);
-        } else {
+        } else if (!drawFixedBackground(r, alpha)) {
             const std::uint64_t running = lockArtId();
             const std::uint64_t id = running ? running : m_bgId;
             if (const auto* bg = id ? m_art.background(id) : nullptr) {
@@ -596,6 +594,7 @@ void CardsHomeActivity::onDestroy() {
     m_profiles.reset();
     // Frontend-owned GPU resources (audit §6.1 rule 3).
     m_chrome.release();
+    ps3bg::release(app().gpu());
     m_avatar.reset();
     flushPerfLog();
     if (m_perfWrite.valid()) { try { m_perfWrite.get(); } catch (...) {} }

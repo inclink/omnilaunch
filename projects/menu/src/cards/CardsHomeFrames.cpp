@@ -212,7 +212,7 @@ void CardsHomeActivity::updateLeaveSplashHandoff(float dt) {
         m_returnWait += std::min(dt, 0.1f);
         const auto& plainTitles = m_core.config().cards.plainBackgroundTitles;
         const bool plain = std::find(plainTitles.begin(), plainTitles.end(), m_bgId) != plainTitles.end();
-        const bool wall = (m_wallTex && m_wallTex->valid()) || wavesFixed();
+        const bool wall = (m_wallTex && m_wallTex->valid()) || background() == Bg::Waves || background() == Bg::Blue;
         // Also its cards, and the one the game was opened from (files arrive a
         // moment after their page): the picture stays until all of it is there.
         liveReady = !m_catalog.loading() && m_catalog.count() > 0 && m_bgId != 0 && m_deferredPageFocus == 0 && rowReady() &&

@@ -11,7 +11,6 @@
 // the transfer runs on its own worker (localsend::sendFiles).
 
 #include "cards/CardsHomeActivity.hpp"
-#include "cards/CardsSilkWaves.hpp"
 #include "cards/CardsGalleryWindows.hpp"
 #include "cards/CardsMotion.hpp"
 #include "core/DebugLog.hpp"
@@ -343,7 +342,7 @@ bool CardsHomeActivity::pickable(const ShareShot& shot) const {
 
 std::string CardsHomeActivity::pickedBackground() const {
     const auto& c = m_core.config();
-    return m_sharePickBg == 1 ? c.cards.wallpaper : m_sharePickBg == 2 ? c.defaultBgPicture : std::string();
+    return m_sharePickBg ? c.cards.wallpaper : std::string();
 }
 
 void CardsHomeActivity::openBackgroundGallery(int which) {
@@ -359,16 +358,12 @@ void CardsHomeActivity::openBackgroundGallery(int which) {
 void CardsHomeActivity::pickBackground(int index) {
     if (!m_sharePickBg || index >= static_cast<int>(m_shots.size()))
         return;
-    const std::string path = index >= 0 ? m_shots[static_cast<std::size_t>(index)].path : index == kPickWaves ? scene::kSilkWaves : std::string();
-    if (m_sharePickBg == 1) {
-        m_core.config().cards.wallpaper = path;
-        saveConfig("cards wallpaper");
-        startWallpaper(false);
-    } else {
-        m_core.config().defaultBgPicture = path;
-        saveConfig("cards default bg");
-        loadDefaultBackground();
+    const std::string path = index >= 0 ? m_shots[static_cast<std::size_t>(index)].path : std::string();
+    if (!path.empty()) {
+        m_core.config().cards.wallpaper = path; // chooseBackground keeps it as "My picture"
+        m_core.config().cards.shuffleWall = false;
     }
+    chooseBackground(path.empty() ? Bg::Covers : Bg::Picture);
     DebugLog::log("[gallery] background %d: %s", m_sharePickBg, path.empty() ? "(none)" : path.c_str());
     m_audio.playSfx(Sfx::ConfirmPositive);
     leaveBackgroundGallery();

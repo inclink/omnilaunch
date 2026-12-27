@@ -423,6 +423,12 @@ void CardsHomeActivity::addAboutSettings(SettingsMap& all) {
     ver.detail = i18n.tr("cards.about_based", "Based on OmniLaunch (GPL-3.0)") + " " + SWITCHU_VERSION;
     ver.enabled = false;
     s.rows.push_back(std::move(ver));
+    Row waves; // their MIT notice is in Ps3Wave.hpp and THIRD_PARTY_NOTICES.md
+    waves.label = i18n.tr("cards.about_waves", "PS3 waves");
+    waves.value = []() { return std::string("Mart, Fran (Nagare)"); };
+    waves.detail = i18n.tr("cards.about_waves_desc", "Ported from the open Nagare project, MIT licence");
+    waves.enabled = false;
+    s.rows.push_back(std::move(waves));
     Row games;
     games.label = i18n.tr("cards.set_installed", "Installed software");
     games.value = [this]() { return std::to_string(m_catalog.installedCount()); };

@@ -1,0 +1,25 @@
+#pragma once
+// The PlayStation 3's wave behind the menu (3.3): Ps3Wave.cpp moves it, the
+// shaders/ps3_*.glsl draw it, and this runs them on the console's GPU.
+#include <nxui/core/Renderer.hpp>
+
+namespace cards::ps3bg {
+
+/// How it is saved where the path of a picture would be.
+inline constexpr const char* kPs3Waves = "waves";
+
+/// The form and the light of the wave (cards.ps3Shape): by the hour, as the console, or one of its sets.
+enum Shape { ShapeAuto = 0, ShapeDawn, ShapeDay, ShapeDusk, ShapeNight, ShapeMusic, ShapeClassic, ShapeCount };
+/// Its colour (cards.ps3Colour): 0 by the month and the day, 1 to 12 always that month's.
+inline constexpr int kColours = 13;
+
+void setLook(int shape, int colour);
+
+/// Fills the screen with as much of it as `alpha`. `motion` off: it stays still.
+/// False: it could not be prepared on this console (said once in the log), and nothing was drawn.
+bool draw(nxui::Renderer& ren, float alpha, bool motion);
+
+/// Gives everything back. With nothing being drawn.
+void release(nxui::GpuDevice& gpu);
+
+} // namespace cards::ps3bg

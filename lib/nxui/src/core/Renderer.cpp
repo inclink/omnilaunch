@@ -408,6 +408,19 @@ void Renderer::beginFrame() {
         journalEvent(JournalKind::Clear, m_journalBackbufferClear);
     }
 
+    bindDrawState();
+
+    // Invalidate the GPU's descriptor cache so it re-reads all descriptors
+    // that were updated via CPU memcpy since the last frame.
+    cmd.barrier(DkBarrier_None, DkInvalidateFlags_Descriptors);
+    m_descDirty = false;
+
+    updateProjection();
+}
+
+// The state every 2D draw counts on, besides the target, the viewport and the clip.
+void Renderer::bindDrawState() {
+    auto cmd = m_gpu.cmdBuf();
     int idx = (int)ShaderProgram::Basic;
     cmd.bindShaders(DkStageFlag_GraphicsMask, {&m_vertShaders[idx], &m_fragShaders[idx]});
 
@@ -435,13 +448,23 @@ void Renderer::beginFrame() {
 
     cmd.bindImageDescriptorSet(m_gpu.imgDescGpuAddr(), GpuDevice::MAX_TEXTURES);
     cmd.bindSamplerDescriptorSet(m_gpu.samDescGpuAddr(), GpuDevice::MAX_SAMPLERS);
+}
 
-    // Invalidate the GPU's descriptor cache so it re-reads all descriptors
-    // that were updated via CPU memcpy since the last frame.
-    cmd.barrier(DkBarrier_None, DkInvalidateFlags_Descriptors);
-    m_descDirty = false;
+// Someone else records into this frame's command buffer (the menu's wave of the
+// PlayStation 3, with shaders, buffers and targets of its own)...
+void Renderer::beginForeign() {
+    flush();
+}
 
-    updateProjection();
+// ...and what this renderer remembers as bound is bound again.
+void Renderer::endForeign() {
+    bindDrawState();
+    m_curShader = ShaderProgram::Basic;
+    m_fsCacheValid = false;
+    m_vtxBufferBound = false;
+    m_boundTexSlot = kTexSlotUnset;
+    m_descDirty = true;
+    restoreRenderTarget();
 }
 
 void Renderer::endFrame() {

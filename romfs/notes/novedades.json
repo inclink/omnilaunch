@@ -1,32 +1,14 @@
 {
-  "id": 105,
-  "version": "3.2",
+  "id": 106,
+  "version": "3.3",
   "es": [
-    [0, "home", "Olas para el menú", "Un fondo animado de olas suaves. Úsalo siempre o solo en los juegos sin imagen, desde Apariencia, en Ajustes."],
-    [0, "music", "Disco de luz", "Un fondo nuevo para la música: un disco que gira rodeado por el sonido de tu canción."],
-    [0, "next", "Cambia de canción con el dedo", "Desliza la portada a la izquierda o a la derecha en la app Música."],
-    [0, "bell", "Esta pantalla", "Después de cada actualización, Prisma te cuenta qué cambió."],
-    [1, "music", "Fondos que siguen el ritmo", "Los fondos de la app Música responden a cada golpe de la canción. Las ondas ahora flotan en el espacio."],
-    [1, "gauge", "Boost más claro", "Las opciones muestran la velocidad de cada nivel, para saber qué cambia al elegirlo."],
-    [1, "trash", "Eliminar capturas", "La ventana es más pequeña, enseña la imagen y se ve cómo se va la que eliminaste."],
-    [1, "wifi", "Enviar capturas", "Una ventana nueva te muestra la búsqueda de dispositivos y el avance del envío. Los archivos llegan con nombres cortos."],
-    [1, "home", "Salir de la música", "El botón HOME cierra la app Música con la misma suavidad que B."],
-    [2, "download", "Juegos que llegan de otra consola", "El aviso y la ventana ya muestran la imagen del juego."],
-    [2, "play", "Reproductor rápido", "El reproductor de L + R ya se maneja con la pantalla táctil."],
-    [2, "gauge", "Botón X del modo Boost", "Ya no queda encima del icono."]
+    [0, "home", "Las olas de la PS3", "El fondo de la PlayStation 3, con su movimiento, su luz y sus colores. Se ve en los juegos sin imagen, o siempre si lo eliges."],
+    [0, "home", "Formas y colores", "Amanecer, Día, Atardecer, Noche, Música o Clásica, y el color de cada mes. También pueden cambiar solas con la hora y el mes."],
+    [1, "gear", "Un solo Fondo", "En Ajustes, Apariencia, cambia el fondo con izquierda y derecha y míralo al momento. Con A eliges una de tus imágenes."]
   ],
   "en": [
-    [0, "home", "Waves for the menu", "An animated background of soft waves. Use it always, or only for games without a picture, under Appearance in Settings."],
-    [0, "music", "Record of light", "A new background for your music: a record that turns with the sound of your song around it."],
-    [0, "next", "Change songs with a finger", "Swipe the cover left or right in the Music app."],
-    [0, "bell", "This screen", "After each update, Prisma tells you what changed."],
-    [1, "music", "Backgrounds that follow the beat", "The Music app's backgrounds answer to every beat. The waves now float in space."],
-    [1, "gauge", "A clearer Boost", "Its options show the speed of each level, so you know what changes."],
-    [1, "trash", "Deleting captures", "The window is smaller, shows the picture, and you see the deleted one leave."],
-    [1, "wifi", "Sending captures", "A new window shows the search for devices and the progress. Files arrive with short names."],
-    [1, "home", "Leaving the music", "The HOME button closes the Music app as smoothly as B."],
-    [2, "download", "Games from another console", "The notice and the window now show the game's picture."],
-    [2, "play", "Quick player", "The L + R player now works with the touch screen."],
-    [2, "gauge", "Boost's X button", "It no longer sits over the icon."]
+    [0, "home", "The PS3's waves", "The PlayStation 3's background, with its movement, its light and its colours. Seen with games without a picture, or always if you choose it."],
+    [0, "home", "Shapes and colours", "Dawn, Day, Dusk, Night, Music or Classic, and each month's colour. They can also change by themselves with the hour and the month."],
+    [1, "gear", "One Background", "In Settings, Appearance, change the background with left and right and see it at once. A chooses one of your pictures."]
   ]
 }

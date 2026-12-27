@@ -56,6 +56,9 @@ public:
         // Ronda 75: a second line read each frame (a song's length once it
         // is known). Used when `detail` is empty.
         std::function<std::string()> subline;
+        // 3.3: while the row is chosen, what it is about is seen behind Settings
+        // (a background). Draws it with this alpha; false: nothing to show now.
+        std::function<bool(nxui::Renderer&, float)> ground;
     };
     // Who and which console, beside the title of a two-column sheet
     // (Ronda 73). Read when drawn; empty name: not drawn.
@@ -202,6 +205,9 @@ private:
     mutable bool m_fresh = false; // the last frame drew something for the first time
     mutable int m_secShown = -1;  // the section whose content is easing in
     mutable float m_secK = 1.f;
+    nxui::Color overGround(float a) const;
+    mutable float m_groundK = 0.f; // how much of a row's `ground` shows
+    mutable std::function<bool(nxui::Renderer&, float)> m_ground; // the last one, also while it leaves
     mutable bool m_backdropCacheValid = false; // C-PF-3 cached backdrop
     mutable std::vector<int> m_detailLines;    // per row of the current section
     float m_repeatTimer = 0.f;

@@ -1029,7 +1029,6 @@ private:
     void pickBackground(int index); // a picture of m_shots, or -1 for none
     void leaveBackgroundGallery();
     std::string pickedBackground() const;
-    static constexpr int kPickWaves = -2; // for pickBackground: the drawn waves; -1: no picture
     bool pickable(const ShareShot& shot) const;
     void openBluetoothAudioSheet();
     std::vector<CardsSheet::Section> bluetoothAudioSections();
@@ -1371,7 +1370,13 @@ private:
     // not written back to the settings).
     std::string m_wallPath;
     std::unique_ptr<nxui::Texture> m_wallTex;
-    bool wavesFixed() const; // the drawn waves instead of a picture (3.2)
+    // The one choice of background (3.3; it was two, that looked the same).
+    enum class Bg { Covers, Waves, Blue, Picture, Shuffle };
+    Bg background() const;
+    void chooseBackground(Bg which);
+    bool wavesSeen() const;              // the wave shows somewhere: its form and colour can be chosen
+    bool drawFixedBackground(nxui::Renderer& ren, float a); // the wave or the blue one always behind; false: neither
+    bool previewBackground(nxui::Renderer& ren, float a);   // behind Settings while it is being chosen
     std::shared_ptr<nxui::DecodedImage> m_wallImage;
     std::shared_ptr<std::string> m_wallPending; // path the running job decodes
     std::future<void> m_wallJob;

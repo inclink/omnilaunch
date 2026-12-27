@@ -60,7 +60,7 @@ int main(int argc, char** argv) {
         cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1280, 720); nxui::Renderer r; r.c = cairo_create(s);
         cairo_set_source_rgb(r.c, 0.1, 0.12, 0.2); cairo_paint(r.c);
         for (int i = 0; i < 40; ++i) sheet.update(0.016f);
-        for (int i = 0; i < 14; ++i) sheet.render(r, chrome); // the section's ease-in runs per frame
+        for (int i = 0; i < 24; ++i) { cairo_set_source_rgb(r.c, 0.1, 0.12, 0.2); cairo_paint(r.c); sheet.render(r, chrome); } // the section's ease-in runs per frame
         char name[256]; std::snprintf(name, sizeof name, "%s/%02d-%s.png", out.c_str(), ++shot, what);
         cairo_surface_write_to_png(s, name); cairo_destroy(r.c); cairo_surface_destroy(s);
         std::printf("  %s: row %d\n", what, sheet.row()); };
@@ -197,6 +197,18 @@ int main(int argc, char** argv) {
         picture("mandos"); tap(1190, 62); assert(sheet.sectionKey() == "tile_controllers"); press(nxui::Button::A); sheet.goInside("map_title"); assert(sheet.sectionKey() == "map_title"); picture("asignar"); press(nxui::Button::B); assert(sheet.sectionKey() == "tile_controllers" && !sheet.isClosing()); /* one step at a time (2.6) */ press(nxui::Button::B); assert(!sheet.isClosing()); press(nxui::Button::B); assert(sheet.isClosing());
         open(); picture("inicio-3"); finger(700, 500, true, false); finger(700, 100, false, false); finger(700, 100, false, true); picture("arrastrado"); assert(sheet.row() > 3 && sheet.isOpen());
         open(sheet.find("notices"), 0); sheet.enterPage(); press(nxui::Button::B); assert(!sheet.isClosing()); press(nxui::Button::B); assert(sheet.isClosing()); // straight on a page: to the list, then out
+        // 3.3: the background is one row, and it is seen behind Settings while it is chosen.
+        {
+            static int ground = 0, which = 1; static const char* pic = std::getenv("PRISMA_WAVE");
+            const char* names[] = {"wall_game_art", "bg_waves", "default_bg_blue", "bg_picture", "set_shuffle_wall"};
+            auto bg = R("set_wallpaper", 2); bg.detail = tr("set_wallpaper_desc"); bg.value = [=] { return tr(names[which]); }; bg.onChange = [](int d) { which = (which + d + 5) % 5; }; bg.onA = [] {};
+            bg.ground = [](nxui::Renderer& r, float a) { ++ground; r.wave(pic, a); return true; };
+            auto shape = R("ps3_shape", 2), tone = R("ps3_colour", 2); shape.value = [=] { return tr("ps3_auto"); }; tone.value = [=] { return tr("ps3_month"); }; shape.active = [] { return which == 1; }; shape.ground = bg.ground;
+            const auto before = all[1]; all[1].rows = {T("grp_colours"), R("set_accent", 2), T("grp_backgrounds"), bg, shape, tone, R("set_darken", 3), R("set_bg_motion", 1)};
+            open(1); picture("fondo-lista"); assert(ground == 0); press(nxui::Button::A); picture("fondo-otra"); assert(ground == 0); press(nxui::Button::DDown); picture("fondo"); assert(ground > 0);
+            press(nxui::Button::DRight); assert(which == 2 && sheet.isOpen()); picture("fondo-azul"); press(nxui::Button::DLeft); press(nxui::Button::DLeft); assert(which == 0);
+            press(nxui::Button::DUp); picture("fondo-se-va"); ground = 0; picture("fondo-se-fue"); assert(ground == 0); all[1] = before;
+        }
         // One opened over Settings: solid, and back without coming in again.
         open(); sheet.open("Amigos", {{"", {row("a", 4)}}}); assert(sheet.covers() && sheet.inSettings()); picture("encima"); sheet.open("Ajustes", all, 0, 0); assert(sheet.covers()); sheet.close(); sheet.open("Amigos", {{"", {row("a", 4)}}}); assert(!sheet.covers());
     }

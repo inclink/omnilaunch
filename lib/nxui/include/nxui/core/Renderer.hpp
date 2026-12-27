@@ -296,6 +296,11 @@ public:
     void endScreenSpaceTarget();
     void applyWave(float time, float amplitude, float frequency);
 
+    // For who records its own drawing into gpu().cmdBuf(): between these two it
+    // may bind anything, and draw into the framebuffer or into targets of its own.
+    void beginForeign();
+    void endForeign();
+
     // Switch shader program (flushes current batch)
     void useShader(ShaderProgram prog);
 
@@ -478,6 +483,7 @@ private:
     bool loadShaders();
     void setupSampler();
     void updateProjection();
+    void bindDrawState();
     void bindRenderTarget(int offscreenIdx, float logicalW = 0.f, float logicalH = 0.f);
     void restoreRenderTarget();
     DkScissor physicalScissor(const Rect& r) const;

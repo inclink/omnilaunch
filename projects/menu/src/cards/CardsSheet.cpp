@@ -776,6 +776,13 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
         // Settings covers the screen: a calm, solid background. Nothing of the
         // HOME shows through, so it is not drawn either (covers()).
         ren.drawRect({0.f, 0.f, 1280.f, 720.f}, palette::ground(a));
+        {
+            const auto& rows = m_sections[static_cast<std::size_t>(m_section)].rows;
+            const bool here = m_focusInContent && m_row >= 0 && m_row < static_cast<int>(rows.size()) && rows[static_cast<std::size_t>(m_row)].ground;
+            if (here) m_ground = rows[static_cast<std::size_t>(m_row)].ground;
+            m_groundK = std::clamp(m_groundK + (here ? 1.f / 20.f : -1.f / 14.f), 0.f, 1.f);
+            if (m_groundK > 0.f && !(m_ground && m_ground(ren, a * m_groundK * m_groundK * (3.f - 2.f * m_groundK)))) m_groundK = 0.f;
+        }
         chrome.setNewPerFrame(5);
         renderSide(ren, chrome, a);
         renderPage(ren, chrome, a);
@@ -856,6 +863,13 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
 
 // One row: its picture, its name, what it is set to and how it is changed. In
 // Settings what it does is said under the list, for the chosen one only.
+// The quiet words with no box behind: clearer while a background shows there.
+nxui::Color CardsSheet::overGround(float a) const {
+    const nxui::Color from = palette::soft(a), to = palette::text(a);
+    const float k = m_groundK * 0.9f;
+    return {from.r + (to.r - from.r) * k, from.g + (to.g - from.g) * k, from.b + (to.b - from.b) * k, a};
+}
+
 void CardsSheet::drawRow(nxui::Renderer& ren, CardsChrome& chrome, int i, float x, float y, float w, bool settings, float a) const {
     auto& lf = chrome.labelFont();
     auto& sf = chrome.smallFont();
@@ -865,7 +879,7 @@ void CardsSheet::drawRow(nxui::Renderer& ren, CardsChrome& chrome, int i, float 
     if (row.header) {
         m_detailLines[static_cast<std::size_t>(i)] = 1;
         if (settings) {
-            chrome.textMarquee(ren, sf, row.label, x + 8.f, y + rowHeight(i) - 19.f, w - 24.f, dim);
+            chrome.textMarquee(ren, sf, row.label, x + 8.f, y + rowHeight(i) - 19.f, w - 24.f, m_groundK > 0.f ? overGround(a) : dim);
             return;
         }
         chrome.textMarquee(ren, sf, row.label, x + 12.f, y + 28.f, w - 24.f, dim.withAlpha(0.7f * a));
@@ -946,7 +960,7 @@ void CardsSheet::renderSide(nxui::Renderer& ren, CardsChrome& chrome, float a) c
     auto& tf = chrome.titleFont();
     auto& lf = chrome.labelFont();
     const float dx = -24.f * (1.f - a);
-    ren.drawRoundedRect({kSideX + dx, kSideY, kSideW, kSideH}, palette::panel(a), 24.f);
+    ren.drawRoundedRect({kSideX + dx, kSideY, kSideW, kSideH}, palette::panel(a * (1.f - 0.30f * m_groundK)), 24.f);
     chrome.textMarquee(ren, tf, m_title, kSideX + 24.f + dx, kHeadY, 190.f, palette::text(a));
     if (!m_profile.name.empty()) {
         const float face = 38.f;
@@ -1046,7 +1060,7 @@ void CardsSheet::renderPage(nxui::Renderer& ren, CardsChrome& chrome, float a) c
             while (end < n && !isHeader(end)) ++end;
             const float tall = kSetRowH * static_cast<float>(end - i);
             if (y + tall > kPageTop && y < bottom)
-                ren.drawRoundedRect({kPageX, y, kPageW, tall}, palette::row(ca), 18.f);
+                ren.drawRoundedRect({kPageX, y, kPageW, tall}, palette::row(ca * (1.f - 0.30f * m_groundK)), 18.f);
             for (const int first = i; i < end; ++i, y += kSetRowH) {
                 if (y + kSetRowH <= kPageTop || y >= bottom) continue;
                 const bool near = m_focusInContent && (i == m_row || i - 1 == m_row); // no line against the chosen one
@@ -1069,7 +1083,7 @@ void CardsSheet::renderPage(nxui::Renderer& ren, CardsChrome& chrome, float a) c
         if (m_focusInContent && m_row >= 0 && m_row < n) {
             const Row& row = sec.rows[static_cast<std::size_t>(m_row)];
             const std::string about = !row.detail.empty() ? row.detail : row.subline ? row.subline() : std::string();
-            if (!about.empty()) chrome.textMarquee(ren, sf, about, kPageX + 8.f, kAboutY, kPageW - 20.f, palette::soft(ca));
+            if (!about.empty()) chrome.textMarquee(ren, sf, about, kPageX + 8.f, kAboutY, kPageW - 20.f, overGround(ca));
         }
     }
     if (!m_focusInContent || !sec.panel.draw)

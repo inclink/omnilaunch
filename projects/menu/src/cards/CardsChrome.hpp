@@ -81,8 +81,9 @@ public:
     static void drawBackgroundScrims(nxui::Renderer& r);
     /// The owner's default background picture (null = the drawn deep blue).
     static void setDefaultPicture(const nxui::Texture* tex);
-    /// Or the drawn waves (3.2, CardsSilkWaves.hpp).
+    /// Or the PlayStation 3's wave (3.3, Ps3Background.hpp); without it, the blue one.
     static void setDefaultWaves(bool on);
+    static void drawBlueBackground(nxui::Renderer& r, float time, bool motion, float alpha = 1.f);
     /// Music wave. style: 0 bars, 1 classic equaliser blocks (green / yellow /
     /// red, falling peak caps), 2 rainbow blocks, 3 rounded pills, 4 dots.
     /// `peaks` (may be null) are the caps; `vis` (0..1) fades the whole wave.

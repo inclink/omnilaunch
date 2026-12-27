@@ -1,6 +1,6 @@
 // CardsHomeActivity, Settings: appearance, sound and pictures.
 
-#include "cards/CardsSilkWaves.hpp"
+#include "cards/Ps3Background.hpp"
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsHomeShared.hpp"
 #include "home/HomeCore.hpp"
@@ -106,20 +106,6 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
         saveConfig("cards run glow");
     };
     s.rows.push_back(std::move(runColor));
-
-    Row defBg;
-    defBg.label = i18n.tr("cards.set_default_bg", "Default background");
-    defBg.detail = i18n.tr("cards.set_default_bg_desc", "For games without their own picture");
-    defBg.value = [this]() {
-        const auto& p = m_core.config().defaultBgPicture;
-        if (p == scene::kSilkWaves)
-            return nxui::I18n::instance().tr("cards.bg_waves", "Waves");
-        return p.empty() ? nxui::I18n::instance().tr("cards.default_bg_blue", "Deep blue (drawn)")
-                         : std::filesystem::path(p).filename().string();
-    };
-    defBg.opens = true; // Ronda 73: drawn with ›
-    defBg.onA = [this]() { openBackgroundGallery(2); }; // Ronda 75: in the Gallery
-    s.rows.push_back(std::move(defBg));
 
     Row wave;
     wave.label = i18n.tr("cards.set_wave", "Music wave");
@@ -248,33 +234,75 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
         saveConfig("cards clock");
     };
     s.rows.push_back(std::move(clock));
-    Row wallRow; // HomeNX "Background"
-    wallRow.label = i18n.tr("cards.set_wallpaper", "Background picture");
-    wallRow.detail = i18n.tr("cards.set_wallpaper_desc", "One picture for the whole menu");
+    // The background: one row, with everything there is (3.3; HomeNX "Background",
+    // "Shuffle background" and our "Default background" were three).
+    const auto preview = [this](nxui::Renderer& r, float a) { return previewBackground(r, a); };
+    Row wallRow;
+    wallRow.label = i18n.tr("cards.set_wallpaper", "Background");
+    wallRow.detail = i18n.tr("cards.set_wallpaper_desc", "Left and right change it. A chooses one of your pictures");
     wallRow.value = [this]() {
-        const auto& c = m_core.config().cards;
-        if (c.shuffleWall)
-            return nxui::I18n::instance().tr("cards.set_shuffle_wall", "Shuffle background");
-        if (c.wallpaper.empty())
-            return nxui::I18n::instance().tr("cards.wall_game_art", "Each game's art");
-        if (c.wallpaper == scene::kSilkWaves)
-            return nxui::I18n::instance().tr("cards.bg_waves", "Waves");
-        return std::filesystem::path(c.wallpaper).filename().string();
+        auto& t = nxui::I18n::instance();
+        switch (background()) {
+        case Bg::Waves: return t.tr("cards.bg_waves", "PS3 waves");
+        case Bg::Blue: return t.tr("cards.default_bg_blue", "Deep blue");
+        case Bg::Picture: return t.tr("cards.bg_picture", "My picture");
+        case Bg::Shuffle: return t.tr("cards.set_shuffle_wall", "My pictures, at random");
+        default: return t.tr("cards.wall_game_art", "Each game's art");
+        }
     };
-    wallRow.opens = true; // Ronda 73: drawn with ›
+    wallRow.onChange = [this](int dir) {
+        // "My picture" only once there is one to go back to: A chooses it.
+        std::vector<Bg> all = {Bg::Covers, Bg::Waves, Bg::Blue};
+        if (background() == Bg::Picture || !m_core.config().cards.wallPicture.empty()) all.push_back(Bg::Picture);
+        all.push_back(Bg::Shuffle);
+        const int n = static_cast<int>(all.size()), at = static_cast<int>(std::find(all.begin(), all.end(), background()) - all.begin());
+        chooseBackground(all[static_cast<std::size_t>((at + dir + n) % n)]);
+    };
     wallRow.onA = [this]() { openBackgroundGallery(1); }; // Ronda 75: in the Gallery
+    wallRow.ground = preview;
     s.rows.push_back(std::move(wallRow));
-    Row shuffleWall; // HomeNX "Shuffle background"
-    shuffleWall.label = i18n.tr("cards.set_shuffle_wall", "Shuffle background");
-    shuffleWall.detail = i18n.tr("cards.set_shuffle_wall_desc", "Changes at every start");
-    shuffleWall.toggle = [this]() { return m_core.config().cards.shuffleWall; };
-    shuffleWall.onChange = [this](int) {
-        auto& c = m_core.config();
-        c.cards.shuffleWall = !c.cards.shuffleWall;
-        saveConfig("cards shuffle background");
-        startWallpaper(c.cards.shuffleWall);
+    // The wave's form, and its colour (Ps3Background.hpp): the console's own.
+    Row shape;
+    shape.label = i18n.tr("cards.ps3_shape", "Waves: shape");
+    shape.detail = i18n.tr("cards.ps3_shape_desc", "The PS3's own: its shape, its light and how fast it moves");
+    shape.value = [this]() {
+        static constexpr const char* kKeys[ps3bg::ShapeCount][2] = {{"cards.ps3_auto", "By the hour"}, {"cards.ps3_dawn", "Dawn"}, {"cards.ps3_day", "Day"},
+            {"cards.ps3_dusk", "Dusk"}, {"cards.ps3_night", "Night"}, {"cards.ps3_music", "Music"}, {"cards.ps3_classic", "Classic"}};
+        const auto& k = kKeys[std::clamp(m_core.config().cards.ps3Shape, 0, int(ps3bg::ShapeCount) - 1)];
+        return nxui::I18n::instance().tr(k[0], k[1]);
     };
-    s.rows.push_back(std::move(shuffleWall));
+    shape.onChange = [this](int dir) {
+        auto& c = m_core.config().cards;
+        c.ps3Shape = (c.ps3Shape + dir + ps3bg::ShapeCount) % ps3bg::ShapeCount;
+        ps3bg::setLook(c.ps3Shape, c.ps3Colour);
+        saveConfig("ps3 shape");
+    };
+    shape.active = [this]() { return wavesSeen(); };
+    shape.ground = preview;
+    s.rows.push_back(std::move(shape));
+    Row tone;
+    tone.label = i18n.tr("cards.ps3_colour", "Waves: colour");
+    tone.detail = i18n.tr("cards.ps3_colour_desc", "Each month has its own, as on the PS3. The Music shape brings its own");
+    tone.value = [this]() {
+        auto& t = nxui::I18n::instance();
+        const int at = m_core.config().cards.ps3Colour;
+        if (at <= 0) return t.tr("cards.ps3_month", "This month's");
+        const std::string all = t.tr("cards.gallery_months", "January,February,March,April,May,June,July,August,September,October,November,December");
+        std::size_t from = 0;
+        for (int i = 1; i < at && from != std::string::npos; ++i) from = all.find(',', from) + 1;
+        std::string name = all.substr(from, all.find(',', from) - from);
+        if (!name.empty()) name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+        return name;
+    };
+    tone.onChange = [this](int dir) {
+        auto& c = m_core.config().cards;
+        c.ps3Colour = (c.ps3Colour + dir + ps3bg::kColours) % ps3bg::kColours;
+        ps3bg::setLook(c.ps3Shape, c.ps3Colour);
+        saveConfig("ps3 colour");
+    };
+    tone.active = [this]() { return wavesSeen() && m_core.config().cards.ps3Shape != ps3bg::ShapeMusic; };
+    tone.ground = preview;
+    s.rows.push_back(std::move(tone));
     Row batt;
     batt.label = i18n.tr("cards.set_batt_color", "Battery colour while charging");
     batt.detail = i18n.tr("cards.set_batt_color_desc", "Red at 20% or less");

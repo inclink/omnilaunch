@@ -29,7 +29,7 @@ struct I18n {
 struct Font { float size; Vec2 measure(const std::string& s); };
 struct Texture { bool valid() const { return false; } };
 struct Renderer {
-    cairo_t* c = nullptr;
+    cairo_t* c = nullptr; void wave(const char* f, float a) { cairo_surface_t* s = f ? cairo_image_surface_create_from_png(f) : nullptr; if (s) cairo_set_source_surface(c, s, 0, 0); else cairo_set_source_rgb(c, .2, .4, .8); cairo_paint_with_alpha(c, a); if (s) cairo_surface_destroy(s); }
     void rr(const Rect& r, float rad) { rad = std::min({rad, r.width / 2, r.height / 2}); cairo_new_sub_path(c);
         cairo_arc(c, r.right() - rad, r.y + rad, rad, -M_PI / 2, 0); cairo_arc(c, r.right() - rad, r.bottom() - rad, rad, 0, M_PI / 2);
         cairo_arc(c, r.x + rad, r.bottom() - rad, rad, M_PI / 2, M_PI); cairo_arc(c, r.x + rad, r.y + rad, rad, M_PI, 1.5 * M_PI); cairo_close_path(c); }

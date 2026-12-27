@@ -5,7 +5,7 @@
 // go through settings::system_prefs, the same calls Classic Settings uses.
 // Same class and thread (main) rules as CardsHomeSheets.cpp.
 
-#include "cards/CardsSilkWaves.hpp"
+#include "cards/Ps3Background.hpp"
 #include "cards/CardsHomeActivity.hpp"
 #include "bluetooth/BluetoothManager.hpp"
 #include "core/DebugLog.hpp"
@@ -161,8 +161,56 @@ void CardsHomeActivity::waitWallpaper() {
         m_wallJob.wait();
 }
 
-bool CardsHomeActivity::wavesFixed() const {
-    return m_core.config().cards.wallpaper == scene::kSilkWaves && !(m_wallTex && m_wallTex->valid());
+namespace {
+constexpr const char* kBlue = "blue"; // as ps3bg::kPs3Waves, where the path of a picture would be
+}
+
+CardsHomeActivity::Bg CardsHomeActivity::background() const {
+    const auto& c = m_core.config().cards;
+    return c.shuffleWall ? Bg::Shuffle : c.wallpaper.empty() ? Bg::Covers : c.wallpaper == ps3bg::kPs3Waves ? Bg::Waves
+         : c.wallpaper == kBlue ? Bg::Blue : Bg::Picture;
+}
+
+void CardsHomeActivity::chooseBackground(Bg which) {
+    auto& c = m_core.config();
+    // What was chosen before is not lost: "My picture" comes back to it. Also
+    // under "at random", and what was apart for the games without a picture.
+    for (const std::string& had : {c.cards.wallpaper, c.cards.wallPicture.empty() ? c.defaultBgPicture : std::string()})
+        if (!had.empty() && had != ps3bg::kPs3Waves && had != kBlue) c.cards.wallPicture = had;
+    c.cards.shuffleWall = which == Bg::Shuffle;
+    c.cards.wallpaper = which == Bg::Waves ? ps3bg::kPs3Waves : which == Bg::Blue ? kBlue : which == Bg::Picture ? c.cards.wallPicture : std::string();
+    c.defaultBgPicture.clear(); // a second choice, that is no longer apart
+    saveConfig("cards background");
+    startWallpaper(c.cards.shuffleWall);
+    loadDefaultBackground();
+}
+
+bool CardsHomeActivity::wavesSeen() const {
+    const Bg now = background();
+    const auto& other = m_core.config().defaultBgPicture;
+    return now == Bg::Waves || (now == Bg::Covers && (other.empty() || other == ps3bg::kPs3Waves));
+}
+
+bool CardsHomeActivity::drawFixedBackground(nxui::Renderer& ren, float a) {
+    const Bg now = background();
+    if (now != Bg::Waves && now != Bg::Blue)
+        return false;
+    const bool motion = m_core.config().cards.bgMotion && !m_framing;
+    if (now == Bg::Blue || m_core.config().safeMode() || !ps3bg::draw(ren, a, motion))
+        CardsChrome::drawBlueBackground(ren, driftTime(), motion, a);
+    return true;
+}
+
+bool CardsHomeActivity::previewBackground(nxui::Renderer& ren, float a) {
+    if (background() == Bg::Picture || background() == Bg::Shuffle) {
+        if (!m_wallTex || !m_wallTex->valid())
+            return false;
+        CardsChrome::drawArt(ren, m_wallTex.get(), a);
+    } else if (!drawFixedBackground(ren, a)) {
+        CardsChrome::drawDefaultBackground(ren, driftTime(), m_core.config().cards.bgMotion, a);
+    }
+    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.02f, 0.03f, 0.06f, 0.30f * a}); // the words are read over it
+    return true;
 }
 
 void CardsHomeActivity::startWallpaper(bool shuffle) {
@@ -172,7 +220,7 @@ void CardsHomeActivity::startWallpaper(bool shuffle) {
         return;
     waitWallpaper();
     auto& c = m_core.config().cards;
-    const std::string chosen = c.wallpaper == scene::kSilkWaves ? std::string() : c.wallpaper; // drawn: no file
+    const std::string chosen = c.wallpaper == ps3bg::kPs3Waves || c.wallpaper == kBlue ? std::string() : c.wallpaper; // drawn: no file
     if (!shuffle && chosen.empty()) {
         m_wallImage.reset();
         m_wallTex.reset(); // retired by the renderer after the GPU is done

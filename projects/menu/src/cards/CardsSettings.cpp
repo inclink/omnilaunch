@@ -157,9 +157,9 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
             {"look", "cards.set_menu_bg", "Menu background"},
             {"look", "cards.set_motion", "Motion"}}},
         {"backgrounds", 1, "cards.grp_backgrounds", "Backgrounds", {
-            {"look", "cards.set_wallpaper", "Background picture"},
-            {"look", "cards.set_default_bg", "Default background"},
-            {"look", "cards.set_shuffle_wall", "Shuffle background"},
+            {"look", "cards.set_wallpaper", "Background"},
+            {"look", "cards.ps3_shape", "Waves: shape"},
+            {"look", "cards.ps3_colour", "Waves: colour"},
             {"look", "cards.set_darken", "Darken background"},
             {"look", "cards.set_bg_motion", "Background drift"}}},
         {"images", 1, "cards.pg_images", "Game pictures", {

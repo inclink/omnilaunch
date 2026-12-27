@@ -1,5 +1,5 @@
 #include "cards/CardsChrome.hpp"
-#include "cards/CardsSilkWaves.hpp"
+#include "cards/Ps3Background.hpp"
 #include "widgets/BatteryIcon.hpp"
 #include "cards/CardsLayout.hpp"
 #include "core/DebugLog.hpp"
@@ -327,10 +327,13 @@ void CardsChrome::drawDefaultBackground(nxui::Renderer& r, float time, bool moti
         r.drawRect(screen, {0.f, 0.f, 0.f, 0.25f * alpha});
         return;
     }
-    if (s_defaultWaves) {
-        scene::drawSilkWaves(r, motion ? time : 0.f, alpha);
+    if (s_defaultWaves && ps3bg::draw(r, alpha, motion))
         return;
-    }
+    drawBlueBackground(r, time, motion, alpha);
+}
+
+void CardsChrome::drawBlueBackground(nxui::Renderer& r, float time, bool motion, float alpha) {
+    const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
     // Deep blue with depth: a far glow, two nearer ones that drift at
     // different speeds, light specks rising slowly (nearer = bigger, faster,
     // brighter) and a vignette. Gradients and translucent circles only.

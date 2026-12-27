@@ -28,14 +28,14 @@ struct File {
     std::FILE* f;
     long long size = 0;
     explicit File(const std::string& p) : f(std::fopen(p.c_str(), "rb")) {
-        if (f && fseeko(f, 0, SEEK_END) == 0) size = ftello(f);
+        if (f && std::fseek(f, 0, SEEK_END) == 0) size = std::ftell(f);
     }
     ~File() { if (f) std::fclose(f); }
     File(const File&) = delete;
     File& operator=(const File&) = delete;
     std::string at(long long from, std::size_t n) {
         std::string out(n, '\0');
-        if (!f || from < 0 || from >= size || fseeko(f, from, SEEK_SET) != 0) return {};
+        if (!f || from < 0 || from >= size || std::fseek(f, static_cast<long>(from), SEEK_SET) != 0) return {};
         out.resize(std::fread(out.data(), 1, n, f));
         return out;
     }

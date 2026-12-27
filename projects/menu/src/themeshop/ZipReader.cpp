@@ -25,6 +25,7 @@ constexpr std::uint16_t kMethodDeflate = 8;
 // Ceilings on what a theme may be. A package needing more than this is not a
 // theme somebody made; it is a mistake or an attempt to fill the card.
 constexpr std::uint64_t kMaxEntryBytes = 96ull * 1024ull * 1024ull;
+constexpr std::uint64_t kMaxProgramBytes = 256ull * 1024ull * 1024ull; // an emulator with all its games' data
 constexpr std::uint64_t kMaxTotalBytes = 512ull * 1024ull * 1024ull;
 constexpr int           kMaxEntries    = 4000;
 constexpr std::size_t   kCopyChunk     = 256 * 1024;
@@ -359,7 +360,7 @@ static ZipExtractResult walkArchive(const std::string& archivePath,
             result.error = "archive has duplicate file: " + relative;
             break;
         }
-        if (plain > kMaxEntryBytes || result.bytesWritten + plain > kMaxTotalBytes) {
+        if (plain > (policy.allowExecutablePayload ? kMaxProgramBytes : kMaxEntryBytes) || result.bytesWritten + plain > kMaxTotalBytes) {
             result.error = "package is larger than a theme is allowed to be";
             break;
         }

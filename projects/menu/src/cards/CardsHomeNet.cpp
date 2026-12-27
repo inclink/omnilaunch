@@ -29,6 +29,7 @@ namespace cards {
 // the screen meanwhile.
 void CardsHomeActivity::stopBrowserDownload() {
     m_fetch.stop();
+    stopTourWork();
 }
 
 void CardsHomeActivity::startAppFetch(const CardEntry& card) {

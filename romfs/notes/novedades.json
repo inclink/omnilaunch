@@ -1,16 +1,14 @@
 {
-  "id": 117,
-  "version": "3.8",
+  "id": 118,
+  "version": "3.9",
   "es": [
-    [0, "download", "Las ROMs se acomodan solas", "Lo que mandas con LocalSend va a la carpeta de su consola: DS, SNES, GBA, N64, PlayStation, PSP, Sega o Arcade. También las que ya estaban en Descargas."],
-    [0, "home", "Aviso en la TV y el celular", "Si pausas, sales a HOME o cierras el juego, la segunda pantalla lo dice con una animación. Al volver sigue al instante. Necesitas el canal nuevo en la Roku."],
-    [0, "play", "Tú eliges cómo abre un juego de DS", "Ahora empieza desde el principio. En Ajustes puedes pedir que siga donde se quedó o que pregunte."],
-    [1, "gear", "Todos los ajustes de DS juntos", "Con ZL + ZR, entra a Ajustes y cambia de página con L y R: emulador, pantalla, controles y logros."]
+    [0, "heart_fill", "Bienvenida para consolas nuevas", "Quien instale Prisma HOME por primera vez tiene una guía: Wi-Fi, revisión de la consola, emuladores por descargar y el panel."],
+    [0, "download", "Paquete para compartir", "En Ajustes, Sistema, creas un paquete con el menú completo y tu diseño, sin nada personal. También lo puedes mandar por LocalSend."],
+    [0, "play", "Pruébala antes de compartir", "Ajustes, Sistema, Probar la bienvenida: ves tu menú como en una consola nueva, sin tocar el tuyo."]
   ],
   "en": [
-    [0, "download", "ROMs find their place", "What you send with LocalSend goes to its console's folder: DS, SNES, GBA, N64, PlayStation, PSP, Sega or Arcade. Also those already in Downloads."],
-    [0, "home", "The TV and the phone tell you", "When you pause, go HOME or close the game, the second screen says so with an animation, and goes on at once when you return. It needs the new channel on the Roku."],
-    [0, "play", "You choose how a DS game opens", "It now starts from the beginning. In Settings you can have it continue where it was left, or ask."],
-    [1, "gear", "All the DS settings together", "With ZL + ZR, open Settings and change page with L and R: emulator, display, controls and achievements."]
+    [0, "heart_fill", "A welcome for new consoles", "Whoever installs Prisma HOME for the first time gets a guide: Wi-Fi, a look at the console, emulators to download and the panel."],
+    [0, "download", "A package to share", "In Settings, System, you make a package with the whole menu and your look, and nothing personal. You can also send it with LocalSend."],
+    [0, "play", "Try it before sharing", "Settings, System, Try the welcome: you see your menu as on a new console, without touching yours."]
   ]
 }

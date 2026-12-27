@@ -9,5 +9,6 @@ namespace cards { struct CardsHomeActivity {
     bool m_shareOpen = false, m_mini = false, m_powerOpen = false, m_dotsOpen = false, m_cardOptOpen = false, m_moving = false, m_framing = false, m_musicIdle = false, m_launching = false, m_leaving = false, m_popupBackdropValid = false, m_waitRelease = false; int m_tutorialCard = 0; float m_switchFade = -1;
     bool leaveSplashActive() const { return false; } bool overlayActive() const { return m_whatsNew.open; } void saveConfig(const char*) { ++saved; } void notifyBuzz() { ++buzz; if (sound) m_noticeSoundAt = m_time; }
     void drawGlassCard(nxui::Renderer& r, const nxui::Rect& c, float rad, float a) { r.drawRect({0, 0, 1280, 720}, {0, 0, 0, .45f * a}); r.drawRoundedRect(c, {.10f, .115f, .16f, .95f * a}, rad); r.drawRoundedRectOutline(c, {1, 1, 1, .16f * a}, rad, 1.5f); }
+    struct { bool open = false; } m_tour; bool tourNeeded() const { return false; }
 #include "news.inc"
 }; }

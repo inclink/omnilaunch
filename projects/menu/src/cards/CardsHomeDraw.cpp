@@ -801,6 +801,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
 void CardsHomeActivity::drawOverSheet(nxui::Renderer& ren) {
     OverlayDialog::setSolid(m_sheet.inSettings());
     m_sheet.render(ren, m_chrome);
+    drawTour(ren); // under the Wi-Fi window, which it opens
     // Opened from Settings they sit on top of it; Settings stays behind.
     drawWifi(ren);
     drawScreen(ren);

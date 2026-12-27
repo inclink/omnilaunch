@@ -885,7 +885,9 @@ void CardsHomeActivity::onUpdate(float dt) {
         loadDefaultBackground();
     }
     pollReceive();
+    pumpTour();
     pumpWhatsNew();
+    pollPack();
     pollShare(); // after: a transfer's progress is shown in the same island
     if (!poweringOut()) { // it has the drive and its files to itself
         pollCartInstall();

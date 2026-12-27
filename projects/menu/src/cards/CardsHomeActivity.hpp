@@ -623,6 +623,48 @@ private:
     std::string lastPlayedText(std::uint64_t at) const;
     void showToast(const std::string& text, const char* icon = nullptr);
     void toggleReceive();
+    // The welcome, on a console that never had Prisma HOME (3.9, CardsTour.cpp).
+    struct Tour {
+        enum Step { Hello, Internet, Console, Extras, Panel, Ready };
+        struct Fact { std::string icon, title, text; bool good = true; };
+        struct Item { std::string name, icon, url, dest; int mb = 0; bool have = false, want = false, bad = false; };
+        bool open = false, checked = false, rehearsal = false, wifiSeen = false, panelOn = false, restart = false;
+        bool busy = false, failed = false; // the downloads
+        int step = 0, focus = 0, count = 0, done = 0, current = -1;
+        float in = 0.f, at = 0.f, fraction = 0.f;
+        std::vector<Fact> facts;
+        std::vector<Item> items;
+    };
+    Tour m_tour;
+    bool tourNeeded() const;
+    bool tourOnline() const;
+    int tourMegabytes() const;
+    std::pair<std::string, std::string> tourButtons() const;
+    void pumpTour();
+    void goTour(int step);
+    void endTour();
+    void pressTour(bool main);
+    void handleTourInput(nxui::Input& in);
+    void drawTour(nxui::Renderer& ren);
+    // Its work, and the package for somebody else (CardsTourSystem.cpp).
+    struct TourJob;
+    struct PackJob;
+    std::shared_ptr<TourJob> m_tourJob;
+    std::shared_ptr<PackJob> m_packJob;
+    bool tourRehearsal() const;
+    std::vector<Tour::Fact> tourFacts();
+    std::vector<Tour::Item> tourItems();
+    void startTourDownloads();
+    void cancelTourDownloads();
+    void stopTourWork();
+    void pollTour();
+    bool turnTourPanelOn();
+    void askRehearsal();
+    void startRehearsal();
+    void endRehearsal();
+    void startPack();
+    void pollPack();
+    void addShareRows(CardsSheet::Section& s);
     // What's new, once per version (3.2, CardsWhatsNew.cpp).
     struct WhatsNew {
         struct Item { int group = 0; std::string icon, title, text; std::vector<std::string> lines; }; // 0 new, 1 better, 2 fixed

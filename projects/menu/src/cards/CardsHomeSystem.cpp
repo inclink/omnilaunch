@@ -214,6 +214,8 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             m_sheet.close();
             break;
         }
+        if (m_tour.open)
+            break; // it goes on: there is a button to leave it
         if (screenOpen()) {
             closeScreen();
             m_sheet.close(); // HOME goes home, also past the Settings behind

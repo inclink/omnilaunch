@@ -63,7 +63,7 @@ bool CardsHomeActivity::loadWhatsNew(const std::string& path) {
 // Once per version, with the HOME in sight and quiet.
 void CardsHomeActivity::pumpWhatsNew() {
     auto& s = m_whatsNew;
-    if (s.checked || m_time < 1.6f)
+    if (s.checked || m_time < 1.6f || m_tour.open || tourNeeded()) // the welcome first
         return;
     auto& prefs = m_core.config().cards;
     if (!s.read) {

@@ -141,6 +141,7 @@ struct AppConfig {
         std::vector<std::uint64_t> gifts; // arrived from another console and not opened yet: with a ribbon
         std::vector<std::string> settingsOrder; // settings section keys
         bool tutorialDone = false;
+        int tourStep = 0;           // 3.9: where the welcome was left
         int whatsNewSeen = 0;       // 3.2: the last notes shown on starting ("id" of romfs/notes/novedades.json)
         int musicScreen = 1; // OmniLaunch-Mod: music idle screen: 0 off, 1 wave over game art, 2 wave on black
         bool musicScreen30Fps = false; // OmniLaunch-Mod: present the music idle screen at 30 FPS
@@ -619,6 +620,19 @@ struct AppConfig {
     // The copy that was current before the last save. Read only when
     // config.json is missing or does not parse.
     static constexpr const char* kBackupPath = "sdmc:/config/OmniLaunch/config.json.bak";
+    // How the console that made the package looks (core/SharePack): the first
+    // settings of one that has none.
+    static constexpr const char* kLookPath = "sdmc:/switch/OmniLaunch/look.json";
+    // 3.9: with this mark the menu runs with settings of its own, to try the
+    // welcome (cards/CardsTourSystem.cpp). The ones above are left alone.
+    static constexpr const char* kRehearsalMark = "sdmc:/config/OmniLaunch/ensayo.txt";
+    static constexpr const char* kRehearsalConfig = "sdmc:/config/OmniLaunch/ensayo.json";
+    static constexpr const char* kRehearsalBackup = "sdmc:/config/OmniLaunch/ensayo.json.bak";
+    static constexpr const char* kRehearsalLook = "sdmc:/config/OmniLaunch/ensayo_look.json";
+    /// Whether this run is one (decided once, by the first load()).
+    static bool rehearsing();
+    /// The next start is with the owner's settings.
+    static void endRehearsal();
 
 private:
     bool m_safe = false;

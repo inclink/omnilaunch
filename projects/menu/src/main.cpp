@@ -433,6 +433,12 @@ int main(int argc, char* argv[]) {
         home::HomeCore homeCore;
         nxui::Application app;
         homeCore.setRequestExit([&app] { app.requestExit(); });
+#ifdef SWITCHU_MENU
+        // A trial of the welcome never outlives a restart of the console, nor a
+        // menu that does not start: the owner's settings are always back.
+        if (startMode == switchu::smi::MenuStartMode::StartupBoot || (sysStatus.boot_flags & switchu::smi::kStatusFlagSafeMode) != 0)
+            AppConfig::endRehearsal();
+#endif
         homeCore.config().load();
         // Frontends apply the safe-mode configuration during onCreate. Use
         // the incoming flag here without mutating their shared configuration.

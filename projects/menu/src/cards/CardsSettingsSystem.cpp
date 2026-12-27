@@ -407,6 +407,7 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     report.detail = i18n.tr("cards.report_desc", "Looks for problems and gathers the logs in one file");
     report.onA = [this]() { startReport(); };
     s.rows.push_back(std::move(report));
+    addShareRows(s);
 #endif
     all["console"] = std::move(s);
 }

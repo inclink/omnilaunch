@@ -117,6 +117,8 @@ void CardsHomeActivity::routeInput(float dt) {
         handleWifiInput(app().input());
     } else if (screenOpen()) {
         handleScreenInput(app().input());
+    } else if (m_tour.open) {
+        handleTourInput(app().input());
     } else if (m_whatsNew.open) {
         handleWhatsNewInput(app().input());
 #ifdef SWITCHU_MENU

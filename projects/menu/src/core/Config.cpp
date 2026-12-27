@@ -38,7 +38,23 @@ void readJsonOpt(const nlohmann::json& j, const char* key, T& out) {
 
 } // namespace
 
+namespace {
+bool g_rehearsing = false;
+}
+
+bool AppConfig::rehearsing() { return g_rehearsing; }
+
+void AppConfig::endRehearsal() {
+    // The mark first: with it gone the owner's settings are back whatever follows.
+    for (const char* p : {kRehearsalMark, kRehearsalConfig, kRehearsalBackup, kRehearsalLook}) std::remove(p);
+}
+
 bool AppConfig::load() {
+    {
+        std::error_code ec;
+        g_rehearsing = std::filesystem::exists(kRehearsalMark, ec);
+    }
+    const char* const look = g_rehearsing ? kRehearsalLook : kLookPath;
     // The previous copy is tried when the current one is missing or unreadable.
     // A crash used to cost the player every setting they had ever chosen --
     // including tutorialCompleted, which is why the tutorial greeted them again
@@ -46,7 +62,7 @@ bool AppConfig::load() {
     // whole file is not.
     nlohmann::json j;
     bool parsed = false;
-    for (const char* path : {kConfigPath, kBackupPath}) {
+    for (const char* path : {g_rehearsing ? kRehearsalConfig : kConfigPath, g_rehearsing ? kRehearsalBackup : kBackupPath, look}) {
         std::ifstream f(path);
         if (!f.is_open()) continue;
         try {
@@ -59,6 +75,7 @@ bool AppConfig::load() {
     }
     if (!parsed) return false;
 
+    if (!j.is_object()) return false;
     readJsonOpt(j, "musicEnabled", musicEnabled);
     readJsonOpt(j, "themeMusicEnabled", themeMusicEnabled);
     readJsonOpt(j, "customBgmEnabled", customBgmEnabled);
@@ -213,6 +230,7 @@ bool AppConfig::load() {
         readJsonOpt(c, "settingsOrder", cards.settingsOrder);
         readJsonOpt(c, "tutorialDone", cards.tutorialDone);
         readJsonOpt(c, "whatsNewSeen", cards.whatsNewSeen);
+        readJsonOpt(c, "tourStep", cards.tourStep);
         readJsonOpt(c, "topUser", cards.topUser);
         readJsonOpt(c, "autoUpdateCheck", cards.autoUpdateCheck);
         readJsonOpt(c, "noticeLed", cards.noticeLed);
@@ -621,6 +639,7 @@ bool AppConfig::save() const {
         c["dsRetroArch"] = cards.dsRetroArch;
         c["settingsOrder"] = cards.settingsOrder;
         c["tutorialDone"] = cards.tutorialDone;
+        c["tourStep"] = cards.tourStep;
         c["whatsNewSeen"] = cards.whatsNewSeen;
         c["topUser"] = cards.topUser;
         c["autoUpdateCheck"] = cards.autoUpdateCheck;
@@ -759,7 +778,9 @@ bool AppConfig::save() const {
     // the live config and then dying mid-write is how a crash used to reset
     // every setting to its default: load() found a half-written file, failed to
     // parse it, and started from scratch. The staging file absorbs that risk.
-    const std::string staging = std::string(kConfigPath) + ".part";
+    const char* const place = g_rehearsing ? kRehearsalConfig : kConfigPath;
+    const char* const before = g_rehearsing ? kRehearsalBackup : kBackupPath;
+    const std::string staging = std::string(place) + ".part";
 
     {
         std::ofstream f(staging, std::ios::trunc);
@@ -775,9 +796,9 @@ bool AppConfig::save() const {
 
     // The outgoing copy becomes the backup rather than being deleted, so the
     // window in which neither file is complete costs nothing.
-    std::remove(kBackupPath);
-    std::rename(kConfigPath, kBackupPath);   // absent on the very first save
-    if (std::rename(staging.c_str(), kConfigPath) != 0) {
+    std::remove(before);
+    std::rename(place, before);   // absent on the very first save
+    if (std::rename(staging.c_str(), place) != 0) {
         std::remove(staging.c_str());
         return false;
     }

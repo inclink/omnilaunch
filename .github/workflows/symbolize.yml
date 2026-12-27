@@ -47,6 +47,7 @@ jobs:
           ADDRS: ${{ inputs.addrs }}
           ELF: sym/${{ inputs.binary }}
         run: |
+          set +o pipefail
           B=/opt/devkitpro/devkitA64/bin/aarch64-none-elf
           ls -la sym
           old="$(find crashed -name '*.nro' 2>/dev/null | head -n 1)"
@@ -67,7 +68,7 @@ jobs:
           )"
             fi
             out=$($B-addr2line -f -C -i -e "$ELF" "$at" | tr '\n' ' ')
-            fn=$($B-nm -nC "$ELF" | awk -v x="$(printf '%016x' "$at")" '$1<=x{l=$0} $1>x{exit} END{print l}')
+            fn=$($B-nm -nC "$ELF" | awk -v x="$(printf '%016x' "$at")" '$1<=x{l=$0} END{print l}')
             code=$($B-objdump -dC --start-address=$((at-96)) --stop-address=$((at+16)) "$ELF" | tail -n +7 | cut -c1-110 | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')
             echo "$a => $at $out"
             echo "::notice title=$a => $at::$out | $fn%0A$code"

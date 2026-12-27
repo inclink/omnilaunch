@@ -1,6 +1,7 @@
 name: symbolize
 # Resolves crash addresses (offsets from the module start shown on the
 # Atmosphere error screen) against the ELF of a given build run.
+# Prisma TV: artifact PrismaTV-symbols, binary TsVitch.elf.
 on:
   workflow_dispatch:
     inputs:
@@ -8,12 +9,20 @@ on:
         description: "Build run whose symbols to use"
         required: true
       binary:
-        description: "switchu-daemon or SwitchU"
+        description: "switchu-daemon, SwitchU or TsVitch.elf"
         required: true
         default: switchu-daemon
       addrs:
         description: "Space separated offsets, e.g. 0xCB4DC 0xC57C4"
         required: true
+      artifact:
+        description: "Artifact with the ELF"
+        required: false
+        default: SwitchU-symbols-sysmodule-release
+      crashed_run:
+        description: "Prisma TV: the run whose .nro crashed, to find the same code in this one"
+        required: false
+        default: ""
 jobs:
   symbolize:
     runs-on: ubuntu-latest
@@ -21,16 +30,45 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: SwitchU-symbols-sysmodule-release
+          name: ${{ inputs.artifact }}
           run-id: ${{ inputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: sym
+      - if: inputs.crashed_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: PrismaTV
+          run-id: ${{ inputs.crashed_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: crashed
       - name: Resolve
         shell: bash
+        env:
+          ADDRS: ${{ inputs.addrs }}
+          ELF: sym/${{ inputs.binary }}
         run: |
+          B=/opt/devkitpro/devkitA64/bin/aarch64-none-elf
           ls -la sym
-          for a in ${{ inputs.addrs }}; do
-            out=$(/opt/devkitpro/devkitA64/bin/aarch64-none-elf-addr2line -f -C -i -e "sym/${{ inputs.binary }}" "$a" | tr '\n' ' ')
-            echo "$a => $out"
-            echo "::notice title=$a::$out"
+          old="$(find crashed -name '*.nro' 2>/dev/null | head -n 1)"
+          for a in $ADDRS; do
+            at="$a"
+            if [ -n "$old" ]; then
+              # Another build of the same source: found again by its own bytes.
+              $B-objcopy -O binary -j .text "$ELF" text.bin 2>/dev/null || true
+              start=$($B-objdump -h "$ELF" | awk '$2==".text"{print "0x"$4}')
+              at="$(python3 - "$old" text.bin "$a" "${start:-0}" <<'P'
+          import sys
+          old,text=(open(p,'rb').read() for p in sys.argv[1:3]); a=int(sys.argv[3],16); s=int(sys.argv[4],16)
+          for n in (64,48,32,24,16,12):
+              k=old[a-n:a+n]; c=text.count(k)
+              if c==1: print(hex(text.find(k)+n+s)); break
+          else: print(hex(a))
+          P
+          )"
+            fi
+            out=$($B-addr2line -f -C -i -e "$ELF" "$at" | tr '\n' ' ')
+            fn=$($B-nm -nC "$ELF" | awk -v x="$(printf '%016x' "$at")" '$1<=x{l=$0} $1>x{exit} END{print l}')
+            code=$($B-objdump -dC --start-address=$((at-96)) --stop-address=$((at+16)) "$ELF" | tail -n +7 | cut -c1-110 | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')
+            echo "$a => $at $out"
+            echo "::notice title=$a => $at::$out | $fn%0A$code"
           done

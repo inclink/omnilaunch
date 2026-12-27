@@ -6,10 +6,24 @@
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font:16px/1.4 system-ui,-apple-system,Roboto,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none;overscroll-behavior:none}
-#s{position:absolute;touch-action:none}
+#s{position:absolute;touch-action:none;transition:filter .5s,-webkit-filter .5s}
+#s.dim{-webkit-filter:brightness(.4) blur(4px);filter:brightness(.4) blur(4px)}
 #s.sharp{image-rendering:pixelated;image-rendering:crisp-edges;image-rendering:pixelated}
 #w{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;background:#0E0B1F}
-#w b{font-size:22px}#w span{color:#B9B2D9;margin-top:8px;max-width:28em}
+#w.over{background:rgba(14,11,31,.45)}
+#w b{font-size:24px;margin-top:22px}#w span{color:#D3CDEC;margin-top:8px;max-width:26em}
+#w svg{width:168px;height:168px;overflow:visible}#w g{display:none}#w .r,#w.look .i1,#w.link .i1,#w.other .i1,#w.pause .i2,#w.home .i3,#w.closed .i4{display:block}
+#w svg *{-webkit-transform-origin:84px 84px;transform-origin:84px 84px}
+@-webkit-keyframes wave{0%{-webkit-transform:scale(.55);opacity:0}25%{opacity:.7}100%{-webkit-transform:scale(1.25);opacity:0}}
+@keyframes wave{0%{transform:scale(.55);opacity:0}25%{opacity:.7}100%{transform:scale(1.25);opacity:0}}
+@keyframes bar{0%,100%{transform:scaleY(.72)}50%{transform:scaleY(1)}}
+@keyframes drift{0%,100%{transform:translateY(4px)}50%{transform:translateY(-5px)}}
+@keyframes sleep{0%{opacity:0;transform:translate(0,8px)}40%{opacity:1}100%{opacity:0;transform:translate(10px,-18px)}}
+@keyframes off{0%{opacity:0;transform:scale(1.3)}100%{opacity:1;transform:scale(1)}}
+.r circle{-webkit-animation:wave 2.8s ease-out infinite;animation:wave 2.8s ease-out infinite;opacity:0}.r circle+circle{-webkit-animation-delay:1.4s;animation-delay:1.4s}
+.closed .r circle{-webkit-animation:none;animation:none}
+.i2 rect{animation:bar 1.4s ease-in-out infinite}.i2 rect+rect{animation-delay:.35s}.i1,.i3{animation:drift 3s ease-in-out infinite}.i4{animation:off .6s ease-out both}
+.i3 text{animation:sleep 2.6s ease-out infinite;opacity:0}.i3 text+text{animation-delay:1.3s}
 #b{position:absolute;display:flex;transition:opacity .3s}
 #b.off{opacity:0;pointer-events:none}
 button{font:600 15px/1 inherit;font-family:inherit;color:#fff;background:rgba(41,36,72,.92);border:1px solid rgba(255,255,255,.18);border-radius:22px;height:44px;padding:0 18px;margin:4px;touch-action:manipulation}
@@ -18,20 +32,33 @@ button:active{background:#5B3FB8}
 </style></head><body>
 <canvas id="s" width="256" height="192"></canvas><div id="n"></div>
 <div id="b"><button id="x"></button><button id="q"></button><button id="f"></button></div>
-<div id="w"><b id="t"></b><span id="d"></span></div>
+<div id="w"><svg viewBox="0 0 168 168"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5C9EFF"/><stop offset="1" stop-color="#ED5CBD"/></linearGradient></defs>
+<g class="r" fill="none" stroke="url(#a)" stroke-width="3"><circle cx="84" cy="84" r="66"/><circle cx="84" cy="84" r="66"/></g>
+<g class="i1"><rect x="52" y="46" width="64" height="36" rx="5" fill="#EDE8FF"/><rect x="57" y="51" width="54" height="26" rx="2" fill="url(#a)"/><rect x="52" y="86" width="64" height="36" rx="5" fill="#EDE8FF"/><rect x="68" y="91" width="32" height="26" rx="2" fill="url(#a)"/></g>
+<g class="i2" fill="url(#a)"><rect x="56" y="50" width="20" height="68" rx="8"/><rect x="92" y="50" width="20" height="68" rx="8"/></g>
+<g class="i3"><path d="M84 48 L122 82 H112 V114 Q112 118 108 118 H94 V96 H74 V118 H60 Q56 118 56 114 V82 H46 Z" fill="url(#a)" stroke="url(#a)" stroke-width="6" stroke-linejoin="round"/><text x="122" y="58" fill="#EDE8FF" font-size="24" font-weight="700">z</text><text x="134" y="44" fill="#EDE8FF" font-size="18" font-weight="700">z</text></g>
+<g class="i4" fill="none" stroke="url(#a)" stroke-width="10" stroke-linecap="round"><path d="M64 61 A32 32 0 1 0 104 61"/><path d="M84 46 L84.1 82"/></g></svg><b id="t"></b><span id="d"></span></div>
 <script>
 (function(){
 var es=/^es/i.test(navigator.language||''),ua=navigator.userAgent;
-var T=es?{x:'Cambiar pantalla',q:['Suave','Píxeles'],f:'Pantalla completa',c:'Conectando...',l:'Buscando el juego...',h:'Abre un juego de Nintendo DS en Prisma HOME. Esta página se conecta sola.',p:'El juego está en pausa o la consola en HOME.',o:'Otro aparato tomó este lugar',r:'Toca aquí o pulsa OK para volver.'}
-:{x:'Other screen',q:['Smooth','Pixels'],f:'Full screen',c:'Connecting...',l:'Looking for the game...',h:'Open a Nintendo DS game in Prisma HOME. This page connects by itself.',p:'The game is paused or the console is at HOME.',o:'Another device took this place',r:'Tap here or press OK to go back.'};
+var T=es?{x:'Cambiar pantalla',q:['Suave','Píxeles'],f:'Pantalla completa',look:['Buscando el juego...','Abre un juego de Nintendo DS en Prisma HOME. Esta página se conecta sola.'],pause:['Juego en pausa','El menú está abierto en la consola.'],home:['La consola está en HOME','Vuelve al juego y seguirá aquí mismo.'],closed:['Juego cerrado','Abre otro y esta pantalla lo mostrará.'],link:['Conectando...',''],other:['Otro aparato tomó este lugar','Toca aquí o pulsa OK para volver.']}
+:{x:'Other screen',q:['Smooth','Pixels'],f:'Full screen',look:['Looking for the game...','Open a Nintendo DS game in Prisma HOME. This page connects by itself.'],pause:['Game paused','Its menu is open on the console.'],home:['The console is at HOME','Go back to the game and it goes on right here.'],closed:['Game closed','Open another one and this screen will show it.'],link:['Connecting...',''],other:['Another device took this place','Tap here or press OK to go back.']};
+// What is said over the picture: '' nothing. mood: what the console says that the
+// game does; known: it says it several times a second, so silence means HOME.
+var notice='',over=false,mood=0,known=false,ended=0,asking=false;
 var tv=/Tizen|SMART-TV|SmartTV|Web0S|NetCast|AFT[A-Z]|BRAVIA|Android TV|GoogleTV|CrKey|HbbTV/i.test(ua);
 function $(i){return document.getElementById(i)}
 var s=$('s'),g=s.getContext('2d'),w=$('w'),b=$('b'),n=$('n'),sock=null,heard=0,screen=0,have=false,busy=false,sharp=false,numbers=false,count=0,rate=0,weight=0,hide=0,out=false,id=Math.random().toString(36).slice(2,10);
 try{sharp=localStorage.getItem('sharp')=='1'}catch(e){}
 $('x').textContent=T.x;$('f').textContent=T.f;
-function look(){s.className=sharp?'sharp':'';$('q').textContent=T.q[sharp?0:1]}
+function look(){s.className=(sharp?'sharp':'')+(notice&&have?' dim':'');$('q').textContent=T.q[sharp?0:1]}
 look();
-function text(a,c){$('t').textContent=a;$('d').textContent=c;w.style.display=a?'flex':'none'}
+function tell(m){
+ var o=!!m&&have&&m!='look';if(m==notice&&o==over)return;
+ notice=m;over=o;if(m){up();$('t').textContent=T[m][0];$('d').textContent=T[m][1]}
+ w.className=m+(o?' over':'');w.style.display=m?'flex':'none';look()
+}
+function waiting(){if(have&&ended&&Date.now()-ended<5000)return 'closed';if(ended){ended=0;have=false}return have?'link':'look'}
 function say(m){if(sock&&sock.readyState==1)sock.send(m)}
 function place(){
  var W=innerWidth,H=innerHeight,k=Math.min(W/256,H/192),up=H>W;
@@ -51,7 +78,7 @@ function show(){
 // The pictures come in bunches: the Wi-Fi keeps some and then lets them all go.
 // Each has the number of its frame, so each has its moment: that of the ones that
 // came quickest, plus as little wait as covers the usual delays of these seconds.
-var line=[],seen=[],number=0,T1=1000/59.8261,lead=20,drawn=0,lastDraw=0,gap=0,lost=0,late=0,cost=0,came=0,spread=0;
+var fresh=false,line=[],seen=[],number=0,T1=1000/59.8261,lead=20,drawn=0,lastDraw=0,gap=0,lost=0,late=0,cost=0,came=0,spread=0;
 function clock(){return window.performance?performance.now():Date.now()}
 function arrive(p){
  var t=clock();came++;
@@ -69,7 +96,7 @@ function show1(){
  while(line.length&&(line[0].due<=t+4||line.length>8)){if(pick){lost++;if(pick.i.close)pick.i.close()}pick=line.shift()}
  if(!pick)return;
  if(t-pick.due>T1)late++;
- g.drawImage(pick.i,0,0,256,192);if(pick.i.close)pick.i.close();have=true;drawn++;
+ g.drawImage(pick.i,0,0,256,192);if(pick.i.close)pick.i.close();have=true;if(fresh){fresh=false;if(!mood)tell('')}drawn++;
  if(lastDraw&&t-lastDraw<2000)gap=Math.max(gap,t-lastDraw);lastDraw=t
 }
 requestAnimationFrame(show1);
@@ -83,22 +110,40 @@ function draw(p){
 }
 function open(){
  if(sock||document.hidden||out)return;
- text(have?T.c:T.l,have?T.p:T.h);
- var k=new WebSocket('ws://'+location.host+'/ws?'+id);sock=k;heard=Date.now();k.binaryType='arraybuffer';
+ tell(waiting());
+ var k=new WebSocket('ws://'+location.host+'/ws?'+id);sock=k;heard=Date.now();known=false;mood=0;k.binaryType='arraybuffer';
  k.onopen=function(){heard=Date.now();if(tv)k.send('T');k.send('P');k.send('NNNNNN');k.send('R page '+ua.slice(-120))};
  k.onmessage=function(e){
   heard=Date.now();var v=new Uint8Array(e.data);if(v[0]!=80||v[1]!=68)return;
-  if(v[2]==0){k.send('K');return}
-  k.send('N');text('','');
+  if(v[2]==0){
+   k.send('K');if(v[7]<16)return;
+   known=true;mood=v[7]-16;if(mood==2)ended=Date.now();
+   if(mood)tell(mood==1?'pause':'closed');else{ended=0;if(have)tell('')}
+   return
+  }
+  k.send('N');ended=0;if(!mood)fresh=true;
   if(v[3]!=screen){screen=v[3];up()}
   
   var p={kind:v[2],n:v[7],data:e.data.slice(8)};arrive(p);if(busy)todo.push(p);else draw(p)
  };
- k.onclose=k.onerror=function(e){if(sock==k){if(e&&e.code==4001){sock=null;finger=null;out=true;text(T.o,T.r);return}sock=null;finger=null;text(have?T.c:T.l,have?T.p:T.h);setTimeout(open,1000)}}
+ k.onclose=k.onerror=function(e){if(sock==k){if(e&&e.code==4001){sock=null;finger=null;out=true;tell('other');return}sock=null;finger=null;if(have&&notice!='link'&&!ended)ended=Date.now();tell(waiting());setTimeout(open,1000)}}
 }
 function shut(){var k=sock;sock=null;finger=null;if(k)k.close()}
 w.onclick=back;function back(){if(out){out=false;open()}}
-setInterval(function(){if(sock&&Date.now()-heard>4000){shut()}open();rate=drawn;if(sock&&have)say('R '+drawn+' shown of '+came+', gap '+Math.round(gap)+' ms, wait '+Math.round(lead)+' ms, spread '+Math.round(spread)+', lost '+lost+', late '+late+', open '+Math.round(cost)+' ms');drawn=came=gap=lost=late=cost=0;count=0;if(numbers)n.textContent=rate+' fps  '+(weight/1024|0)+' KB  '+Math.round(lead)+' ms'},1000);
+// The console says nothing: the game stopped where it was, with HOME. The connection
+// stays, and one question waits for its answer: if it comes and the connection goes
+// on without a word, that one was lost (the console slept) and there is a new one.
+function ask(){
+ if(asking||!sock)return;asking=true;var k=sock,x=new XMLHttpRequest();
+ function end(good){setTimeout(function(){asking=false;if(sock!=k||Date.now()-heard<1300)return;if(good){shut();open()}else ask()},good?1500:3000)}
+ x.onload=function(){end(true)};x.onerror=function(){end(false)};x.open('GET','/still?'+Date.now());x.send()
+}
+setInterval(function(){
+ if(!sock)return;var quiet=Date.now()-heard;
+ if(!known){if(quiet>(sock.readyState==1?4000:8000))shut();return}
+ if(quiet>1300&&mood<2){fresh=false;tell('home');ask();if(quiet>9e5){ended=1;shut()}}
+},250);
+setInterval(function(){open();rate=drawn;if(sock&&have&&Date.now()-heard<1300)say('R '+drawn+' shown of '+came+', gap '+Math.round(gap)+' ms, wait '+Math.round(lead)+' ms, spread '+Math.round(spread)+', lost '+lost+', late '+late+', open '+Math.round(cost)+' ms');drawn=came=gap=lost=late=cost=0;count=0;if(numbers)n.textContent=rate+' fps  '+(weight/1024|0)+' KB  '+Math.round(lead)+' ms'},1000);
 document.addEventListener('visibilitychange',function(){if(document.hidden)shut();else open()});
 // The finger: only on the touch screen.
 var finger=null,moved=null,last='';

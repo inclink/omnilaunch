@@ -402,6 +402,32 @@ void Server::abandonIfStalled(float seconds) {
     DebugLog::log("[localsend] transfer abandoned after %.0f s without data", static_cast<double>(idle));
 }
 
+// The files of a finished transfer to their last place, once and without the lock
+// (it reads the card). Whoever comes meanwhile leaves the end to this one.
+void Server::settleIfDone() {
+    std::vector<std::string> paths;
+    std::vector<std::size_t> which;
+    unsigned gen = 0;
+    {
+        std::lock_guard<std::mutex> lk(m_mutex);
+        if (m_settling || m_status.phase != Status::Phase::Receiving) return;
+        for (std::size_t i = 0; i < m_status.files.size(); ++i) {
+            const IncomingFile& f = m_status.files[i];
+            if (!f.done && !f.failed) return;
+            if (f.done) { paths.push_back(f.dest); which.push_back(i); }
+        }
+        m_settling = true;
+        gen = m_abortGen.load();
+        m_lastIo = std::chrono::steady_clock::now();
+    }
+    settle(paths);
+    std::lock_guard<std::mutex> lk(m_mutex);
+    m_settling = false;
+    if (m_abortGen.load() == gen && paths.size() == which.size())
+        for (std::size_t i = 0; i < which.size(); ++i)
+            if (which[i] < m_status.files.size()) m_status.files[which[i]].dest = paths[i];
+}
+
 void Server::acknowledge() {
     std::lock_guard<std::mutex> lk(m_mutex);
     if (m_status.phase == Status::Phase::Finished || m_status.phase == Status::Phase::Error) {
@@ -832,9 +858,13 @@ void Server::handleClient(int fd, std::uint32_t peerIp) {
                 m_status.files[index].done = stored;
                 m_status.files[index].failed = !stored;
             }
+        }
+        if (!aborted && settle) settleIfDone();
+        {
+            std::lock_guard<std::mutex> lk(m_mutex);
             const bool allDone = std::all_of(m_status.files.begin(), m_status.files.end(),
                                              [](const IncomingFile& f) { return f.done || f.failed; });
-            if (!aborted && allDone && m_status.phase == Status::Phase::Receiving) {
+            if (!aborted && allDone && !m_settling && m_abortGen.load() == gen && m_status.phase == Status::Phase::Receiving) {
                 m_status.phase = Status::Phase::Finished;
                 ++m_status.finishedSerial;
                 m_sessionId.clear();

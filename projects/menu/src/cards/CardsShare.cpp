@@ -608,7 +608,7 @@ void CardsHomeActivity::openMusicShare(const std::vector<std::string>& paths, bo
 
 void CardsHomeActivity::startShareDiscovery() {
     if (!m_receiver)
-        m_receiver = std::make_unique<localsend::Server>();
+        makeReceiver();
     if (!m_receiver->running()) {
         m_shareStartedServer = true;
         m_receiver->start(nxui::I18n::instance().tr("cards.receive_alias", "Nintendo Switch"));

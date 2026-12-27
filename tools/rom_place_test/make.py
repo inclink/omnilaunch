@@ -1,0 +1,37 @@
+import sys, os, zipfile, struct
+o = sys.argv[1]; d = o + '/in'; os.makedirs(d)
+want = {}
+def f(name, data, to=''): open(f'{d}/{name}', 'wb').write(data); want[name] = to
+def z(name, inside, to=''):
+    with zipfile.ZipFile(f'{d}/{name}', 'w') as a:
+        for n in inside: a.writestr(n, b'x' * 50)
+    want[name] = to
+def iso(system, raw=False, extra=b''):
+    pvd = b'\x01CD001\x01\0' + system.ljust(32)
+    if not raw: return b'\0' * 0x8000 + pvd + b'\0' * 2000 + extra
+    return b'\0' * (0x9310 + 8) + pvd + b'\0' * 2000 + extra
+def pbp(data): return b'\0PBP' + b'\0' * 32 + struct.pack('<I', 0x100) + b'\0' * (0x100 - 0x28) + data
+def chd(tag, version=5):
+    h = bytearray(124); h[:8] = b'MComprHD'; h[15] = version; h[48:56] = struct.pack('>Q', 200)
+    return bytes(h) + b'\0' * 76 + tag + b'\0' * 40
+gen = b'\0' * 0x100 + b'SEGA GENESIS    ' + b'\0' * 100
+f('Kirby (USA).nds', b'x', 'nds/Kirby (USA).nds'); f('Same.nds', b'x', 'nds/Same (2).nds')
+f('Mario.SFC', b'x', 'sfc/Mario.SFC'); f('Advance.gba', b'x', 'gba/Advance.gba'); f('Sixty.z64', b'x', 'n64/Sixty.z64')
+z('Zipped DS.zip', ['Zipped.nds', 'readme.txt'], 'nds/Zipped DS.zip'); z('Zipped SNES.zip', ['a.smc'], 'sfc/Zipped SNES.zip')
+z('pack.zip', ['a.nds', 'b.gba']); z('photos.zip', ['a.jpg']); f('broken.zip', b'PK\3\4zzz')
+z('mslug.zip', ['201-p1.p1'], 'arcade/mslug.zip')
+f('README.md', b'# hello'); f('Sonic.md', gen, 'genesis/Sonic.md'); f('Sonic2.bin', gen, 'genesis/Sonic2.bin'); f('firmware.bin', b'\0' * 70000)
+f('God.iso', iso(b'PSP GAME'), 'psp/God.iso'); f('ps2.iso', iso(b'PLAYSTATION')); f('linux.iso', iso(b'LINUX'))
+f('Crash.pbp', pbp(b'PSISOIMG0000'), 'ps1/Crash.pbp'); f('homebrew.pbp', pbp(b'\0PSAR'), 'psp/homebrew.pbp')
+f('disc.chd', chd(b'CHT2'), 'ps1/disc.chd'); f('dvd.chd', chd(b'DVD '), 'psp/dvd.chd'); f('hd.chd', chd(b'GDDD'))
+one = iso(b'PLAYSTATION', True)
+f('Spyro.bin', one, 'ps1/Spyro.bin'); f('Spyro.cue', b'FILE "Spyro.bin" BINARY\r\n  TRACK 01 MODE2/2352\r\n', 'ps1/Spyro.cue')
+f('Alone.bin', one)
+f('Wip.cue', b'FILE "Wip (Track 1).bin" BINARY\nFILE "Wip (Track 2).bin" BINARY\n', 'ps1/Wip/Wip.cue')
+f('Wip (Track 1).bin', one, 'ps1/Wip/Wip (Track 1).bin'); f('Wip (Track 2).bin', b'\0' * 9000, 'ps1/Wip/Wip (Track 2).bin')
+f('FF.m3u', b'FF1.cue\nFF2.cue\n', 'ps1/FF/FF.m3u')
+for n in '12':
+    f(f'FF{n}.cue', f'FILE "FF{n}.bin" BINARY\n'.encode(), f'ps1/FF/FF{n}.cue'); f(f'FF{n}.bin', one, f'ps1/FF/FF{n}.bin')
+f('CD2.cue', b'FILE "CD2.bin" BINARY\n'); f('CD2.bin', iso(b'PLAYSTATION', True, b'BOOT2 = cdrom0'))
+f('song.m3u', b'song.mp3\n'); f('notes.txt', b'x'); f('empty.zip', b''); f('empty.chd', b''); f('empty.pbp', b'')
+open(o + '/want.txt', 'w').write(''.join(f'{a}|{b}\n' for a, b in want.items()))

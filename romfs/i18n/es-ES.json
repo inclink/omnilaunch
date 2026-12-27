@@ -1065,7 +1065,7 @@
     "ls_name": "Nombre",
     "ls_port": "Puerto",
     "ls_row_desc": "Recibir archivos de un teléfono o computadora",
-    "ls_where": "Los archivos se guardan en la carpeta Prisma HOME de la micro SD.",
+    "ls_where": "Los archivos se guardan en la carpeta Prisma HOME de la micro SD, y las ROMs en la de su consola.",
     "nfc_again": "Leer otro",
     "nfc_card": "Tarjeta",
     "nfc_failed": "NFC no disponible",

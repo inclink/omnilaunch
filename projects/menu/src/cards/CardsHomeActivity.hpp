@@ -106,6 +106,7 @@ private:
     bool libraryCellRect(int index, nxui::Rect& out) const;
     // Receive files (LocalSend), CardsReceive.cpp.
     void pollReceive();
+    void makeReceiver();
     void startBackgroundReceive();
     // Charger connected (OmniLaunch-Mod): light from the USB-C port, around
     // the frame, and a battery pill; also over the lock screen.

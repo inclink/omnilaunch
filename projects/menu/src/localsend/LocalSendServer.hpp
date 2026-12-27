@@ -7,7 +7,8 @@
 // peer announces). Nothing is accepted without the owner: an incoming
 // transfer waits for accept() / reject() from the UI thread. Received files
 // are put where they belong: music in /music, homebrew in /switch/<name>/,
-// pictures and anything else in their "Prisma HOME" folders.
+// ROMs in roms/<system>, pictures and anything else in their "Prisma HOME"
+// folders.
 //
 // Local network only, no internet, no TLS. The server runs on its own threads
 // and is stopped (and joined) by stop() or the destructor.
@@ -17,6 +18,7 @@
 #include <memory>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -85,8 +87,14 @@ public:
 
     /// Where a file named `name` is stored (extension routing, made unique).
     static std::string destinationFor(const std::string& name);
+    /// With all of a transfer here, before it is told: gets the paths of the
+    /// files that arrived and says where they are now (the ROMs, moved to their
+    /// system's folder). On a network thread.
+    std::function<void(std::vector<std::string>&)> settle;
 
 private:
+    void settleIfDone();
+    bool m_settling = false; // under the lock
     void udpLoop();
     void tcpLoop();
     void handleClient(int fd, std::uint32_t peerIp);

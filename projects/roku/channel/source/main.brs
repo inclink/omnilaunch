@@ -15,6 +15,10 @@ sub Main()
         dirty: true
         dots: 0
         note: ""
+        notice: ""     ' what is said over the picture: "pause", "home", "closed" or nothing
+        since: 0
+        last: invalid  ' the last picture of a game that closed
+        ended: -100000
     }
     app.clock.Mark()
     app.screen = CreateObject("roScreen", true, 1280, 720)
@@ -24,6 +28,9 @@ sub Main()
     app.big = fonts.GetDefaultFont(44, true, false)
     app.small = fonts.GetDefaultFont(26, false, false)
     app.manager = CreateObject("roAppManager")
+    app.ring = CreateObject("roBitmap", "pkg:/images/ring.png")
+    app.home = CreateObject("roBitmap", "pkg:/images/home.png")
+    app.off = CreateObject("roBitmap", "pkg:/images/off.png")
 
     ' One place for what arrives: receive() writes over it and never makes it grow.
     app.data = CreateObject("roByteArray")
@@ -64,7 +71,15 @@ sub Main()
             end if
         else
             Read(app, now)
-            if app.linked and now - app.heard > 3000
+            if app.linked and app.known
+                ' The console says something several times a second: silence is that
+                ' the game stopped where it was, with HOME. The connection stays.
+                if now - app.heard > 1300 and app.notice <> "home"
+                    app.called = -1
+                    Say(app, "home", now)
+                end if
+                if app.notice = "home" then StillThere(app, now)
+            else if app.linked and now - app.heard > 3000
                 app.note = app.note + "   R" + app.tcp.GetCountRcvBuf().ToStr() + "/" + app.have.ToStr() + "   E" + app.tcp.Status().ToStr()
                 Forget(app)
             end if
@@ -73,7 +88,16 @@ sub Main()
         if app.line.Count() > 0 then ShowNext(app)
         if app.tcp <> invalid and now - app.second >= 1000 then EachSecond(app, now)
 
-        if app.picture <> invalid
+        if app.notice = "closed" and now - app.ended > 5000
+            app.last = invalid
+            Say(app, "", now)
+        end if
+        if app.notice <> ""
+            if now - drawn >= 40
+                drawn = now
+                DrawNotice(app, now)
+            end if
+        else if app.picture <> invalid
             if app.dirty
                 DrawPicture(app)
                 app.dirty = false
@@ -84,7 +108,8 @@ sub Main()
             DrawWaiting(app)
         end if
 
-        if now - awake > 30000 ' no screen saver in the middle of a game
+        ' No screen saver in the middle of a game; yes after minutes of a pause.
+        if now - awake > 30000 and (app.notice = "" or now - app.since < 300000)
             awake = now
             app.manager.UpdateLastKeyPressTime()
         end if
@@ -93,12 +118,23 @@ end sub
 
 ' No console: back to looking for one.
 sub Forget(app as object)
+    if app.DoesExist("picture") and app.picture <> invalid
+        app.last = app.picture ' it stays behind some words for a moment
+        app.ended = app.clock.TotalMilliseconds()
+        Say(app, "closed", app.ended)
+    else if app.notice <> "closed"
+        app.notice = ""
+    end if
     if app.DoesExist("tcp") and app.tcp <> invalid then app.tcp.Close()
     app.tcp = invalid
     app.linked = false
     app.have = 0
     app.need = 8
     app.skipped = 0
+    app.known = false ' this console says how the game is
+    app.mood = 0
+    app.called = 0
+    app.asked = 0
     app.exact = false
     app.picture = invalid
     ' The even pace (see the page, projects/ds/page): each picture has its moment,
@@ -200,6 +236,16 @@ sub Read(app as object, now as integer)
                 if length = 0
                     app.have = 0
                     app.tcp.SendStr("K")
+                    if d[7] >= 16
+                        app.known = true
+                        app.mood = d[7] - 16
+                    end if
+                    if app.mood = 1
+                        Say(app, "pause", now)
+                    else if app.mood = 0 and app.known
+                        app.last = invalid
+                        Say(app, "", now)
+                    end if
                 else
                     app.need = 8 + length
                     app.tcp.SendStr("N") ' the next one can start
@@ -279,6 +325,9 @@ sub ShowNext(app as object)
     if pick = invalid then return
     if now - pick.due > 17 then app.late = app.late + 1
     app.picture = pick.picture
+    app.last = invalid
+    if app.mood = 0 then Say(app, "", now)
+    if app.notice <> "" then return
     DrawPicture(app)
     app.dirty = false
     app.count = app.count + 1
@@ -288,7 +337,7 @@ end sub
 
 ' Once a second: how it goes, for the numbers on the screen and the console's record.
 sub EachSecond(app as object, now as integer)
-    if app.picture <> invalid
+    if app.picture <> invalid and app.notice <> "home" ' there nobody reads it
         app.rate = app.count
         Tell(app, app.count.ToStr() + " shown of " + app.came.ToStr() + ", gap " + app.gap.ToStr() + " ms, wait " + int(app.lead).ToStr() + " ms, lost " + app.lost.ToStr() + ", late " + app.late.ToStr() + ", open " + app.worst.ToStr() + " ms")
     end if
@@ -307,6 +356,17 @@ sub Tell(app as object, text as string)
 end sub
 
 sub DrawPicture(app as object)
+    PaintPicture(app, app.picture)
+    if app.numbers
+        text = app.rate.ToStr() + " fps   " + int(app.weight / 1024).ToStr() + " KB   " + app.effort.ToStr() + " ms   +" + int(app.lead).ToStr()
+        if app.exact then text = text + "   PNG"
+        app.screen.DrawRect(24, 24, 520, 48, &h000000B0)
+        app.screen.DrawText(text, 40, 34, &hFFFFFFFF, app.small)
+    end if
+    app.screen.SwapBuffers()
+end sub
+
+sub PaintPicture(app as object, picture as object)
     across = 3.75 ' 960 x 720: the shape of the DS, all the height
     down = 3.75
     smooth = 1
@@ -317,16 +377,95 @@ sub DrawPicture(app as object)
         down = 3.0
         smooth = 0
     end if
-    region = CreateObject("roRegion", app.picture, 0, 0, 256, 192)
+    region = CreateObject("roRegion", picture, 0, 0, 256, 192)
     region.SetScaleMode(smooth)
     app.screen.Clear(&h000000FF)
     app.screen.DrawScaledObject(int((1280 - 256 * across) / 2), int((720 - 192 * down) / 2), across, down, region)
-    if app.numbers
-        text = app.rate.ToStr() + " fps   " + int(app.weight / 1024).ToStr() + " KB   " + app.effort.ToStr() + " ms   +" + int(app.lead).ToStr()
-        if app.exact then text = text + "   PNG"
-        app.screen.DrawRect(24, 24, 520, 48, &h000000B0)
-        app.screen.DrawText(text, 40, 34, &hFFFFFFFF, app.small)
+end sub
+
+sub Say(app as object, notice as string, now as integer)
+    if app.notice = notice then return
+    app.notice = notice
+    app.since = now
+    app.dirty = true
+end sub
+
+' At HOME, with the connection quiet. If the console calls for TVs and this
+' connection goes on without a word, it was lost (the console slept): a new one.
+sub StillThere(app as object, now as integer)
+    while app.udp.IsReadable()
+        text = app.udp.ReceiveStr(64)
+        if Len(text) = 0 then exit while
+        if Left(text, 10) = "PRISMA-DS1" and app.called = 0 then app.called = now
+    end while
+    if app.called = -1 then app.called = 0 ' those from before HOME do not count
+    if now - app.asked > 1000 ' closed from HOME: then this has nobody to go to
+        app.asked = now
+        app.tcp.SendStr("K")
+        if not app.tcp.IsConnected() or not (app.tcp.eOK() or app.tcp.eSuccess() or app.tcp.eWouldBlock())
+            Forget(app)
+            return
+        end if
     end if
+    if (app.called > 0 and now - app.called > 1500) or now - app.heard > 900000
+        app.picture = invalid
+        Forget(app)
+    end if
+end sub
+
+' The picture, dark, and over it what happens, moving.
+sub DrawNotice(app as object, now as integer)
+    under = app.picture
+    if under = invalid then under = app.last
+    if under <> invalid then PaintPicture(app, under) else app.screen.Clear(&h0E0B1FFF)
+    age = now - app.since
+    dark = age / 400
+    if dark > 1 then dark = 1
+    app.screen.DrawRect(0, 0, 1280, 720, &h0E0B1F00 + int(200 * dark))
+
+    middle = 290
+    if app.notice <> "closed" ' two waves that open and go out
+        for wave = 0 to 1
+            part = ((age + wave * 1400) mod 2800) / 2800
+            shown = 1 - part
+            if part < 0.25 then shown = part * 3
+            size = 0.5 + part * 0.75
+            half = int(128 * size)
+            app.screen.DrawScaledObject(640 - half, middle - half, size, size, app.ring, &hFFFFFF00 + int(190 * shown))
+        end for
+    end if
+    title = ""
+    words = ""
+    if app.notice = "pause"
+        for bar = 0 to 1
+            tall = int(84 + 16 * Sin(age / 225 - bar * 1.6))
+            app.screen.DrawRect(604 + bar * 44, middle - int(tall / 2), 28, tall, &hC9A6FFFF)
+        end for
+        title = "Game paused"
+        words = "Its menu is open on the console."
+        if app.spanish
+            title = "Juego en pausa"
+            words = "El menú está abierto en la consola."
+        end if
+    else if app.notice = "home"
+        app.screen.DrawObject(560, middle - 80 + int(6 * Sin(age / 480)), app.home)
+        title = "The console is at HOME"
+        words = "Go back to the game and it goes on right here."
+        if app.spanish
+            title = "La consola está en HOME"
+            words = "Vuelve al juego y seguirá aquí mismo."
+        end if
+    else
+        app.screen.DrawObject(560, middle - 80, app.off)
+        title = "Game closed"
+        words = "Open another one and the TV will show it."
+        if app.spanish
+            title = "Juego cerrado"
+            words = "Abre otro y la TV lo mostrará."
+        end if
+    end if
+    app.screen.DrawText(title, int((1280 - app.big.GetOneLineWidth(title, 1280)) / 2), 440, &hFFFFFFFF, app.big)
+    app.screen.DrawText(words, int((1280 - app.small.GetOneLineWidth(words, 1280)) / 2), 510, &hD3CDECFF, app.small)
     app.screen.SwapBuffers()
 end sub
 

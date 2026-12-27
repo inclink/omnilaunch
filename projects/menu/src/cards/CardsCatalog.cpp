@@ -1,4 +1,6 @@
 #include "cards/CardsCatalog.hpp"
+#include "cards/RomPlace.hpp"
+#include "core/PrismaFolder.hpp"
 #include "core/IconPack.hpp"
 #include "cards/CardsArt.hpp"
 #include "cards/CardsPages.hpp"
@@ -140,6 +142,8 @@ void CardsCatalog::refreshPageFiles(nxui::ThreadPool& pool, const AppConfig& con
     try {
         m_fileFuture = pool.submit([result, romsBasePath] {
 #ifdef SWITCHU_MENU
+            // 3.8: the ROMs that LocalSend left with the other files, to their pages.
+            romplace::sweepOnce(prisma::kDownloads, "sdmc:/config/OmniLaunch/roms_sorted.txt");
             result->homebrew = scanHomebrew("sdmc:/switch/OmniLaunch/OmniLaunch.nro", false);
             std::error_code ec;
             // Ready to drop the 3DS .nro files in.

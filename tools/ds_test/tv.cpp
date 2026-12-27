@@ -27,6 +27,13 @@ int main(int c, char** v)
         std::this_thread::sleep_until(next);
         if (!move && f == frames * 3 / 4) { Prisma::Tv::Stop(); printf("-- closed and opened again\n"); start(); } // it has to find it again
         watched |= Prisma::Tv::Shown() != 0;
+        // PAUSE=6,9: its menu is open between those seconds
+        static int from = -1, to = -1, open = getenv("PAUSE") ? sscanf(getenv("PAUSE"), "%d,%d", &from, &to) : 0; (void)open;
+        const bool paused = f >= from * 60 && f < to * 60 && from >= 0;
+        Prisma::Tv::Paused(paused);
+        static bool told = false;
+        if (paused != told) { told = paused; std::lock_guard<std::mutex> l(m); printf(paused ? "PAUSED\n" : "PLAYING\n"); fflush(stdout); }
+        if (paused) continue;
         // What Prisma.cpp does each frame, with the console out of the dock.
         static int shows[2] = {0, 0}, was = -1;
         static bool down = false;

@@ -25,3 +25,18 @@ def draw(name, w, h, unit, words):
     s.write_to_png(os.path.join(D, name))
 draw("icon_hd.png", 290, 218, 135, False); draw("icon_fhd.png", 540, 405, 250, False)
 draw("splash_hd.png", 1280, 720, 260, True); draw("splash_fhd.png", 1920, 1080, 390, True)
+
+# What is said while the game waits: a wave, HOME and closed.
+def sign(name, size, paint):
+    s = c.ImageSurface(c.FORMAT_ARGB32, size, size); x = c.Context(s)
+    g = c.LinearGradient(size*.2, size*.2, size*.8, size*.8); g.add_color_stop_rgb(0, .36, .62, 1); g.add_color_stop_rgb(1, .93, .36, .74)
+    x.set_source(g); x.set_line_join(c.LINE_JOIN_ROUND); x.set_line_cap(c.LINE_CAP_ROUND); paint(x)
+    s.write_to_png(os.path.join(D, name))
+def ring(x): x.set_line_width(5); x.arc(128, 128, 122, 0, 2*math.pi); x.stroke()
+def house(x):
+    for i, (a, b) in enumerate(((80, 30), (134, 78), (120, 78), (120, 128), (94, 128), (94, 98), (66, 98), (66, 128), (40, 128), (40, 78), (26, 78))):
+        (x.line_to if i else x.move_to)(a, b)
+    x.close_path(); x.set_line_width(8); x.stroke_preserve(); x.fill()
+def off(x):
+    x.set_line_width(14); x.arc(80, 84, 46, math.radians(-50), math.radians(230)); x.stroke(); x.move_to(80, 24); x.line_to(80, 78); x.stroke()
+sign("ring.png", 256, ring); sign("home.png", 160, house); sign("off.png", 160, off)

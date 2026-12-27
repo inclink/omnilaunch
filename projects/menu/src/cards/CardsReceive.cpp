@@ -2,7 +2,7 @@
 // (version 1.1). While on, the console is visible in LocalSend (phone / PC) on
 // the same Wi-Fi and the light of the HOME button says it; each transfer is
 // asked for over whatever is on screen, then every file goes to its folder
-// (music, homebrew, pictures, downloads). See localsend/.
+// (music, homebrew, ROMs, pictures, downloads). See localsend/.
 
 #include "core/PrismaFolder.hpp"
 #include "cards/CardsHomeActivity.hpp"
@@ -10,6 +10,8 @@
 #include "home/HomeCore.hpp"
 #include "home/HomeFrontend.hpp"
 #include "localsend/LocalSendServer.hpp"
+#include "cards/RetroSystems.hpp"
+#include "cards/RomPlace.hpp"
 #include "widgets/OverlayDialog.hpp"
 #include <nxui/Application.hpp>
 #include <nxui/core/I18n.hpp>
@@ -32,6 +34,16 @@ std::string sizeText(std::uint64_t bytes) {
 }
 } // namespace
 
+void CardsHomeActivity::makeReceiver() {
+    m_receiver = std::make_unique<localsend::Server>();
+    // 3.8: the ROMs to their system's folder, before saying that they arrived.
+    m_receiver->settle = [](std::vector<std::string>& files) {
+        for (const auto& m : romplace::place(files))
+            for (auto& f : files)
+                if (f == m.from) f = m.to;
+    };
+}
+
 void CardsHomeActivity::startBackgroundReceive() {
     auto& c = m_core.config();
     if (!c.receiveInBackground)
@@ -43,7 +55,7 @@ void CardsHomeActivity::startBackgroundReceive() {
         return;
     }
     if (!m_receiver)
-        m_receiver = std::make_unique<localsend::Server>();
+        makeReceiver();
     if (!m_receiver->running())
         m_receiver->start(nxui::I18n::instance().tr("cards.receive_alias", "Nintendo Switch"));
 }
@@ -194,15 +206,18 @@ void CardsHomeActivity::pollReceive() {
             notifyBuzz(); // it arrived
         }
         bool music = false, homebrew = false;
+        std::vector<int> systems; // ROMs: the pages they went to
         for (const auto& f : st.files) {
             if (!f.done) continue;
             music |= f.dest.rfind(std::string(prisma::kMusic) + "/", 0) == 0;
             homebrew |= f.dest.size() > 4 && f.dest.compare(f.dest.size() - 4, 4, ".nro") == 0;
+            const int page = f.dest.rfind("sdmc:/roms/", 0) == 0 ? retro::pageOfRomPath(f.dest) : -1;
+            if (page >= 0 && std::find(systems.begin(), systems.end(), page) == systems.end()) systems.push_back(page);
         }
         // New songs show up in the player, new homebrew on its page, at once.
         if (music && m_audioStarted)
             m_core.audioServices().reloadMusicTracks(m_core.config(), {});
-        if (homebrew)
+        if (homebrew || !systems.empty())
             m_catalog.refreshPageFiles(m_core.threadPool(), m_core.config());
         m_audio.playSfx(Sfx::ConfirmPositive);
         {
@@ -211,6 +226,9 @@ void CardsHomeActivity::pollReceive() {
             auto& t = nxui::I18n::instance();
             std::string msg = t.tr("cards.receive_done", "Received") + ": " + std::to_string(done) + " " +
                               (done == 1 ? t.tr("cards.receive_file", "file") : t.tr("cards.receive_files", "files"));
+            for (std::size_t i = 0; i < systems.size() && i < 2; ++i)
+                msg += (i == 0 ? " \xC2\xB7 " : ", ") + retro::pageName(systems[i]); // "Recibidos: 1 archivo · Nintendo DS"
+            if (systems.size() > 2) msg += "...";
             if (failed > 0 || !st.error.empty())
                 msg = t.tr("cards.receive_interrupted", "The transfer was interrupted") +
                       (done > 0 ? " (" + std::to_string(done) + " " + t.tr("cards.receive_ok", "saved") + ")" : "");

@@ -2478,6 +2478,34 @@ index 9da4190..4d073c6 100644
  }
  
  int ImportSRAM(const char* filename)
+diff --git a/src/frontend/switch/BoxGui.cpp b/src/frontend/switch/BoxGui.cpp
+index bfded08..cccecbb 100644
+--- a/src/frontend/switch/BoxGui.cpp
++++ b/src/frontend/switch/BoxGui.cpp
+@@ -237,6 +237,11 @@ bool RightPressed()
+     return KeysDown & HidNpadButton_Right;
+ }
+ 
++int PagePressed()
++{
++    return KeysDown & HidNpadButton_L ? -1 : KeysDown & HidNpadButton_R ? 1 : 0;
++}
++
+ void OpenModalDialog(std::function<bool(Frame&)> modalFunc)
+ {
+     assert(!CurrentModalDialog);
+diff --git a/src/frontend/switch/BoxGui.h b/src/frontend/switch/BoxGui.h
+index 59195ca..cd13859 100644
+--- a/src/frontend/switch/BoxGui.h
++++ b/src/frontend/switch/BoxGui.h
+@@ -117,6 +117,7 @@ bool DetailsPressed();
+ 
+ bool LeftPressed();
+ bool RightPressed();
++int PagePressed(); // -1 L, 1 R
+ 
+ void OpenModalDialog(std::function<bool(Frame&)> modalFunc);
+ bool HasModalDialog();
 diff --git a/src/frontend/switch/CMakeLists.txt b/src/frontend/switch/CMakeLists.txt
 index fd86c48..306080d 100644
 --- a/src/frontend/switch/CMakeLists.txt
@@ -2601,24 +2629,26 @@ index 7617a36..b36b2e1 100644
  
  FILE* OpenDataFile(const char* path)
 diff --git a/src/frontend/switch/PlatformConfig.cpp b/src/frontend/switch/PlatformConfig.cpp
-index ac36ce7..ad50b65 100644
+index ac36ce7..1b489ee 100644
 --- a/src/frontend/switch/PlatformConfig.cpp
 +++ b/src/frontend/switch/PlatformConfig.cpp
-@@ -4,6 +4,9 @@ namespace Config
+@@ -4,6 +4,10 @@ namespace Config
  {
  
  int GlobalRotation;
 +int AutoRotate;
 +int TiltSign;
++int StartMode;
 +int TvScreen, TvQuality, TvShows, PhoneShows;
  
  int TouchscreenMode;
  int TouchscreenClickMode;
-@@ -46,17 +49,23 @@ int notification = 0;
+@@ -46,17 +50,24 @@ int notification = 0;
  ConfigEntry PlatformConfigFile[] =
  {
      {"GlobalRotation",          0, &GlobalRotation,         0, NULL, 0},
 +    {"AutoRotate",              0, &AutoRotate,             1, NULL, 0},
++    {"StartMode",               0, &StartMode,              0, NULL, 0},
 +    {"TiltSign",                0, &TiltSign,               0, NULL, 0},
 +    {"TvScreen",                0, &TvScreen,               1, NULL, 0},
 +    {"TvQuality",               0, &TvQuality,              0, NULL, 0},
@@ -2640,7 +2670,7 @@ index ac36ce7..ad50b65 100644
      {"ScreenSwap",              0, &ScreenSwap,             0, NULL, 0},
      {"ScreenSizing",            0, &ScreenSizing,           0, NULL, 0},
      {"Filtering",               0, &Filtering,              1, NULL, 0},
-@@ -73,7 +82,7 @@ ConfigEntry PlatformConfigFile[] =
+@@ -73,7 +84,7 @@ ConfigEntry PlatformConfigFile[] =
  
      {"LastROMFolder",           1, LastROMFolder,           0, "/", 511},
  
@@ -2650,14 +2680,15 @@ index ac36ce7..ad50b65 100644
      {"ConsoleType",             0, &ConsoleType,            0, NULL, 0},
      {"DirectBoot",              0, &DirectBoot,             1, NULL, 0},
 diff --git a/src/frontend/switch/PlatformConfig.h b/src/frontend/switch/PlatformConfig.h
-index 2d31df7..445761c 100644
+index 2d31df7..14d412a 100644
 --- a/src/frontend/switch/PlatformConfig.h
 +++ b/src/frontend/switch/PlatformConfig.h
-@@ -7,6 +7,9 @@ namespace Config
+@@ -7,6 +7,10 @@ namespace Config
  {
  
  extern int GlobalRotation;
 +extern int AutoRotate; // Prisma DS: 0 no, 1 with the console, 2 the other way
++extern int StartMode; // Prisma DS: a game starts 0 from its beginning, 1 where it was left, 2 asking
 +extern int TiltSign;
 +extern int TvScreen, TvQuality, TvShows, PhoneShows;   // Prisma DS: what the sensor means (PrismaTilt.h)
  
@@ -2665,10 +2696,10 @@ index 2d31df7..445761c 100644
  extern int TouchscreenClickMode;
 diff --git a/src/frontend/switch/Prisma.cpp b/src/frontend/switch/Prisma.cpp
 new file mode 100644
-index 0000000..941f8bc
+index 0000000..d004ba4
 --- /dev/null
 +++ b/src/frontend/switch/Prisma.cpp
-@@ -0,0 +1,465 @@
+@@ -0,0 +1,573 @@
 +// Prisma DS: what Prisma HOME adds to melonDS for Switch (GPL-3.0, as melonDS).
 +// - Opens the game HOME asks for, and continues it where it was left.
 +// - Brings the saves RetroArch had.
@@ -2680,6 +2711,10 @@ index 0000000..941f8bc
 +#include "PlatformConfig.h"
 +#include "main.h"
 +#include "Gfx.h"
++#include "BoxGui.h"
++#include "KeyExplanations.h"
++#include "NotificationSystem.h"
++#include "Style.h"
 +#include "../FrontendUtil.h"
 +#include "../../NDS.h"
 +#include "../../SPI.h"
@@ -2707,6 +2742,7 @@ index 0000000..941f8bc
 +bool Attached = false;
 +int Leaves = 0;
 +int PhoneInDock = 1;
++Settings Next;
 +
 +namespace
 +{
@@ -2718,6 +2754,9 @@ index 0000000..941f8bc
 +double GuardUntil = -1;
 +int ResumeIn = 0;       // frames until it goes back to where it was left
 +int FramesAfter = -1;   // since then
++int AskIn = 0;          // frames until it asks
++bool Waiting = false;   // it was left somewhere and started from the beginning
++int Played = 0;         // frames since it was opened
 +bool HaveSeven = false;
 +
 +void Log(const char* format, ...)
@@ -2779,7 +2818,14 @@ index 0000000..941f8bc
 +{
 +    if (!Spanish || !text) return text;
 +    static const std::unordered_map<std::string_view, const char*> es = {
-+        {"Continue", "Continuar"}, {"Open lid", "Abrir la tapa"}, {"Close lid", "Cerrar la tapa"},
++        {"Continue", "Continuar"}, {"Settings", "Ajustes"}, {"Where I left it", "Donde me quedé"},
++        {"Emulation", "Emulador"}, {"Display", "Pantalla"}, {"Controls", "Controles"}, {"Achievements", "Logros"},
++        {"When a game opens", "Al abrir un juego"}, {"Start from the beginning", "Desde el principio"},
++        {"Continue where it was left", "Seguir donde se quedó"}, {"Ask", "Preguntar"}, {"Console", "Consola"},
++        {"From here on: with Reset, or when the game opens again", "De aquí abajo: al reiniciar el juego o abrirlo otra vez"},
++        {"Hardcore Mode (when the game opens again)", "Modo difícil (al abrir el juego otra vez)"},
++        {"Started from the beginning\nZL + ZR: go back to where you left it", "Empezó desde el principio\nZL + ZR: volver a donde te quedaste"},
++        {"You left this game half way", "Dejaste este juego a medias"}, {"Open lid", "Abrir la tapa"}, {"Close lid", "Cerrar la tapa"},
 +        {"Reset", "Reiniciar el juego"}, {"RetroAchievements List", "Lista de logros"},
 +        {"Display settings", "Pantalla"}, {"Input settings", "Controles"}, {"Emulation settings", "Emulación"},
 +        {"Close", "Cerrar"}, {"Back to HOME", "Volver a HOME"}, {"Unpause", "Continuar"}, {"Browse", "Buscar un juego"},
@@ -2859,6 +2905,8 @@ index 0000000..941f8bc
 +    SPI_Firmware::DefaultLanguage = !strncmp(lang, "es", 2) ? 5 : !strncmp(lang, "ja", 2) ? 0 : !strncmp(lang, "fr", 2) ? 2
 +                                  : !strncmp(lang, "de", 2) ? 3 : !strncmp(lang, "it", 2) ? 4 : 1;
 +
++    Next = {Config::ConsoleType, Config::DirectBoot, Config::JIT_Enable, Config::JIT_MaxBlockSize, Config::JIT_BranchOptimisations,
++            Config::JIT_LiteralOptimisations, Config::JIT_FastMemory, Config::hardcoreMode};
 +    Held.Sign = Config::TiltSign;
 +    if (Config::AutoRotate) Config::GlobalRotation = 0;
 +    // The console's own sensor, also with the Joy-Con off.
@@ -2866,6 +2914,18 @@ index 0000000..941f8bc
 +    if (R_SUCCEEDED(hidInitializeSevenSixAxisSensor()))
 +        HaveSeven = R_SUCCEEDED(hidStartSevenSixAxisSensor());
 +    Log("language %s, sensor sign %d, own sensor %d", lang, Held.Sign, HaveSeven);
++}
++
++void TakeNext(bool opening)
++{
++    Config::ConsoleType = Next.ConsoleType;
++    Config::DirectBoot = Next.DirectBoot;
++    Config::JIT_Enable = Next.Jit;
++    Config::JIT_MaxBlockSize = Next.JitBlock;
++    Config::JIT_BranchOptimisations = Next.JitBranch;
++    Config::JIT_LiteralOptimisations = Next.JitLiteral;
++    Config::JIT_FastMemory = Next.JitMemory;
++    if (opening) Config::hardcoreMode = Next.Hardcore;
 +}
 +
 +// ---------------------------------------------------------------- saves
@@ -2940,8 +3000,13 @@ index 0000000..941f8bc
 +void SaveOnExit()
 +{
 +    Tv::Stop(); // before the GPU and the network close
-+    if (ResumeIn > 0) return; // not back yet: what is saved is still the good one
-+    if (Config::hardcoreMode || Config::ConsoleType == 1 || Emulation::State == Emulation::emuState_Nothing
++    if (ResumeIn > 0 || AskIn > 0) return; // not back yet: what is saved is still the good one
++    if (Waiting && Played < 60 * 60)
++    {
++        Log("left within a minute of its beginning: where it was left before stays");
++        return;
++    }
++    if (Config::hardcoreMode || NDS::ConsoleType == 1 || Emulation::State == Emulation::emuState_Nothing
 +        || Frontend::ROMPath[Frontend::ROMSlot_NDS][0] == '\0')
 +        return;
 +    // Left within the seconds after a resume that may be bad: keep nothing of it.
@@ -2961,7 +3026,9 @@ index 0000000..941f8bc
 +void AfterLoad()
 +{
 +    Log("game %s, %s", Frontend::ROMPath[Frontend::ROMSlot_NDS], NDS::FreeBIOS ? "open BIOS" : "own BIOS");
-+    if (Config::hardcoreMode || Config::ConsoleType == 1) return;
++    Waiting = false;
++    Played = ResumeIn = AskIn = 0;
++    if (Config::hardcoreMode || NDS::ConsoleType == 1) return;
 +    const std::string state = AutoStatePath();
 +    if (!Exists(state)) return;
 +    // Its own save changed after it was left (put there by hand, or the last
@@ -2981,7 +3048,32 @@ index 0000000..941f8bc
 +        return;
 +    }
 +    // With the emulator already drawing, as when it is loaded from its menu.
-+    ResumeIn = 6;
++    if (Config::StartMode == 1) { ResumeIn = 6; return; }
++    Waiting = true;
++    if (Config::StartMode == 2) AskIn = 6;
++    else g_notification.Show("%s", T("Started from the beginning\nZL + ZR: go back to where you left it"));
++}
++
++bool CanContinue()
++{
++    if (!Waiting) return false;
++    // Once the game saved something of its own, going back would lose it.
++    static bool can = false;
++    static double looked = -10;
++    if (Gfx::AnimationTimestamp - looked > 1 || Gfx::AnimationTimestamp < looked)
++    {
++        looked = Gfx::AnimationTimestamp;
++        const std::string state = AutoStatePath();
++        can = Exists(state) && TimeOf(Frontend::SRAMPath[Frontend::ROMSlot_NDS]) <= TimeOf(state) + 10;
++    }
++    return can;
++}
++
++void Continue()
++{
++    Waiting = false;
++    ResumeIn = 1;
++    if (Emulation::State == Emulation::emuState_Paused) Emulation::SetPause(false);
 +}
 +
 +namespace
@@ -2999,11 +3091,57 @@ index 0000000..941f8bc
 +}
 +}
 +
++namespace
++{
++void Question()
++{
++    struct Dialog
++    {
++        double Began;
++        bool operator()(BoxGui::Frame& root)
++        {
++            Gfx::Color dark = DarkColor;
++            dark.A = (float)std::min((Gfx::AnimationTimestamp - Began) * 5.0, 0.8);
++            Gfx::DrawRectangle(root.Area.Position, root.Area.Size, dark);
++            BoxGui::Frame box{root, root.Area.CenteredChild({std::min(root.Area.Size.X * 0.9f, 640.f), 4 * UIRowHeight})};
++            Gfx::DrawRectangle(box.Area.Position, box.Area.Size, WidgetColorBright, true);
++            BoxGui::Skewer rows{box, 0.f, BoxGui::direction_Vertical};
++            rows.AlignLeft(25.f);
++            BoxGui::Frame title{box, rows.Spit({box.Area.Size.X, UIRowHeight}, Gfx::align_Right), {20.f, 5.f}, {20.f, 5.f}};
++            Gfx::DrawText(Gfx::SystemFontStandard, title.Area.Position, TextLineHeight * 1.5f, DarkColor, "%s", T("You left this game half way"));
++            int chosen = -1;
++            for (int i = 0; i < 2; i++)
++            {
++                BoxGui::Frame row{box, rows.Spit({box.Area.Size.X, UIRowHeight}, Gfx::align_Right), {10.f, 5.f}, {10.f, 5.f}};
++                const bool here = BoxGui::InputElement(row, BoxGui::MakeUniqueName("prisma_question", i));
++                if (here) Gfx::DrawRectangle(row.Area.Position, row.Area.Size, WidgetColorVibrant);
++                Gfx::DrawText(Gfx::SystemFontStandard, row.Area.Position + Gfx::Vector2f{20.f, row.Area.Size.Y / 2.f}, TextLineHeight, DarkColor,
++                    Gfx::align_Left, Gfx::align_Center, i ? "Start from the beginning" : "Continue where it was left");
++                if (here && BoxGui::ConfirmPressed()) chosen = i;
++            }
++            KeyExplanation::Explain(KeyExplanation::button_A, "Choose");
++            KeyExplanation::Explain(KeyExplanation::button_B, "Start from the beginning");
++            KeyExplanation::DoGui(root);
++            if (BoxGui::CancelPressed()) chosen = 1;
++            if (chosen < 0) return true;
++            if (chosen == 0) Continue();
++            else Emulation::SetPause(false);
++            return false;
++        }
++    };
++    Emulation::SetPause(true);
++    BoxGui::OpenModalDialog(Dialog{Gfx::AnimationTimestamp});
++    BoxGui::ForceSelecton(BoxGui::MakeUniqueName("prisma_question", 0), true, 1);
++}
++}
++
 +bool Frame()
 +{
 +    if (Emulation::State == Emulation::emuState_Running)
 +    {
-+        if (ResumeIn > 0 && --ResumeIn == 0) Resume();
++        Played++;
++        if (AskIn > 0 && !BoxGui::HasModalDialog() && --AskIn == 0) Question();
++        else if (ResumeIn > 0 && --ResumeIn == 0) Resume();
 +        else if (FramesAfter >= 0 && ++FramesAfter == 120)
 +        {
 +            FramesAfter = -1;
@@ -3034,6 +3172,7 @@ index 0000000..941f8bc
 +    Tv::Show(Tv::Kind_Phone, phone);
 +    Tv::Show(Tv::Kind_Tv, Config::TvShows);
 +    Tv::Quality(Config::TvQuality);
++    Tv::Paused(Emulation::State == Emulation::emuState_Paused);
 +    // The console keeps the one nobody else shows; with both away, the one
 +    // that is of use where it is.
 +    const int shown = Tv::Shown();
@@ -3136,10 +3275,10 @@ index 0000000..941f8bc
 +}
 diff --git a/src/frontend/switch/Prisma.h b/src/frontend/switch/Prisma.h
 new file mode 100644
-index 0000000..d635a4e
+index 0000000..e378305
 --- /dev/null
 +++ b/src/frontend/switch/Prisma.h
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,32 @@
 +#pragma once
 +// Prisma DS: what Prisma HOME adds to this melonDS (GPL-3.0). See Prisma.cpp.
 +#include <switch.h>
@@ -3151,11 +3290,20 @@ index 0000000..d635a4e
 +extern int Leaves;                    // 4 only the top screen on the console, 5 only the touch one, 0 as set
 +extern int PhoneInDock;               // what a phone shows with the console in the dock: the touch one
 +extern bool FromHome;                 // opened with a game: leaving it leaves the emulator
++
++// The settings the emulator only looks at when a game starts. With one open the
++// menu changes these, and they are taken with a reset or for the next time.
++struct Settings { int ConsoleType, DirectBoot, Jit, JitBlock, JitBranch, JitLiteral, JitMemory, Hardcore; };
++extern Settings Next;
++void TakeNext(bool opening);          // a reset does not change the hardcore mode
++
 +void Init(bool withGame);
 +const char* T(const char* text);      // the menu in the console's language (Spanish or as it is)
 +
 +void BeforeLoad(const char* rom);     // brings the save RetroArch had, if this game has none here
-+void AfterLoad();                     // back to where it was left
++void AfterLoad();                     // back to where it was left, or how to go there (Config::StartMode)
++bool CanContinue();                   // it was left somewhere else and that can still be opened
++void Continue();                      // there, from the menu
 +void SaveOnExit();                    // where it is left
 +bool Frame();                         // true when the screens have to be placed again
 +
@@ -3422,10 +3570,10 @@ index 0000000..bc2f09d
 +}
 diff --git a/src/frontend/switch/PrismaPage.h b/src/frontend/switch/PrismaPage.h
 new file mode 100644
-index 0000000..ffe2d5a
+index 0000000..dfe3fd4
 --- /dev/null
 +++ b/src/frontend/switch/PrismaPage.h
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,190 @@
 +#pragma once
 +// Made by projects/ds/page/pack.py of Prisma HOME from index.html: change it there.
 +namespace Prisma::Tv { static const char kPage[] =
@@ -3437,10 +3585,24 @@ index 0000000..ffe2d5a
 +<style>
 +*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 +html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font:16px/1.4 system-ui,-apple-system,Roboto,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none;overscroll-behavior:none}
-+#s{position:absolute;touch-action:none}
++#s{position:absolute;touch-action:none;transition:filter .5s,-webkit-filter .5s}
++#s.dim{-webkit-filter:brightness(.4) blur(4px);filter:brightness(.4) blur(4px)}
 +#s.sharp{image-rendering:pixelated;image-rendering:crisp-edges;image-rendering:pixelated}
 +#w{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;background:#0E0B1F}
-+#w b{font-size:22px}#w span{color:#B9B2D9;margin-top:8px;max-width:28em}
++#w.over{background:rgba(14,11,31,.45)}
++#w b{font-size:24px;margin-top:22px}#w span{color:#D3CDEC;margin-top:8px;max-width:26em}
++#w svg{width:168px;height:168px;overflow:visible}#w g{display:none}#w .r,#w.look .i1,#w.link .i1,#w.other .i1,#w.pause .i2,#w.home .i3,#w.closed .i4{display:block}
++#w svg *{-webkit-transform-origin:84px 84px;transform-origin:84px 84px}
++@-webkit-keyframes wave{0%{-webkit-transform:scale(.55);opacity:0}25%{opacity:.7}100%{-webkit-transform:scale(1.25);opacity:0}}
++@keyframes wave{0%{transform:scale(.55);opacity:0}25%{opacity:.7}100%{transform:scale(1.25);opacity:0}}
++@keyframes bar{0%,100%{transform:scaleY(.72)}50%{transform:scaleY(1)}}
++@keyframes drift{0%,100%{transform:translateY(4px)}50%{transform:translateY(-5px)}}
++@keyframes sleep{0%{opacity:0;transform:translate(0,8px)}40%{opacity:1}100%{opacity:0;transform:translate(10px,-18px)}}
++@keyframes off{0%{opacity:0;transform:scale(1.3)}100%{opacity:1;transform:scale(1)}}
++.r circle{-webkit-animation:wave 2.8s ease-out infinite;animation:wave 2.8s ease-out infinite;opacity:0}.r circle+circle{-webkit-animation-delay:1.4s;animation-delay:1.4s}
++.closed .r circle{-webkit-animation:none;animation:none}
++.i2 rect{animation:bar 1.4s ease-in-out infinite}.i2 rect+rect{animation-delay:.35s}.i1,.i3{animation:drift 3s ease-in-out infinite}.i4{animation:off .6s ease-out both}
++.i3 text{animation:sleep 2.6s ease-out infinite;opacity:0}.i3 text+text{animation-delay:1.3s}
 +#b{position:absolute;display:flex;transition:opacity .3s}
 +#b.off{opacity:0;pointer-events:none}
 +button{font:600 15px/1 inherit;font-family:inherit;color:#fff;background:rgba(41,36,72,.92);border:1px solid rgba(255,255,255,.18);border-radius:22px;height:44px;padding:0 18px;margin:4px;touch-action:manipulation}
@@ -3449,20 +3611,33 @@ index 0000000..ffe2d5a
 +</style></head><body>
 +<canvas id="s" width="256" height="192"></canvas><div id="n"></div>
 +<div id="b"><button id="x"></button><button id="q"></button><button id="f"></button></div>
-+<div id="w"><b id="t"></b><span id="d"></span></div>
++<div id="w"><svg viewBox="0 0 168 168"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5C9EFF"/><stop offset="1" stop-color="#ED5CBD"/></linearGradient></defs>
++<g class="r" fill="none" stroke="url(#a)" stroke-width="3"><circle cx="84" cy="84" r="66"/><circle cx="84" cy="84" r="66"/></g>
++<g class="i1"><rect x="52" y="46" width="64" height="36" rx="5" fill="#EDE8FF"/><rect x="57" y="51" width="54" height="26" rx="2" fill="url(#a)"/><rect x="52" y="86" width="64" height="36" rx="5" fill="#EDE8FF"/><rect x="68" y="91" width="32" height="26" rx="2" fill="url(#a)"/></g>
++<g class="i2" fill="url(#a)"><rect x="56" y="50" width="20" height="68" rx="8"/><rect x="92" y="50" width="20" height="68" rx="8"/></g>
++<g class="i3"><path d="M84 48 L122 82 H112 V114 Q112 118 108 118 H94 V96 H74 V118 H60 Q56 118 56 114 V82 H46 Z" fill="url(#a)" stroke="url(#a)" stroke-width="6" stroke-linejoin="round"/><text x="122" y="58" fill="#EDE8FF" font-size="24" font-weight="700">z</text><text x="134" y="44" fill="#EDE8FF" font-size="18" font-weight="700">z</text></g>
++<g class="i4" fill="none" stroke="url(#a)" stroke-width="10" stroke-linecap="round"><path d="M64 61 A32 32 0 1 0 104 61"/><path d="M84 46 L84.1 82"/></g></svg><b id="t"></b><span id="d"></span></div>
 +<script>
 +(function(){
 +var es=/^es/i.test(navigator.language||''),ua=navigator.userAgent;
-+var T=es?{x:'Cambiar pantalla',q:['Suave','Píxeles'],f:'Pantalla completa',c:'Conectando...',l:'Buscando el juego...',h:'Abre un juego de Nintendo DS en Prisma HOME. Esta página se conecta sola.',p:'El juego está en pausa o la consola en HOME.',o:'Otro aparato tomó este lugar',r:'Toca aquí o pulsa OK para volver.'}
-+:{x:'Other screen',q:['Smooth','Pixels'],f:'Full screen',c:'Connecting...',l:'Looking for the game...',h:'Open a Nintendo DS game in Prisma HOME. This page connects by itself.',p:'The game is paused or the console is at HOME.',o:'Another device took this place',r:'Tap here or press OK to go back.'};
++var T=es?{x:'Cambiar pantalla',q:['Suave','Píxeles'],f:'Pantalla completa',look:['Buscando el juego...','Abre un juego de Nintendo DS en Prisma HOME. Esta página se conecta sola.'],pause:['Juego en pausa','El menú está abierto en la consola.'],home:['La consola está en HOME','Vuelve al juego y seguirá aquí mismo.'],closed:['Juego cerrado','Abre otro y esta pantalla lo mostrará.'],link:['Conectando...',''],other:['Otro aparato tomó este lugar','Toca aquí o pulsa OK para volver.']}
++:{x:'Other screen',q:['Smooth','Pixels'],f:'Full screen',look:['Looking for the game...','Open a Nintendo DS game in Prisma HOME. This page connects by itself.'],pause:['Game paused','Its menu is open on the console.'],home:['The console is at HOME','Go back to the game and it goes on right here.'],closed:['Game closed','Open another one and this screen will show it.'],link:['Connecting...',''],other:['Another device took this place','Tap here or press OK to go back.']};
++// What is said over the picture: '' nothing. mood: what the console says that the
++// game does; known: it says it several times a second, so silence means HOME.
++var notice='',over=false,mood=0,known=false,ended=0,asking=false;
 +var tv=/Tizen|SMART-TV|SmartTV|Web0S|NetCast|AFT[A-Z]|BRAVIA|Android TV|GoogleTV|CrKey|HbbTV/i.test(ua);
 +function $(i){return document.getElementById(i)}
 +var s=$('s'),g=s.getContext('2d'),w=$('w'),b=$('b'),n=$('n'),sock=null,heard=0,screen=0,have=false,busy=false,sharp=false,numbers=false,count=0,rate=0,weight=0,hide=0,out=false,id=Math.random().toString(36).slice(2,10);
 +try{sharp=localStorage.getItem('sharp')=='1'}catch(e){}
 +$('x').textContent=T.x;$('f').textContent=T.f;
-+function look(){s.className=sharp?'sharp':'';$('q').textContent=T.q[sharp?0:1]}
++function look(){s.className=(sharp?'sharp':'')+(notice&&have?' dim':'');$('q').textContent=T.q[sharp?0:1]}
 +look();
-+function text(a,c){$('t').textContent=a;$('d').textContent=c;w.style.display=a?'flex':'none'}
++function tell(m){
++ var o=!!m&&have&&m!='look';if(m==notice&&o==over)return;
++ notice=m;over=o;if(m){up();$('t').textContent=T[m][0];$('d').textContent=T[m][1]}
++ w.className=m+(o?' over':'');w.style.display=m?'flex':'none';look()
++}
++function waiting(){if(have&&ended&&Date.now()-ended<5000)return 'closed';if(ended){ended=0;have=false}return have?'link':'look'}
 +function say(m){if(sock&&sock.readyState==1)sock.send(m)}
 +function place(){
 + var W=innerWidth,H=innerHeight,k=Math.min(W/256,H/192),up=H>W;
@@ -3481,8 +3656,9 @@ index 0000000..ffe2d5a
 +}
 +// The pictures come in bunches: the Wi-Fi keeps some and then lets them all go.
 +// Each has the number of its frame, so each has its moment: that of the ones that
-+// came quickest, plus as little wait as covers the usual delays of these seconds.
-+var line=[],seen=[],number=0,T1=1000/59.8261,lead=20,drawn=0,lastDraw=0,gap=0,lost=0,late=0,cost=0,came=0,spread=0;
++// came quickest, plus as little)PRISMA"
++R"PRISMA( wait as covers the usual delays of these seconds.
++var fresh=false,line=[],seen=[],number=0,T1=1000/59.8261,lead=20,drawn=0,lastDraw=0,gap=0,lost=0,late=0,cost=0,came=0,spread=0;
 +function clock(){return window.performance?performance.now():Date.now()}
 +function arrive(p){
 + var t=clock();came++;
@@ -3500,7 +3676,7 @@ index 0000000..ffe2d5a
 + while(line.length&&(line[0].due<=t+4||line.length>8)){if(pick){lost++;if(pick.i.close)pick.i.close()}pick=line.shift()}
 + if(!pick)return;
 + if(t-pick.due>T1)late++;
-+ g.drawImage(pick.i,0,0,256,192);if(pick.i.close)pick.i.close();have=true;drawn++;
++ g.drawImage(pick.i,0,0,256,192);if(pick.i.close)pick.i.close();have=true;if(fresh){fresh=false;if(!mood)tell('')}drawn++;
 + if(lastDraw&&t-lastDraw<2000)gap=Math.max(gap,t-lastDraw);lastDraw=t
 +}
 +requestAnimationFrame(show1);
@@ -3514,28 +3690,45 @@ index 0000000..ffe2d5a
 +}
 +function open(){
 + if(sock||document.hidden||out)return;
-+ text(have?T.c:T.l,have?T.p:T.h);
-+ var k=new WebSocket('ws://'+location.host+'/ws?'+id);sock=k;heard=Date.now();k.binaryType='arraybuffer';
++ tell(waiting());
++ var k=new WebSocket('ws://'+location.host+'/ws?'+id);sock=k;heard=Date.now();known=false;mood=0;k.binaryType='arraybuffer';
 + k.onopen=function(){heard=Date.now();if(tv)k.send('T');k.send('P');k.send('NNNNNN');k.send('R page '+ua.slice(-120))};
 + k.onmessage=function(e){
 +  heard=Date.now();var v=new Uint8Array(e.data);if(v[0]!=80||v[1]!=68)return;
-+  if(v[2]==0){k.send('K');return}
-+  k.send('N');text('','');
++  if(v[2]==0){
++   k.send('K');if(v[7]<16)return;
++   known=true;mood=v[7]-16;if(mood==2)ended=Date.now();
++   if(mood)tell(mood==1?'pause':'closed');else{ended=0;if(have)tell('')}
++   return
++  }
++  k.send('N');ended=0;if(!mood)fresh=true;
 +  if(v[3]!=screen){screen=v[3];up()}
 +  
 +  var p={kind:v[2],n:v[7],data:e.data.slice(8)};arrive(p);if(busy)todo.push(p);else draw(p)
 + };
-+ k.onclose=k.onerror=function(e){if(sock==k){if(e&&e.code==4001){sock=null;finger=null;out=true;text(T.o,T.r);return}sock=null;finger=null;text(have?T.c:T.l,have?T.p:T.h);setTimeout(open,1000)}}
++ k.onclose=k.onerror=function(e){if(sock==k){if(e&&e.code==4001){sock=null;finger=null;out=true;tell('other');return}sock=null;finger=null;if(have&&notice!='link'&&!ended)ended=Date.now();tell(waiting());setTimeout(open,1000)}}
 +}
 +function shut(){var k=sock;sock=null;finger=null;if(k)k.close()}
 +w.onclick=back;function back(){if(out){out=false;open()}}
-+setInterval(function(){if(sock&&Date.now()-heard>4000){shut()}open();rate=drawn;if(sock&&have)say('R '+drawn+' shown of '+came+', gap '+Math.round(gap)+' ms, wait '+Math.round(lead)+' ms, spread '+Math.round(spread)+', lost '+lost+', late '+late+', open '+Math.round(cost)+' ms');drawn=came=gap=lost=late=cost=0;count=0;if(numbers)n.textContent=rate+' fps  '+(weight/1024|0)+' KB  '+Math.round(lead)+' ms'},1000);
++// The console says nothing: the game stopped where it was, with HOME. The connection
++// stays, and one question waits for its answer: if it comes and the connection goes
++// on without a word, that one was lost (the console slept) and there is a new one.
++function ask(){
++ if(asking||!sock)return;asking=true;var k=sock,x=new XMLHttpRequest();
++ function end(good){setTimeout(function(){asking=false;if(sock!=k||Date.now()-heard<1300)return;if(good){shut();open()}else ask()},good?1500:3000)}
++ x.onload=function(){end(true)};x.onerror=function(){end(false)};x.open('GET','/still?'+Date.now());x.send()
++}
++setInterval(function(){
++ if(!sock)return;var quiet=Date.now()-heard;
++ if(!known){if(quiet>(sock.readyState==1?4000:8000))shut();return}
++ if(quiet>1300&&mood<2){fresh=false;tell('home');ask();if(quiet>9e5){ended=1;shut()}}
++},250);
++setInterval(function(){open();rate=drawn;if(sock&&have&&Date.now()-heard<1300)say('R '+drawn+' shown of '+came+', gap '+Math.round(gap)+' ms, wait '+Math.round(lead)+' ms, spread '+Math.round(spread)+', lost '+lost+', late '+late+', open '+Math.round(cost)+' ms');drawn=came=gap=lost=late=cost=0;count=0;if(numbers)n.textContent=rate+' fps  '+(weight/1024|0)+' KB  '+Math.round(lead)+' ms'},1000);
 +document.addEventListener('visibilitychange',function(){if(document.hidden)shut();else open()});
 +// The finger: only on the touch screen.
 +var finger=null,moved=null,last='';
 +function at(e){var r=s.getBoundingClientRect();return Math.max(0,Math.min(255,Math.floor((e.clientX-r.left)*256/r.width)))+','+Math.max(0,Math.min(191,Math.floor((e.clientY-r.top)*192/r.height)))}
-+function down(id,e){awake();if(screen!=1){show();r)PRISMA"
-+R"PRISMA(eturn}if(finger!==null)return;finger=id;last=at(e);moved=null;say('D'+last)}
++function down(id,e){awake();if(screen!=1){show();return}if(finger!==null)return;finger=id;last=at(e);moved=null;say('D'+last)}
 +function move(id,e){if(finger!==id)return;var a=at(e);if(a==last)return;last=a;if(moved===null)requestAnimationFrame(function(){if(finger!==null&&moved)say('M'+moved);moved=null});moved=a}
 +function up(id){if(finger===null||(id!==undefined&&finger!==id))return;if(moved){say('M'+moved);moved=null}finger=null;say('U')}
 +if(window.PointerEvent){
@@ -3563,7 +3756,8 @@ index 0000000..ffe2d5a
 +// The phone's own screen must not go off while it only shows. The proper way is
 +// not given to pages without https: a silent clip that never ends does it in most.
 +var clip=null;
-+function awake(){if(clip||tv)return;clip=document.createElement('video');clip.setAttribute('playsinline','');clip.loop=true;clip.src='data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAXrbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAC7gAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAmB0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAC7gAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAACAAAAAgAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAu4AAAAAAABAAAAAAHYbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAAwABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABg21pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAUNzdGJsAAAAt3N0c2QAAAAAAAAAAQAAAKdhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAACAAIABIAAAASAAAAAAAAAABFUxhdmM2MC4zMS4xMDIgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAALWF2Y0MBQsAK/+EAFmdCwAraJbARAAADAAEAAAMAAg8SJqABAARozjyAAAAAEHBhc3AAAAABAAAAAQAAABRidHJ0AAAAAAAABxAAAAcQAAAAGHN0dHMAAAAAAAAAAQAAAAMAAEAAAAAAFHN0c3MAAAAAAAAAAQAAAAEAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAEAAAABAAAAIHN0c3oAAAAAAAAAAAAAAAMAAAKSAAAACgAAAAoAAAAcc3RjbwAAAAAAAAADAAAGMAAACOIAAAkMAAACtXRyYWsAAABcdGtoZAAAAAMAAAAAAAAAAAAAAAIAAAAAAAALuAAAAAAAAAAAAAAAAQEAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAACRlZHRzAAAAHGVsc3QAAAAAAAAAAQAAC7gAAAQAAAEAAAAAAi1tZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAAB9AAABhwFXEAAAAAAAtaGRscgAAAAAAAAAAc291bgAAAAAAAAAAAAAAAFNvdW5kSGFuZGxlcgAAAAHYbWluZgAAABBzbWhkAAAAAAAAAAAAAAAkZGluZgAAABxkcmVmAAAAAAAAAAEAAAAMdXJsIAAAAAEAAAGcc3RibAAAAH5zdHNkAAAAAAAAAAEAAABubXA0YQAAAAAAAAABAAAAAAAAAAAAAQAQAAAAAB9AAAAAAAA2ZXNkcwAAAAADgICAJQACAASAgIAXQBUAAAAAAB9AAAABKwWAgIAFFYhW5QAGgICAAQIAAAAUYnRydAAAAAAAAB9AAAABKwAAACBzdHRzAAAAAAAAAAIAAAAYAAAEAAAAAAEAAAHAAAAAKHN0c2MAAAAAAAAAAgAAAAEAAAABAAAAAQAAAAIAAAAIAAAAAQAAAHhzdHN6AAAAAAAAAAAAAAAZAAAAFQAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAACBzdGNvAAAAAAAAAAQAAAYbAAAIwgAACOwAAAkWAAAAGnNncGQBAAAAcm9sbAAAAAIAAAAB//8AAAAcc2JncAAAAAByb2xsAAAAAQAAABkAAAABAAAAYnVkdGEAAABabWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAtaWxzdAAAACWpdG9vAAAAHWRhdGEAAAABAAAAAExhdmY2MC4xNi4xMDEAAAAIZnJlZQAAAyNtZGF03gIATGF2YzYwLjMxLjEwMgACMEAOAAACegYF//923EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NCByMzEwOCAzMWUxOWY5IC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0IDIwMDMtMjAyMyAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTAgcmVmPTEgZGVibG9jaz0xOjA6MCBhbmFseXNlPTB4MToweDEgbWU9aGV4IHN1Ym1lPTIgcHN5PTEgcHN5X3JkPTEuMDA6MC4wMCBtaXhlZF9yZWY9MCBtZV9yYW5nZT0xNiBjaHJvbWFfbWU9MSB0cmVsbGlzPTAgOHg4ZGN0PTAgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9MCB0aHJlYWRzPTEgbG9va2FoZWFkX3RocmVhZHM9MSBzbGljZWRfdGhyZWFkcz0wIG5yPTAgZGVjaW1hdGU9MSBpbnRlcmxhY2VkPTAgYmx1cmF5X2NvbXBhdD0wIHN0aXRjaGFibGU9MSBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9MCB3ZWlnaHRwPTAga2V5aW50PTI1MCBrZXlpbnRfbWluPTEgc2NlbmVjdXQ9NDAgaW50cmFfcmVmcmVzaD0wIHJjX2xvb2thaGVhZD0xMCByYz1jcmYgbWJ0cmVlPTEgY3JmPTIzLjAgcWNvbXA9MC42MCBxcG1pbj0wIHFwbWF4PTY5IHFwc3RlcD00IGlwX3JhdGlvPTEuNDAgYXE9MToxLjAwAIAAAAAQZYiEBr///w9FAAFXnyddeAEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHAAAABkGaIBnywAEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHAAAABkGaQBjywAEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAH';clip.style.cssText='position:absolute;width:1px;height:1px;opacity:.01;pointer-events:none';document.body.appendChild(clip);var p=clip.play();if(p&&p.catch)p.catch(function(){clip.remove();clip=null})}
++function awake(){if(clip||tv)return;clip=document.createElement('video');clip.setAttribute('playsinline','');clip.loop=true;clip.src='data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAXrbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAC7gAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAmB0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAC7gAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAACAAAAAgAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAu4AAAAAAABAAAAAAHYbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAAwABVxAAAAAAALWhkbHIAAAAAAA)PRISMA"
++R"PRISMA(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';clip.style.cssText='position:absolute;width:1px;height:1px;opacity:.01;pointer-events:none';document.body.appendChild(clip);var p=clip.play();if(p&&p.catch)p.catch(function(){clip.remove();clip=null})}
 +addEventListener('resize',place);addEventListener('orientationchange',function(){setTimeout(place,300)});
 +place();open()
 +})();
@@ -3830,10 +4024,10 @@ index 0000000..cd3e1dd
 +}
 diff --git a/src/frontend/switch/PrismaTv.cpp b/src/frontend/switch/PrismaTv.cpp
 new file mode 100644
-index 0000000..51f2ed1
+index 0000000..ad94143
 --- /dev/null
 +++ b/src/frontend/switch/PrismaTv.cpp
-@@ -0,0 +1,873 @@
+@@ -0,0 +1,892 @@
 +#include "PrismaTv.h"
 +#include "PrismaJpeg.h"
 +#include "PrismaPng.h"
@@ -3905,6 +4099,7 @@ index 0000000..51f2ed1
 +    std::vector<uint8_t> out;
 +    size_t gone = 0;                  // of `out`
 +    double since = 0, heard = 0, sent = 0, stuck = 0;
++    int mood = 0;                     // the last one it was told
 +    std::vector<uint8_t> before;      // the last picture it got
 +    int beforeScreen = -1;
 +    // how it goes
@@ -3942,6 +4137,7 @@ index 0000000..51f2ed1
 +std::atomic<bool> Swaps[2] = {{false}, {false}};
 +std::atomic<int> LongestFrame{0};     // of the game, in this second (microseconds)
 +std::atomic<int> Frames{0}, How{0}, PagePort{0};
++std::atomic<int> Mood{0};             // 0 being played, 1 in its menu, 2 closed
 +unsigned Next = 0;
 +#ifdef __SWITCH__
 +::Thread Worker, Scribe;
@@ -4052,6 +4248,7 @@ index 0000000..51f2ed1
 +        else { const uint8_t h[10] = {0x82, 127, 0, 0, 0, 0, (uint8_t)(all >> 24), (uint8_t)(all >> 16), (uint8_t)(all >> 8), (uint8_t)all}; Put(l, h, 10); }
 +    }
 +    const int screen = kind ? l.beforeScreen : Screens[Seers[l.eye].kind].load();
++    if (!kind) frame = 16 + (l.mood = Mood);
 +    const uint8_t head[8] = {'P', 'D', (uint8_t)kind, (uint8_t)screen, (uint8_t)size, (uint8_t)(size >> 8), (uint8_t)(size >> 16), (uint8_t)frame};
 +    Put(l, head, 8);
 +    if (data) Put(l, data->data(), size);
@@ -4472,9 +4669,18 @@ index 0000000..51f2ed1
 +
 +void Loop()
 +{
-+    double tried = -10, told = 0, looked = 0;
++    double tried = -10, told = 0, looked = 0, turn = Clock();
 +    while (Alive)
 +    {
++        // Back from HOME or from sleep: nobody was heard because nobody listened.
++        if (const double now = Clock(); now - turn > 1)
++        {
++            for (Link& l : Links) l.heard = l.stuck = l.good = now;
++            char line[60];
++            snprintf(line, sizeof(line), "the console was away %.0f s", now - turn);
++            if (!Links.empty()) Say(line);
++        }
++        turn = Clock();
 +        if (Doors[0] < 0 || Doors[1] < 0 || Doors[2] < 0)
 +        {
 +            // No network yet: again every few seconds.
@@ -4528,7 +4734,7 @@ index 0000000..51f2ed1
 +            if (l.fd >= 0 && l.eye >= 0)
 +            {
 +                sitting++;
-+                if (l.out.empty() && now - l.sent > 1) Packet(l, 0, nullptr);
++                if (l.out.empty() && (now - l.sent > 0.25 || l.mood != Mood)) Packet(l, 0, nullptr);
 +            }
 +        for (size_t i = Links.size(); i-- > 0;) if (Links[i].fd < 0) Links.erase(Links.begin() + i);
 +        if (sitting < Eyes && Doors[2] >= 0 && now - told > 2)
@@ -4537,7 +4743,12 @@ index 0000000..51f2ed1
 +            Tell();
 +        }
 +    }
-+    for (Link& l : Links) Drop(l, "closed");
++    Mood = 2;
++    for (Link& l : Links)
++    {
++        if (l.fd >= 0 && l.eye >= 0) Packet(l, 0, nullptr); // so they do not wait for it
++        Drop(l, "closed");
++    }
 +    Links.clear();
 +    for (int& d : Doors)
 +    {
@@ -4572,6 +4783,7 @@ index 0000000..51f2ed1
 +    if (Alive) return;
 +    Write = std::move(write);
 +    for (Slot& s : Places) s.state = 0;
++    Mood = 0;
 +    Alive = true;
 +#ifdef __SWITCH__
 +    // Not on the game's core.
@@ -4610,6 +4822,7 @@ index 0000000..51f2ed1
 +}
 +
 +bool Running() { return Alive; }
++void Paused(bool paused) { if (Alive) Mood = paused; }
 +
 +std::string Address()
 +{
@@ -4709,10 +4922,10 @@ index 0000000..51f2ed1
 +}
 diff --git a/src/frontend/switch/PrismaTv.h b/src/frontend/switch/PrismaTv.h
 new file mode 100644
-index 0000000..2ee90ff
+index 0000000..54c7ad2
 --- /dev/null
 +++ b/src/frontend/switch/PrismaTv.h
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,55 @@
 +#pragma once
 +// Prisma DS: one of the two screens on a TV, a phone, a tablet or a computer, over
 +// the home network. A Roku runs Prisma's channel (projects/roku); anything else
@@ -4727,6 +4940,10 @@ index 0000000..2ee90ff
 +//       the game. With it the viewer shows them at an even pace, however they come
 +//       kind 1 a JPEG of 256 x 192, 2 a PNG, 0 nothing (still here)
 +//       screen 0 the top one, 1 the touch one
++//       with kind 0 that byte says what the game does: 16 it is being played, 17 in
++//       its menu, 18 closed. It comes at least every quarter of a second, so after
++//       one without anything the console is at HOME (the game stops there at once,
++//       with no time to say it) and the viewer shows it and waits
 +//   viewer -> console: 'N' ready for one more picture, 'K' still here, 'S' the
 +//       other screen, 'P' it understands PNG, 'T' it is a TV, and with the page
 +//       'R' and some words, once a second: how it goes there (for the record);
@@ -4749,6 +4966,7 @@ index 0000000..2ee90ff
 +void Start(std::function<void(const std::string&)> write);
 +void Stop();
 +bool Running();
++void Paused(bool paused);         // the game's menu is open
 +std::string Address();            // "192.168.1.45:8080", or empty: no network
 +
 +void Quality(int how);            // 0 by itself, 1 the best picture, 2 the smoothest
@@ -4764,7 +4982,7 @@ index 0000000..2ee90ff
 +void Submitted(int slot, const void* pixels, std::function<bool()> done);
 +}
 diff --git a/src/frontend/switch/SettingsDialog.cpp b/src/frontend/switch/SettingsDialog.cpp
-index 0d7ec39..ac6e893 100644
+index 0d7ec39..8085db2 100644
 --- a/src/frontend/switch/SettingsDialog.cpp
 +++ b/src/frontend/switch/SettingsDialog.cpp
 @@ -4,6 +4,9 @@
@@ -4804,13 +5022,130 @@ index 0d7ec39..ac6e893 100644
  }
  
  void DoTextField(BoxGui::Frame& parent, BoxGui::Skewer& skewer, const char* label, char* buffer, size_t bufferSize, bool first = false)
-@@ -725,11 +728,15 @@ void DoGui(BoxGui::Frame& parent)
-             bool limitFramerate = Config::LimitFramerate;
-             DoCheckbox(settingsFrame, settingsSkewer, "Limit framerate", limitFramerate, true);
-             Config::LimitFramerate = limitFramerate;
-+            if (Prisma::FromHome) // the emulation page is not reached with a game open
-+                DoCombobox(settingsFrame, settingsSkewer, "Switch CPU clock", "1020 MHz\0" "1224 MHz\0" "1581 MHz\0" "1785 MHz\0", Config::SwitchOverclock);
+@@ -646,12 +649,47 @@ void ShowImage(BoxGui::Frame& parent, BoxGui::Skewer& skewer, int textureId, int
+                        WidgetColorBright);
+ }
+ 
++int Last = uiScreen_EmulationSettings;
++
++namespace
++{
++struct Page { int Screen; const char* Name; };
++constexpr float PagesHeight = 50.f;
++
++// All the settings in one place: a page of each kind, with L and R.
++void DoPages(BoxGui::Frame& parent, bool playing)
++{
++    static const Page all[] = {{uiScreen_EmulationSettings, "Emulation"}, {uiScreen_DisplaySettings, "Display"},
++        {uiScreen_SecondScreen, "Second screen"}, {uiScreen_InputSettings, "Controls"}, {uiScreen_RetroAchievements, "Achievements"}};
++    const int count = playing && isConnected() ? 5 : 4;
++    int now = 0;
++    for (int i = 0; i < count; i++) if (all[i].Screen == CurrentUiScreen) now = i;
++
++    const float width = parent.Area.Size.X, y = BackButtonHeight, side = 50.f;
++    const float each = (width - 2 * side) / count, size = width < 1000.f ? 15.f : TextLineHeight;
++    Gfx::DrawRectangle({0.f, y}, {width, PagesHeight}, WidgetColorBright);
++    Gfx::DrawText(Gfx::SystemFontNintendoExt, {side / 2, y + PagesHeight / 2}, 26.f, DarkColor, Gfx::align_Center, Gfx::align_Center, "\uE0E4");
++    Gfx::DrawText(Gfx::SystemFontNintendoExt, {width - side / 2, y + PagesHeight / 2}, 26.f, DarkColor, Gfx::align_Center, Gfx::align_Center, "\uE0E5");
++    for (int i = 0; i < count; i++)
++    {
++        if (i == now) Gfx::DrawRectangle({side + i * each + 4.f, y + 6.f}, {each - 8.f, PagesHeight - 12.f}, WidgetColorVibrant);
++        Gfx::DrawText(Gfx::SystemFontStandard, {side + (i + 0.5f) * each, y + PagesHeight / 2}, size, DarkColor, Gfx::align_Center, Gfx::align_Center, all[i].Name);
++    }
++    Gfx::DrawRectangle({0.f, y + PagesHeight - 2.f}, {width, 2.f}, SeparatorColor);
++    if (const int to = BoxGui::PagePressed()) CurrentUiScreen = all[(now + to + count) % count].Screen;
++}
++}
++
+ void DoGui(BoxGui::Frame& parent)
+ {
++    const bool playing = Emulation::State != Emulation::emuState_Nothing;
++    const int screen = CurrentUiScreen;
++    Last = screen == uiScreen_RetroAchievements ? uiScreen_EmulationSettings : screen;
++    const float top = BackButtonHeight + PagesHeight;
+     BoxGui::Frame settingsFrame{parent,
+-        {{0.f, BackButtonHeight}, {parent.Area.Size.X, parent.Area.Size.Y - BackButtonHeight}},
++        {{0.f, top}, {parent.Area.Size.X, parent.Area.Size.Y - top}},
+         {0.f, 0.f}, {0.f, 0.f},
+-        BoxGui::direction_Vertical, BoxGui::MakeUniqueName(SettingsPrefix, -1), false, true};
++        BoxGui::direction_Vertical, BoxGui::MakeUniqueName(SettingsPrefix, -1 - screen), false, true};
+ 
+     BoxGui::Skewer settingsSkewer{settingsFrame, 0.f, BoxGui::direction_Vertical};
+ 
+@@ -664,38 +702,33 @@ void DoGui(BoxGui::Frame& parent)
+         title = "Emulation settings";
+         {
+             SectionHeader(settingsFrame, settingsSkewer, "General");
+-            DoCombobox(settingsFrame, settingsSkewer, "Console mode", "DS\0DSi (experimental)\0", Config::ConsoleType, true);
+-            if (Config::ConsoleType == 0)
+-            {
+-                bool bootDirectly = Config::DirectBoot;
+-                DoCheckbox(settingsFrame, settingsSkewer, "Boot directly (Skip bios)", bootDirectly);
+-                Config::DirectBoot = bootDirectly;
+-            }
++            DoCombobox(settingsFrame, settingsSkewer, "When a game opens", "Start from the beginning\0Continue where it was left\0Ask\0", Config::StartMode, true);
+             DoCombobox(settingsFrame, settingsSkewer, "Switch CPU clock", "1020 MHz\0" "1224 MHz\0" "1581 MHz\0" "1785 MHz\0" "918 Mhz\0" "816 Mhz\0" "714 Mhz\0", Config::SwitchOverclock);
          }
+         {
+-            bool jitEnable = Config::JIT_Enable;
+-            SectionHeader(settingsFrame, settingsSkewer, "JIT recompiler");
+-            bool branchOptimisations = Config::JIT_BranchOptimisations;
+-            bool literalOptimisations = Config::JIT_LiteralOptimisations;
+-            bool fastMemory = Config::JIT_FastMemory;
++            auto check = [&](const char* name, int& value, bool first = false) {
++                bool on = value;
++                DoCheckbox(settingsFrame, settingsSkewer, name, on, first);
++                value = on;
++            };
++            Prisma::Settings& next = Prisma::Next;
++            SectionHeader(settingsFrame, settingsSkewer, "Console");
++            if (playing) DoLabel(settingsFrame, settingsSkewer, "From here on: with Reset, or when the game opens again", true);
++            DoCombobox(settingsFrame, settingsSkewer, "Console mode", "DS\0DSi (experimental)\0", next.ConsoleType, !playing);
++            if (next.ConsoleType == 0) check("Boot directly (Skip bios)", next.DirectBoot);
+ 
+-            DoCheckbox(settingsFrame, settingsSkewer, "Enable JIT recompiler", jitEnable, true);
+-            if (jitEnable)
++            SectionHeader(settingsFrame, settingsSkewer, "JIT recompiler");
++            check("Enable JIT recompiler", next.Jit, true);
++            if (next.Jit)
+             {
+-                DoSlider(settingsFrame, settingsSkewer, "Maximum block size", Config::JIT_MaxBlockSize, 1, 32);
+-                DoCheckbox(settingsFrame, settingsSkewer, "Enable JIT Branch Optimisations", branchOptimisations);
+-                DoCheckbox(settingsFrame, settingsSkewer, "Enable JIT Literal Optimisations", literalOptimisations);
+-                DoCheckbox(settingsFrame, settingsSkewer, "Enable JIT Fast Memory", fastMemory);
++                DoSlider(settingsFrame, settingsSkewer, "Maximum block size", next.JitBlock, 1, 32);
++                check("Enable JIT Branch Optimisations", next.JitBranch);
++                check("Enable JIT Literal Optimisations", next.JitLiteral);
++                check("Enable JIT Fast Memory", next.JitMemory);
+             }
+-
+-            Config::JIT_Enable = jitEnable;
+-            Config::JIT_BranchOptimisations = branchOptimisations;
+-            Config::JIT_LiteralOptimisations = literalOptimisations;
+-            Config::JIT_FastMemory = fastMemory;
+         }
+         {
+-            bool loginRA = false, hardcore = Config::hardcoreMode, notification = Config::notification;
++            bool loginRA = false, hardcore = Prisma::Next.Hardcore, notification = Config::notification;
+             int status = 0;
+             static char username[64] = {0}, password[64] = {0};
+ 
+@@ -711,11 +744,12 @@ void DoGui(BoxGui::Frame& parent)
+             if (loginRA)
+                 InitRetroAchievements(username, password, false);
+ 
+-            DoCheckbox(settingsFrame, settingsSkewer, "Hardcore Mode", hardcore);
+-            Config::hardcoreMode = hardcore;
++            DoCheckbox(settingsFrame, settingsSkewer, playing ? "Hardcore Mode (when the game opens again)" : "Hardcore Mode", hardcore);
++            Prisma::Next.Hardcore = hardcore;
+ 
+             DoCheckbox(settingsFrame, settingsSkewer, "Disable RA notifications", notification);
+             Config::notification = notification;
++            if (!playing) Prisma::TakeNext(true);
+         }
+         break;
+     case uiScreen_DisplaySettings:
+@@ -729,7 +763,9 @@ void DoGui(BoxGui::Frame& parent)
          {
              SectionHeader(settingsFrame, settingsSkewer, "GUI");
  
@@ -4821,7 +5156,7 @@ index 0d7ec39..ac6e893 100644
              bool showPerformanceMetrics = Config::ShowPerformanceMetrics;
              DoCheckbox(settingsFrame, settingsSkewer, "Show performance metrics", showPerformanceMetrics);
              Config::ShowPerformanceMetrics = showPerformanceMetrics;
-@@ -750,10 +757,63 @@ void DoGui(BoxGui::Frame& parent)
+@@ -750,10 +786,63 @@ void DoGui(BoxGui::Frame& parent)
              DoCheckbox(settingsFrame, settingsSkewer, "Integer scaling", integerScaling);
              Config::IntegerScaling = integerScaling;
              DoCombobox(settingsFrame, settingsSkewer, "Filtering", "Nearest\0Linear\0", Config::Filtering);
@@ -4886,7 +5221,7 @@ index 0d7ec39..ac6e893 100644
      case uiScreen_RetroAchievements:
          title = "RetroAchievements List";
          {    
-@@ -853,12 +913,12 @@ void DoGui(BoxGui::Frame& parent)
+@@ -853,12 +942,12 @@ void DoGui(BoxGui::Frame& parent)
              }
  
              if (loadMapping) {
@@ -4901,19 +5236,40 @@ index 0d7ec39..ac6e893 100644
                  saveMapping = false;
              }    
  
+@@ -867,6 +956,7 @@ void DoGui(BoxGui::Frame& parent)
+     }
+     Gfx::PopScissor();
+ 
++    DoPages(parent, playing);
+     BackButton::DoGui(parent, title);
+ 
+     KeyExplanation::Explain(KeyExplanation::button_B, "Back");
+diff --git a/src/frontend/switch/SettingsDialog.h b/src/frontend/switch/SettingsDialog.h
+index cfdeda4..f64e0cd 100644
+--- a/src/frontend/switch/SettingsDialog.h
++++ b/src/frontend/switch/SettingsDialog.h
+@@ -6,6 +6,7 @@
+ namespace SettingsDialog
+ {
+ 
++extern int Last; // the page that was open the last time
+ void DoGui(BoxGui::Frame& parent);
+ 
+ }
 diff --git a/src/frontend/switch/StartMenu.cpp b/src/frontend/switch/StartMenu.cpp
-index 25c7056..500d43c 100644
+index 25c7056..6b27721 100644
 --- a/src/frontend/switch/StartMenu.cpp
 +++ b/src/frontend/switch/StartMenu.cpp
-@@ -3,6 +3,7 @@
+@@ -3,6 +3,8 @@
  #include "Style.h"
  #include "KeyExplanations.h"
  #include "main.h"
 +#include "Prisma.h"
++#include "SettingsDialog.h"
  #include "ROMMetaDatabase.h"
  #include "ErrorDialog.h"
  
-@@ -51,7 +52,7 @@ void Init()
+@@ -51,7 +53,7 @@ void Init()
      ROMMetaDatabase::UpdateTexture();
  }
  
@@ -4922,7 +5278,7 @@ index 25c7056..500d43c 100644
  {
      SavestateMask = 0;
      for (int i = 0; i < 8; i++)
-@@ -59,6 +60,11 @@ void PushLastPlayed(const std::string& newPath, int titleIconIdx)
+@@ -59,6 +61,11 @@ void PushLastPlayed(const std::string& newPath, int titleIconIdx)
          if (Frontend::SavestateExists(i + 1))
              SavestateMask |= 1 << i;
      }
@@ -4934,27 +5290,42 @@ index 25c7056..500d43c 100644
  
      for (u32 i = 0; i < LastPlayedROMs.size(); i++)
      {
-@@ -131,7 +137,8 @@ void DoGui(BoxGui::Frame& parent)
+@@ -131,7 +138,8 @@ void DoGui(BoxGui::Frame& parent)
  
          BoxGui::Skewer sideBarSkewer{sideBarFrame, 0.f, BoxGui::direction_Vertical};
  
 -        const float spacing = UIRowHeight/2.f;
 +        // With a game: one row more.
-+        const float spacing = Emulation::State == Emulation::emuState_Paused ? (isConnected() ? 0.f : UIRowHeight/4.f) : UIRowHeight/2.f;
++        const float spacing = Emulation::State == Emulation::emuState_Paused ? (isConnected() || Prisma::CanContinue() ? 0.f : UIRowHeight/4.f) : UIRowHeight/2.f;
          sideBarSkewer.AlignLeft(spacing);
  
          if (Emulation::State == Emulation::emuState_Paused)
-@@ -159,12 +166,22 @@ void DoGui(BoxGui::Frame& parent)
+@@ -140,6 +148,10 @@ void DoGui(BoxGui::Frame& parent)
              {
-                 CurrentUiScreen = uiScreen_DisplaySettings;
+                 Emulation::SetPause(false);
              }
-+            if (SideBarEntry(sideBarFrame, sideBarSkewer, "Second screen"))
++            if (Prisma::CanContinue() && SideBarEntry(sideBarFrame, sideBarSkewer, "Where I left it", true))
 +            {
-+                CurrentUiScreen = uiScreen_SecondScreen;
++                Prisma::Continue();
 +            }
-             if (SideBarEntry(sideBarFrame, sideBarSkewer, "Input settings", true))
+             sideBarSkewer.Advance(spacing);
+             if (SideBarEntry(sideBarFrame, sideBarSkewer, Emulation::LidClosed ? "Open lid" : "Close lid"))
              {
-                 CurrentUiScreen = uiScreen_InputSettings;
+@@ -155,16 +167,22 @@ void DoGui(BoxGui::Frame& parent)
+             {
+                 CurrentUiScreen = uiScreen_RetroAchievements;   
+             }
+-            if (SideBarEntry(sideBarFrame, sideBarSkewer, "Display settings"))
++            if (SideBarEntry(sideBarFrame, sideBarSkewer, "Second screen"))
+             {
+-                CurrentUiScreen = uiScreen_DisplaySettings;
++                CurrentUiScreen = uiScreen_SecondScreen;
+             }
+-            if (SideBarEntry(sideBarFrame, sideBarSkewer, "Input settings", true))
++            if (SideBarEntry(sideBarFrame, sideBarSkewer, "Settings", true))
+             {
+-                CurrentUiScreen = uiScreen_InputSettings;
++                CurrentUiScreen = SettingsDialog::Last;
              }
              sideBarSkewer.Advance(spacing);
 -            if (SideBarEntry(sideBarFrame, sideBarSkewer, "Close", true))
@@ -4968,6 +5339,26 @@ index 25c7056..500d43c 100644
              {
                  Emulation::Stop();
                  g_loadAchievements = true;
+@@ -185,17 +203,9 @@ void DoGui(BoxGui::Frame& parent)
+                 Emulation::LoadBIOS();
+             }
+             sideBarSkewer.Advance(spacing);
+-            if (SideBarEntry(sideBarFrame, sideBarSkewer, "Emulation settings"))
+-            {
+-                CurrentUiScreen = uiScreen_EmulationSettings;
+-            }
+-            if (SideBarEntry(sideBarFrame, sideBarSkewer, "Display settings"))
+-            {
+-                CurrentUiScreen = uiScreen_DisplaySettings;
+-            }
+-            if (SideBarEntry(sideBarFrame, sideBarSkewer, "Input settings", true))
++            if (SideBarEntry(sideBarFrame, sideBarSkewer, "Settings", true))
+             {
+-                CurrentUiScreen = uiScreen_InputSettings;
++                CurrentUiScreen = SettingsDialog::Last;
+             }
+             sideBarSkewer.Advance(spacing);
+             if (SideBarEntry(sideBarFrame, sideBarSkewer, "Exit", true))
 diff --git a/src/frontend/switch/StartMenu.h b/src/frontend/switch/StartMenu.h
 index edc4e8c..7d00fe9 100644
 --- a/src/frontend/switch/StartMenu.h
@@ -4981,7 +5372,7 @@ index edc4e8c..7d00fe9 100644
  
  }
 diff --git a/src/frontend/switch/main.cpp b/src/frontend/switch/main.cpp
-index b8bdf82..a86b4db 100644
+index b8bdf82..49c223f 100644
 --- a/src/frontend/switch/main.cpp
 +++ b/src/frontend/switch/main.cpp
 @@ -38,6 +38,8 @@
@@ -5035,15 +5426,31 @@ index b8bdf82..a86b4db 100644
  
              if (feedMicNoise)
                  Frontend::Mic_FeedNoise();
-@@ -860,6 +870,7 @@ void LoadROM(const char* file)
+@@ -860,12 +870,21 @@ void LoadROM(const char* file)
      Overclocking::ApplyOverclock(Config::SwitchOverclock);
  
      assert(State == emuState_Nothing);
 +    Prisma::BeforeLoad(file);
      int res = Frontend::LoadROM(file, 0);
-     if (res != Frontend::Load_OK)
+-    if (res != Frontend::Load_OK)
++    if (res != Frontend::Load_OK && Config::ConsoleType == 1)
      {
-@@ -876,6 +887,13 @@ void LoadROM(const char* file)
++        // The DSi needs files of its own: without them, as a DS, and it says so.
+         ErrorDialog::Open(GetLoadErrorStr(res));
++        Config::ConsoleType = Prisma::Next.ConsoleType = 0;
++        res = Frontend::LoadROM(file, 0);
++        if (res != Frontend::Load_OK) CurrentUiScreen = uiScreen_Start;
+     }
+-    else
++    else if (res != Frontend::Load_OK)
++    {
++        ErrorDialog::Open(GetLoadErrorStr(res));
++    }
++    if (res == Frontend::Load_OK)
+     {
+         State = emuState_Running;
+         StateAtomic = State;
+@@ -876,6 +895,13 @@ void LoadROM(const char* file)
      
      // TODO: add a setting to toggle on/off
      Frontend::EnableCheats(true);
@@ -5057,7 +5464,22 @@ index b8bdf82..a86b4db 100644
  }
  
  void LoadBIOS()
-@@ -960,12 +978,13 @@ void UpdateScreenLayout()
+@@ -925,7 +951,13 @@ void Stop()
+ void Reset()
+ {
+     assert(State != emuState_Running);
+-    Frontend::Reset();
++    Prisma::TakeNext(false);
++    if (const int res = Frontend::Reset(); res != Frontend::Load_OK && Config::ConsoleType == 1)
++    {
++        ErrorDialog::Open(GetLoadErrorStr(res));
++        Config::ConsoleType = Prisma::Next.ConsoleType = 0;
++        Frontend::Reset();
++    }
+     State = emuState_Running;
+     StateAtomic = State;
+ }
+@@ -960,12 +992,13 @@ void UpdateScreenLayout()
      const int screengap[] = {0, 1, 8, 16, 32, 64, 90, 128};
      const float aspectratios[] = {1, (16.f/9.f)/(4.f/3.f)};
      Frontend::SetupScreenLayout(screenWidth, screenHeight,
@@ -5074,7 +5496,7 @@ index b8bdf82..a86b4db 100644
          aspectratios[Config::ScreenAspectTop], aspectratios[Config::ScreenAspectBot]);
      float matrices[Frontend::MaxScreenTransforms][6];
      ScreensVisible = Frontend::GetScreenTransforms(matrices[0], ScreenKinds);
-@@ -1044,6 +1063,7 @@ int main(int argc, const char* argv[])
+@@ -1044,6 +1077,7 @@ int main(int argc, const char* argv[])
              fclose(f);
      }
  
@@ -5082,7 +5504,7 @@ index b8bdf82..a86b4db 100644
      ROMMetaDatabase::Init();
      Filebrowser::Init();
      StartMenu::Init();
-@@ -1058,7 +1078,7 @@ int main(int argc, const char* argv[])
+@@ -1058,7 +1092,7 @@ int main(int argc, const char* argv[])
      if (!pad_initialized) {
              padConfigureInput(1, HidNpadStyleSet_NpadStandard);
              padInitializeAny(&pad);
@@ -5091,7 +5513,7 @@ index b8bdf82..a86b4db 100644
              pad_initialized = true;
          }
  
-@@ -1069,6 +1089,15 @@ int main(int argc, const char* argv[])
+@@ -1069,6 +1103,15 @@ int main(int argc, const char* argv[])
      {
          Gfx::StartFrame();
  
@@ -5107,7 +5529,7 @@ index b8bdf82..a86b4db 100644
          int rotation = Config::GlobalRotation;
          int screenWidth = 1280, screenHeight = 720;
          if ((rotation % 2) == 1)
-@@ -1077,9 +1106,8 @@ int main(int argc, const char* argv[])
+@@ -1077,9 +1120,8 @@ int main(int argc, const char* argv[])
          Gfx::PushScissor(0, 0, screenWidth, screenHeight);
          BoxGui::Frame rootFrame{Gfx::Vector2f{(float)screenWidth, (float)screenHeight}};
  
@@ -5119,7 +5541,7 @@ index b8bdf82..a86b4db 100644
  
          u64 logicalKeysDown = InputConfig::GetLogicalKeysDown(rawKeysDown);
          u64 logicalKeysUp = InputConfig::GetLogicalKeysDown(rawKeysUp);
-@@ -1092,7 +1120,7 @@ int main(int argc, const char* argv[])
+@@ -1092,7 +1134,7 @@ int main(int argc, const char* argv[])
          switch (CurrentUiScreen)
          {
          case uiScreen_Start:
@@ -5128,7 +5550,7 @@ index b8bdf82..a86b4db 100644
                  StartMenu::DoGui(rootFrame);
              break;
          case uiScreen_BrowseROM:
-@@ -1100,16 +1128,17 @@ int main(int argc, const char* argv[])
+@@ -1100,16 +1142,17 @@ int main(int argc, const char* argv[])
              break;
          case uiScreen_EmulationSettings:
          case uiScreen_DisplaySettings:
@@ -5148,7 +5570,7 @@ index b8bdf82..a86b4db 100644
          }
  
          if (!BoxGui::HasModalDialog())
-@@ -1132,6 +1161,7 @@ int main(int argc, const char* argv[])
+@@ -1132,6 +1175,7 @@ int main(int argc, const char* argv[])
              ? Gfx::Color() : WallpaperColor, rotation);
      }
  
@@ -5156,6 +5578,14 @@ index b8bdf82..a86b4db 100644
      Emulation::DeInit();
      Frontend::DeInit_ROM();
  
+@@ -1142,6 +1186,7 @@ int main(int argc, const char* argv[])
+ 
+     Overclocking::DeInit();
+ 
++    Prisma::TakeNext(true);
+     Config::Save();
+ 
+     appletUnhook(&aptCookie);
 diff --git a/src/frontend/switch/main.h b/src/frontend/switch/main.h
 index 31e3f5c..0664098 100644
 --- a/src/frontend/switch/main.h

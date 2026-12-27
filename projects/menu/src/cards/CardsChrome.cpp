@@ -138,10 +138,12 @@ const nxui::Texture* CardsChrome::iconTexture(const char* name) {
         return nullptr; // a circle with no glyph (e.g. a picture drawn over it)
     auto it = m_icons.find(name);
     if (it == m_icons.end()) {
-        if (m_newLeft == 0)
+        if (m_newLeft == 0 || (m_newLeft > 0 && m_iconsLeft == 0))
             return nullptr; // in the next frame
-        if (m_newLeft > 0)
+        if (m_newLeft > 0) {
             --m_newLeft;
+            --m_iconsLeft;
+        }
         auto tex = std::make_unique<nxui::Texture>();
         const auto clock = std::chrono::steady_clock::now();
         if (clock < m_iconRetry)
@@ -157,6 +159,14 @@ const nxui::Texture* CardsChrome::iconTexture(const char* name) {
         it = m_icons.emplace(name, std::move(tex)).first;
     }
     return it->second && it->second->valid() ? it->second.get() : nullptr;
+}
+
+void CardsChrome::adoptIcon(const std::string& name, const nxui::DecodedImage& image) {
+    if (!m_gpu || m_icons.count(name))
+        return;
+    auto tex = std::make_unique<nxui::Texture>();
+    if (tex->loadFromDecoded(*m_gpu, *m_ren, image)) // if not, it loads when it is drawn, as any other
+        m_icons.emplace(name, std::move(tex));
 }
 
 int CardsChrome::consoleModel() {

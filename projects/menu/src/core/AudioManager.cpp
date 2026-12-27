@@ -84,7 +84,62 @@ double mp3Seconds(const std::string& path) {
     if (fileSize <= audioStart) return 0.0;
     return static_cast<double>(fileSize - audioStart) * 8.0 / (kbps * 1000.0);
 }
-constexpr long kMostInMemory = 16 * 1024 * 1024; // of a song; a bigger one is read from the card, as before
+#ifndef PRISMA_SONG_IN_MEMORY // tools/places_test makes it tiny, to hear the other way
+#define PRISMA_SONG_IN_MEMORY (16 * 1024 * 1024)
+#endif
+constexpr long kMostInMemory = PRISMA_SONG_IN_MEMORY; // of a song; a bigger one is read from the card
+constexpr std::size_t kCardPiece = 256 * 1024;        // and this much of it at a time
+
+// A long song's bytes, looked at without reading them all (mp3::startOf).
+class CardBytes {
+public:
+    explicit CardBytes(std::FILE* f) : m_f(f), m_piece(32 * 1024) {
+        std::fseek(f, 0, SEEK_END);
+        const long n = std::ftell(f);
+        m_size = n > 0 ? static_cast<std::size_t>(n) : 0;
+    }
+    std::size_t size() const { return m_size; }
+    unsigned char operator[](std::size_t i) const {
+        if (i < m_at || i >= m_at + m_got) {
+            m_at = i - i % m_piece.size();
+            std::fseek(m_f, static_cast<long>(m_at), SEEK_SET);
+            m_got = std::fread(m_piece.data(), 1, m_piece.size(), m_f);
+            if (i >= m_at + m_got) return 0;
+        }
+        return m_piece[i - m_at];
+    }
+
+private:
+    std::FILE* m_f;
+    std::size_t m_size = 0;
+    mutable std::vector<unsigned char> m_piece;
+    mutable std::size_t m_at = 0, m_got = 0;
+};
+
+// The file from one of its bytes on, for the mixer: as if it began there.
+struct CardSong {
+    std::FILE* file = nullptr;
+    Sint64 base = 0, size = 0;
+    std::vector<char> piece;
+};
+CardSong* cardSong(SDL_RWops* rw) { return static_cast<CardSong*>(rw->hidden.unknown.data1); }
+Sint64 SDLCALL cardSize(SDL_RWops* rw) { return cardSong(rw)->size; }
+Sint64 SDLCALL cardSeek(SDL_RWops* rw, Sint64 to, int whence) {
+    CardSong* s = cardSong(rw);
+    if (whence == RW_SEEK_CUR) to += std::ftell(s->file) - s->base;
+    else if (whence == RW_SEEK_END) to += s->size;
+    to = std::clamp<Sint64>(to, 0, s->size);
+    return std::fseek(s->file, static_cast<long>(s->base + to), SEEK_SET) == 0 ? to : -1;
+}
+size_t SDLCALL cardRead(SDL_RWops* rw, void* to, size_t size, size_t n) { return std::fread(to, size, n, cardSong(rw)->file); }
+size_t SDLCALL cardWrite(SDL_RWops*, const void*, size_t, size_t) { return 0; }
+int SDLCALL cardClose(SDL_RWops* rw) {
+    CardSong* s = cardSong(rw);
+    std::fclose(s->file); // before its piece goes
+    delete s;
+    SDL_FreeRW(rw);
+    return 0;
+}
 
 bool isMp3(const std::string& path) {
     if (path.size() < 4) return false;
@@ -121,6 +176,37 @@ Mix_Music* AudioManager::openBytes(const Bytes& bytes, double& from) {
     return at > 0 ? Mix_LoadMUSType_RW(rw, MUS_MP3, 1) : Mix_LoadMUS_RW(rw, 1);
 }
 
+// The same for a song too long for the memory. The menu's own song is often one
+// (an hour of it), and the mixer took its time to jump, reading the card.
+Mix_Music* AudioManager::openCard(const std::string& path, double& from) {
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return nullptr;
+    auto song = std::make_unique<CardSong>();
+    song->file = f;
+    song->piece.resize(kCardPiece);
+    std::setvbuf(f, song->piece.data(), _IOFBF, song->piece.size());
+    {
+        const CardBytes bytes(f);
+        const std::size_t at = from > 0.0 ? mp3::startOf(bytes, from) : 0;
+        if (at == 0) from = 0.0;
+        song->base = static_cast<Sint64>(at);
+        song->size = static_cast<Sint64>(bytes.size() - at);
+    }
+    SDL_RWops* rw = std::fseek(f, static_cast<long>(song->base), SEEK_SET) == 0 ? SDL_AllocRW() : nullptr;
+    if (!rw) {
+        std::fclose(f);
+        return nullptr;
+    }
+    rw->type = SDL_RWOPS_UNKNOWN;
+    rw->size = cardSize;
+    rw->seek = cardSeek;
+    rw->read = cardRead;
+    rw->write = cardWrite;
+    rw->close = cardClose;
+    rw->hidden.unknown.data1 = song.release();
+    return from > 0.0 ? Mix_LoadMUSType_RW(rw, MUS_MP3, 1) : Mix_LoadMUS_RW(rw, 1);
+}
+
 AudioManager::Preloaded AudioManager::openSong(const std::string& path, double from) {
     Preloaded p;
     p.path = path;
@@ -134,7 +220,17 @@ AudioManager::Preloaded AudioManager::openSong(const std::string& path, double f
             p.music = openBytes(p.bytes, p.from);
         }
     }
-    if (!p.music) { // too big, no room, or only known by its name
+    if (!p.music && isMp3(path)) { // too long, or no room
+        p.bytes.reset();
+        p.from = from;
+        p.music = openCard(path, p.from);
+        if (!p.music && p.from > 0.0) {
+            p.from = 0.0;
+            p.music = openCard(path, p.from);
+        }
+        DebugLog::log("[audio] read from the card: '%s' from %.1f s, asked %.1f, opened=%d", path.c_str(), p.from, from, p.music ? 1 : 0);
+    }
+    if (!p.music) { // or only known by its name
         p.bytes.reset();
         p.from = 0.0;
         p.music = Mix_LoadMUS(path.c_str());
@@ -400,8 +496,12 @@ void AudioManager::playCurrentTrackLocked(double from) {
     if (known == m_durationCache.end())
         known = m_durationCache.emplace(track.path, mp3Seconds(track.path)).first;
     m_trackDuration = known->second;
-    if (from > 0.0 && m_activeFrom == 0.0) // not one that can start there: it jumps, as before
-        (void)seekLocked(from);
+    if (from > 0.0 && m_activeFrom == 0.0) { // not one that can start there
+        if (isMp3(track.path) && !m_stopAtQueueEnd) // the menu's own: from its start rather than a stop of the whole menu
+            DebugLog::log("[audio] cannot start at %.1f of %.1f s: from its start", from, m_trackDuration);
+        else
+            (void)seekLocked(from); // it jumps, as before
+    }
     preloadNextLocked();
 }
 
@@ -698,7 +798,11 @@ bool AudioManager::seekLocked(double seconds) {
         return false;
     const bool paused = m_paused.load();
     double from = seconds;
-    Mix_Music* there = m_activeBytes && isMp3(m_activeMusicPath) ? openBytes(m_activeBytes, from) : nullptr;
+    Mix_Music* there = nullptr;
+    if (isMp3(m_activeMusicPath)) {
+        if (m_activeBytes) there = openBytes(m_activeBytes, from);
+        else if (seconds <= m_activeFrom) there = openCard(m_activeMusicPath, from); // before what is open now
+    }
     if (there && (from > 0.0 || seconds < 1.0)) {
         // The mixer jumps by decoding everything before: over a second of a
         // stopped menu in the middle of a song. This starts there instead.

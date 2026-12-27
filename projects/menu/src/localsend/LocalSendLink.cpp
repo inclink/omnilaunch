@@ -211,7 +211,7 @@ bool readAnswer(Line& line, int ms, Reply& r) {
             std::string low = got.substr(0, head + 2);
             for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             if (const auto p = low.find("\r\ncontent-length:"); p != std::string::npos) length = std::atoll(low.c_str() + p + 17);
-            if (const auto p = low.find("\r\ntransfer-encoding:"); p != std::string::npos) chunks = low.compare(p + 20, 9, " chunked") == 0;
+            if (const auto p = low.find("\r\ntransfer-encoding:"); p != std::string::npos) chunks = low.substr(p + 20, low.find("\r\n", p + 20) - (p + 20)).find("chunked") != std::string::npos;
             head += 4;
             if (r.status >= 100 && r.status < 200) { // "go on": the real one follows
                 got.erase(0, head);

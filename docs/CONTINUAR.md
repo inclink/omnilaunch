@@ -101,7 +101,15 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 107 — hecha** (Prisma HOME 3.4, build 164, compiló bien; pedido del dueño, 2026-12-27). Solo menú (un reinicio). **Sin probar en su consola.** Pedirle el reporte y mirar lo marcado con «Por confirmar».
+- **Ronda 108 — hecha** (Prisma HOME 3.4.1; pedido del dueño, 2026-12-27). Solo menú (un reinicio). **Sin probar en su consola.**
+  La 3.4 le funcionó «sin ningún fallo, solo unos microcortes». Su reporte confirma: ROMs con «ñ» (12 renombradas), volver de un juego sin la pausa de más de 1 s, brillitos a 62 cuadros por segundo; en sus capturas el listón ya sale morado.
+  1. **LocalSend a su PC, «bad answer»:** la PC tiene LocalSend 1.17.0, que contesta por trozos (`Transfer-Encoding: chunked`); `readAnswer` comparaba 9 letras con `" chunked"`, que tiene 8, y nunca lo reconocía. El «busy» de después era la PC esperando los archivos. Si un envío falla a medias ahora se le avisa (`bye`).
+     Prueba: `bash tools/localsend_test/test.sh` (sin ruta: solo contra `old_pc.py`, que contesta como la 1.17).
+  2. **Tirones de 50 a 195 ms al salir de Ajustes (`cards-audio`):** `home.mp3` del menú no iba en memoria (lo más probable: pasa de 16 MB) y el mezclador saltaba leyendo la SD, unos 5 ms por segundo de canción. Ahora se abre en ese segundo desde la SD, en segundo plano (`AudioManager::openCard`). Por confirmar en el reporte: `[audio] read from the card: … from X s, asked X` (los dos números iguales) y que no salga `cannot start at`.
+  3. **Primera entrada a Ajustes (83 + 67 ms de dibujo):** eran sus íconos, leídos de la SD. `warmSettings` los lee en segundo plano; si se entra antes, uno por cuadro.
+  4. **Por medir:** armar Ajustes tarda unos 35 a 45 ms cada vez. El log dice ahora en qué grupo: `[settings] ms: …`. Arreglar el que salga grande.
+     Quedan, sin tocar: `cards-lock` (50 ms al volver), cerrar un juego (220 ms, la GPU ocupada) y abrir un juego (la pantalla ya está cubierta).
+- **Ronda 107 — hecha y probada** (Prisma HOME 3.4, build 164, compiló bien; pedido del dueño, 2026-12-27). Solo menú (un reinicio).
   1. **Al listón de las olas le faltaba el azul** (se veía en sus capturas: verde, amarillo o rojo). `uam` emitía el azul en el mismo ciclo que una lectura de textura (`ffma … || texs`) y la consola lo perdía. Se rompió la pareja en `ps3_tone_fsh.glsl` y `ps3_show_fsh.glsl` (los `min(…, 0.0)` parecen no hacer nada: **no quitarlos**).
      `python3 tools/ps3wave_test/pairs.py <uam> <envydis>` busca esa pareja en todos los shaders: correrlo al tocar cualquiera. La prueba de la PC no ve esta falla. Por confirmar en su consola.
   2. **Brillitos** (`Ps3Flakes.cpp`, `ps3_flake_*.glsl`, `cards.ps3Flakes`, encendidos de fábrica): portados de `particles-reverse.js` y `particles.js`, sin control ni íconos que los soplen. Movimiento y luz en el procesador (0.27 ms en la PC; quizá 1 a 2 en la consola); la GPU solo pinta. Mismo número, luz y color que la original (`flakes.py`, dentro de `tools/ps3wave_test/test.sh`). Por confirmar: que vaya fluido.
@@ -110,7 +118,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
      También debería evitar pausas como la de 8.6 s al cerrar Dusklight: la SD estaba ocupada y el mezclador leía de ella (es lo más probable, no confirmado). El dueño aclara que Dusklight no falló a la vista: el informe de error se escribió al cerrarlo.
      Prueba: `tools/places_test`.
   5. **ROMs con «ñ»** (12 suyas: «Espa_ol»): ninguna letra servía para abrirlas (`names::recover`). `names::mend` las busca por su nombre corto 8.3 y les deja para siempre el nombre con que se listan, así conservan imágenes y lugar. **Por confirmar:** si la SD es exFAT no hay nombres cortos y no servirá. Log: `[roms] … file(s) got a name that opens`. Si da 0, que las renombre en la PC (ñ por n).
-  6. **Siguiente (3.5, pedida):** los cierres de **Prisma TV** (6 el 2026-12-26, en `TsVitch` + 0x1227f88 y 0x11301d8; el reporte dice «hbloader»). Usar `symbolize.yml` con la build de la TV. El dueño quiere hacerlo cuando confirme que la 3.4 está bien.
+  6. **Siguiente (3.5, pedida):** los cierres de **Prisma TV** (6 el 2026-12-26, en `TsVitch` + 0x1227f88 y 0x11301d8; el reporte dice «hbloader»). Usar `symbolize.yml` con la build de la TV. **Es lo que sigue**: ya confirmó que la 3.4 está bien.
      También fallaron antes RetroArch (12-20 a 12-24) y N-Xplorer (12-25 y 26); no lo ha mencionado.
 - **Ronda 106 — hecha y probada** (Prisma HOME 3.3, build 163; 2026-12-26 y 27). Va fluida (62 cuadros por segundo) y le gusta que Ajustes se vuelva transparente al elegir.
   1. **Olas de la PS3, portadas del código** de `ps3xmbwave/` (github.com/bungholesurfers/Nagare, commit f549bf8, MIT de Mart y Fran: aviso en `Ps3Wave.hpp`, `THIRD_PARTY_NOTICES.md` y Acerca de). Sin barco (era de `native/`, no se usa) y sin ningún archivo de Sony: no agregar ninguno.

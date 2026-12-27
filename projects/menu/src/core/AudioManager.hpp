@@ -175,6 +175,7 @@ private:
     };
     static Preloaded openSong(const std::string& path, double from);
     static Mix_Music* openBytes(const Bytes& bytes, double& from);
+    static Mix_Music* openCard(const std::string& path, double& from);
     void freeActive();
     std::future<Preloaded> m_preload;
     Preloaded m_opened; // what the worker left, until a song starts

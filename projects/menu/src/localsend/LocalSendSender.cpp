@@ -105,10 +105,23 @@ void sendFiles(const Peer& peer, const std::vector<SendFile>& files, const std::
     }
     if (status != 200) return fail(job, SendJob::State::Failed, "HTTP " + std::to_string(status));
     const auto j = nlohmann::json::parse(asked.body, nullptr, false);
-    if (!j.is_object() || !j.contains("sessionId") || !j["sessionId"].is_string() || !j.contains("files"))
+    if (!j.is_object() || !j.contains("sessionId") || !j["sessionId"].is_string() || !j.contains("files")) {
+        // Its shape only: what it holds opens the way to send there.
+        DebugLog::log("[localsend] %s answered %zu bytes, %s", peer.alias.c_str(), asked.body.size(),
+                      j.is_discarded() ? "not JSON" : j.is_object() ? "without a session" : "not an object");
         return fail(job, SendJob::State::Failed, "bad answer");
+    }
     const std::string session = j["sessionId"].get<std::string>();
     const auto& tokens = j["files"];
+    // Tells the other side it is over, so it does not wait for the rest: until
+    // then it answers "busy" to everything else.
+    const auto bye = [&]() {
+        Post end = base;
+        end.path = root + "cancel?sessionId=" + escaped(session);
+        end.answerMs = 3000;
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+        post(end, &me, [until]() { return std::chrono::steady_clock::now() > until; });
+    };
 
     // 2. The files, one after another.
     job.state.store(SendJob::State::Sending);
@@ -122,7 +135,10 @@ void sendFiles(const Peer& peer, const std::vector<SendFile>& files, const std::
             continue;
         }
         std::FILE* file = std::fopen(files[i].path.c_str(), "rb");
-        if (!file) return fail(job, SendJob::State::Failed, "could not read " + files[i].name);
+        if (!file) {
+            bye();
+            return fail(job, SendJob::State::Failed, "could not read " + files[i].name);
+        }
         Post up = base; // its own connection: its certificate is compared again
         up.path = root + "upload?sessionId=" + escaped(session) + "&fileId=" + id + "&token=" + escaped(tokens[id].get<std::string>());
         up.type = "application/octet-stream";
@@ -132,14 +148,10 @@ void sendFiles(const Peer& peer, const std::vector<SendFile>& files, const std::
         const Reply r = post(up, &me, stop);
         std::fclose(file);
         if (job.cancel.load()) {
-            // Tell the other side, so it does not wait for the rest.
-            Post bye = base;
-            bye.path = root + "cancel?sessionId=" + escaped(session);
-            bye.answerMs = 3000;
-            const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(4);
-            post(bye, &me, [until]() { return std::chrono::steady_clock::now() > until; });
+            bye();
             return fail(job, SendJob::State::Cancelled, "cancelled");
         }
+        if (r.end != Reply::End::Ok || r.status != 200) bye();
         if (r.end != Reply::End::Ok) return failed(job, r);
         if (r.status != 200) return fail(job, SendJob::State::Failed, "HTTP " + std::to_string(r.status));
         sent += files[i].size;

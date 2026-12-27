@@ -1,16 +1,14 @@
 {
-  "id": 107,
-  "version": "3.4",
+  "id": 108,
+  "version": "3.4.1",
   "es": [
-    [0, "home", "Los brillos de la PS3", "De las olas salen pequeñas luces, como en la PlayStation 3. Se quitan en Ajustes, Apariencia, Brillos de las olas."],
-    [1, "home", "Las olas con sus colores reales", "Al listón le faltaba el azul y se veía verde o rojo. Ahora toma el color del fondo."],
-    [1, "gear", "Colores por su nombre", "Plata, Turquesa, Rojo y los demás, en lugar de los meses. Automático lo cambia cada mes. La forma Música ahora se llama Nebulosa."],
-    [1, "music", "Tu canción sin pausas", "Al volver de un juego el menú responde al momento, y la canción sigue donde iba."]
+    [2, "arrows", "LocalSend a la computadora", "Ya se puede enviar a una computadora con una versión anterior de LocalSend. Antes salía un error y la computadora quedaba ocupada."],
+    [1, "music", "Menos tirones con la música", "Al salir de Ajustes, la canción del menú sigue donde iba sin detener la pantalla, aunque sea muy larga."],
+    [1, "gear", "Ajustes abre más suave", "Sus íconos se preparan antes de entrar."]
   ],
   "en": [
-    [0, "home", "The PS3's sparkles", "Small lights come off the waves, as on the PlayStation 3. Turn them off in Settings, Appearance, Waves: sparkles."],
-    [1, "home", "The waves in their true colours", "The ribbon was missing its blue and looked green or red. Now it takes the background's colour."],
-    [1, "gear", "Colours by their name", "Silver, Turquoise, Red and the others, instead of the months. Automatic changes it every month. The Music shape is now called Nebula."],
-    [1, "music", "Your song without a stop", "Back from a game the menu answers at once, and the song goes on from where it was."]
+    [2, "arrows", "LocalSend to the computer", "Sending to a computer with an older LocalSend works now. It used to show an error and leave the computer busy."],
+    [1, "music", "Fewer hitches with the music", "Leaving Settings, the menu's song goes on from where it was without stopping the screen, however long it is."],
+    [1, "gear", "Settings opens more smoothly", "Its icons are made ready before you go in."]
   ]
 }

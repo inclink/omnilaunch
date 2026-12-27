@@ -548,6 +548,13 @@ private:
     void warmSettings();
     int m_warmAt = -1;
     std::vector<std::pair<nxui::Font*, std::string>> m_warmTexts;
+    struct WarmIcons { // read by a worker, which only knows this
+        std::vector<std::pair<std::string, std::string>> files; // name, path
+        std::vector<nxui::DecodedImage> images;
+        std::atomic<bool> done{false};
+    };
+    std::shared_ptr<WarmIcons> m_warmIcons;
+    std::size_t m_warmIconAt = 0;
     float m_libraryClosedAt = -10.f;
     float m_bgGoneAt = -1.f, m_bgGoneFor = -1.f; // when the art was known to go (its fade start)
     // The background's layers, bottom to top (OmniLaunch-Mod, drawHomeBackground).

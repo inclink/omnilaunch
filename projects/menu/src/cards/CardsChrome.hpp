@@ -58,7 +58,7 @@ public:
     /// A screen full of new texts takes too long for one frame, and the sound
     /// stops with it (Settings, 2.6): at most `n` new ones in this frame, the
     /// rest in the next ones. -1: no limit.
-    void setNewPerFrame(int n) { m_newLeft = n; }
+    void setNewPerFrame(int n) { m_newLeft = n; m_iconsLeft = 1; }
     int newLeft() const { return m_newLeft; }
     nxui::Font& titleFont() { return m_title; }
     nxui::Font& labelFont() { return m_label; }
@@ -111,6 +111,9 @@ public:
                      float iconSize, float time);
     void icon(nxui::Renderer& r, const char* name, float cx, float cy, float size, const nxui::Color& tint);
     /// The picture itself (null while there is no room for it).
+    /// Its file was read by a worker: only handed to the GPU here.
+    void adoptIcon(const std::string& name, const nxui::DecodedImage& image);
+    std::string iconFile(const std::string& name) const { return m_iconRoot + name + ".png"; }
     const nxui::Texture* picture(const char* name) { return iconTexture(name); }
     /// This console, as setsys says it (6 = OLED), read once.
     static int consoleModel();
@@ -157,6 +160,7 @@ private:
     std::chrono::steady_clock::time_point m_iconRetry{}; // an icon did not fit: not before
     nxui::Font m_pill;
     int m_newLeft = -1;
+    int m_iconsLeft = 1; // of those, icons: each one is read from the card
     nxui::Font m_title;
     nxui::Font m_label;
     nxui::Font m_small;

@@ -318,18 +318,29 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
 
 std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
     SettingsMap all;
-    addTabsSettings(all);
-    addHomeSettings(all);
-    addLookSettings(all);
-    addSoundSettings(all);
-    addConsoleSettings(all);
-    addAboutSettings(all);
-    addInternetSettings(all);
-    addBluetoothSettings(all);
+    // Opening Settings takes two frames, and the report did not say on what:
+    // now it does, for the groups that take 3 ms or more (3.4.1).
+    std::string slow;
+    auto last = std::chrono::steady_clock::now();
+    const auto took = [&](const char* group) {
+        const auto now = std::chrono::steady_clock::now();
+        const int ms = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(now - last).count());
+        if (ms >= 3) slow += std::string(" ") + group + "=" + std::to_string(ms);
+        last = now;
+    };
+    addTabsSettings(all);      took("tabs");
+    addHomeSettings(all);      took("home");
+    addLookSettings(all);      took("look");
+    addSoundSettings(all);     took("sound");
+    addConsoleSettings(all);   took("console");
+    addAboutSettings(all);     took("about");
+    addInternetSettings(all);  took("internet");
+    addBluetoothSettings(all); took("bluetooth");
 #ifdef SWITCHU_MENU
-    addBatterySettings(all);
+    addBatterySettings(all);   took("battery");
 #endif
-    addImagesSettings(all);
+    addImagesSettings(all);    took("images");
+    if (!slow.empty()) DebugLog::log("[settings] ms:%s", slow.c_str());
     arrangeSettings(all);
     // One fixed, tidy order (OmniLaunch-Mod), as a phone's settings.
     static const char* kKeys[] = {"home", "tabs", "look", "backgrounds", "images", "display", "battery", "lock", "sound", "music",
@@ -449,10 +460,45 @@ void CardsHomeActivity::warmSettings() {
                 if (row.value && !row.toggle)
                     m_warmTexts.emplace_back(small, row.value());
             }
+        // Its icons: reading each one from the card stops a whole frame.
+        auto icons = std::make_shared<WarmIcons>();
+        const auto add = [&](const std::string& name) {
+            const bool known = std::any_of(icons->files.begin(), icons->files.end(), [&](const auto& f) { return f.first == name; });
+            if (!name.empty() && !known) icons->files.emplace_back(name, m_chrome.iconFile(name));
+        };
+        for (const auto& place : settingsPlaces())
+            add(place.icon);
+        if (!sections.empty())
+            for (std::size_t i = 0; i < sections.front().rows.size() && i < 12; ++i) {
+                add(sections.front().rows[i].pictureIcon);
+                if (sections.front().rows[i].valueIcon) add(sections.front().rows[i].valueIcon());
+            }
+        try {
+            m_core.threadPool().submit([icons]() {
+                try {
+                    for (const auto& f : icons->files)
+                        icons->images.push_back(nxui::Texture::decodeFile(f.second, 0));
+                } catch (...) { // the rest load when they are drawn
+                }
+                icons->done.store(true);
+            });
+            m_warmIcons = icons;
+        } catch (...) {
+            // Pool shutting down.
+        }
         m_warmAt = 0;
         return;
     }
+    if (m_warmIcons && m_warmIcons->done.load()) { // two a frame: they only go to the GPU
+        for (int i = 0; i < 2 && m_warmIconAt < m_warmIcons->images.size(); ++i, ++m_warmIconAt)
+            m_chrome.adoptIcon(m_warmIcons->files[m_warmIconAt].first, m_warmIcons->images[m_warmIconAt]);
+        if (m_warmIconAt >= m_warmIcons->images.size())
+            m_warmIcons.reset();
+        return;
+    }
     if (m_warmAt >= static_cast<int>(m_warmTexts.size())) {
+        if (m_warmIcons)
+            return; // still reading them
         m_warmAt = -2;
         m_warmTexts.clear();
         return;

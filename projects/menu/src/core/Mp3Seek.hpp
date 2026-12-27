@@ -5,14 +5,15 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
 namespace mp3 {
 
 struct Frame { std::size_t bytes = 0; int kbps = 0, freq = 0, samples = 0; std::size_t info = 0; std::uint32_t kind = 0; };
 
+// `B`: the song's bytes, in memory (a vector) or on the card: size() and [].
+
 /// The Layer III frame that starts at `at`. bytes == 0: none does.
-inline Frame frameAt(const std::vector<unsigned char>& b, std::size_t at) {
+template <class B> Frame frameAt(const B& b, std::size_t at) {
     Frame f;
     if (at + 4 > b.size() || b[at] != 0xFF || (b[at + 1] & 0xE0) != 0xE0) return f;
     const int version = (b[at + 1] >> 3) & 3, layer = (b[at + 1] >> 1) & 3; // 3 MPEG-1, 2 MPEG-2, 0 MPEG-2.5; 1 is Layer III
@@ -32,7 +33,7 @@ inline Frame frameAt(const std::vector<unsigned char>& b, std::size_t at) {
 }
 
 /// The first frame from `at` on that has two more like it right behind.
-inline std::size_t nextFrame(const std::vector<unsigned char>& b, std::size_t at) {
+template <class B> std::size_t nextFrame(const B& b, std::size_t at) {
     for (const std::size_t end = std::min(b.size(), at + 256 * 1024); at + 4 < end; ++at) {
         const Frame one = frameAt(b, at);
         if (!one.bytes) continue;
@@ -44,7 +45,7 @@ inline std::size_t nextFrame(const std::vector<unsigned char>& b, std::size_t at
 }
 
 /// The byte to start from to hear the song from `seconds` on. 0: not known, or its start.
-inline std::size_t startOf(const std::vector<unsigned char>& b, double seconds) {
+template <class B> std::size_t startOf(const B& b, double seconds) {
     if (seconds <= 0.0 || b.size() < 1024) return 0;
     std::size_t from = 0;
     if (b[0] == 'I' && b[1] == 'D' && b[2] == '3')

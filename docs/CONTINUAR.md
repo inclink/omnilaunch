@@ -64,7 +64,7 @@ En «Acerca de» se llama **Prisma HOME**. El fork es `inclink/omnilaunch`.
      `main.cpp` tiene errores conocidos del entorno; ignorarlos.
 3. Hacer el commit con estas líneas al final:
    ```
-   Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+   Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
    Claude-Session: <URL de la sesión actual>
    ```
 4. Subir y compilar:
@@ -101,7 +101,18 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 106 — hecha** (Prisma HOME 3.3, build 163, compiló bien; pedido directo del dueño, 2026-12-26 y 27). Solo menú: el daemon y el overlay no cambiaron (un reinicio). **Sin probar en su consola:** falta que diga si se ve igual y si va fluida.
+- **Ronda 107 — hecha** (Prisma HOME 3.4, build 164, compiló bien; pedido del dueño, 2026-12-27). Solo menú (un reinicio). **Sin probar en su consola.** Pedirle el reporte y mirar lo marcado con «Por confirmar».
+  1. **Al listón de las olas le faltaba el azul** (se veía en sus capturas: verde, amarillo o rojo). `uam` emitía el azul en el mismo ciclo que una lectura de textura (`ffma … || texs`) y la consola lo perdía. Se rompió la pareja en `ps3_tone_fsh.glsl` y `ps3_show_fsh.glsl` (los `min(…, 0.0)` parecen no hacer nada: **no quitarlos**).
+     `python3 tools/ps3wave_test/pairs.py <uam> <envydis>` busca esa pareja en todos los shaders: correrlo al tocar cualquiera. La prueba de la PC no ve esta falla. Por confirmar en su consola.
+  2. **Brillitos** (`Ps3Flakes.cpp`, `ps3_flake_*.glsl`, `cards.ps3Flakes`, encendidos de fábrica): portados de `particles-reverse.js` y `particles.js`, sin control ni íconos que los soplen. Movimiento y luz en el procesador (0.27 ms en la PC; quizá 1 a 2 en la consola); la GPU solo pinta. Mismo número, luz y color que la original (`flakes.py`, dentro de `tools/ps3wave_test/test.sh`). Por confirmar: que vaya fluido.
+  3. **Nombres:** los 12 colores por su color (`cards.ps3_c1` a `c12`, en el orden de los meses) y «Automático (según el mes)». La forma Música es «Nebulosa»: pidió que no se relacionara con música. Cada forma tiene su descripción (`Row::subline`).
+  4. **Pausa al volver de un juego (1.2 a 1.7 s en su reporte, `cards-audio`):** el salto al segundo de la canción se decodificaba en el hilo del menú. Ahora la canción va entera en memoria (hasta 16 MB), se abre en segundo plano (`HomeAudio::userSessionReady`) y un MP3 empieza desde los bytes de ese segundo (`core/Mp3Seek.hpp`).
+     También debería evitar pausas como la de 8.6 s al cerrar Dusklight: la SD estaba ocupada y el mezclador leía de ella (es lo más probable, no confirmado). El dueño aclara que Dusklight no falló a la vista: el informe de error se escribió al cerrarlo.
+     Prueba: `tools/places_test`.
+  5. **ROMs con «ñ»** (12 suyas: «Espa_ol»): ninguna letra servía para abrirlas (`names::recover`). `names::mend` las busca por su nombre corto 8.3 y les deja para siempre el nombre con que se listan, así conservan imágenes y lugar. **Por confirmar:** si la SD es exFAT no hay nombres cortos y no servirá. Log: `[roms] … file(s) got a name that opens`. Si da 0, que las renombre en la PC (ñ por n).
+  6. **Siguiente (3.5, pedida):** los cierres de **Prisma TV** (6 el 2026-12-26, en `TsVitch` + 0x1227f88 y 0x11301d8; el reporte dice «hbloader»). Usar `symbolize.yml` con la build de la TV. El dueño quiere hacerlo cuando confirme que la 3.4 está bien.
+     También fallaron antes RetroArch (12-20 a 12-24) y N-Xplorer (12-25 y 26); no lo ha mencionado.
+- **Ronda 106 — hecha y probada** (Prisma HOME 3.3, build 163; 2026-12-26 y 27). Va fluida (62 cuadros por segundo) y le gusta que Ajustes se vuelva transparente al elegir.
   1. **Olas de la PS3, portadas del código** de `ps3xmbwave/` (github.com/bungholesurfers/Nagare, commit f549bf8, MIT de Mart y Fran: aviso en `Ps3Wave.hpp`, `THIRD_PARTY_NOTICES.md` y Acerca de). Sin barco (era de `native/`, no se usa) y sin ningún archivo de Sony: no agregar ninguno.
      - `cards/Ps3Wave.{hpp,cpp}`: simulación (19 líneas con resortes a 60 Hz) y parámetros, sin nada de la Switch. `Ps3WaveData.inc` lo escribe `tools/ps3wave_test/bake.js`.
      - `cards/Ps3Background.{hpp,cpp}`: los pases en deko3d, una vez por cuadro (fondo 64 × 32, luz de la tela, tono, resplandor), con memoria, búferes y shaders propios (`shaders/ps3_*.glsl`). Entra y sale del dibujo del menú con `Renderer::beginForeign()` / `endForeign()`, que deja todo como estaba. La malla se evalúa en el shader de vértices: a la GPU solo van los 19 × 19 puntos.
@@ -109,9 +120,9 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
      - Los `.dksh` van en `romfs/shaders/`; `uam` los vuelve a hacer en GitHub.
      - Fidelidad: `bash tools/ps3wave_test/test.sh <ps3xmbwave>` compara siete casos con la original en Chrome (diferencia media ≤ 0.6 de 255).
   2. **Una sola opción «Fondo»** (`Bg`, `background()`, `chooseBackground()` en `CardsHomeSettingsExtra.cpp`): imagen de cada juego, olas, azul, mi imagen, mis imágenes al azar. Izquierda y derecha cambian; A abre la Galería. Se ve detrás de Ajustes mientras se elige (`Row::ground`). Se guarda en `cards.wallpaper` (`waves`, `blue` o una ruta) y `cards.wallPicture` recuerda la última imagen. Quien tenía imagen en «Fondo predeterminado» la conserva hasta que cambie de fondo; luego queda como «Mi imagen».
-  3. **Forma** (`cards.ps3Shape`: según la hora, amanecer, día, atardecer, noche, música, clásica) y **Color** (`cards.ps3Colour`: según el mes, o uno de los 12). Con «Imagen de cada juego», los juegos sin imagen muestran las olas.
+  3. **Forma** (`cards.ps3Shape`: según la hora, amanecer, día, atardecer, noche, música, clásica) y **Color** (`cards.ps3Colour`: según el mes, o uno de los 12; nombres en la Ronda 107). Con «Imagen de cada juego», los juegos sin imagen muestran las olas.
   4. Se quitó `CardsSilkWaves` (las olas de la 3.2, que no le gustaron).
-  5. **Pendiente, si quiere:** los brillitos (`particles*.js`), en una capa aparte. **Si no va fluida:** bajar la luz de la tela a la mitad de tamaño, y como último recurso un video en bucle.
+  5. Los brillitos: Ronda 107. **Si no va fluida:** bajar la luz de la tela a la mitad de tamaño, y como último recurso un video en bucle.
 - **Ronda 105 — hecha** (Prisma HOME 3.2, build 162, compiló bien; lista directa del dueño, 2026-12-26, noche). **Sin probar en su consola.** Cambian menú, overlay y share (el overlay nuevo se copia al arrancar: ver Ronda 81; share necesita reinicio, y la imagen llega solo si **las dos** consolas tienen la 3.2).
   1. **Recibir de otra Switch:** la imagen se guardaba después de aceptar; ahora antes de preguntar (`saveIcon` en `share/src/main.cpp`). También la lleva un ROM con portada y el aviso de «aceptar sin preguntar». De varios, la del primero. Prueba: `tools/share_e2e` (necesita `apt-get install iproute2`).
   2. **Sonidos que viajan con Prisma:** `romfs/sounds/incluidos/` con las mismas carpetas y nombres que `Prisma HOME` (`PrismaFolder::included`). Suenan solo donde el dueño no puso uno. **La carpeta está vacía:** falta que diga en qué carpeta de su PC los dejó. Antes de subir cada uno, saber de dónde salió: nada de Sony, Nintendo ni con derechos de otros.
@@ -233,7 +244,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsHomeShared.hpp`: lo poco que usan varios de esos archivos.
 - `CardsSheet.cpp`: render de Ajustes (categorías, dos columnas, táctil, `Row::onMove`, `setSlider`).
 - `CardsChrome.cpp`: barra superior, islas, batería, Wi-Fi, `drawFramedArt`, `drawConsoleIcon`, `drawMicroSdIcon` y el camino de una copia (`drawCopyRoute`).
-- `CardsMusicSheet.cpp`: la app de Música (listas, estado, portadas); `CardsMusicInput.cpp`: sus controles y táctil; `CardsMusicDraw.cpp`: su dibujo; `CardsMusicLayout.hpp`: dónde va cada cosa; `CardsScenes.hpp`: sus fondos animados (`CardsSynthwave.cpp`, `CardsNeonWaves.cpp`, `CardsRecord.cpp`). `Ps3Wave.cpp` y `Ps3Background.cpp`: las olas de la PS3 del menú. `CardsWhatsNew.cpp`: las novedades al iniciar. `CardsGalleryWindows.cpp`: eliminar y enviar en la Galería. `SongLibrary.cpp`: etiquetas y portadas de las canciones, y su copia en la SD.
+- `CardsMusicSheet.cpp`: la app de Música (listas, estado, portadas); `CardsMusicInput.cpp`: sus controles y táctil; `CardsMusicDraw.cpp`: su dibujo; `CardsMusicLayout.hpp`: dónde va cada cosa; `CardsScenes.hpp`: sus fondos animados (`CardsSynthwave.cpp`, `CardsNeonWaves.cpp`, `CardsRecord.cpp`). `Ps3Wave.cpp`, `Ps3Flakes.cpp` y `Ps3Background.cpp`: las olas de la PS3 del menú y sus brillitos. `CardsWhatsNew.cpp`: las novedades al iniciar. `CardsGalleryWindows.cpp`: eliminar y enviar en la Galería. `SongLibrary.cpp`: etiquetas y portadas de las canciones, y su copia en la SD.
 - `CardsMiniPlayer.cpp`: mini reproductor (L+R) y `drawMusicScreen`.
 - `CardsInstall.cpp`: instalar cartuchos (diálogo y progreso).
 - `CardsPads.cpp`: Mandos (buscar, orden, batería y opciones de cada uno). `CardsRemap.cpp` y `core/PadRemap`: qué hace cada botón.

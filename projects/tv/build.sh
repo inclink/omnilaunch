@@ -36,4 +36,7 @@ make -C build TsVitch.nro -j"$(nproc)"
 
 mkdir -p "$HERE/out/switch/PrismaTV"
 cp build/TsVitch.nro "$HERE/out/switch/PrismaTV/PrismaTV.nro"
+# The linked program, to read a crash report with (addr2line).
+mkdir -p "$HERE/out/symbols"
+find build -name "TsVitch*.elf" -o -name "TsVitch" -type f | head -n 1 | xargs -I{} cp {} "$HERE/out/symbols/TsVitch.elf"
 echo "Prisma TV built: $HERE/out/switch/PrismaTV/PrismaTV.nro"

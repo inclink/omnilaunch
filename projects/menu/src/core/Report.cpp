@@ -5,6 +5,7 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <sys/stat.h>
 #include <system_error>
 #include <zlib.h>
 
@@ -225,7 +226,7 @@ Output make(const Input& in) {
     }
     for (const char* n : {"overlay-reporte.log", "overlay.log", "overlay-anterior.log", "perf.log", "loader.log", "notifier.log",
                           "cart_install/log.txt", "share/log.txt", "share/start_error.txt", "usb_module/state.txt",
-                          "update/log.txt", "retroarch/retroarch.log", "ds/log.txt"})
+                          "update/log.txt", "retroarch/retroarch.log", "ds/log.txt", "ds/log-anterior.txt"})
         one(config + n, n);
     one(in.root + "usbloadernx/logs/usbloadernx.log", "usbloadernx.log");
 
@@ -242,6 +243,23 @@ Output make(const Input& in) {
             if (s.times++ == 0) s.last = stamp(at, "%Y-%m-%d %H:%M");
             if (files.size() < 45) one(dir + n, std::string(kind) + "/" + n);
         }
+    }
+
+    // The whole console stopped ("A fatal error occurred when running
+    // Atmosphere"): one binary file each, named by a random number. What failed
+    // and where, as text; its last part is memory of that program: left out.
+    std::vector<std::pair<std::time_t, std::string>> stops;
+    {
+        const std::string dir = in.root + "atmosphere/fatal_errors/";
+        std::error_code sec;
+        for (fs::directory_iterator it(dir, sec), end; !sec && it != end; it.increment(sec)) {
+            const std::string n = it->path().filename().string();
+            struct stat st{};
+            if (begins(n, "report_") && ends(n, ".bin") && ::stat((dir + n).c_str(), &st) == 0 && st.st_mtime >= in.now - kDays * 86400)
+                stops.emplace_back(st.st_mtime, n);
+        }
+        std::sort(stops.rbegin(), stops.rend());
+        if (stops.size() > 5) stops.resize(5);
     }
 
     const std::string name = "Reporte Prisma " + stamp(in.now, "%Y-%m-%d %H-%M-%S") + ".zip";
@@ -276,8 +294,30 @@ Output make(const Input& in) {
             has.push_back(to + size);
         }
 
+        for (const auto& [when, n] : stops) {
+            std::string raw;
+            if (!read(in.root + "atmosphere/fatal_errors/" + n, raw) || raw.size() < 16) continue;
+            std::string lines = stamp(when, "%Y-%m-%d %H:%M") + "\n";
+            for (std::size_t at = 0; at + 8 <= std::min<std::size_t>(raw.size(), 592); at += 8) {
+                std::uint32_t w[2];
+                std::memcpy(w, raw.data() + at, 8);
+                char line[48];
+                std::snprintf(line, sizeof(line), "%03zx  %08x %08x\n", at, static_cast<unsigned>(w[1]), static_cast<unsigned>(w[0]));
+                lines += line;
+            }
+            const std::string to = "fatal_errors/" + n.substr(0, n.size() - 4) + ".txt";
+            zip.add(to, lines);
+            has.push_back(to);
+        }
+
         for (const auto& p : in.problems) out.problems.push_back(p);
         std::string found;
+        if (!stops.empty()) {
+            const std::string what = (es ? "La consola entera se detuvo (error de Atmosphère)" : "The whole console stopped (Atmosphère error)") +
+                                     times(static_cast<int>(stops.size()), es);
+            out.problems.push_back(what);
+            found += "- " + what + (es ? ", última: " : ", last: ") + stamp(stops.front().first, "%Y-%m-%d %H:%M") + "\n";
+        }
         for (const auto& p : in.problems) found += "- " + p + "\n";
         for (const Sign& s : kSigns)
             if (const auto it = seen.find(&s); it != seen.end()) {

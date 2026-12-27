@@ -2646,10 +2646,10 @@ index 2d31df7..bd624df 100644
  extern int TouchscreenClickMode;
 diff --git a/src/frontend/switch/Prisma.cpp b/src/frontend/switch/Prisma.cpp
 new file mode 100644
-index 0000000..7cf41bd
+index 0000000..1acd2aa
 --- /dev/null
 +++ b/src/frontend/switch/Prisma.cpp
-@@ -0,0 +1,435 @@
+@@ -0,0 +1,436 @@
 +// Prisma DS: what Prisma HOME adds to melonDS for Switch (GPL-3.0, as melonDS).
 +// - Opens the game HOME asks for, and continues it where it was left.
 +// - Brings the saves RetroArch had.
@@ -2816,7 +2816,8 @@ index 0000000..7cf41bd
 +    mkdir("/config", 0777);
 +    mkdir("/config/OmniLaunch", 0777);
 +    mkdir(kDir, 0777);
-+    remove("/config/OmniLaunch/ds/log.txt");
++    remove("/config/OmniLaunch/ds/log-anterior.txt"); // the one before: it may tell why the console stopped
++    rename("/config/OmniLaunch/ds/log.txt", "/config/OmniLaunch/ds/log-anterior.txt");
 +
 +    u64 code = 0;
 +    char lang[9] = {};
@@ -3399,10 +3400,10 @@ index 0000000..cd3e1dd
 +}
 diff --git a/src/frontend/switch/PrismaTv.cpp b/src/frontend/switch/PrismaTv.cpp
 new file mode 100644
-index 0000000..eb4f8a2
+index 0000000..1e68c25
 --- /dev/null
 +++ b/src/frontend/switch/PrismaTv.cpp
-@@ -0,0 +1,343 @@
+@@ -0,0 +1,344 @@
 +#include "PrismaTv.h"
 +#include "PrismaJpeg.h"
 +
@@ -3576,6 +3577,7 @@ index 0000000..eb4f8a2
 +        Wanted = 0;
 +        Before.clear();
 +        Say("TV " + ClientName + ": connected");
++        if (!SendPacket(0, nullptr)) Drop("no answer"); // so it knows at once who this is
 +    }
 +}
 +
@@ -3593,7 +3595,7 @@ index 0000000..eb4f8a2
 +        if (n < 0) break;
 +        LastHeard = Clock();
 +        for (ssize_t i = 0; i < n; i++)
-+            if (text[i] == 'N') { Seen = true; if (Wanted < 3) Wanted++; }
++            if (text[i] == 'N') { if (!Seen) Say("TV " + ClientName + ": asks for pictures"); Seen = true; if (Wanted < 3) Wanted++; }
 +    }
 +    if (Clock() - LastHeard > kSilence) Drop("silent");
 +}

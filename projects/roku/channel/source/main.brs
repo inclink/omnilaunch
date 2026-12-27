@@ -14,6 +14,7 @@ sub Main()
         picture: invalid
         dirty: true
         dots: 0
+        note: ""
     }
     app.clock.Mark()
     app.screen = CreateObject("roScreen", true, 1280, 720)
@@ -55,17 +56,12 @@ sub Main()
                 asked = now
                 Ask(app)
             end if
-        else if not app.linked
-            if app.tcp.IsConnected()
-                app.linked = true
-                app.heard = now
-                app.tcp.SendStr("NN") ' two at a time: one travels while the other is drawn
-            else if now - app.began > 3000 or not app.tcp.eOK()
-                Forget(app)
-            end if
         else
             Read(app, now)
-            if app.linked and now - app.heard > 3000 then Forget(app)
+            if app.linked and now - app.heard > 3000
+                app.note = app.note + "   R" + app.tcp.GetCountRcvBuf().ToStr() + "/" + app.have.ToStr() + "   E" + app.tcp.Status().ToStr()
+                Forget(app)
+            end if
         end if
 
         if app.picture <> invalid
@@ -96,7 +92,6 @@ sub Forget(app as object)
     app.picture = invalid
     app.dirty = true
     app.heard = 0
-    app.began = 0
     app.file = 0
     app.count = 0
     app.second = 0
@@ -124,28 +119,41 @@ sub Ask(app as object)
 end sub
 
 sub Listen(app as object)
-    if not app.udp.IsReadable() then return
-    text = app.udp.ReceiveStr(64)
-    if Left(text, 10) <> "PRISMA-DS1" then return
-    from = app.udp.GetReceivedFromAddress()
+    ' Everything that has arrived; only the last one counts.
+    from = invalid
+    while app.udp.IsReadable()
+        text = app.udp.ReceiveStr(64)
+        if Len(text) = 0 then exit while
+        if Left(text, 10) = "PRISMA-DS1" then from = app.udp.GetReceivedFromAddress()
+    end while
     if from = invalid then return
     there = CreateObject("roSocketAddress")
     there.SetAddress(from.GetHostName() + ":8790")
     if not there.IsAddressValid() then return
+    app.note = there.GetHostName()
     tcp = CreateObject("roStreamSocket")
-    tcp.SetMessagePort(app.port)
     tcp.SetSendToAddress(there)
-    tcp.NotifyReadable(true)
-    tcp.SetNoDelay(true)
-    app.tcp = tcp
-    app.linked = false
-    app.began = app.clock.TotalMilliseconds()
+    ' On a real Roku a connection that is given its port first never says that
+    ' it is ready. The console has just answered: this takes an instant.
     tcp.Connect()
+    if not tcp.IsConnected()
+        app.note = app.note + "   E" + tcp.Status().ToStr()
+        tcp.Close()
+        return
+    end if
+    tcp.SetNoDelay(true)
+    tcp.SetMessagePort(app.port)
+    tcp.NotifyReadable(true)
+    app.tcp = tcp
+    app.linked = true
+    app.heard = app.clock.TotalMilliseconds()
+    sent = tcp.SendStr("NN") ' two at a time: one travels while the other is drawn
+    app.note = app.note + "   S" + sent.ToStr()
 end sub
 
 ' Takes what has arrived. A complete picture is drawn at once.
 sub Read(app as object, now as integer)
-    while app.linked and app.tcp.IsReadable()
+    while app.linked and (app.tcp.IsReadable() or app.tcp.GetCountRcvBuf() > 0)
         got = app.tcp.Receive(app.data, app.have, app.need - app.have)
         if got <= 0
             if got = 0 or not app.tcp.eOK() then Forget(app) ' the console closed it
@@ -245,5 +253,7 @@ sub DrawWaiting(app as object)
         app.screen.DrawText(line, int((1280 - app.small.GetOneLineWidth(line, 1280)) / 2), y, &hB9B2D9FF, app.small)
         y = y + 42
     end for
+    ' What happened the last time, small: it tells where to look if it fails.
+    if app.note <> "" then app.screen.DrawText(app.note, 40, 670, &h6F6890FF, app.small)
     app.screen.SwapBuffers()
 end sub

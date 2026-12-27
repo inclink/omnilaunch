@@ -101,7 +101,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 109 — hecha** (Prisma HOME 3.4.2; pedido del dueño, 2026-12-27). Solo menú (un reinicio). **Sin probar en su consola.** La 3.4.1 tampoco la había probado cuando la pidió.
+- **Ronda 109 — hecha** (Prisma HOME 3.4.2, build 166, compiló bien; pedido del dueño, 2026-12-27). Solo menú (un reinicio). **Sin probar en su consola.** La 3.4.1 tampoco la había probado cuando la pidió.
   1. **Fundidos de la música** (idea suya; `AudioManager::pause`, `resume`, `comeIn`, `stepGate`): pausar baja en 0.4 s, reanudar sube en 0.6 s, y al volver de un juego la música espera 1.2 s de menú y sube en 1.5 s. `isPaused()` dice que sí desde el primer momento; `pause(true)` es sin fundido.
   2. **Reproductor:** poner una canción la abre en segundo plano (`playHomeTrackSoon`; lo que suena sigue hasta entonces) y buscar canciones nuevas también (`refreshLibrary`). La música del menú que entra tras una pausa va ya abierta.
   3. **Ajustes:** lo que leía de la SD y de la consola al armarse (disco, USB 3.0, overlay, otra Switch, zona horaria) lo lee un hilo aparte (`SettingsFacts`). Se abre con lo último que se supo y, si algo cambió, se rehace un momento después; `reopenSettings` lee en el acto. Era también el tirón de 50 ms al volver (`cards-lock` = `warmSettings`).

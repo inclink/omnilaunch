@@ -101,7 +101,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 108 — hecha** (Prisma HOME 3.4.1; pedido del dueño, 2026-12-27). Solo menú (un reinicio). **Sin probar en su consola.**
+- **Ronda 108 — hecha** (Prisma HOME 3.4.1, build 165, compiló bien; pedido del dueño, 2026-12-27). Solo menú (un reinicio). **Sin probar en su consola.**
   La 3.4 le funcionó «sin ningún fallo, solo unos microcortes». Su reporte confirma: ROMs con «ñ» (12 renombradas), volver de un juego sin la pausa de más de 1 s, brillitos a 62 cuadros por segundo; en sus capturas el listón ya sale morado.
   1. **LocalSend a su PC, «bad answer»:** la PC tiene LocalSend 1.17.0, que contesta por trozos (`Transfer-Encoding: chunked`); `readAnswer` comparaba 9 letras con `" chunked"`, que tiene 8, y nunca lo reconocía. El «busy» de después era la PC esperando los archivos. Si un envío falla a medias ahora se le avisa (`bye`).
      Prueba: `bash tools/localsend_test/test.sh` (sin ruta: solo contra `old_pc.py`, que contesta como la 1.17).

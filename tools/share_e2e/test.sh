@@ -56,7 +56,7 @@ head -c 400000000 /dev/urandom > "$W/a/game0"; head -c 5000000 /dev/urandom > "$
 mkdir -p "$W/a/sdmc:/config/OmniLaunch/control_cache"; { printf "\xff\xd8"; head -c 60000 /dev/urandom; } > "$W/a/sdmc:/config/OmniLaunch/control_cache/0100ABCD00010000.jpg"
 s=$(val a serial)
 game 3
-wait_for b phase asking; [ "$(val b name)" = "Un juego" ]; wait_for a phase waiting
+wait_for b phase asking; [ "$(val b name)" = "Un juego" ]; cmp "$W/a/$R/control_cache/0100ABCD00010000.jpg" "$W/b/$D/icon.jpg"; echo "its picture is there while it asks"; wait_for a phase waiting
 cmd b "accept 5"; wait_for b phase copying
 sleep 0.4; ip -n $NA link set va down; echo "cut"; wait_for b phase lost 250; ip -n $NA link set va up; ip -n $NA route add default dev va 2>/dev/null || true
 wait_for b phase copying; echo "back"
@@ -65,8 +65,8 @@ echo "0 0" > "$W/b/$D/game.txt"
 wait_for a serial $((s+1)) 400; wait_for b job ''; [ -z "$(val a error)" ]; cmp "$W/a/game0" "$W/b/game0"; cmp "$W/a/game1" "$W/b/game1"; cmp "$W/a/sdmc:/config/OmniLaunch/control_cache/0100ABCD00010000.jpg" "$W/b/$D/icon.jpg"; [ "$(val b page)" = 3 ]; echo "game sent, with its picture"
 mkdir -p "$W/a/sdmc:/roms/snes"; head -c 3000000 /dev/urandom > "$W/a/sdmc:/roms/snes/Uno.sfc"
 job 'files\ntitle 00000000000000aa\nname Uno\nfile roms/snes/Uno.sfc\n'; wait_for b phase asking; cmd b "accept 0"; wait_for a serial $((s+2)); cmp "$W"/{a,b}/sdmc:/roms/snes/Uno.sfc; [ -z "$(val a error)" ]; [ "$(val b path)" = roms/snes/Uno.sfc ]; echo "rom sent"
-G=sdmc:/config/OmniLaunch/covers; mkdir -p "$W/a/$G"; head -c 70000 /dev/urandom > "$W/a/$G/00000000000000AA.jpg"; mkdir -p "$W/a/sdmc:/slaunch"; cp "$W/a/$G/00000000000000AA.jpg" "$W/a/sdmc:/slaunch/x.jpg"
-job 'files\ntitle 00000000000000aa\nname Uno\nfile roms/snes/Uno.sfc\nart config/OmniLaunch/covers/00000000000000AA.jpg|slaunch/x.jpg\nart config/OmniLaunch/config.json|slaunch/x.jpg\n'; wait_for b phase asking; [ "$(val b replaces)" = 0 ]; cmd b "accept 0"; wait_for a serial $((s+3)); [ -z "$(val a error)" ]; cmp "$W"/{a,b}/$G/00000000000000AA.jpg; [ ! -e "$W/b/sdmc:/config/OmniLaunch/config.json" ]; echo "only its picture was missing"
+G=sdmc:/config/OmniLaunch/covers; mkdir -p "$W/a/$G"; { printf "\xff\xd8"; head -c 70000 /dev/urandom; } > "$W/a/$G/00000000000000AA.jpg"; mkdir -p "$W/a/sdmc:/slaunch"; cp "$W/a/$G/00000000000000AA.jpg" "$W/a/sdmc:/slaunch/x.jpg"
+job 'files\ntitle 00000000000000aa\nname Uno\nfile roms/snes/Uno.sfc\nart config/OmniLaunch/covers/00000000000000AA.jpg|slaunch/x.jpg\nart config/OmniLaunch/config.json|slaunch/x.jpg\n'; wait_for b phase asking; cmp "$W/a/sdmc:/slaunch/x.jpg" "$W/b/$D/icon.jpg"; [ "$(val b replaces)" = 0 ]; cmd b "accept 0"; wait_for a serial $((s+3)); [ -z "$(val a error)" ]; cmp "$W"/{a,b}/$G/00000000000000AA.jpg; [ ! -e "$W/b/sdmc:/config/OmniLaunch/config.json" ]; echo "only its picture was missing"
 job 'files\ntitle 00000000000000aa\nname Uno\nfile roms/snes/Uno.sfc\n'; wait_for a error have; echo "already there"
 echo otro > "$W/a/sdmc:/roms/snes/Uno.sfc"
 job 'files\ntitle 00000000000000aa\nname Uno\nfile roms/snes/Uno.sfc\n'; wait_for b phase asking; [ "$(val b replaces)" = 1 ]; cmd b reject; wait_for a error rejected; echo "refused"

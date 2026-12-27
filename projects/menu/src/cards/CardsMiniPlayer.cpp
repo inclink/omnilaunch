@@ -116,6 +116,10 @@ void CardsHomeActivity::handleMiniPlayerInput() {
         m_miniTouchedAt = m_time;
         return;
     }
+    // The finger (3.2: with the player open only the buttons were read here,
+    // and its own touch was never asked).
+    if (handleMiniPlayerTouch())
+        return;
     // Left alone, it goes away by itself (OmniLaunch-Mod).
     if (home::anyInputHeld(in) || in.isTouching())
         m_miniTouchedAt = m_time;
@@ -194,7 +198,7 @@ bool CardsHomeActivity::handleMiniPlayerTouch() {
             miniPress(kIds[i]); // as A on it
             return true;
         }
-    if (x < m_miniBtnX[local ? 0 : 2] - 34.f) { // the song itself: the Music app
+    if (x < m_miniBtnX[local ? 0 : 2] - 34.f || x > m_miniBtnX[3] + 34.f) { // the song itself, or "Music": the Music app
         m_mini = false;
         m_audio.playSfx(Sfx::ModalShow);
         openMusicSheet();

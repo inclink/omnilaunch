@@ -1,5 +1,6 @@
 // CardsHomeActivity, Settings: appearance, sound and pictures.
 
+#include "cards/CardsSilkWaves.hpp"
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsHomeShared.hpp"
 #include "home/HomeCore.hpp"
@@ -111,6 +112,8 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
     defBg.detail = i18n.tr("cards.set_default_bg_desc", "For games without their own picture");
     defBg.value = [this]() {
         const auto& p = m_core.config().defaultBgPicture;
+        if (p == scene::kSilkWaves)
+            return nxui::I18n::instance().tr("cards.bg_waves", "Waves");
         return p.empty() ? nxui::I18n::instance().tr("cards.default_bg_blue", "Deep blue (drawn)")
                          : std::filesystem::path(p).filename().string();
     };
@@ -254,6 +257,8 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
             return nxui::I18n::instance().tr("cards.set_shuffle_wall", "Shuffle background");
         if (c.wallpaper.empty())
             return nxui::I18n::instance().tr("cards.wall_game_art", "Each game's art");
+        if (c.wallpaper == scene::kSilkWaves)
+            return nxui::I18n::instance().tr("cards.bg_waves", "Waves");
         return std::filesystem::path(c.wallpaper).filename().string();
     };
     wallRow.opens = true; // Ronda 73: drawn with ›

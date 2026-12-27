@@ -778,10 +778,11 @@ private:
     std::uint32_t m_first;
 };
 
-// The picture the daemon keeps of the game (switchu/control_cache.hpp).
-void readIcon(std::uint64_t title, std::vector<std::uint8_t>& out) {
-    char path[96];
-    std::snprintf(path, sizeof(path), "sdmc:/config/OmniLaunch/control_cache/%016llX.jpg", static_cast<unsigned long long>(title));
+bool isPicture(const std::vector<std::uint8_t>& p) { // JPEG or PNG
+    return p.size() > 4 && ((p[0] == 0xFF && p[1] == 0xD8) || (p[0] == 0x89 && p[1] == 'P'));
+}
+
+void readPicture(const char* path, std::vector<std::uint8_t>& out) {
     std::FILE* f = std::fopen(path, "rb");
     if (!f) return;
     std::fseek(f, 0, SEEK_END);
@@ -789,12 +790,23 @@ void readIcon(std::uint64_t title, std::vector<std::uint8_t>& out) {
     std::fseek(f, 0, SEEK_SET);
     if (n > 4 && n <= static_cast<long>(kMaxIcon)) {
         out.resize(static_cast<std::size_t>(n));
-        if (std::fread(out.data(), 1, out.size(), f) != out.size() || out[0] != 0xFF || out[1] != 0xD8) out.clear();
+        if (std::fread(out.data(), 1, out.size(), f) != out.size() || !isPicture(out)) out.clear();
     }
     std::fclose(f);
 }
 
 using Art = std::vector<std::pair<std::string, std::string>>; // the path there, the one here
+
+// The picture the daemon keeps of the game (switchu/control_cache.hpp); of a
+// ROM, or without that one, the first of its own that is small enough.
+void readIcon(std::uint64_t title, const Art& art, std::vector<std::uint8_t>& out) {
+    char path[96];
+    std::snprintf(path, sizeof(path), "sdmc:/config/OmniLaunch/control_cache/%016llX.jpg", static_cast<unsigned long long>(title));
+    readPicture(path, out);
+    for (std::size_t i = 0; i < art.size() && out.empty(); ++i)
+        if (art[i].first.find("/covers/") != std::string::npos || art[i].first.find("/tile_icons/") != std::string::npos)
+            readPicture((kRoot + art[i].second).c_str(), out);
+}
 // Item `want` of the job; with several, each begins with a line "item". It is
 // read again for each one: a long list does not fit in this module's memory.
 const char* readJob(unsigned want, std::uint64_t& title, std::vector<std::string>& files, Art& art) {
@@ -957,7 +969,7 @@ const char* sendOne(unsigned index, bool& chosen, bool taken) {
     disk.addPictures(art, g_block, m);
     BothSource both(game, disk, m.firstPicture());
     Source* const from = g_job.files ? static_cast<Source*>(&disk) : &both;
-    if (!g_job.files) readIcon(title, m.icon);
+    readIcon(title, art, m.icon);
     plat::random(m.job, sizeof(m.job));
     m.batch = g_job.batch;
     const std::uint64_t bytes = m.bytes();
@@ -1116,6 +1128,16 @@ void noteArrived() {
     }
 }
 
+// The picture of the game goes to the card before the owner is asked: the notice
+// and its window show it (3.2; it was written once accepted, too late for both).
+void saveIcon(Manifest& m) {
+    std::remove(kIcon);
+    if (isPicture(m.icon))
+        writeFile(kIcon, m.icon.data(), m.icon.size());
+    m.icon.clear();
+    m.icon.shrink_to_fit();
+}
+
 // `met`: one that is not known yet.
 const char* receiveAll(Socket& s, Manifest& m, const Pairing* met) {
     g_job.with = met ? met->peer.name : g_pair.peer.name;
@@ -1207,11 +1229,6 @@ const char* receiveAll(Socket& s, Manifest& m, const Pairing* met) {
         savePair(*met);
         logLine("now known: '%s'", met->peer.name);
     }
-    std::remove(kIcon);
-    if (!g_job.files && m.icon.size() > 4 && m.icon[0] == 0xFF && m.icon[1] == 0xD8)
-        writeFile(kIcon, m.icon.data(), m.icon.size());
-    m.icon.clear();
-    m.icon.shrink_to_fit();
     if (several) {
         std::memcpy(g_taken.id, m.batch.id, sizeof(g_taken.id));
         g_taken.answer = 1;
@@ -1362,6 +1379,7 @@ const char* receiveRest(const char* why) {
         times = {};
         fault = {};
         g_env.reset();
+        saveIcon(m);
         why = receiveAll(s, m, nullptr);
     }
     return last[0] ? last : nullptr;
@@ -1375,6 +1393,7 @@ void offered(Socket& s, std::size_t firstPart, const Pairing* met) {
         sendAnswer(s, "invalid");
         return;
     }
+    saveIcon(m);
     startJob("receive", "asking");
     std::remove(kArrived);
     const char* why = receiveAll(s, m, met);

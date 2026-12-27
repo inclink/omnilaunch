@@ -2,6 +2,7 @@
 // The rest of the class lives by subject in CardsHome*.cpp and CardsSettings*.cpp.
 
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/CardsSilkWaves.hpp"
 #include "cards/CardsHomeShared.hpp"
 #include "localsend/LocalSendServer.hpp"
 #include "usb/Mtp.hpp"
@@ -190,6 +191,8 @@ bool CardsHomeActivity::onCreate() {
         const bool wall = m_wallTex && m_wallTex->valid();
         if (wall) {
             CardsChrome::drawArt(r, m_wallTex.get(), alpha);
+        } else if (wavesFixed()) {
+            scene::drawSilkWaves(r, m_core.config().cards.bgMotion ? driftTime() : 0.f, alpha);
         } else {
             const std::uint64_t running = lockArtId();
             const std::uint64_t id = running ? running : m_bgId;
@@ -877,6 +880,7 @@ void CardsHomeActivity::onUpdate(float dt) {
         loadDefaultBackground();
     }
     pollReceive();
+    pumpWhatsNew();
     pollShare(); // after: a transfer's progress is shown in the same island
     if (!poweringOut()) { // it has the drive and its files to itself
         pollCartInstall();

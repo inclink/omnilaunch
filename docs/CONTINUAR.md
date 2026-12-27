@@ -101,7 +101,17 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 104 — hecha** (Prisma HOME 3.1, build 161, compiló bien; lista directa del dueño, 2026-12-26, noche). **Sin probar en su consola.** Solo menú: el daemon y el overlay no cambiaron (un reinicio).
+- **Ronda 105 — hecha** (Prisma HOME 3.2; lista directa del dueño, 2026-12-26, noche). **Sin probar en su consola.** Cambian menú, overlay y share (el overlay nuevo se copia al arrancar: ver Ronda 81; share necesita reinicio, y la imagen llega solo si **las dos** consolas tienen la 3.2).
+  1. **Recibir de otra Switch:** la imagen se guardaba después de aceptar; ahora antes de preguntar (`saveIcon` en `share/src/main.cpp`). También la lleva un ROM con portada y el aviso de «aceptar sin preguntar». De varios, la del primero. Prueba: `tools/share_e2e` (necesita `apt-get install iproute2`).
+  2. **Sonidos que viajan con Prisma:** `romfs/sounds/incluidos/` con las mismas carpetas y nombres que `Prisma HOME` (`PrismaFolder::included`). Suenan solo donde el dueño no puso uno. **La carpeta está vacía:** falta que diga en qué carpeta de su PC los dejó. Antes de subir cada uno, saber de dónde salió: nada de Sony, Nintendo ni con derechos de otros.
+  3. **Novedades al iniciar** (`CardsWhatsNew.cpp`): una vez por versión, con el sonido de notificación. Los textos se escriben a mano en `romfs/notes/novedades.json` (es y en). **En cada ronda:** subir `id` (el número de la ronda) y `version`, y escribir las novedades sin palabras técnicas; si no cambia el `id`, no aparece. Guardado en `cards.whatsNewSeen`. Prueba: `tools/whatsnew_test`.
+  4. **Panel lateral:** la X de Boost va en la esquina de su mosaico; la página de Boost muestra una tabla con CPU, GPU y RAM de cada nivel (sale de `boostCpuStep` y las demás).
+  5. **Música:** deslizar la portada cambia de canción (`m_artX`, `m_artAsk`); HOME la cierra como B; fondos con ritmo (`Look::beat`, `treble`, `bands`); Ondas con cosmos; **Disco de luz** (`CardsRecord.cpp`) en lugar de la ciudad. Cuando la app cubre la pantalla ya no se dibuja HOME detrás (`CardsMusicSheet::covers`).
+  6. **Olas** (`CardsSilkWaves.cpp`, código propio; pidió algo como la PS3 y mandó github.com/bungholesurfers/Nagare): en Ajustes › Apariencia, «Imagen de fondo» (siempre) o «Fondo predeterminado» (donde no hay imagen), botón «Olas» (+). Se guarda como la palabra `waves` en lugar de una ruta.
+  7. **Galería** (`CardsGalleryWindows.cpp`): ventana de eliminar compacta con la imagen; lo eliminado se despide (`Farewell`) y el hueco se cierra después; ventana de enviar con búsqueda animada y avance en un anillo. En la SD las capturas conservan su nombre largo (con otro, el Álbum de la consola ya no las reconoce); por LocalSend llegan como «Captura 2026-12-24 13.25.07.jpg». Por USB siguen con el largo.
+  8. **Reproductor L + R:** el táctil nunca se consultaba con él abierto; ya sí.
+- **3.1 probada (2026-12-26):** «todo funciona bien, el manejo con la pantalla táctil funciona muy bien».
+- **Ronda 104 — hecha** (Prisma HOME 3.1, build 161, compiló bien; lista directa del dueño, 2026-12-26, noche). **Probada.** Solo menú: el daemon y el overlay no cambiaron (un reinicio).
   1. **«Jugando ahora»** va justo debajo del ícono (`layout::nowPlayingTop()`); en la lista vertical, arriba del logo como antes.
   2. **Mosaico de la biblioteca:** su texto se compone una vez y crece con el mosaico, como una imagen (`drawLibraryTile`).
   3. **Cartucho que sale** (`startEject`, `drawEject` en `CardsHomeGameCard.cpp`): aparte del mosaico. Antes dependía de `isGameCard()`, que se apaga en cuanto se saca un cartucho cuyo juego también está instalado: por eso solo sonaba (**es la causa más probable, no confirmada en su consola**). Si el mosaico no está a la vista, sale por el borde de abajo. Log: `[cards] game card out: … in the row N`.
@@ -212,7 +222,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsHomeShared.hpp`: lo poco que usan varios de esos archivos.
 - `CardsSheet.cpp`: render de Ajustes (categorías, dos columnas, táctil, `Row::onMove`, `setSlider`).
 - `CardsChrome.cpp`: barra superior, islas, batería, Wi-Fi, `drawFramedArt`, `drawConsoleIcon`, `drawMicroSdIcon` y el camino de una copia (`drawCopyRoute`).
-- `CardsMusicSheet.cpp`: la app de Música (listas, estado, portadas); `CardsMusicInput.cpp`: sus controles y táctil; `CardsMusicDraw.cpp`: su dibujo; `CardsMusicLayout.hpp`: dónde va cada cosa; `CardsScenes.hpp`: sus fondos animados (`CardsSynthwave.cpp`, `CardsNeonWaves.cpp`, `CardsNeonCity.cpp`). `SongLibrary.cpp`: etiquetas y portadas de las canciones, y su copia en la SD.
+- `CardsMusicSheet.cpp`: la app de Música (listas, estado, portadas); `CardsMusicInput.cpp`: sus controles y táctil; `CardsMusicDraw.cpp`: su dibujo; `CardsMusicLayout.hpp`: dónde va cada cosa; `CardsScenes.hpp`: sus fondos animados (`CardsSynthwave.cpp`, `CardsNeonWaves.cpp`, `CardsRecord.cpp`). `CardsSilkWaves.cpp`: las olas del menú. `CardsWhatsNew.cpp`: las novedades al iniciar. `CardsGalleryWindows.cpp`: eliminar y enviar en la Galería. `SongLibrary.cpp`: etiquetas y portadas de las canciones, y su copia en la SD.
 - `CardsMiniPlayer.cpp`: mini reproductor (L+R) y `drawMusicScreen`.
 - `CardsInstall.cpp`: instalar cartuchos (diálogo y progreso).
 - `CardsPads.cpp`: Mandos (buscar, orden, batería y opciones de cada uno). `CardsRemap.cpp` y `core/PadRemap`: qué hace cada botón.

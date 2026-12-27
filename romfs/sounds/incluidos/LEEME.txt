@@ -1,0 +1,11 @@
+Sonidos que viajan con Prisma HOME. Suenan solo donde el dueño no puso uno suyo en "Prisma HOME" de su micro SD.
+Las carpetas y los nombres son los mismos que allá:
+
+Musica de fondo/            cualquier nombre (se elige en Ajustes)
+Musica por apartado/        Ajustes, Galeria, Biblioteca, Musica, Actividad, Mandos, Internet, Almacenamiento,
+                            Actualizaciones, Jugar en linea, Enviar y recibir, Noticias (o el nombre de una pestaña)
+Sonidos/                    el sonido de notificación (el primero por nombre)
+Sonidos/Cartuchos/          juego-entra.wav, juego-sale.wav
+Sonidos/Inicio/             uno por pestaña: Juegos, Homebrew, Nintendo, Multimedia, Arcade, SNES, ...
+
+Aquí solo entran sonidos propios o con permiso para compartirse. Nunca de Sony, Nintendo u otros.

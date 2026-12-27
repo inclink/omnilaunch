@@ -141,10 +141,11 @@ struct AppConfig {
         std::vector<std::uint64_t> gifts; // arrived from another console and not opened yet: with a ribbon
         std::vector<std::string> settingsOrder; // settings section keys
         bool tutorialDone = false;
+        int whatsNewSeen = 0;       // 3.2: the last notes shown on starting ("id" of romfs/notes/novedades.json)
         int musicScreen = 1; // OmniLaunch-Mod: music idle screen: 0 off, 1 wave over game art, 2 wave on black
         bool musicScreen30Fps = false; // OmniLaunch-Mod: present the music idle screen at 30 FPS
         int galleryCols = 4;  // 3.1: pictures in a row of the Gallery, 3 to 6
-        int musicScene = 1;  // 3.1: the player's background (cards::scene::Which): 0 the cover's colours, 1 sunset, 2 waves, 3 city
+        int musicScene = 1;  // 3.1: the player's background (cards::scene::Which): 0 the cover's colours, 1 sunset, 2 waves, 3 record (3.2; it was a city)
         bool placeMusic = true;      // 3.0: a song of its own for each place (Prisma HOME/Musica por apartado)
         std::string friendCode;      // 2.5: this person's own code (core/Friends.hpp); made the first time
         std::vector<std::string> friends; // "K7Q2M8XD Name"

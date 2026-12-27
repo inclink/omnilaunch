@@ -5,6 +5,7 @@
 // go through settings::system_prefs, the same calls Classic Settings uses.
 // Same class and thread (main) rules as CardsHomeSheets.cpp.
 
+#include "cards/CardsSilkWaves.hpp"
 #include "cards/CardsHomeActivity.hpp"
 #include "bluetooth/BluetoothManager.hpp"
 #include "core/DebugLog.hpp"
@@ -160,6 +161,10 @@ void CardsHomeActivity::waitWallpaper() {
         m_wallJob.wait();
 }
 
+bool CardsHomeActivity::wavesFixed() const {
+    return m_core.config().cards.wallpaper == scene::kSilkWaves && !(m_wallTex && m_wallTex->valid());
+}
+
 void CardsHomeActivity::startWallpaper(bool shuffle) {
     // Recovery avoids optional GPU artwork even if a preference is changed;
     // the player's selected wallpaper remains saved for normal startup.
@@ -167,7 +172,7 @@ void CardsHomeActivity::startWallpaper(bool shuffle) {
         return;
     waitWallpaper();
     auto& c = m_core.config().cards;
-    const std::string chosen = c.wallpaper;
+    const std::string chosen = c.wallpaper == scene::kSilkWaves ? std::string() : c.wallpaper; // drawn: no file
     if (!shuffle && chosen.empty()) {
         m_wallImage.reset();
         m_wallTex.reset(); // retired by the renderer after the GPU is done

@@ -427,6 +427,11 @@ void CardsHomeActivity::askTransfer() {
         transferSound(Sfx::TransferAsk);
         notifyBuzz();
         showToast(t.tr("cards.receive_receiving", "Receiving from") + " " + tr.with, "download");
+        // The game itself in the notice (3.2), as the window that asks.
+        if (std::shared_ptr<nxui::Texture> pic = readTransferIcon())
+            m_toastArt = [pic](nxui::Renderer& r, float cx, float cy, float a) {
+                r.drawTextureRounded(pic.get(), {cx - 22.f, cy - 22.f, 44.f, 44.f}, 9.f, CardsChrome::kWhite.withAlpha(a));
+            };
         return;
     }
     if (overlayActive())
@@ -444,15 +449,16 @@ void CardsHomeActivity::answerTransfer(const std::string& what) {
 }
 
 // The picture that came with the game, read once.
-void CardsHomeActivity::loadReceiveIcon() {
-    m_recv.icon.reset();
-    if (m_transfer.files)
-        return;
+// The picture that came with the offer (of several, the first one's).
+std::unique_ptr<nxui::Texture> CardsHomeActivity::readTransferIcon() {
     nxui::DecodedImage img = nxui::Texture::decodeFile("sdmc:/config/OmniLaunch/share/icon.jpg", 256);
     auto tex = std::make_unique<nxui::Texture>();
-    if (img.valid() && tex->loadFromDecoded(app().gpu(), app().renderer(), img))
-        m_recv.icon = std::move(tex);
+    if (!img.valid() || !tex->loadFromDecoded(app().gpu(), app().renderer(), img))
+        return nullptr;
+    return tex;
 }
+
+void CardsHomeActivity::loadReceiveIcon() { m_recv.icon = readTransferIcon(); }
 
 // Its own sound instead of the usual one of the notices, which would come
 // with the island at the same moment.

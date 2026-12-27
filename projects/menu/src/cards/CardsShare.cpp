@@ -11,6 +11,8 @@
 // the transfer runs on its own worker (localsend::sendFiles).
 
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/CardsSilkWaves.hpp"
+#include "cards/CardsGalleryWindows.hpp"
 #include "cards/CardsMotion.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
@@ -43,17 +45,17 @@
 
 namespace cards {
 
+using gallerywin::kDeleteNo;
+using gallerywin::kDeleteYes;
+
 namespace {
 constexpr const char* kAlbum = "sdmc:/Nintendo/Album";
 constexpr int kMaxThumbs = 72;
 constexpr const char* kBackgroundsDir = "sdmc:/config/OmniLaunch/backgrounds";
-const nxui::Rect kDevicePanel{290.f, 120.f, 700.f, 480.f};
 const nxui::Rect kGamePanel{380.f, 84.f, 520.f, 552.f};
 constexpr int kGameRows = 9;
 constexpr float kGameRowH = 50.f, kGameRowsTop = 74.f;
 float gamePanelMost(int rows) { return std::max(0.f, static_cast<float>(rows - kGameRows) * kGameRowH); }
-const nxui::Rect kDeleteYes{390.f, 398.f, 240.f, 46.f};
-const nxui::Rect kDeleteNo{650.f, 398.f, 240.f, 46.f};
 constexpr std::uint64_t kHomeMenuId = 0x0100000000001000ULL; // and the applets after it
 constexpr std::uint64_t kOtherGames = 1; // captures of a title without a known name
 
@@ -94,6 +96,21 @@ bool captureNameParts(const std::string& name, std::string& when, std::string& c
     when = name.substr(0, 16);
     code = name.substr(17, 32);
     return true;
+}
+
+// How a capture arrives at the other side (3.2): "Captura 2026-12-24 13.25.07.jpg".
+// On the SD card it keeps the console's own long name: with another one the
+// console's Album no longer knows it, nor which game it is from.
+std::string shortCaptureName(const std::string& name, bool video) {
+    std::string when, code;
+    if (!captureNameParts(name, when, code))
+        return name;
+    auto& t = nxui::I18n::instance();
+    std::string out = video ? t.tr("cards.capture_video", "Video") : t.tr("cards.capture_photo", "Capture");
+    out += " " + when.substr(0, 4) + "-" + when.substr(4, 2) + "-" + when.substr(6, 2) + " " + when.substr(8, 2) + "." + when.substr(10, 2) + "." + when.substr(12, 2);
+    if (when.compare(14, 2, "00") != 0) // two in the same second
+        out += " (" + when.substr(14, 2) + ")";
+    return out + std::filesystem::path(name).extension().string();
 }
 
 #ifdef __SWITCH__
@@ -342,7 +359,7 @@ void CardsHomeActivity::openBackgroundGallery(int which) {
 void CardsHomeActivity::pickBackground(int index) {
     if (!m_sharePickBg || index >= static_cast<int>(m_shots.size()))
         return;
-    const std::string path = index >= 0 ? m_shots[static_cast<std::size_t>(index)].path : std::string();
+    const std::string path = index >= 0 ? m_shots[static_cast<std::size_t>(index)].path : index == kPickWaves ? scene::kSilkWaves : std::string();
     if (m_sharePickBg == 1) {
         m_core.config().cards.wallpaper = path;
         saveConfig("cards wallpaper");
@@ -444,6 +461,9 @@ void CardsHomeActivity::resetGalleryTouch() {
     resetViewerTouch();
     m_viewBarK = 0.f;
     m_viewNext.clear();
+    m_farewells.clear();
+    m_viewAlone = m_gridClosing = false;
+    m_viewHeldUntil = -10.f;
     m_shareFinger.stop();
     m_shareFree = m_shareMarking = m_shareScrub = m_sharePinch = false;
     m_shareRing = true;
@@ -459,8 +479,10 @@ void CardsHomeActivity::requestGalleryDelete() {
     if (!m_shareAlbumMode || m_galleryDeleting || m_shots.empty())
         return;
     m_galleryDeletePaths.clear();
+    m_popupBackdropValid = false;
     if (m_sharePreview >= 0) { // the one being looked at
         m_galleryDeletePaths.push_back(m_shots[static_cast<std::size_t>(m_sharePreview)].path);
+        m_galleryDeleteShown = m_galleryDeletePaths;
         m_galleryDeleteConfirm = true;
         if (m_galleryVideoPlayer)
             m_galleryVideoPlayer->setPaused(true);
@@ -472,6 +494,7 @@ void CardsHomeActivity::requestGalleryDelete() {
             (!anySelected && static_cast<int>(i) == m_shareFocus))
             m_galleryDeletePaths.push_back(m_shots[i].path);
     }
+    m_galleryDeleteShown = m_galleryDeletePaths;
     m_galleryDeleteConfirm = !m_galleryDeletePaths.empty();
 }
 
@@ -497,6 +520,7 @@ void CardsHomeActivity::startGalleryDelete() {
 #endif
         });
         m_galleryDeleting = true;
+        m_galleryDeleteAt = m_time;
         m_galleryDeleteConfirm = false;
     } catch (const std::exception& e) {
         DebugLog::log("[gallery] couldn't schedule deletion: %s", e.what());
@@ -562,6 +586,8 @@ void CardsHomeActivity::openMusicShare(const std::vector<std::string>& paths, bo
     m_gamePanel = false;
     m_galleryDeleteConfirm = false;
     m_shareStage = 1;
+    m_popupBackdropValid = false;
+    m_peerSince.clear();
     m_shareFocus = 0;
     m_sharePreview = -1;
     m_sharePreviewDrawIndex = -1;
@@ -629,12 +655,13 @@ void CardsHomeActivity::startShareSend(int peerIndex) {
         if (m_shareOnly >= 0 ? static_cast<int>(i) != m_shareOnly : i >= m_shareSel.size() || !m_shareSel[i])
             continue;
         const auto& s = m_shots[i];
-        files.push_back({s.path, s.name, m_shareReport ? "application/zip" : s.audio ? audioMime(s.path) : s.video ? "video/mp4" : imageMime(s.path), s.size});
+        files.push_back({s.path, shortCaptureName(s.name, s.video), m_shareReport ? "application/zip" : s.audio ? audioMime(s.path) : s.video ? "video/mp4" : imageMime(s.path), s.size});
     }
     if (files.empty())
         return;
     m_sendJob = std::make_shared<localsend::SendJob>();
     m_sendPeer = peers[static_cast<std::size_t>(peerIndex)].alias;
+    m_sendPeerPhone = peers[static_cast<std::size_t>(peerIndex)].deviceType == "mobile";
     auto job = m_sendJob;
     const localsend::Peer peer = peers[static_cast<std::size_t>(peerIndex)];
     const std::string alias = m_receiver->alias(), fp = m_receiver->fingerprint();
@@ -711,9 +738,29 @@ void CardsHomeActivity::pollShare() {
         m_galleryDeletePaths.clear();
         if (m_shareOpen && m_shareAlbumMode) {
             const int viewing = m_sharePreview; // deleted from inside: on to the next one
+            if (!result.deleted.empty()) startFarewells(result.deleted);
+            std::map<std::string, nxui::Rect> was; // where each one is, to close the gap from there
+            if (viewing < 0)
+                for (std::size_t i = 0; i < m_shots.size(); ++i) was.emplace(m_shots[i].path, shareTileRect(static_cast<int>(i), m_shareScroll));
             applyAlbumFilter(true);
-            if (viewing >= 0 && !m_shots.empty())
-                openSharePreview(std::min(viewing, static_cast<int>(m_shots.size()) - 1));
+            if (viewing >= 0 && !m_shots.empty()) {
+                const int last = static_cast<int>(m_shots.size()) - 1;
+                openSharePreview(std::min(viewing, last));
+                if (!m_farewells.empty()) { // once the deleted one is leaving, it comes in from its side
+                    m_viewX = viewing > last ? -1.f : 1.f;
+                    m_viewAlone = true;
+                    m_viewSettled = false;
+                    m_viewHeldUntil = m_time + 0.42f;
+                }
+            } else if (viewing < 0 && !m_farewells.empty()) {
+                m_gridFrom.resize(m_shots.size());
+                for (std::size_t i = 0; i < m_shots.size(); ++i) {
+                    const auto it = was.find(m_shots[i].path);
+                    m_gridFrom[i] = it != was.end() ? it->second : m_tileAt[i];
+                }
+                m_gridAt = m_time + 0.30f;
+                m_gridClosing = true;
+            }
         }
         auto& t = nxui::I18n::instance();
         if (result.deleted.empty()) {
@@ -888,6 +935,8 @@ void CardsHomeActivity::beginShareSend(int only) {
     startShareDiscovery();
     m_shareStage = 1;
     m_sharePeerFocus = 0;
+    m_popupBackdropValid = false;
+    m_peerSince.clear();
     m_shareUsb = m_shareMusicMode ? UsbDrive{} : usbDrive();
     m_audio.playSfx(Sfx::ModalShow);
     if (!m_shareUsb.takesFiles() && (!m_receiver || !m_receiver->running()))
@@ -1000,7 +1049,7 @@ void CardsHomeActivity::handleShareInput() {
     }
 
     if (m_shareStage == 2) {
-        if (in.isDown(B::B) && m_sendJob) { // stop sending
+        if ((in.isDown(B::B) || (in.touchUp() && gallerywin::kSendStop.contains(in.touchX(), in.touchY()))) && m_sendJob) { // stop sending
             m_sendJob->cancel.store(true);
             m_audio.playSfx(Sfx::ModalHide);
         }
@@ -1025,7 +1074,7 @@ void CardsHomeActivity::handleShareInput() {
             }
         };
         const bool tap = in.touchUp();
-        if (in.isDown(B::B) || (tap && !kDevicePanel.contains(in.touchX(), in.touchY()))) {
+        if (in.isDown(B::B) || (tap && !gallerywin::kSend.contains(in.touchX(), in.touchY()))) {
             if (m_shareReport) { // only that: nothing to go back to
                 closeShare();
                 return;
@@ -1036,10 +1085,8 @@ void CardsHomeActivity::handleShareInput() {
             return;
         }
         if (tap) {
-            for (int i = 0; i < peers && i < 5; ++i) {
-                const nxui::Rect r{kDevicePanel.x + 30.f, kDevicePanel.y + 96.f + 74.f * i, kDevicePanel.width - 60.f, 64.f};
-                if (r.contains(in.touchX(), in.touchY())) { choose(i); return; }
-            }
+            for (int i = 0; i < peers && i < gallerywin::kSendRows; ++i)
+                if (gallerywin::sendRow(i).contains(in.touchX(), in.touchY())) { choose(i); return; }
             return;
         }
         if ((in.isStep(B::DUp) || in.isStep(B::LStickU)) && m_sharePeerFocus > 0) { --m_sharePeerFocus; m_audio.playSfx(Sfx::Navigate); }
@@ -1065,85 +1112,68 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
         drawGallery(ren, a);
     drawViewer(ren, a);
 
-    // Choosing the device / sending: a card over the grid.
-    if (m_shareStage >= 1) {
-        ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.55f * a});
-        const nxui::Rect p = kDevicePanel;
-        ren.drawRoundedRect(p, {0.08f, 0.09f, 0.12f, 0.98f * a}, 28.f);
-        ren.drawRoundedRectOutline(p, {1.f, 1.f, 1.f, 0.10f * a}, 28.f, 1.f);
-        if (m_shareStage == 1) {
-            m_chrome.textMid(ren, lf, t.tr("cards.share_to", "Send to"), p.x + 30.f, p.y + 44.f, white);
-            const auto peers = m_receiver ? m_receiver->peers() : std::vector<localsend::Peer>{};
-            const int usb = m_shareUsb.count > 0 ? 1 : 0;
-            const int rows = usb + static_cast<int>(peers.size());
-            if (peers.empty()) {
-                float y = p.y + 130.f + 74.f * usb;
-                for (const auto& line : m_chrome.wrap(sf, t.tr("cards.share_none",
-                                                                 "Looking for devices... Open LocalSend on the same Wi-Fi."), p.width - 60.f, 3)) {
-                    m_chrome.textMid(ren, sf, line, p.x + 30.f, y, dim);
-                    y += 26.f;
-                }
-                // Three dots that pulse while it looks.
-                for (int k = 0; k < 3; ++k) {
-                    const float ph = std::sin(m_time * 4.f - k * 0.8f) * 0.5f + 0.5f;
-                    ren.drawCircle({p.x + p.width * 0.5f - 20.f + 20.f * k, p.y + 300.f + 37.f * usb}, 5.f + 2.f * ph,
-                                   CardsChrome::kWhite.withAlpha((0.3f + 0.6f * ph) * a), 16);
-                }
-            }
-            for (int i = 0; i < rows && i < 5; ++i) {
-                const nxui::Rect r{p.x + 30.f, p.y + 96.f + 74.f * i, p.width - 60.f, 64.f};
-                const bool focus = i == std::min(m_sharePeerFocus, rows - 1);
-                ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (focus ? 0.14f : 0.06f) * a}, 16.f);
-                if (focus) ren.drawRoundedRectOutline(r, CardsChrome::accent(ring * a), 16.f, 2.f);
-                if (i < usb) {
-                    const bool copying = m_cartInstall.id == kUsbFilesId && cartInstallActive();
-                    char room[48];
-                    std::snprintf(room, sizeof(room), "%.1f GB ", static_cast<double>(m_shareUsb.free) / (1024.0 * 1024.0 * 1024.0));
-                    m_chrome.icon(ren, "usb", r.x + 34.f, r.y + 32.f, 26.f, white);
-                    m_chrome.textMarquee(ren, lf, copying ? t.tr("cards.usb_move_cancel", "Stop copy")
-                                                          : t.tr("cards.usb_files_to", "External storage"),
-                                         r.x + 66.f, r.y + 24.f, r.width - 90.f, white);
-                    m_chrome.textMarquee(ren, sf, copying ? installStatusText()
-                                         : !m_shareUsb.takesFiles() ? t.tr("cards.usbmod_needed", "Requires the new USB module")
-                                                                    : room + t.tr("cards.install_free", "free"),
-                                         r.x + 66.f, r.y + 46.f, r.width - 90.f, dim);
-                    continue;
-                }
-                const auto& pr = peers[static_cast<std::size_t>(i - usb)];
-                m_chrome.icon(ren, pr.deviceType == "mobile" ? "pad" : "browser", r.x + 34.f, r.y + 32.f, 26.f, white);
-                m_chrome.textMarquee(ren, lf, pr.alias, r.x + 66.f, r.y + 24.f, r.width - 90.f, white);
-                m_chrome.textMarquee(ren, sf, pr.deviceModel.empty() ? pr.ip : pr.deviceModel + "  ·  " + pr.ip,
-                                     r.x + 66.f, r.y + 46.f, r.width - 90.f, dim);
-            }
-        } else if (m_sendJob) {
-            using S = localsend::SendJob::State;
-            const S st = m_sendJob->state.load();
-            m_chrome.textMarquee(ren, lf, t.tr("cards.share_sending_to", "Sending to") + " " + m_sendPeer, p.x + 30.f,
-                                 p.y + 44.f, p.width - 60.f, white);
-            const std::string what = st == S::Asking
-                ? t.tr("cards.share_wait", "Waiting for it to be accepted on") + " " + m_sendPeer + "..."
-                : std::to_string(std::min(m_sendJob->file.load() + 1, m_sendJob->files.load())) + " / " +
-                      std::to_string(m_sendJob->files.load());
-            m_chrome.textMarquee(ren, sf, what, p.x + 30.f, p.y + 200.f, p.width - 60.f, dim);
-            const auto total = m_sendJob->total.load();
-            const float f = total > 0 ? std::clamp(static_cast<float>(m_sendJob->done.load()) / static_cast<float>(total), 0.f, 1.f) : 0.f;
-            const nxui::Rect bar{p.x + 30.f, p.y + 240.f, p.width - 60.f, 8.f};
-            ren.drawRoundedRect(bar, {1.f, 1.f, 1.f, 0.16f * a}, 4.f);
-            if (st == S::Asking) {
-                const float seg = bar.width * 0.25f, ph = std::fmod(m_time * 0.7f, 1.f);
-                const float x0 = std::max(bar.x, bar.x - seg + (bar.width + seg) * ph);
-                const float x1 = std::min(bar.right(), bar.x + (bar.width + seg) * ph);
-                if (x1 > x0) ren.drawRoundedRect({x0, bar.y, x1 - x0, bar.height}, CardsChrome::accent(a), 4.f);
-            } else if (f > 0.f) {
-                ren.drawRoundedRect({bar.x, bar.y, std::max(8.f, bar.width * f), bar.height}, CardsChrome::accent(a), 4.f);
-            }
-            m_chrome.textMid(ren, sf, t.tr("cards.share_stop", "B: stop"), p.x + 30.f, p.bottom() - 34.f, dim);
-        }
-    }
+    drawFarewells(ren, a);
+    // Choosing the device / sending: a window over the grid.
+    fillSendView();
+    drawSendWindow(ren, a);
     if (m_gamePanel)
         drawGamePanel(ren, a);
-    if (m_galleryDeleteConfirm || m_galleryDeleting)
-        drawGalleryDelete(ren, a);
+    drawGalleryDelete(ren, a);
+}
+
+// What the window that sends shows now.
+void CardsHomeActivity::fillSendView() {
+    auto& t = nxui::I18n::instance();
+    auto& v = m_sendView;
+    v.stage = m_shareOpen ? m_shareStage : 0;
+    if (v.stage == 0) { // on its way out, as it was; its picture only if it is still there
+        if (v.pic && std::none_of(m_shareThumbs.begin(), m_shareThumbs.end(), [&v](const auto& e) { return e.second.tex.get() == v.pic; }))
+            v.pic = nullptr;
+        return;
+    }
+    std::uint64_t bytes = 0;
+    v.count = 0;
+    v.pic = nullptr;
+    for (std::size_t i = 0; i < m_shots.size(); ++i) {
+        if (m_shareOnly >= 0 ? static_cast<int>(i) != m_shareOnly : i >= m_shareSel.size() || !m_shareSel[i])
+            continue;
+        bytes += m_shots[i].size;
+        if (++v.count == 1)
+            if (const auto it = m_shareThumbs.find(static_cast<int>(i)); it != m_shareThumbs.end()) v.pic = it->second.tex.get();
+    }
+    char size[32];
+    if (bytes >= 1ull << 30) std::snprintf(size, sizeof(size), "%.1f GB", static_cast<double>(bytes) / (1ull << 30));
+    else std::snprintf(size, sizeof(size), "%.1f MB", static_cast<double>(bytes) / (1ull << 20));
+    v.icon = m_shareReport ? "copy" : m_shareMusicMode ? "music" : "copy";
+    v.what = std::to_string(v.count) + " " + (v.count == 1 ? t.tr("cards.receive_file", "file") : t.tr("cards.receive_files", "files")) + "  \u00B7  " + size;
+    if (v.stage == 1) {
+        const auto peers = m_receiver ? m_receiver->peers() : std::vector<localsend::Peer>{};
+        const auto since = [this](const std::string& key) { return m_peerSince.emplace(key, m_time).first->second; };
+        v.noWifi = !m_receiver || !m_receiver->running();
+        v.rows.clear();
+        if (m_shareUsb.count > 0) {
+            const bool copying = m_cartInstall.id == kUsbFilesId && cartInstallActive();
+            char room[48];
+            std::snprintf(room, sizeof(room), "%.1f GB ", static_cast<double>(m_shareUsb.free) / (1024.0 * 1024.0 * 1024.0));
+            v.rows.push_back({copying ? t.tr("cards.usb_move_cancel", "Stop copy") : t.tr("cards.usb_files_to", "External storage"),
+                              copying ? installStatusText()
+                              : !m_shareUsb.takesFiles() ? t.tr("cards.usbmod_needed", "Requires the new USB module") : room + t.tr("cards.install_free", "free"),
+                              false, true, since("usb")});
+        }
+        for (const auto& p : peers)
+            v.rows.push_back({p.alias, p.deviceModel.empty() ? p.ip : p.deviceModel + "  \u00B7  " + p.ip, p.deviceType == "mobile", false,
+                              since(p.fingerprint.empty() ? p.ip : p.fingerprint)});
+        v.focus = std::min(m_sharePeerFocus, std::max(0, static_cast<int>(v.rows.size()) - 1));
+    } else if (m_sendJob) {
+        using S = localsend::SendJob::State;
+        const auto total = m_sendJob->total.load();
+        v.who = m_sendPeer;
+        v.phone = m_sendPeerPhone;
+        v.asking = m_sendJob->state.load() == S::Asking;
+        v.part = total > 0 ? std::clamp(static_cast<float>(m_sendJob->done.load()) / static_cast<float>(total), 0.f, 1.f) : 0.f;
+        v.state = v.asking ? t.tr("cards.share_wait_short", "Waiting for it to be accepted")
+                           : std::to_string(std::min(m_sendJob->file.load() + 1, m_sendJob->files.load())) + " / " + std::to_string(m_sendJob->files.load());
+    }
 }
 
 void CardsHomeActivity::drawGamePanel(nxui::Renderer& ren, float a) {
@@ -1192,38 +1222,6 @@ void CardsHomeActivity::drawGamePanel(nxui::Renderer& ren, float a) {
         ren.drawRoundedRect({p.right() - 11.f, top + (h - part) * std::clamp(m_gamePanelScroll / most, 0.f, 1.f), 4.f, part},
                             {1.f, 1.f, 1.f, 0.35f * a}, 2.f);
     }
-}
-
-void CardsHomeActivity::drawGalleryDelete(nxui::Renderer& ren, float a) {
-    auto& t = nxui::I18n::instance();
-    auto& lf = m_chrome.labelFont();
-    auto& sf = m_chrome.smallFont();
-    const auto centred = [&](nxui::Font& f, const std::string& s, float cx, float cy, const nxui::Color& c) {
-        m_chrome.textMid(ren, f, s, cx - f.measure(s).x * 0.5f, cy, c);
-    };
-    const nxui::Color white = CardsChrome::kWhite.withAlpha(a);
-    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.68f * a});
-    const nxui::Rect dialog{340.f, 244.f, 600.f, 232.f};
-    ren.drawRoundedRect(dialog, {0.08f, 0.09f, 0.12f, 0.99f * a}, 24.f);
-    ren.drawRoundedRectOutline(dialog, {1.f, 1.f, 1.f, 0.12f * a}, 24.f, 1.f);
-    if (!m_galleryDeleteConfirm) {
-        centred(lf, t.tr("cards.gallery_deleting", "Deleting items..."), 640.f, 360.f, white);
-        return;
-    }
-    const bool one = m_galleryDeletePaths.size() == 1;
-    centred(lf, one ? t.tr("cards.gallery_delete_one", "Delete this item?")
-                    : t.tr("cards.gallery_delete_confirm", "Delete the selected items?"), 640.f, 294.f, white);
-    const std::string what = one
-        ? std::filesystem::path(m_galleryDeletePaths.front()).filename().string()
-        : std::to_string(m_galleryDeletePaths.size()) + " " +
-              t.tr("cards.gallery_delete_count", "items will be permanently removed");
-    centred(sf, m_chrome.fit(sf, what, dialog.width - 48.f), 640.f, 340.f, {1.f, 1.f, 1.f, 0.62f * a});
-    ren.drawRoundedRect(kDeleteYes, {0.80f, 0.20f, 0.22f, 0.92f * a}, kDeleteYes.height * 0.5f);
-    ren.drawRoundedRect(kDeleteNo, {1.f, 1.f, 1.f, 0.12f * a}, kDeleteNo.height * 0.5f);
-    centred(sf, "A: " + t.tr("cards.gallery_delete", "Delete"), kDeleteYes.x + kDeleteYes.width * 0.5f,
-            kDeleteYes.y + kDeleteYes.height * 0.5f, white);
-    centred(sf, "B: " + t.tr("cards.gallery_cancel", "Cancel"), kDeleteNo.x + kDeleteNo.width * 0.5f,
-            kDeleteNo.y + kDeleteNo.height * 0.5f, white);
 }
 
 } // namespace cards

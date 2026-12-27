@@ -8,6 +8,7 @@
 // it passes; two fingers change how many there are in a row; the bar at the
 // right goes anywhere at once. With the buttons the focus shows, and the hints.
 
+#include "cards/CardsSilkWaves.hpp"
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsMotion.hpp"
 #include "core/ButtonGlyph.hpp"
@@ -34,7 +35,8 @@ constexpr float kScrubX = 1267.f, kScrubTall = 66.f;
 const nxui::Rect kTabs{356.f, 28.f, 520.f, 44.f};
 const nxui::Rect kSelect{1280.f - kSideGap - 138.f, 28.f, 138.f, 44.f};
 const nxui::Rect kGame{kSelect.x - 10.f - 220.f, 28.f, 220.f, 44.f};
-const nxui::Rect kNoPicture{1280.f - kSideGap - 338.f, 28.f, 338.f, 44.f}; // choosing a background
+const nxui::Rect kNoPicture{1280.f - kSideGap - 244.f, 28.f, 244.f, 44.f}; // choosing a background: none,
+const nxui::Rect kWavesPick{kNoPicture.x - 6.f - 118.f, 28.f, 118.f, 44.f};  // or the drawn waves (3.2)
 const nxui::Rect kBar{640.f - 330.f, 628.f, 660.f, 64.f};
 const nxui::Rect kBarSend{kBar.right() - 8.f - 122.f, kBar.y + 8.f, 122.f, 48.f};
 const nxui::Rect kBarDelete{kBarSend.x - 8.f - 122.f, kBar.y + 8.f, 122.f, 48.f};
@@ -93,7 +95,8 @@ nxui::Rect CardsHomeActivity::shareTileRect(int index, float scroll) const {
         return {640.f, 360.f, 0.f, 0.f};
     nxui::Rect r = m_tileAt[static_cast<std::size_t>(index)];
     r.y += kTop - scroll;
-    if (const float k = (m_time - m_gridAt) / kGlide; k >= 0.f && k < 1.f && index < static_cast<int>(m_gridFrom.size()))
+    // (m_gridAt may be a little ahead: after deleting, they wait where they were.)
+    if (const float k = (m_time - m_gridAt) / kGlide; k < 1.f && index < static_cast<int>(m_gridFrom.size()))
         return mixed(m_gridFrom[static_cast<std::size_t>(index)], r, ease(k));
     return r;
 }
@@ -123,6 +126,7 @@ void CardsHomeActivity::setGalleryCols(int cols) {
     layoutGallery();
     m_gridFrom = std::move(from);
     m_gridAt = m_time;
+    m_gridClosing = false;
     m_shareFinger.stop();
     const auto k = static_cast<std::size_t>(std::clamp(keep, 0, static_cast<int>(m_tileAt.size()) - 1));
     const float middle = m_gridFrom[k].y + m_gridFrom[k].height * 0.5f;
@@ -383,6 +387,7 @@ void CardsHomeActivity::handleGalleryInput(nxui::Input& in) {
             }
             if (m_sharePickBg) {
                 if (kNoPicture.contains(x, y)) pickBackground(-1);
+                else if (kWavesPick.contains(x, y)) pickBackground(kPickWaves);
                 return;
             }
             if (kSelect.contains(x, y) && n > 0) {
@@ -456,6 +461,7 @@ void CardsHomeActivity::handleGalleryInput(nxui::Input& in) {
         return;
     }
     if (m_sharePickBg && in.isDown(B::X)) { pickBackground(-1); return; }
+    if (m_sharePickBg && in.isDown(B::Plus)) { pickBackground(kPickWaves); return; }
     if (n == 0) return;
     if (in.isDown(B::RStickU) || in.isDown(B::RStickD)) {
         setGalleryCols(galleryCols() + (in.isDown(B::RStickU) ? -1 : 1));
@@ -506,7 +512,7 @@ void CardsHomeActivity::drawGallery(nxui::Renderer& ren, float a) {
     for (const auto& h : m_albumDateHeaders) {
         const float y = kTop + h.y - m_shareScroll;
         if (y > kBottom) break;
-        if (y < kTop - kDateTall - 10.f || gliding || (m_shareMusicMode && h.date.empty())) continue;
+        if (y < kTop - kDateTall - 10.f || (gliding && m_farewells.empty() && !m_gridClosing) || (m_shareMusicMode && h.date.empty())) continue;
         const std::string& name = galleryDate(h.date);
         float x = kSideGap + 4.f + slide;
         if (m_shareMarkK > 0.f) { // the whole day
@@ -640,6 +646,9 @@ void CardsHomeActivity::drawGallery(nxui::Renderer& ren, float a) {
         pill(b, pickedBackground().empty());
         const std::string what = m_sharePickBg == 1 ? t.tr("cards.wall_game_art", "Each game's art") : t.tr("cards.default_bg_blue", "Deep blue (drawn)");
         centred(sf, m_chrome.fit(sf, (m_shareRing ? "X: " : "") + what, b.width - 24.f), b.x + b.width * 0.5f, b.y + b.height * 0.5f, white);
+        const nxui::Rect w = kWavesPick;
+        pill(w, pickedBackground() == scene::kSilkWaves);
+        centred(sf, m_chrome.fit(sf, (m_shareRing ? "+: " : "") + t.tr("cards.bg_waves", "Waves"), w.width - 20.f), w.x + w.width * 0.5f, w.y + w.height * 0.5f, white);
     } else if (!m_shareMusicMode) {
         if (m_shareAlbumMode && !m_albumGames.empty()) {
             pill(kGame, m_albumGame != 0);

@@ -20,6 +20,10 @@ inline constexpr const char* kStartSounds = "sdmc:/Prisma HOME/Sonidos/Inicio";
 // 3.0: a song of its own for each place of the menu, by name: "Ajustes.mp3"
 // (the names are in the note written there).
 inline constexpr const char* kPlaceMusic = "sdmc:/Prisma HOME/Musica por apartado";
+// 3.2: sounds that travel with Prisma HOME (romfs/sounds/incluidos in the
+// repository), in folders with the same names as the owner's. They only sound
+// where the owner has not put one. Nothing goes there that cannot be given away.
+inline constexpr const char* kIncluded = "sdmc:/switch/OmniLaunch/sounds/incluidos";
 inline constexpr const char* kImages = "sdmc:/Prisma HOME/Imagenes";
 inline constexpr const char* kDownloads = "sdmc:/Prisma HOME/Descargas";
 
@@ -42,6 +46,12 @@ std::string movedPath(const std::string& path);
 
 /// The notice sound: the first WAV / OGG / MP3 of kSounds by name, or empty.
 std::string noticeSound();
+
+/// The sound of a game card going in or out, or empty.
+std::string cartSound(bool in);
+
+/// The folder of the included sounds that goes with one of the owner's.
+std::string included(const char* ownersFolder);
 
 /// The songs of kPlaceMusic: name of the place (small letters) and file.
 std::map<std::string, std::string> placeSongs();

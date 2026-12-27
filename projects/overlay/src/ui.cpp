@@ -115,6 +115,7 @@ Texts textsFor(bool spanish) {
         t.boostTurnOn = "Activar Boost";
         t.boostTurnOff = "Desactivar Boost";
         t.boostIsOff = "Desactivado";
+        t.boostNormal = "Sin Boost";
         t.boostAuto = "Automático";
         t.boostBattery = "Con batería, la GPU está limitada a {n} MHz.";
         t.boostCharger = "Con el cargador conectado, la GPU puede alcanzar 768 MHz.";
@@ -171,6 +172,7 @@ Texts textsFor(bool spanish) {
         t.boostTurnOn = "Turn On Boost";
         t.boostTurnOff = "Turn Off Boost";
         t.boostIsOff = "Off";
+        t.boostNormal = "No Boost";
         t.boostAuto = "Automatic";
         t.boostBattery = "On battery, the GPU is limited to {n} MHz.";
         t.boostCharger = "With the charger connected, the GPU can reach 768 MHz.";
@@ -817,10 +819,6 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
             c.image(*icon, boost ? cx - 13.f : cx, cy, size, ink);
         const float px = 13.f;
         textCentered(c, as.font, fit(as.font, *label, px, r.w - 6.f), px, cx, r.y + 65.f, ink.withAlpha(on ? 1.f : 0.9f));
-        if (boost && i + kTile0 == m_sel) { // its page, with X
-            c.fillCircle(r.right() - 15.f, r.y + 15.f, 9.f, ink.withAlpha(0.92f));
-            textCentered(c, as.font, "X", 11.f, r.right() - 15.f, r.y + 15.f, on ? as.accent : Color{0.05f, 0.06f, 0.09f, 1.f});
-        }
         // Boost: three small bars beside its picture, one more lit per level.
         if (boost)
             for (int b = 0; b < 3; ++b) {
@@ -829,6 +827,14 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
                 c.fillRoundRect({cx + 9.f + 8.f * static_cast<float>(b), cy + 11.f - h, 5.f, h}, 2.f, ink.withAlpha(lit ? 1.f : 0.28f));
             }
     }
+    // Its page, with X: on the corner of the tile, clear of the picture (3.2).
+    for (int i = 0; i < tileCount(); ++i)
+        if (tiles()[static_cast<std::size_t>(i)] == HomeTile::Boost && i + kTile0 == m_sel) {
+            const float x = tile(i).right() - 5.f, y = tile(i).y + 5.f;
+            c.fillCircle(x, y, 11.f, kPanelColor);
+            c.fillCircle(x, y, 9.f, kWhite);
+            textCentered(c, as.font, "X", 11.f, x, y, Color{0.05f, 0.06f, 0.09f, 1.f});
+        }
     drawPads(c, as);
     drawHints(c, as);
 }
@@ -991,7 +997,8 @@ std::vector<std::string> wrap(const Font& f, const std::string& s, float px, flo
     }
     return out;
 }
-constexpr float kBoostY = 152.f, kBoostRowH = 80.f, kBoostStep = kBoostRowH + 8.f;
+constexpr float kBoostY = 148.f, kBoostRowH = 70.f, kBoostStep = kBoostRowH + 6.f;
+constexpr float kModesY = 452.f, kModeH = 25.f; // the table of the modes
 } // namespace
 
 Rect HomeMenu::boostRow(int i) {
@@ -999,9 +1006,9 @@ Rect HomeMenu::boostRow(int i) {
 }
 Rect HomeMenu::boostBar(int i) {
     const Rect r = boostRow(i);
-    return {r.x + 26.f, r.y + 52.f, r.w - 52.f, 8.f};
+    return {r.x + 26.f, r.y + 47.f, r.w - 52.f, 8.f};
 }
-Rect HomeMenu::boostButton() { return {kPanelX + 16.f, kBoostY + 3.f * kBoostStep + 4.f, kPanelW - 32.f, 50.f}; }
+Rect HomeMenu::boostButton() { return {kPanelX + 16.f, kBoostY + 3.f * kBoostStep + 2.f, kPanelW - 32.f, 44.f}; }
 
 int HomeMenu::boostStep(int i) const { return i == 0 ? boostCpuStep(m_boost) : i == 1 ? boostGpuStep(m_boost) : boostMemStep(m_boost); }
 int HomeMenu::boostTop(int i) const { return i == 0 ? kCpuSteps - 1 : i == 1 ? m_boost.gpuMax : kMemSteps - 1; }
@@ -1024,10 +1031,10 @@ void HomeMenu::drawBoost(Canvas& c, const Assets& as) const {
         if (i == m_boostSel)
             c.strokeRoundRect(grow(r, 2.f), 20.f, 2.5f, as.accent);
         const int step = boostStep(i), last = kLast[i], top = boostTop(i);
-        c.text(as.font, kNames[i], 19.f, r.x + 24.f, r.y + 26.f, kWhite.withAlpha(k));
+        c.text(as.font, kNames[i], 19.f, r.x + 24.f, r.y + 23.f, kWhite.withAlpha(k));
         const std::uint32_t hz = i == 0 ? kCpuHz[step] : i == 1 ? kGpuHz[step] : kMemHz[step];
         const std::string value = step == 0 ? t.boostAuto : std::to_string(hz / 1000000u) + " MHz";
-        c.text(as.font, value, 18.f, std::round(r.right() - 24.f - as.font.measure(value, 18.f)), r.y + 26.f,
+        c.text(as.font, value, 18.f, std::round(r.right() - 24.f - as.font.measure(value, 18.f)), r.y + 23.f,
                kWhite.withAlpha(0.8f * k));
         // The bar; past the limit of now it is fainter, with a mark there.
         const Rect b = boostBar(i);
@@ -1048,16 +1055,43 @@ void HomeMenu::drawBoost(Canvas& c, const Assets& as) const {
         c.strokeRoundRect(grow(bt, 2.f), 20.f, 2.5f, m_boost.on() ? as.accent : kWhite);
     textCentered(c, as.font, m_boost.on() ? t.boostTurnOff : t.boostTurnOn, 19.f, bt.x + bt.w * 0.5f, bt.y + bt.h * 0.5f,
                  m_boost.on() ? kWhite : Color{0.04f, 0.06f, 0.12f, 1.f});
+    // What each mode gives now, side by side (3.2): the speeds that main.cpp
+    // asks for, from the same steps; without Boost, the console's own.
+    {
+        const Color soft{0.80f, 0.83f, 0.90f, 0.62f};
+        const float right[3] = {kPanelX + 218.f, kPanelX + 308.f, 1280.f - 34.f};
+        const auto cell = [&](const std::string& s, int col, float y, const Color& k) {
+            c.text(as.font, s, 15.f, std::round(right[col] - as.font.measure(s, 15.f)), y, k);
+        };
+        c.text(as.font, "MHz", 14.f, kPanelX + 34.f, kModesY, soft);
+        for (int i = 0; i < 3; ++i)
+            cell(kNames[i], i, kModesY, soft);
+        c.fillRect({kPanelX + 28.f, kModesY + 14.f, kPanelW - 56.f, 1.f}, kWhite.withAlpha(0.12f));
+        for (int lv = 0; lv < 4; ++lv) {
+            const float y = kModesY + 28.f + kModeH * static_cast<float>(lv);
+            const bool now = m_boost.level == lv;
+            if (now)
+                c.fillRoundRect({kPanelX + 20.f, y - kModeH * 0.5f, kPanelW - 40.f, kModeH}, 9.f, as.accent.withAlpha(0.26f));
+            const Color ink = kWhite.withAlpha(now ? 1.f : 0.78f);
+            BoostState b = m_boost;
+            b.level = lv;
+            const auto mhz = [](std::uint32_t hz) { return std::to_string(hz / 1000000u); };
+            c.text(as.font, lv == 0 ? t.boostNormal : t.boostLevel[lv], 15.f, kPanelX + 34.f, y, ink);
+            cell(mhz(kCpuHz[boostCpuStep(b)]), 0, y, ink);
+            cell(lv == 0 && !b.docked ? mhz(kGpuHz[0]) + "–" + mhz(kGpuHz[kGpu460]) : mhz(kGpuHz[boostGpuStep(b)]), 1, y, ink);
+            cell(mhz(kMemHz[boostMemStep(b)]), 2, y, ink);
+        }
+    }
     std::string limit = m_boost.docked ? t.boostDocked : m_boost.charging ? t.boostCharger : t.boostBattery;
     if (const std::size_t at = limit.find("{n}"); at != std::string::npos)
         limit.replace(at, 3, std::to_string(kGpuHz[m_boost.gpuMax] / 1000000u));
-    float y = bt.bottom() + 32.f;
+    float y = kModesY + 28.f + 4.f * kModeH + 12.f;
     for (const std::string* text : std::initializer_list<const std::string*>{&limit, &t.boostAbout}) {
-        for (const auto& l : wrap(as.font, *text, kSmall - 2.f, kPanelW - 64.f)) {
-            c.text(as.font, l, kSmall - 2.f, kPanelX + 32.f, y, Color{0.80f, 0.83f, 0.90f, 0.7f});
-            y += 23.f;
+        for (const auto& l : wrap(as.font, *text, kSmall - 3.f, kPanelW - 64.f)) {
+            c.text(as.font, l, kSmall - 3.f, kPanelX + 32.f, y, Color{0.80f, 0.83f, 0.90f, 0.7f});
+            y += 19.f;
         }
-        y += 8.f;
+        y += 4.f;
     }
 }
 

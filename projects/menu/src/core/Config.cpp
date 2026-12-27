@@ -212,6 +212,7 @@ bool AppConfig::load() {
         readJsonOpt(c, "hiddenPages", cards.hiddenPages);
         readJsonOpt(c, "settingsOrder", cards.settingsOrder);
         readJsonOpt(c, "tutorialDone", cards.tutorialDone);
+        readJsonOpt(c, "whatsNewSeen", cards.whatsNewSeen);
         readJsonOpt(c, "topUser", cards.topUser);
         readJsonOpt(c, "autoUpdateCheck", cards.autoUpdateCheck);
         readJsonOpt(c, "noticeLed", cards.noticeLed);
@@ -607,6 +608,7 @@ bool AppConfig::save() const {
         c["shuffleWall"] = cards.shuffleWall;
         c["settingsOrder"] = cards.settingsOrder;
         c["tutorialDone"] = cards.tutorialDone;
+        c["whatsNewSeen"] = cards.whatsNewSeen;
         c["topUser"] = cards.topUser;
         c["autoUpdateCheck"] = cards.autoUpdateCheck;
         c["noticeLed"] = cards.noticeLed;

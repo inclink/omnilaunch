@@ -9,6 +9,7 @@
 #include <nxui/core/I18n.hpp>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace cards {
 
@@ -451,8 +452,12 @@ bool CardsMusicSheet::handleTouch(const nxui::Input& in, home::HomeAudio& servic
         m_flingV = 0.f; // a finger on a moving list stops it, as on a phone
         m_touchV = 0.f;
         m_lastTouchY = y;
+        m_lastTouchX = x;
         m_lastTouchT = m_time;
         m_volDrag = !list && x >= p.volume.x - 14.f && x <= p.volume.right() + 14.f && std::abs(y - p.volume.y - 3.f) < 24.f;
+        m_artHeld = !list && p.art.contains(x, y);
+        m_artMoved = false;
+        m_artFromX = x;
         m_scrubDrag = !list && length > 0.0 && x >= p.progress.x - 10.f && x <= p.progress.right() + 10.f &&
                       std::abs(y - p.progress.y - 3.f) < 24.f;
     }
@@ -470,6 +475,22 @@ bool CardsMusicSheet::handleTouch(const nxui::Input& in, home::HomeAudio& servic
             m_zone = 4;
             m_scrub = std::clamp(static_cast<double>((x - p.progress.x) / p.progress.width), 0.0, 1.0) * length;
             m_scrubIdle = 0.f;
+            return true;
+        }
+        if (m_artHeld) {
+            const float dx = x - m_artFromX;
+            if (!m_artMoved && std::abs(dx) > 12.f) {
+                m_artMoved = true;
+                m_artFromX = x - m_artX / (local ? 0.9f : 0.25f); // no jump when it starts
+            }
+            if (m_artMoved) // with a song of yours it goes with the finger; without one it resists
+                m_artX = (x - m_artFromX) * (local ? 0.9f : 0.25f);
+            const float dtT = m_time - m_lastTouchT;
+            if (dtT > 0.f) {
+                m_touchV = m_touchV * 0.4f + (x - m_lastTouchX) / dtT * 0.6f;
+                m_lastTouchX = x;
+                m_lastTouchT = m_time;
+            }
             return true;
         }
         if (list && m_touchY0 >= kListTop - 10.f && m_touchY0 <= kListBottom &&
@@ -500,6 +521,19 @@ bool CardsMusicSheet::handleTouch(const nxui::Input& in, home::HomeAudio& servic
     if (!in.touchUp())
         return false;
     m_touching = false;
+    if (std::exchange(m_artHeld, false) && m_artMoved) {
+        m_artMoved = false;
+        // Far enough, or quick: to the left the next song, to the right the one before.
+        const float v = m_time - m_lastTouchT < 0.1f ? m_touchV : 0.f;
+        const bool enough = std::abs(m_artX) > p.art.width * 0.26f || (std::abs(v) > 520.f && std::abs(m_artX) > 18.f && v * m_artX > 0.f);
+        if (local && enough) {
+            m_artAsk = m_artX < 0.f ? -1 : 1;
+            m_artAskAt = m_time;
+            controlAction(m_artAsk < 0 ? 3 : 1, service, config);
+            sfx(Sfx::Navigate);
+        }
+        return true;
+    }
     if (m_scrubDrag) {
         m_scrubDrag = false;
         finishScrub(service);

@@ -73,6 +73,9 @@ void CardsMusicSheet::close() {
     m_multiShareOpen = false;
     m_scrub = -1.0;
     m_scrubDrag = false;
+    m_artHeld = m_artMoved = false;
+    m_artX = 0.f;
+    m_artAsk = m_artOldDir = 0;
     if (m_dirty && m_onSave) {
         m_dirty = false;
         m_onSave();
@@ -455,6 +458,21 @@ void CardsMusicSheet::update(float dt, home::HomeAudio& service) {
     float bass = 0.f;
     for (int i = 0; i < 8; ++i) bass += m_viz[i] / 8.f;
     m_bass += (bass - m_bass) * 0.25f;
+    {
+        float low = 0.f, high = 0.f;
+        for (int i = 0; i < 6; ++i) low += (playing ? target[i] : 0.f) / 6.f;
+        for (int i = 24; i < AudioManager::kBands; ++i) high += m_viz[i] / static_cast<float>(AudioManager::kBands - 24);
+        const float jump = std::clamp((low - m_bassSlow - 0.035f) * 5.f, 0.f, 1.f);
+        m_beat = std::max(jump, m_beat * std::exp(-dt * 6.f));
+        m_bassSlow += (low - m_bassSlow) * (1.f - std::exp(-dt * 4.5f));
+        m_treble += (high - m_treble) * (1.f - std::exp(-dt * 12.f));
+    }
+    // The cover back to its place; the one that left goes on its way.
+    if (m_artAsk != 0 && m_time - m_artAskAt > 0.35f) m_artAsk = 0; // the same song again
+    if (!m_artHeld && m_artAsk == 0) {
+        m_artX *= std::exp(-dt * 13.f);
+        if (std::abs(m_artX) < 0.5f) m_artX = 0.f;
+    }
     const int wanted = m_cfg ? m_cfg->cards.musicScene : 0;
     if (wanted != 0 && m_neonT <= 0.f) m_scene = wanted; // from the cover's colours: straight in
     if (wanted != 0 && wanted != m_scene) { // dark, the other one, and light again
@@ -469,7 +487,7 @@ void CardsMusicSheet::update(float dt, home::HomeAudio& service) {
         // The road slows down to a crawl while nothing plays.
         const float step = std::min(dt, 1.f / 30.f);
         m_neonTime += step;
-        m_neonTravel = std::fmod(m_neonTravel + step * (0.12f + 0.78f * m_playK), 1000.f);
+        m_neonTravel = std::fmod(m_neonTravel + step * (0.12f + 0.78f * m_playK + 0.55f * m_beat * m_playK), 1000.f);
     }
     m_time += dt;
 
@@ -606,6 +624,11 @@ void CardsMusicSheet::requestCover(const std::string& path) {
     if (m_coverJob.valid() && m_coverJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
         return; // one at a time; the next frame asks again
     m_coverFor = path;
+    // Sent away with the finger: the old one goes on that way, the new one comes in behind it.
+    m_artOldX = m_artX;
+    m_artOldDir = m_artAsk;
+    if (m_artAsk != 0) m_artX = -static_cast<float>(m_artAsk) * playerAt(m_neonK).art.width * 0.55f;
+    m_artAsk = 0;
     if (m_cover && m_cover->valid()) {
         m_coverOld = std::move(m_cover); // fades out while the next one loads
         m_coverOldAt = m_time;
@@ -637,7 +660,7 @@ std::string CardsMusicSheet::sceneName(int which) {
     switch (which) {
     case 1: return t.tr("cards.music_bg_synthwave", "Sunset");
     case 2: return t.tr("cards.music_bg_waves", "Neon waves");
-    case 3: return t.tr("cards.music_bg_city", "City at night");
+    case 3: return t.tr("cards.music_bg_record", "Record of light");
     default: return t.tr("cards.music_bg_cover", "Cover colours");
     }
 }

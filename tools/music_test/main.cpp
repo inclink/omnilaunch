@@ -122,12 +122,19 @@ int main(int argc, char** argv) {
     std::printf("  triangles of the background: %d corners in a frame\n", (ren.vertices = 0, frame({}), ren.vertices));
     // The button beside Library: the cover's colours, and back.
     CHECK(cfg.cards.musicScene == 1);
-    press(B::DRight); press(B::A); settle(60); CHECK(cfg.cards.musicScene == 2); shot("04a-ondas"); press(B::A); settle(60); CHECK(cfg.cards.musicScene == 3); shot("04a-ciudad"); { nxui::Input in; in.down = static_cast<std::uint64_t>(B::A); frame(in); }
+    press(B::DRight); press(B::A); settle(60); CHECK(cfg.cards.musicScene == 2); shot("04a-ondas"); press(B::A); settle(60); CHECK(cfg.cards.musicScene == 3); shot("04a-disco"); { nxui::Input in; in.down = static_cast<std::uint64_t>(B::A); frame(in); }
     settle(16); cairo_surface_write_to_png(surf, (out + "/04b-cambiando.png").c_str());
     shot("04c-colores-de-la-portada");
     CHECK(cfg.cards.musicScene == 0);
     { nxui::Input d; d.pressed = d.touching = true; d.x = 331; d.y = 653; frame(d); nxui::Input u; u.up = true; u.x = d.x; u.y = d.y; frame(u); }
     CHECK(cfg.cards.musicScene == 1);
+    // The cover goes with the finger: to the left the next song, to the right the one before; a bit, and it comes back.
+    {
+        settle(40); const auto swipe = [&](float dx, const char* mid, int steps = 8) { nxui::Input d; d.pressed = d.touching = true; d.x = 240; d.y = 320; frame(d); for (int i = 1; i <= steps; ++i) { nxui::Input m; m.touching = true; m.x = 240 + dx * i / steps; m.y = 322; frame(m); }
+            if (mid) cairo_surface_write_to_png(surf, (out + "/" + mid + "-dedo.png").c_str()); nxui::Input u; u.up = true; u.x = 240 + dx; u.y = 322; frame(u); settle(7); if (mid) cairo_surface_write_to_png(surf, (out + "/" + mid + "-llega.png").c_str()); settle(60); };
+        svc.audio.cur = 1; settle(60); const int was = svc.audio.cur; swipe(-170, "05c-siguiente"); CHECK(svc.audio.cur == was + 1 && !svc.audio.paused); swipe(170, nullptr); CHECK(svc.audio.cur == was);
+        swipe(-40, nullptr, 40); CHECK(svc.audio.cur == was && !svc.audio.paused); swipe(-60, nullptr, 3); CHECK(svc.audio.cur == was + 1); svc.audio.cur = was; settle(60);
+    }
     press(B::DLeft); settle(60);
     svc.audio.paused = true;
     settle(60);

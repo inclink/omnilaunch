@@ -1,6 +1,7 @@
 // CardsHomeActivity, drawing the HOME: background, cards, hints and the frame as a whole.
 
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/CardsSilkWaves.hpp"
 #include "cards/CardsHomeShared.hpp"
 #include "cards/CardsMotion.hpp"
 #include "cards/CardsPages.hpp"
@@ -521,6 +522,14 @@ void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
         CardsChrome::drawBackgroundScrims(ren);
         return;
     }
+    if (wavesFixed()) { // the same with the drawn waves (3.2); "Darken background" too
+        m_bgLayers.clear();
+        scene::drawSilkWaves(ren, motion ? driftTime() : 0.f, 1.f);
+        if (cfg.cards.haze > 0)
+            ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, std::clamp(cfg.cards.haze, 0, 90) * 0.01f});
+        CardsChrome::drawBackgroundScrims(ren);
+        return;
+    }
     // What should be on top now.
     const auto& plainTitles = cfg.cards.plainBackgroundTitles;
     const bool plain = std::find(plainTitles.begin(), plainTitles.end(), m_bgId) != plainTitles.end();
@@ -598,8 +607,8 @@ void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
 void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     m_lastRenderedTouchPageIds = m_catalog.pageIds();
     samplePerfFrame();
-    if (m_sheet.covers()) {
-        drawOverSheet(ren); // Settings covers all of it
+    if (m_sheet.covers() || m_musicSheet.covers()) {
+        drawOverSheet(ren); // Settings, or the Music app, covers all of it
         return;
     }
     drawHomeBackground(ren);
@@ -817,6 +826,7 @@ void CardsHomeActivity::drawOverSheet(nxui::Renderer& ren) {
         m_deleteProgress->render(ren);
     if (m_fetchProgress && m_fetchProgress->isActive())
         m_fetchProgress->render(ren);
+    drawWhatsNew(ren);
 #ifdef SWITCHU_MENU
     drawReceivePanel(ren); // comes up on its own, wherever the owner is
 #endif
@@ -893,7 +903,8 @@ void CardsHomeActivity::loadDefaultBackground() {
     m_defaultBgTex.reset();
     CardsChrome::setDefaultPicture(nullptr);
     const std::string& path = m_core.config().defaultBgPicture;
-    if (path.empty())
+    CardsChrome::setDefaultWaves(path == scene::kSilkWaves);
+    if (path.empty() || path == scene::kSilkWaves)
         return;
     nxui::DecodedImage img = nxui::Texture::decodeFile(path, 1920);
     auto tex = std::make_unique<nxui::Texture>();

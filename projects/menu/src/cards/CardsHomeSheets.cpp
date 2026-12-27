@@ -39,7 +39,7 @@ bool CardsHomeActivity::overlayActive(bool ignoreFetch) const {
            (m_deleteProgress && m_deleteProgress->isActive()) ||
            (!ignoreFetch && m_fetchProgress && m_fetchProgress->isActive()) ||
            (m_picker && m_picker->isActive()) || (m_padTest && m_padTest->isActive()) || m_installDlgOpen || m_send.open ||
-           m_recv.open || activityOpen() || storageOpen() || wifiOpen() || screenOpen();
+           m_recv.open || m_whatsNew.open || activityOpen() || storageOpen() || wifiOpen() || screenOpen();
 }
 
 namespace {

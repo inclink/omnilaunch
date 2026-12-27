@@ -1,4 +1,5 @@
 #include "cards/CardsChrome.hpp"
+#include "cards/CardsSilkWaves.hpp"
 #include "widgets/BatteryIcon.hpp"
 #include "cards/CardsLayout.hpp"
 #include "core/DebugLog.hpp"
@@ -311,9 +312,11 @@ void CardsChrome::glassCircle(nxui::Renderer& r, float cx, float cy, float d, bo
 // PS5-like look from a gradient and a few translucent circles (no textures).
 namespace {
 const nxui::Texture* s_defaultPicture = nullptr;
+bool s_defaultWaves = false;
 }
 
 void CardsChrome::setDefaultPicture(const nxui::Texture* tex) { s_defaultPicture = tex; }
+void CardsChrome::setDefaultWaves(bool on) { s_defaultWaves = on; }
 
 void CardsChrome::drawDefaultBackground(nxui::Renderer& r, float time, bool motion, float alpha) {
     const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
@@ -322,6 +325,10 @@ void CardsChrome::drawDefaultBackground(nxui::Renderer& r, float time, bool moti
         r.drawRect(screen, {0.02f, 0.03f, 0.06f, alpha});
         drawArt(r, s_defaultPicture, alpha);
         r.drawRect(screen, {0.f, 0.f, 0.f, 0.25f * alpha});
+        return;
+    }
+    if (s_defaultWaves) {
+        scene::drawSilkWaves(r, motion ? time : 0.f, alpha);
         return;
     }
     // Deep blue with depth: a far glow, two nearer ones that drift at

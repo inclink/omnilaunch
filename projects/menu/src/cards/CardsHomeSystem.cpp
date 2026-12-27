@@ -182,6 +182,10 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             m_overlayLatch = true;
             break;
         }
+        if (m_whatsNew.open) {
+            closeWhatsNew();
+            break;
+        }
         if (m_send.open) {
             closeSendPanel(true);
             break;
@@ -223,7 +227,7 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             break;
         }
         if (m_musicSheet.isOpen()) {
-            m_musicSheet.close();
+            m_musicSheet.beginClose(); // it leaves as with B (3.2)
             m_waitRelease = true;
             break;
         }

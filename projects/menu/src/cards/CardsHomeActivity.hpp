@@ -431,6 +431,7 @@ private:
     std::vector<ReceivePlace> receivePlaces() const;
     void openReceivePanel();
     void loadReceiveIcon();
+    std::unique_ptr<nxui::Texture> readTransferIcon();
     void closeReceivePanel();
     void answerTransfer(const std::string& what);
     bool handleReceivePanelInput(nxui::Input& in);
@@ -598,6 +599,23 @@ private:
     std::string lastPlayedText(std::uint64_t at) const;
     void showToast(const std::string& text, const char* icon = nullptr);
     void toggleReceive();
+    // What's new, once per version (3.2, CardsWhatsNew.cpp).
+    struct WhatsNew {
+        struct Item { int group = 0; std::string icon, title, text; std::vector<std::string> lines; }; // 0 new, 1 better, 2 fixed
+        bool open = false, read = false, checked = false, byButtons = false;
+        int id = 0, lines = 0;
+        std::string version;
+        std::vector<Item> items;
+        float in = 0.f, at = 0.f, scroll = 0.f, scrollTo = 0.f, most = 0.f, content = 0.f;
+        TouchScroll finger;
+    };
+    WhatsNew m_whatsNew;
+    bool loadWhatsNew(const std::string& path);
+    void pumpWhatsNew();
+    void openWhatsNew();
+    void closeWhatsNew();
+    void handleWhatsNewInput(nxui::Input& in);
+    void drawWhatsNew(nxui::Renderer& ren);
     // Album gallery and capture sharing (OmniLaunch-Mod, CardsShare.cpp).
     struct ShareShot {
         std::string path, name, date;
@@ -663,6 +681,7 @@ private:
     float m_sharePinchFrom = 0.f, m_shareScrubOff = 0.f;
     std::vector<nxui::Rect> m_gridFrom; // on its way from another size: where each was on screen
     float m_gridAt = -10.f, m_gridSwapAt = -10.f;
+    bool m_gridClosing = false;         // closing the gap of what was deleted: the dates stay
     int m_gridSwapDir = 0;             // another album: the side it comes in from
     std::map<std::string, std::string> m_dateNames;
     void resetGalleryTouch();
@@ -681,6 +700,32 @@ private:
     void drawGallery(nxui::Renderer& ren, float a);
     std::vector<GalleryDateHeader> m_albumDateHeaders;
     std::vector<std::string> m_galleryDeletePaths;
+    // The windows over it (3.2, CardsGalleryWindows.cpp).
+    std::vector<std::string> m_galleryDeleteShown; // what the question is about, also while it leaves
+    float m_galleryDeleteK = 0.f, m_galleryDeleteAt = 0.f;
+    struct Farewell { std::unique_ptr<nxui::Texture> tex; nxui::Rect from; float at = 0.f; bool big = false; };
+    std::vector<Farewell> m_farewells;  // deleted, on their way out
+    nxui::Rect m_viewRect{};            // where the one on the whole screen was drawn
+    float m_viewHeldUntil = -10.f;      // the next one waits outside until the deleted one leaves
+    bool m_viewAlone = false;           // and comes in with nothing beside it
+    void startFarewells(const std::vector<std::string>& paths);
+    void drawFarewells(nxui::Renderer& ren, float a);
+    struct SendView {
+        struct Row { std::string name, detail; bool phone = false, usb = false; float since = 0.f; };
+        int stage = 0, last = 1;        // as m_shareStage; the last one goes on while it leaves
+        std::vector<Row> rows;
+        int focus = 0, count = 0;
+        const char* icon = "copy";
+        const nxui::Texture* pic = nullptr;
+        std::string what, who, state;   // "3 files · 12 MB", the device, how it goes
+        float part = 0.f;
+        bool asking = false, phone = false, noWifi = false;
+    };
+    SendView m_sendView;
+    float m_sendViewK = 0.f, m_sendLookK = 1.f, m_sendPart = 0.f;
+    std::map<std::string, float> m_peerSince; // when each device was found
+    bool m_sendPeerPhone = false;
+    void drawSendWindow(nxui::Renderer& ren, float a);
     std::vector<char> m_shareSel;
     std::future<void> m_shotList;
     std::future<void> m_sharePreviewJob;
@@ -763,6 +808,7 @@ private:
     void pollShare();
     void handleShareInput();
     void drawShare(nxui::Renderer& ren);
+    void fillSendView();
     float m_noticeSoundAt = -10.f;   // the owner's notice sound: last time it played
     float m_noticeDuckUntil = -10.f; // the music stays low until then
     bool m_noticeSounding = false;
@@ -983,6 +1029,7 @@ private:
     void pickBackground(int index); // a picture of m_shots, or -1 for none
     void leaveBackgroundGallery();
     std::string pickedBackground() const;
+    static constexpr int kPickWaves = -2; // for pickBackground: the drawn waves; -1: no picture
     bool pickable(const ShareShot& shot) const;
     void openBluetoothAudioSheet();
     std::vector<CardsSheet::Section> bluetoothAudioSections();
@@ -1324,6 +1371,7 @@ private:
     // not written back to the settings).
     std::string m_wallPath;
     std::unique_ptr<nxui::Texture> m_wallTex;
+    bool wavesFixed() const; // the drawn waves instead of a picture (3.2)
     std::shared_ptr<nxui::DecodedImage> m_wallImage;
     std::shared_ptr<std::string> m_wallPending; // path the running job decodes
     std::future<void> m_wallJob;

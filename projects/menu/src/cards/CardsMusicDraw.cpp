@@ -156,7 +156,7 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
     // Or a scene (3.0), darker behind the library's lists. From one to another
     // it goes through the dark.
     if (m_neonK > 0.f) {
-        scene::draw(ren, m_scene, {m_neonTravel, m_neonTime, std::clamp(m_bass * 1.3f, 0.f, 1.f)}, a * m_neonK);
+        scene::draw(ren, m_scene, {m_neonTravel, m_neonTime, std::clamp(m_bass * 1.3f, 0.f, 1.f), m_beat, std::clamp(m_treble * 1.6f, 0.f, 1.f), m_viz}, a * m_neonK);
         if (m_sceneDip > 0.f)
             ren.drawRect(kCard, {0.01f, 0.005f, 0.03f, smooth(m_sceneDip) * a * m_neonK});
         ren.drawRect(kCard, {0.03f, 0.01f, 0.07f, 0.72f * m_listK * a * m_neonK});
@@ -235,24 +235,27 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
         // The cover: full size while it plays, smaller while paused.
         const float sc = 0.84f + 0.16f * m_playK;
         const float side = p.art.width * sc;
-        const nxui::Rect cv{p.art.x + (p.art.width - side) * 0.5f, p.art.y + (p.art.height - side) * 0.5f + dy + lift, side, side};
+        const nxui::Rect cv{p.art.x + (p.art.width - side) * 0.5f + m_artX, p.art.y + (p.art.height - side) * 0.5f + dy + lift, side, side};
+        const float artA = al * (1.f - 0.75f * std::clamp(std::abs(m_artX) / p.art.width, 0.f, 1.f)); // fainter away from its place
         // Its shadow: deeper while it plays (the cover "lifts").
         for (int i = 0; i < 4; ++i) {
             const float grow = 6.f + i * 7.f;
             ren.drawRoundedRect({cv.x - grow * 0.5f, cv.y + 10.f + 8.f * m_playK + i * 2.f, cv.width + grow, cv.height + grow * 0.6f},
-                                {0.f, 0.f, 0.f, (0.10f + 0.06f * m_playK - i * 0.022f) * al}, 22.f + i * 4.f);
+                                {0.f, 0.f, 0.f, (0.10f + 0.06f * m_playK - i * 0.022f) * artA}, 22.f + i * 4.f);
         }
         const bool coverComing = m_coverOld && m_coverPending && !m_coverUploaded;
         const float tileK = 1.f - (coverComing ? 1.f : std::max(inK, outK));
         if (tileK > 0.f) {
-            ren.drawRoundedRect(cv, {0.20f, 0.22f, 0.28f, tileK * al}, 18.f);
+            ren.drawRoundedRect(cv, {0.20f, 0.22f, 0.28f, tileK * artA}, 18.f);
             chrome.icon(ren, "music", cv.x + cv.width * 0.5f, cv.y + cv.height * 0.5f, cv.width * 0.25f,
-                        white.withAlpha(0.5f * tileK * al));
+                        white.withAlpha(0.5f * tileK * artA));
         }
         if (m_coverOld && outK > 0.f)
-            CardsChrome::drawCover(ren, m_coverOld.get(), cv, 18.f, white.withAlpha(al * outK));
+            CardsChrome::drawCover(ren, m_coverOld.get(),
+                                   {cv.x - m_artX + m_artOldX + static_cast<float>(m_artOldDir) * 200.f * easeOut(1.f - outK), cv.y, side, side},
+                                   18.f, white.withAlpha(al * outK * (m_artOldDir != 0 ? 0.8f : 1.f)));
         if (m_cover && inK > 0.f)
-            CardsChrome::drawCover(ren, m_cover.get(), cv, 18.f, white.withAlpha(al * inK));
+            CardsChrome::drawCover(ren, m_cover.get(), cv, 18.f, white.withAlpha(artA * inK));
 
         // Name (bold), artist and album, the place in the list.
         const float y0 = dy + lift;
@@ -350,7 +353,7 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
             if (here)
                 ren.drawRoundedRectOutline(g.expanded(3.f), CardsChrome::accent(ring * al), g.height * 0.5f + 3.f, 2.f);
             const nxui::Color lit = m_scene == scene::Waves ? nxui::Color{0.80f, 0.50f, 1.f, 1.f}
-                                  : m_scene == scene::City ? nxui::Color{0.40f, 0.90f, 1.f, 1.f} : nxui::Color{1.f, 0.70f, 0.38f, 1.f};
+                                  : m_scene == scene::Record ? nxui::Color{0.40f, 0.90f, 1.f, 1.f} : nxui::Color{1.f, 0.70f, 0.38f, 1.f};
             chrome.icon(ren, "sun", g.x + g.width * 0.5f, g.y + g.height * 0.5f, 26.f,
                         nxui::Color{1.f - (1.f - lit.r) * m_neonK, 1.f - (1.f - lit.g) * m_neonK, 1.f - (1.f - lit.b) * m_neonK, (0.70f + 0.25f * m_neonK) * al});
         }

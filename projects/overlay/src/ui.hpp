@@ -22,7 +22,7 @@ struct Texts {
     std::string tileAirplane, tileSleep, tileBoost, tileReceive, tileMusic, tileQuiet, tilePads, tileSettings;
     std::string turnOn, turnOff, openIt;
     // Ronda 82: the levels of Boost and its own page.
-    std::string boostLevel[5], boostNext, boostAdjust, boostTurnOn, boostTurnOff, boostIsOff, boostAuto;
+    std::string boostLevel[5], boostNext, boostAdjust, boostTurnOn, boostTurnOff, boostIsOff, boostNormal, boostAuto;
     std::string boostBattery, boostCharger, boostDocked, boostAbout;
     // Ronda 83: the notices above a game.
     std::string noticeBattery, noticeShot, noticeVideo, noticeArrived, noticeLeft, noticeDownload, padNames[9]; // by PadKind

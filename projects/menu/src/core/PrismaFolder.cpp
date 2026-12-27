@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <system_error>
 #include <vector>
@@ -123,14 +124,28 @@ const char* tabName(int page) {
     return nullptr;
 }
 
+std::string included(const char* ownersFolder) { return std::string(kIncluded) + (ownersFolder + std::strlen(kRoot)); }
+
+std::string cartSound(bool in) {
+    for (const std::string& dir : {std::string(kCartSounds), included(kCartSounds)}) {
+        const std::string path = dir + (in ? "/juego-entra.wav" : "/juego-sale.wav");
+        std::error_code ec;
+        if (fs::is_regular_file(path, ec))
+            return path;
+    }
+    return {};
+}
+
 std::map<std::string, std::string> placeSongs() {
     std::map<std::string, std::string> out;
-    std::error_code ec;
-    for (fs::directory_iterator it(kPlaceMusic, ec), end; !ec && it != end; it.increment(ec)) {
-        const std::string name = small(it->path().stem().string());
-        std::error_code e;
-        if (!name.empty() && name[0] != '.' && isSound(small(it->path().extension().string())) && it->is_regular_file(e) && !e)
-            out.emplace(name, it->path().string());
+    for (const std::string& dir : {std::string(kPlaceMusic), included(kPlaceMusic)}) { // the owner's first: they stay
+        std::error_code ec;
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            const std::string name = small(it->path().stem().string());
+            std::error_code e;
+            if (!name.empty() && name[0] != '.' && isSound(small(it->path().extension().string())) && it->is_regular_file(e) && !e)
+                out.emplace(name, it->path().string());
+        }
     }
     return out;
 }
@@ -140,10 +155,12 @@ std::string startSound(int page) {
     if (!tab)
         return {};
     const std::string want = small(tab);
-    std::error_code ec;
-    for (fs::directory_iterator it(kStartSounds, ec), end; !ec && it != end; it.increment(ec)) {
-        if (isSound(small(it->path().extension().string())) && small(it->path().stem().string()) == want)
-            return it->path().string();
+    for (const std::string& dir : {std::string(kStartSounds), included(kStartSounds)}) {
+        std::error_code ec;
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            if (isSound(small(it->path().extension().string())) && small(it->path().stem().string()) == want)
+                return it->path().string();
+        }
     }
     return {};
 }
@@ -187,17 +204,21 @@ std::string movedPath(const std::string& path) {
 
 std::string noticeSound() {
     std::string best;
-    std::error_code ec;
-    for (fs::directory_iterator it(kSounds, ec), end; !ec && it != end; it.increment(ec)) {
-        std::error_code e;
-        if (!it->is_regular_file(e) || e)
-            continue;
-        const std::string name = it->path().filename().string();
-        if (name.empty() || name[0] == '.' || !isSound(small(it->path().extension().string())))
-            continue;
-        const std::string path = it->path().string();
-        if (best.empty() || path < best)
-            best = path;
+    for (const std::string& dir : {std::string(kSounds), included(kSounds)}) {
+        std::error_code ec;
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            std::error_code e;
+            if (!it->is_regular_file(e) || e)
+                continue;
+            const std::string name = it->path().filename().string();
+            if (name.empty() || name[0] == '.' || !isSound(small(it->path().extension().string())))
+                continue;
+            const std::string path = it->path().string();
+            if (best.empty() || path < best)
+                best = path;
+        }
+        if (!best.empty())
+            break;
     }
     return best;
 }

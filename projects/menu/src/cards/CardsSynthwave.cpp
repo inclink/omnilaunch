@@ -40,9 +40,9 @@ void stars(Mesh& m, float t) {
 void sun(Mesh& m, const Look& l) {
     const Color yellow{1.f, 0.90f, 0.42f, 1.f}, orange{1.f, 0.52f, 0.28f, 1.f}, pink{0.98f, 0.16f, 0.52f, 1.f}, wine{0.62f, 0.07f, 0.44f, 1.f};
     const float breathe = 0.5f + 0.5f * std::sin(l.time * 0.5f);
-    m.glow(kSun, kSunR * (2.35f + 0.10f * l.bass), kSunR * (1.95f + 0.10f * l.bass), {1.f, 0.20f, 0.55f, 0.26f + 0.03f * breathe + 0.16f * l.bass});
-    m.glow(kSun, kSunR * 1.42f, kSunR * 1.40f, {1.f, 0.46f, 0.40f, 0.42f + 0.18f * l.bass});
-    const float r = kSunR * (1.f + 0.014f * l.bass), top = kSun.y - r;
+    m.glow(kSun, kSunR * (2.35f + 0.10f * l.bass), kSunR * (1.95f + 0.10f * l.bass), {1.f, 0.20f, 0.55f, 0.26f + 0.03f * breathe + 0.14f * l.bass + 0.10f * l.beat});
+    m.glow(kSun, kSunR * 1.42f, kSunR * 1.40f, {1.f, 0.46f, 0.40f, 0.42f + 0.15f * l.bass + 0.12f * l.beat});
+    const float r = kSunR * (1.f + 0.012f * l.bass + 0.012f * l.beat), top = kSun.y - r;
     const auto colour = [&](float y) {
         const float k = std::clamp((y - top) / (kHorizon - top), 0.f, 1.f);
         return k < 0.42f ? mix(yellow, orange, k / 0.42f) : k < 0.78f ? mix(orange, pink, (k - 0.42f) / 0.36f) : mix(pink, wine, (k - 0.78f) / 0.22f);
@@ -143,7 +143,7 @@ void ground(Mesh& m, const Look& l) {
         const float y = kHorizon + depth / (z * z) * 0.98f;
         if (y > kH + 10.f) continue;
         const float near = (y - kHorizon) / depth;
-        const float al = std::clamp(0.10f + near * 1.5f, 0.f, 0.90f) * std::clamp((22.f - (static_cast<float>(i) - go)) / 4.f, 0.f, 1.f);
+        const float al = std::clamp(0.10f + near * 1.5f + 0.12f * l.beat, 0.f, 0.96f) * std::clamp((22.f - (static_cast<float>(i) - go)) / 4.f, 0.f, 1.f);
         const Color side = violet.withAlpha(al), mid = pink.withAlpha(al);
         for (const float s : {-1.f, 1.f}) {
             const Vec2 a{kSun.x, y}, b{s < 0.f ? 0.f : kW, y};
@@ -154,10 +154,10 @@ void ground(Mesh& m, const Look& l) {
     // The horizon, alight.
     const Color hot{1.f, 0.55f, 0.90f, 0.85f}, cool{0.55f, 0.45f, 1.f, 0.55f};
     for (const float s : {-1.f, 1.f}) {
-        m.line({kSun.x, kHorizon}, {s < 0.f ? 0.f : kW, kHorizon}, 12.f + 8.f * l.bass, 6.f, hot.withAlpha(0.40f), cool.withAlpha(0.12f));
+        m.line({kSun.x, kHorizon}, {s < 0.f ? 0.f : kW, kHorizon}, 12.f + 8.f * l.bass + 8.f * l.beat, 6.f, hot.withAlpha(0.40f), cool.withAlpha(0.12f));
         m.line({kSun.x, kHorizon}, {s < 0.f ? 0.f : kW, kHorizon}, 2.2f, 1.4f, hot, cool);
     }
-    m.glow({kSun.x, kHorizon}, 210.f + 60.f * l.bass, 26.f + 10.f * l.bass, {1.f, 0.70f, 0.95f, 0.42f + 0.25f * l.bass});
+    m.glow({kSun.x, kHorizon}, 210.f + 60.f * l.bass, 26.f + 10.f * l.bass, {1.f, 0.70f, 0.95f, 0.42f + 0.20f * l.bass + 0.16f * l.beat});
 }
 
 } // namespace

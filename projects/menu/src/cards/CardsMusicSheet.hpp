@@ -42,6 +42,8 @@ public:
     void close();      // at once (no animation)
     void beginClose(); // fades out, then closes
     bool isOpen() const { return m_open; }
+    /// All of the screen is its own: nothing behind it has to be drawn (3.2).
+    bool covers() const { return m_open && !m_closing && m_in >= 1.f; }
 
     bool handleInput(const nxui::Input& in, home::HomeAudio& service, AppConfig& config);
     void update(float dt, home::HomeAudio& service);
@@ -106,6 +108,9 @@ private:
     bool m_open = false;
     float m_in = 0.f;
     float m_bass = 0.f;
+    // The beat (3.2): how much the low notes jump over what they were, up at
+    // once and gone in a third of a second. The scenes breathe with it.
+    float m_beat = 0.f, m_bassSlow = 0.f, m_treble = 0.f;
     float m_viz[AudioManager::kBands]{}; // eased bars
     // Now playing: 6 the heart, 4 progress, 0 controls, 1 volume, 3 the
     // library button (0) and the background (1). Library: 2 the songs (or the grid), 5 the bar at the
@@ -155,6 +160,13 @@ private:
     int m_repeatDir = 0;      // -1/+1 horizontal, -2/+2 vertical, 0 none
     float m_repeatTimer = 0.f;
     bool m_volDrag = false;
+    // The cover follows the finger sideways and lets the next song in (3.2).
+    bool m_artHeld = false, m_artMoved = false;
+    float m_artFromX = 0.f, m_artX = 0.f; // where the finger went down; how far the cover is from its place
+    int m_artAsk = 0;                      // -1 the next song, 1 the one before: waiting for it to change
+    float m_artAskAt = 0.f;
+    float m_artOldX = 0.f;                 // the one that leaves, from where the finger left it
+    int m_artOldDir = 0;
     bool m_confirmDelete = false; // X pressed once on a downloaded song
     float m_toastTime = 0.f;
     std::string m_toast;
@@ -175,7 +187,7 @@ private:
     float m_swapAt = -10.f;       // a tab, album or artist just changed: the content fades in
     int m_swapDir = 0;            // -1 from the left, 1 from the right, 0 rises
     float m_flingV = 0.f;         // px/s left by a flick
-    float m_lastTouchY = 0.f, m_lastTouchT = 0.f, m_touchV = 0.f;
+    float m_lastTouchX = 0.f, m_lastTouchY = 0.f, m_lastTouchT = 0.f, m_touchV = 0.f;
     void startSwap(int dir) { m_swapAt = m_time; m_swapDir = dir; m_hlValid = false; m_flingV = 0.f; }
     void toggleMenuTrack(int row, const home::HomeAudio& service);
     bool isFavorite(const std::string& path) const;

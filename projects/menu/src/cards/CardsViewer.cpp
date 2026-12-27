@@ -213,8 +213,10 @@ void CardsHomeActivity::updateViewer(float dt) {
     m_sharePreviewK = std::clamp(m_sharePreviewK + (open ? dt / kOpenIn : -dt / kCloseIn), 0.f, 1.f);
     if (m_sharePreviewDrawIndex < 0)
         return;
-    if (m_viewHold != Hold::Row) {
-        m_viewX *= std::exp(-dt * 13.f);
+    if (m_viewHold == Hold::Row || m_viewX == 0.f)
+        m_viewAlone = false;
+    if (m_viewHold != Hold::Row && m_time >= m_viewHeldUntil) {
+        m_viewX *= std::exp(-dt * (m_viewAlone ? 9.f : 13.f));
         if (std::abs(m_viewX) < 0.002f)
             m_viewX = 0.f;
     }
@@ -289,6 +291,8 @@ void CardsHomeActivity::handleViewerInput() {
     auto& in = app().input();
     const int n = static_cast<int>(m_shots.size());
     if (m_sharePreview < 0 || m_sharePreview >= n) // going back into its tile
+        return;
+    if (m_time < m_viewHeldUntil) // the deleted one is still leaving
         return;
     const bool video = m_shots[static_cast<std::size_t>(m_sharePreview)].video;
     const bool ready = video && m_galleryVideoPlayer && m_viewPlayerIndex == m_sharePreview;
@@ -561,6 +565,7 @@ void CardsHomeActivity::drawViewerItem(nxui::Renderer& ren, int i, float x, floa
     const auto mix = [k](float from, float to) { return from + (to - from) * k; };
     const nxui::Rect r{mix(tile.x, full.x) + x * (1280.f + kNextGap), mix(tile.y, full.y),
                        mix(tile.width, full.width), mix(tile.height, full.height)};
+    if (main) m_viewRect = r;
     const float radius = std::max(10.f * (1.f - k), 60.f * (1.f - drop));
     if (in < 1.f) {
         if (under)
@@ -596,7 +601,7 @@ void CardsHomeActivity::drawViewer(nxui::Renderer& ren, float a) {
         return;
     const float k = smooth(m_sharePreviewK);
     ren.drawRect(kScreen, {0.f, 0.f, 0.f, k * a * (1.f - 0.85f * std::clamp(std::abs(m_viewDropY) / 420.f, 0.f, 1.f))});
-    if (m_viewX != 0.f)
+    if (m_viewX != 0.f && !m_viewAlone)
         drawViewerItem(ren, m_sharePreviewDrawIndex + (m_viewX > 0.f ? -1 : 1), m_viewX + (m_viewX > 0.f ? -1.f : 1.f), 1.f, a * k);
     drawViewerItem(ren, m_sharePreviewDrawIndex, m_viewX, k, a);
 

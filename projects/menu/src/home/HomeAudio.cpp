@@ -103,9 +103,8 @@ void HomeAudio::startClassic(nxui::ThreadPool& pool, const AppConfig& config,
             loadNoticeFile(prisma::noticeSound());
             readPlaces();
             for (const bool in : {false, true}) {
-                const std::string path = std::string(prisma::kCartSounds) + (in ? "/juego-entra.wav" : "/juego-sale.wav");
-                std::error_code ec;
-                if (std::filesystem::is_regular_file(path, ec))
+                const std::string path = prisma::cartSound(in);
+                if (!path.empty())
                     audio.loadCart(in, path);
             }
         }
@@ -687,8 +686,9 @@ bool HomeAudio::unpark(const AppConfig& config, bool play) {
 
 std::vector<TrackInfo> HomeAudio::menuMusicChoices(const AppConfig& config) {
     std::vector<TrackInfo> out;
+    for (const std::string& dir : {std::string(prisma::kMenuMusic), prisma::included(prisma::kMenuMusic)}) { // and the ones Prisma brings
     std::error_code ec;
-    for (std::filesystem::directory_iterator it(prisma::kMenuMusic, ec), end; !ec && it != end; it.increment(ec)) {
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
         std::error_code e;
         if (!it->is_regular_file(e) || e)
             continue;
@@ -698,6 +698,7 @@ std::vector<TrackInfo> HomeAudio::menuMusicChoices(const AppConfig& config) {
         const std::string title = it->path().stem().string();
         if (!title.empty() && title[0] != '.' && (ext == ".mp3" || ext == ".ogg" || ext == ".wav"))
             out.push_back({it->path().string(), title});
+    }
     }
     for (const auto& path : config.menuTracks) {
         std::error_code e;

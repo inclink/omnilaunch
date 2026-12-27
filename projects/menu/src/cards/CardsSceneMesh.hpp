@@ -1,7 +1,7 @@
 #pragma once
 // What the animated backgrounds of the music player are drawn with: triangles
 // with a colour in each corner, no pictures. Only for them (CardsSynthwave,
-// CardsNeonWaves, CardsNeonCity).
+// CardsNeonWaves, CardsRecord) and the HOME's waves (CardsSilkWaves).
 #include <nxui/core/Renderer.hpp>
 #include <algorithm>
 #include <array>

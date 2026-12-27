@@ -89,6 +89,8 @@ void CardsSheet::showPage(int section) {
     m_row = 0;
     m_scroll = 0;
     m_scrollY = -1.f;
+    m_free = false;
+    m_finger.stop();
     m_detailLines.clear();
     clampFocus();
 }
@@ -176,6 +178,8 @@ void CardsSheet::open(std::string title, std::vector<Section> sections, int sect
     if (!samePage) {
         m_scroll = 0;
         m_scrollY = -1.f;
+        m_free = false;
+        m_finger.stop();
     }
     if (!refreshing) {
         m_detailLines.clear(); // a refresh keeps the measured heights (no jump)
@@ -331,6 +335,12 @@ bool CardsSheet::handleInput(nxui::Input& in, float dt) {
     if (m_closing)
         return true;
     using B = nxui::Button;
+    if (m_free && !in.isTouching())
+        for (const B b : {B::DUp, B::DDown, B::DLeft, B::DRight, B::LStickU, B::LStickD, B::LStickL, B::LStickR, B::A, B::B, B::Y, B::ZL, B::ZR})
+            if (in.isDown(b)) { // the buttons have it again
+                m_free = false;
+                m_finger.stop();
+            }
     if (m_grab && !(in.isDown(B::DUp) || in.isDown(B::LStickU) || in.isDown(B::DDown) || in.isDown(B::LStickD) ||
                     in.isDown(B::A) || in.isDown(B::B) || in.isDown(B::Y)))
         return true; // carrying a row: nothing else
@@ -484,6 +494,10 @@ bool CardsSheet::handleTouch(nxui::Input& in) {
         m_touchY0 = y;
         m_scroll0 = m_scroll;
         m_touchSlider = -1;
+        if (twoColumns()) { // Settings: its rows go with the finger, point by point (3.1)
+            if (x >= kPageX - 8.f) m_finger.down(y, m_clock);
+            else m_finger.stop();
+        }
         for (const auto& h : m_hits)
             if (h.slider.width > 0.f && nxui::Rect{h.slider.x - 18.f, h.slider.y - 26.f, h.slider.width + 36.f, h.slider.height + 52.f}.contains(x, y)) {
                 m_touchSlider = h.row;
@@ -501,6 +515,17 @@ bool CardsSheet::handleTouch(nxui::Input& in) {
             return true;
         }
         const float dy = y - m_touchY0;
+        if (twoColumns()) {
+            float at = m_free ? m_scrollY : std::max(0.f, m_scrollY);
+            if (m_finger.drag(y, m_clock, at, rowsMost())) {
+                m_dragged = m_free = true;
+                m_scrollY = at;
+                followFinger();
+            } else if (!m_dragged && std::abs(x - m_touchX0) > 14.f) {
+                m_dragged = true; // to a side: not a tap
+            }
+            return true;
+        }
         if (!m_dragged && (std::abs(dy) > 14.f || std::abs(x - m_touchX0) > 14.f))
             m_dragged = true;
         if (m_dragged && !list.empty()) {
@@ -520,6 +545,8 @@ bool CardsSheet::handleTouch(nxui::Input& in) {
     m_touching = false;
     if (!in.touchUp())
         return true;
+    if (twoColumns() && m_finger.held() && m_finger.up(m_clock) && m_touchSlider < 0)
+        m_dragged = true; // it was moving them, or stopped them
     if (m_touchSlider >= 0 || m_dragged) {
         if (m_touchSlider >= 0 && m_touchSlider < static_cast<int>(list.size())) {
             const Row row = list[static_cast<std::size_t>(m_touchSlider)];
@@ -571,6 +598,26 @@ bool CardsSheet::handleTouch(nxui::Input& in) {
     return true;
 }
 
+float CardsSheet::rowsMost() const {
+    float all = 0.f;
+    const int n = static_cast<int>(m_sections[static_cast<std::size_t>(m_section)].rows.size());
+    for (int i = 0; i < n; ++i) all += rowHeight(i);
+    return std::max(0.f, all - rowsAreaHeight());
+}
+
+// The first row and the chosen one, after the finger moved them.
+void CardsSheet::followFinger() {
+    const int n = static_cast<int>(m_sections[static_cast<std::size_t>(m_section)].rows.size());
+    float y = 0.f;
+    int first = 0;
+    while (first + 1 < n && y + rowHeight(first) * 0.5f < m_scrollY) y += rowHeight(first++);
+    m_scroll = first;
+    const int last = lastVisibleFrom(first);
+    if (m_row < first) m_row = first;
+    if (m_row >= last) m_row = std::max(first, last - 1);
+    if (isHeader(m_row)) m_row = standable(m_row, m_row + 1 < last ? 1 : -1);
+}
+
 void CardsSheet::dragSlider(int rowIndex, float x) {
     auto& list = m_sections[static_cast<std::size_t>(m_section)].rows;
     if (rowIndex < 0 || rowIndex >= static_cast<int>(list.size()))
@@ -607,6 +654,14 @@ void CardsSheet::update(float dt) {
     if (!m_open)
         return;
     dt = std::min(dt, 1.f / 30.f); // a slow frame never skips part of the way (2.9)
+    m_clock += dt;
+    if (m_free && !m_finger.held() && twoColumns()) {
+        float at = m_scrollY;
+        if (m_finger.glide(dt, at, rowsMost())) {
+            m_scrollY = at;
+            followFinger();
+        }
+    }
     if (m_closing) {
         m_in = std::max(0.f, m_in - dt / (twoColumns() ? 0.26f : 0.20f));
         if (m_in <= 0.f) {
@@ -974,8 +1029,10 @@ void CardsSheet::renderPage(nxui::Renderer& ren, CardsChrome& chrome, float a) c
         const float most = std::max(0.f, all - view);
         to = std::min(to, most);
         if (m_scrollY < 0.f) m_scrollY = to;
-        m_scrollY += (to - m_scrollY) * 0.28f;
-        if (std::fabs(to - m_scrollY) < 0.5f) m_scrollY = to;
+        if (!m_free) {
+            m_scrollY += (to - m_scrollY) * 0.28f;
+            if (std::fabs(to - m_scrollY) < 0.5f) m_scrollY = to;
+        }
         ren.pushClipRect({kPageX - 6.f, kPageTop - 1.f, kPageW + 12.f, view + 2.f});
         const float bottom = kPageTop + view;
         float y = kPageTop + rise - m_scrollY;
@@ -1007,7 +1064,7 @@ void CardsSheet::renderPage(nxui::Renderer& ren, CardsChrome& chrome, float a) c
         if (most > 0.f) { // more of them: a thin bar
             const float track = view - 8.f, thumb = std::max(36.f, track * view / all);
             ren.drawRoundedRect({1252.f, kPageTop + 4.f, 5.f, track}, {1.f, 1.f, 1.f, 0.07f * ca}, 2.5f);
-            ren.drawRoundedRect({1252.f, kPageTop + 4.f + (track - thumb) * m_scrollY / most, 5.f, thumb}, {1.f, 1.f, 1.f, 0.42f * ca}, 2.5f);
+            ren.drawRoundedRect({1252.f, kPageTop + 4.f + (track - thumb) * std::clamp(m_scrollY / most, 0.f, 1.f), 5.f, thumb}, {1.f, 1.f, 1.f, 0.42f * ca}, 2.5f);
         }
         if (m_focusInContent && m_row >= 0 && m_row < n) {
             const Row& row = sec.rows[static_cast<std::size_t>(m_row)];

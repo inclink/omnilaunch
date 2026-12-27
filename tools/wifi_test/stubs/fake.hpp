@@ -31,5 +31,6 @@ struct CardsHomeActivity {
     void drawGlassCard(nxui::Renderer& r, const nxui::Rect& b, float rad, float a) { r.drawRoundedRect(b, {0.12f, 0.13f, 0.19f, 0.95f * a}, rad); }
     bool wifiOpen() const; void openWifi(bool); void closeWifi(bool = false); void updateWifi(float); void handleWifiInput(nxui::Input&); void drawWifi(nxui::Renderer&);
     void showWifiOptions(int); void chooseWifi(int); void runWifiButton(int); void runWifiAsk(int); void askWifiPassword(); void startWifiConnect(const std::string&); void endWifiConnect();
+    void drawWifiList(nxui::Renderer&, float, float); void openWifiDetails(); void openWifiSettings(); void saveWifiSettings(); void leaveWifiPage(); void buildWifiLines(); float wifiPageMost() const; void updateWifiPage(float); void typeWifiSetting(int); void runWifiLine(int); void handleWifiPage(nxui::Input&); void drawWifiPage(nxui::Renderer&, float, float, float);
 };
 }

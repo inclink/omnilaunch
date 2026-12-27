@@ -108,23 +108,31 @@ float CardsHomeActivity::pageSlideX() const {
     return left * left * left * left * 200.f * static_cast<float>(m_pageDir);
 }
 
-// "Game library" tile (OmniLaunch-Mod): glass with a 3x3 grid glyph.
+// "Game library" tile (OmniLaunch-Mod): glass with a 3x3 grid glyph. Its words
+// are set once, for the tile at its biggest, and grow with it like the picture
+// of an icon (3.1): they never change while the focus comes or goes.
 void CardsHomeActivity::drawLibraryTile(nxui::Renderer& ren, const nxui::Rect& card, const std::string& title) {
     ren.drawRoundedRect(card, {0.20f, 0.23f, 0.31f, 0.88f}, layout::kCardRadius);
     ren.drawRoundedRectOutline(card, {1.f, 1.f, 1.f, 0.16f}, layout::kCardRadius, 1.f);
-    const float cell = card.width * 0.13f, gap = card.width * 0.05f;
+    const float cell = card.width * 0.118f, gap = card.width * 0.045f;
     const float gx = card.x + (card.width - (cell * 3.f + gap * 2.f)) * 0.5f;
-    const float gy = card.y + card.height * 0.22f;
+    const float gy = card.y + card.height * 0.5f - card.width * 0.345f;
     for (int r = 0; r < 3; ++r)
         for (int c = 0; c < 3; ++c)
             ren.drawRoundedRect({gx + c * (cell + gap), gy + r * (cell + gap), cell, cell},
                                 {1.f, 1.f, 1.f, 0.9f}, cell * 0.25f);
-    auto& f = m_chrome.smallFont();
-    const std::string name = m_chrome.fit(f, title, card.width - 12.f);
-    const float w = f.measure(name).x;
-    const float scale = std::min(1.f, card.width / 150.f);
-    m_chrome.textMid(ren, f, name, card.x + (card.width - w) * 0.5f, card.bottom() - card.height * 0.16f,
-                     CardsChrome::kWhite.withAlpha(0.6f + 0.4f * scale));
+    constexpr float kInk = 0.88f; // of the label font, on a tile of kTileB
+    auto& f = m_chrome.labelFont();
+    const float scale = kInk * card.width / layout::kTileB;
+    const auto lines = m_chrome.wrap(f, title, (layout::kTileB - 14.f) / kInk, 2);
+    const float lineH = card.width * 0.142f;
+    float cy = gy + (cell * 3.f + gap * 2.f) + card.width * (lines.size() > 1 ? 0.115f : 0.18f);
+    for (const auto& ln : lines) {
+        const nxui::Vec2 m = f.measure(ln);
+        ren.drawText(ln, {card.x + (card.width - m.x * scale) * 0.5f, cy - m.y * scale * 0.5f}, &f,
+                     CardsChrome::kWhite.withAlpha(0.95f), scale);
+        cy += lineH;
+    }
 }
 
 // Icons that are still loading (OmniLaunch-Mod). Just after a page opens
@@ -168,9 +176,7 @@ float CardsHomeActivity::iconFade(std::uint64_t id, bool hasIcon, bool* underlay
 // comes back, else 1.
 namespace {
 constexpr float kCartFall = 0.34f; // from above to its place
-// Out (2.9), as the console's own slot: it is pushed in, the spring lets it go
-// and it pops up, stays there a moment, and is taken away upwards.
-constexpr float kEjectPush = 0.10f, kEjectPop = 0.42f, kEjectRest = 0.56f, kEjectTime = 0.98f;
+constexpr float kEjectPush = 0.12f; // out: the push that lets it go (drawEject)
 } // namespace
 float CardsHomeActivity::cardPresence(const AppEntry& app, float* waking) {
     *waking = 1.f;
@@ -191,10 +197,9 @@ float CardsHomeActivity::cardPresence(const AppEntry& app, float* waking) {
         seat.at = m_calm;
         if (here) {
             seat.at += motion ? 0.40f : -kCartFall; // the row makes room first
-            seat.outAt = -10.f;
             m_cartLandAt = seat.at + kCartFall;
-        } else if (m_calm - seat.outAt > 8.f) {
-            seat.outAt = m_calm; // trackGameCards said nothing: from here
+        } else {
+            startEject(app.titleId); // unless trackGameCards already did
         }
     }
     if (here && m_calm >= seat.at + kCartFall)
@@ -207,22 +212,6 @@ bool CardsHomeActivity::cardFlight(const AppEntry& app, float* up, float* ink) c
     if (!app.isGameCard() || it == m_cardSeats.end() || !m_core.config().cards.motion)
         return false;
     const CardSeat& seat = it->second;
-    if (const float s = m_calm - seat.outAt; s >= 0.f && s < kEjectTime) {
-        *ink = 1.f;
-        if (s < kEjectPush) {
-            *up = -0.05f * std::sin(s / kEjectPush * 1.5708f);
-        } else if (s < kEjectPop) {
-            const float t = (s - kEjectPush) / (kEjectPop - kEjectPush);
-            *up = -0.05f + 0.27f * nxui::Easing::outBack(t);
-        } else if (s < kEjectRest) {
-            *up = 0.22f; // just under the tabs
-        } else {
-            const float t = (s - kEjectRest) / (kEjectTime - kEjectRest);
-            *up = 0.22f + 1.15f * t * t;
-            *ink = 1.f - t * t;
-        }
-        return true;
-    }
     const float t = (m_calm - seat.at) / kCartFall;
     if (!seat.here || t < 0.f || t >= 1.f)
         return false;
@@ -245,6 +234,12 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
         if (const auto seat = m_cardSeats.find(id); seat != m_cardSeats.end() && seat->second.here)
             if (const float k = (m_calm - seat->second.at - kCartFall) / 0.18f; k > 0.f && k < 1.f)
                 card.y += 7.f * std::sin(k * 3.14159f);
+    if (id == m_eject.id) { // where it comes out from, and the same push on the way out
+        if (const float k = (m_calm - m_eject.at) / (kEjectPush * 2.f); k > 0.f && k < 1.f)
+            card.y += 6.f * std::sin(k * 3.14159f);
+        m_eject.tile = card;
+        m_eject.tileAt = m_time;
+    }
     const bool wantsIcon = !entry.system && !entry.needsDownload && id != pages::libraryId();
     const bool iconHere = entry.icon && entry.icon->valid();
     if (wantsIcon && !iconHere && pageJustOpened()) {
@@ -306,8 +301,7 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
         }
     }
     if (float up = 0.f, ink = 0.f; hasIcon && cardFlight(entry.app, &up, &ink)) {
-        // The icon goes into its tile from above, as the game card into the
-        // console, or comes out of it the same way.
+        // The icon goes into its tile from above, as the game card into the console.
         const nxui::Rect r{card.x, card.y - card.height * up, card.width, card.height};
         const nxui::Color all = CardsChrome::kWhite.withAlpha(ink);
         ren.drawRoundedRect({r.x - 2.f, r.y + 6.f, r.width + 4.f, r.height + 4.f}, {0.f, 0.f, 0.f, 0.32f * ink}, layout::kCardRadius + 2.f);
@@ -829,6 +823,7 @@ void CardsHomeActivity::drawOverSheet(nxui::Renderer& ren) {
     drawMiniPlayer(ren); // on top of sheets and the library
     if (m_musicIdleT > 0.f)
         drawMusicScreen(ren);
+    drawEject(ren);
     drawToast(ren); // notices drop from the top, over everything
     // D2 switch: fade to black on the way out, from black on the way in.
     float black = m_fadeIn;

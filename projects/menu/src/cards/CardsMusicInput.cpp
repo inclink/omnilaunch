@@ -2,6 +2,7 @@
 // lists that follow the finger, the progress and the volume bars).
 #include "cards/CardsMusicSheet.hpp"
 #include "cards/CardsMusicLayout.hpp"
+#include "cards/CardsScenes.hpp"
 #include "core/AudioManager.hpp"
 #include "core/Config.hpp"
 #include "home/HomeAudio.hpp"
@@ -89,15 +90,16 @@ void CardsMusicSheet::controlAction(int col, home::HomeAudio& service, AppConfig
         m_row = now;
 }
 
-void CardsMusicSheet::toggleSynthwave() {
+// The button beside "Library": the next background, and after the last the
+// colours of the cover.
+void CardsMusicSheet::nextScene() {
     if (!m_cfg)
         return;
-    bool& on = m_cfg->cards.musicSynthwave;
-    on = !on;
+    int& now = m_cfg->cards.musicScene;
+    now = (now + 1) % scene::Count;
     m_dirty = true; // saved when the player closes
-    sfx(on ? Sfx::ThemeToggle : Sfx::ToggleOff);
-    m_toast = on ? nxui::I18n::instance().tr("cards.music_bg_synthwave", "Synthwave")
-                 : nxui::I18n::instance().tr("cards.music_bg_cover", "Cover colours");
+    sfx(now != scene::Cover ? Sfx::ThemeToggle : Sfx::ToggleOff);
+    m_toast = sceneName(now);
     m_toastTime = 1.6f;
 }
 
@@ -425,7 +427,7 @@ bool CardsMusicSheet::handleInput(const nxui::Input& in, home::HomeAudio& servic
         else if (right && m_col < 1) { m_col = 1; sfx(Sfx::Navigate); }
         else if (in.isDown(B::A)) {
             if (m_col == 0) openLibrary();
-            else toggleSynthwave();
+            else nextScene();
         }
         if (in.isDown(B::X)) controlAction(2, service, config);
     }
@@ -553,7 +555,7 @@ bool CardsMusicSheet::handleTouch(const nxui::Input& in, home::HomeAudio& servic
     if (kLookButton.expanded(6.f).contains(x, y)) {
         m_zone = 3;
         m_col = 1;
-        toggleSynthwave();
+        nextScene();
         return true;
     }
     if (kLibButton.expanded(6.f).contains(x, y)) {

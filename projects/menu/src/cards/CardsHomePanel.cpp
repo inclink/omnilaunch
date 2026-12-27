@@ -233,14 +233,15 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
     m_closeK += ((suspended ? 1.f : 0.f) - m_closeK) * 0.15f;
     if (m_closeK < 0.004f) m_closeK = 0.f;
     if (m_closeK > 0.f) {
-        // "Now playing" pill above the logo (OmniLaunch-Mod).
+        // "Now playing" pill, right under its icon (3.1); in the list, whose
+        // icons are on the other side, above the logo.
         const float was = ren.opacity();
         ren.setOpacity(was * m_closeK);
         auto& sf = m_chrome.smallFont();
         const std::string tag = i18n.tr("cards.now_playing", "Now playing");
         const float tw = sf.measure(tag).x;
         // A light glass capsule: noticeable, but quieter than the art.
-        const nxui::Rect pill{x0 + dx, layout::kLogoTop - 40.f, tw + 46.f, 32.f};
+        const nxui::Rect pill{x0 + dx, layout::nowPlayingTop(), tw + 46.f, 32.f};
         ren.drawRoundedRect(pill, nxui::Color(1.f, 1.f, 1.f, 0.14f * d), 16.f);
         ren.drawRoundedRectOutline(pill, nxui::Color(1.f, 1.f, 1.f, 0.22f * d), 16.f, 1.f);
         const float pulse = 0.7f + 0.3f * std::sin(driftTime() * 3.f);

@@ -133,13 +133,11 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
     player.label = i18n.tr("cards.set_music_bg", "Player background");
     player.detail = i18n.tr("cards.set_music_bg_desc", "An animated retro sunset, or the colours of each cover");
     player.value = [this]() {
-        auto& t = nxui::I18n::instance();
-        return m_core.config().cards.musicSynthwave ? t.tr("cards.music_bg_synthwave", "Synthwave")
-                                                    : t.tr("cards.music_bg_cover", "Cover colours");
+        return CardsMusicSheet::sceneName(m_core.config().cards.musicScene);
     };
-    player.onChange = [this](int) {
-        auto& c = m_core.config().cards;
-        c.musicSynthwave = !c.musicSynthwave;
+    player.onChange = [this](int dir) {
+        int& scene = m_core.config().cards.musicScene; // cards::scene::Which
+        scene = (scene + (dir < 0 ? 3 : 1)) % 4;
         saveConfig("cards player background");
     };
     s.rows.push_back(std::move(player));

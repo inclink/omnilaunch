@@ -17,6 +17,7 @@
 #include "cards/SongLibrary.hpp"
 #include "cards/CardsNewsSheet.hpp"
 #include "cards/CardsTouch.hpp"
+#include "cards/TouchScroll.hpp"
 #include "cards/CardsSheet.hpp"
 #include "core/AudioManager.hpp"
 #include "core/Config.hpp"
@@ -497,13 +498,21 @@ private:
     bool pageJustOpened() const;
     // A game whose card is out shows see-through, and gets its colour back
     // when the card goes in: from which look it goes, and since when.
-    // `outAt`: when the card was pulled out (2.9). All of it on m_calm.
-    struct CardSeat { bool here; float from; float at; float outAt = -10.f; };
+    // All of it on m_calm.
+    struct CardSeat { bool here; float from; float at; };
     std::unordered_map<std::uint64_t, CardSeat> m_cardSeats;
     float cardPresence(const AppEntry& app, float* waking);
-    // Its icon going into the console from above, or out of it (2.6): how far
-    // up it is (0 = in its place, in tiles) and how much it shows.
+    // Its icon going into the console from above (2.6): how far up it is
+    // (0 = in its place, in tiles) and how much it shows.
     bool cardFlight(const AppEntry& app, float* up, float* ink) const;
+    // The one pulled out (3.1): the game card itself springs out of its tile.
+    // On its own, not part of the tile: what the console says of a game changes
+    // the moment its card goes (one also installed is no longer "a card"), and
+    // with it the tile stopped drawing it. With the tile out of sight, it comes
+    // out of the bottom edge.
+    struct { std::uint64_t id = 0; float at = -10.f; nxui::Rect tile{}; float tileAt = -10.f; } m_eject;
+    void startEject(std::uint64_t id);
+    void drawEject(nxui::Renderer& ren);
     // The same clock as m_time, but a slow frame counts as a short one: what
     // moves on it never skips part of its way (2.9).
     float m_calm = 0.f;
@@ -603,7 +612,7 @@ private:
         std::map<std::uint64_t, std::string> names; // of the games in `shots`
     };
     struct AlbumGame { std::uint64_t id = 0; std::string name; int count = 0; };
-    struct GalleryDateHeader { std::string date; float y = 0.f; };
+    struct GalleryDateHeader { std::string date; float y = 0.f; int first = 0, count = 0; };
     struct GalleryDeleteResult { std::vector<std::string> deleted; std::size_t failed = 0; };
     struct ShareThumb {
         std::unique_ptr<nxui::Texture> tex;
@@ -622,8 +631,6 @@ private:
     int m_sharePreview = -1, m_sharePreviewDrawIndex = -1, m_sharePreviewJobIndex = -1;
     float m_shareScroll = 0.f, m_shareAnnounceAt = 0.f, m_sharePreviewK = 0.f;
     float m_shareZoom = 1.f, m_sharePanX = 0.f, m_sharePanY = 0.f;
-    float m_shareTouchStartX = 0.f, m_shareTouchStartY = 0.f;
-    bool m_shareTouching = false;
     bool m_shareStartedServer = false;
     bool m_sharePreviewFailed = false;
     bool m_galleryDeleteConfirm = false;
@@ -633,14 +640,45 @@ private:
     std::vector<AlbumGame> m_albumGames; // the games of the album on screen
     std::map<std::uint64_t, std::string> m_albumGameNames;
     bool m_gamePanel = false; // the list of games to filter by
-    int m_gamePanelFocus = 0, m_gamePanelTop = 0, m_gamePanelDragTop = 0;
+    int m_gamePanelFocus = 0;
+    float m_gamePanelScroll = 0.f;
+    bool m_gamePanelFree = false; // a finger moves the list
+    TouchScroll m_gameFinger;
     int m_shareOnly = -1; // send just this one, whatever is marked (-1 = the marked ones)
-    bool m_shareDragging = false; // the grid follows the finger
-    float m_shareDragFrom = 0.f;
     std::vector<ShareShot> m_shots;
     std::vector<ShareShot> m_albumShots;
-    std::vector<float> m_albumTileY;
-    std::vector<int> m_albumTileColumn;
+    // The grid (3.1, CardsGallery.cpp): where each one is, from the top of the
+    // first; it follows the finger, or the focus when the buttons are used.
+    std::vector<nxui::Rect> m_tileAt;
+    TouchScroll m_shareFinger;
+    bool m_shareFree = false;          // the finger has the scroll
+    bool m_shareRing = true;           // the buttons are being used: the focus shows
+    bool m_shareMarking = false;       // choosing several: a tap marks
+    float m_shareMarkK = 0.f, m_shareMovedAt = -10.f, m_scrubK = 0.f, m_galleryTab = 0.f;
+    int m_sharePress = -1;             // the one under the finger, since when, how pressed it looks
+    float m_sharePressAt = 0.f, m_sharePressK = 0.f;
+    int m_shareSweep = -1;             // a long press marks, and drags the mark along
+    bool m_shareSweepOn = true, m_shareScrub = false, m_sharePinch = false;
+    std::vector<char> m_shareSweepWas;
+    float m_sharePinchFrom = 0.f, m_shareScrubOff = 0.f;
+    std::vector<nxui::Rect> m_gridFrom; // on its way from another size: where each was on screen
+    float m_gridAt = -10.f, m_gridSwapAt = -10.f;
+    int m_gridSwapDir = 0;             // another album: the side it comes in from
+    std::map<std::string, std::string> m_dateNames;
+    void resetGalleryTouch();
+    void layoutGallery();
+    float galleryMost() const;
+    int galleryCols() const;
+    void setGalleryCols(int cols);
+    void galleryRange(int& first, int& last) const;
+    int galleryHit(float x, float y) const;
+    const std::string& galleryDate(const std::string& date);
+    void markShot(int index, bool on);
+    void endMarking();
+    void setAlbum(AlbumFilter album);
+    void updateGallery(float dt);
+    void handleGalleryInput(nxui::Input& in);
+    void drawGallery(nxui::Renderer& ren, float a);
     std::vector<GalleryDateHeader> m_albumDateHeaders;
     std::vector<std::string> m_galleryDeletePaths;
     std::vector<char> m_shareSel;
@@ -684,8 +722,23 @@ private:
     float m_viewZoom = 1.f;          // the zoom drawn, on its way to m_shareZoom
     float m_viewBarK = 0.f, m_viewBarUntil = 0.f;
     float m_viewReadyAt = -1.f, m_viewOpenedAt = 0.f;
-    float m_viewPanFromX = 0.f, m_viewPanFromY = 0.f;
-    bool m_viewDrag = false, m_viewSeeking = false, m_viewSettled = false;
+    // Under the fingers (3.1): the picture goes with them, and lets go with their speed.
+    enum class Hold { None, Wait, Row, Drop, Pan, Pinch, Seek, Strip };
+    Hold m_viewHold = Hold::None;
+    float m_viewStartX = 0.f, m_viewStartY = 0.f, m_viewPanFromX = 0.f, m_viewPanFromY = 0.f;
+    float m_viewPanX = 0.f, m_viewPanY = 0.f;        // the pan drawn, as m_viewZoom
+    float m_viewPanVX = 0.f, m_viewPanVY = 0.f;      // it glides after letting go
+    float m_viewDropX = 0.f, m_viewDropY = 0.f;      // pulled down to close it
+    float m_viewPinchLen = 1.f, m_viewPinchZoom = 1.f, m_viewPinchX = 0.f, m_viewPinchY = 0.f;
+    float m_viewTapAt = -10.f, m_viewTapX = 0.f, m_viewTapY = 0.f;
+    float m_viewStrip = 0.f;                         // the small ones below, in pictures
+    TouchScroll m_viewFingerX, m_viewFingerY;
+    bool m_viewSettled = false;
+    // The ones beside it, decoded before they are asked for.
+    struct ViewNext { std::shared_ptr<nxui::DecodedImage> img; std::future<void> job; };
+    std::map<std::string, ViewNext> m_viewNext;
+    void prepareNeighbours();
+    void resetViewerTouch();
     int m_viewPlayerIndex = -1;      // whose video m_galleryVideoPlayer plays
     int m_viewOldIndex = -1;         // the one sliding away
     std::unique_ptr<nxui::Texture> m_viewOldTex;
@@ -837,6 +890,19 @@ private:
     void askWifiPassword();
     void startWifiConnect(const std::string& password);
     void endWifiConnect();
+    void drawWifiList(nxui::Renderer& ren, float a, float rise);
+    // The network in use and how a saved one is set (3.1, CardsWifiDetails.cpp).
+    void openWifiDetails();
+    void openWifiSettings();
+    void saveWifiSettings();
+    void leaveWifiPage();
+    void buildWifiLines();
+    float wifiPageMost() const;
+    void updateWifiPage(float dt);
+    void typeWifiSetting(int act);
+    void runWifiLine(int index);
+    void handleWifiPage(nxui::Input& in);
+    void drawWifiPage(nxui::Renderer& ren, float a, float k, float rise);
     void startMove();
     void finishMove(bool keep);
     void handleMoveInput();
@@ -1228,9 +1294,13 @@ private:
     int m_receivePhase = -1;
     std::unique_ptr<localsend::Server> m_receiver;
     float m_libraryIn = 0.f;     // open animation 0..1
+    TouchScroll m_rowFinger;     // the row under a finger (3.1), and gliding after it
+    float m_rowV = 0.f;          // cards per second
+    bool m_rowGlide = false;
     float m_libraryScroll = 0.f; // first visible column (smoothed)
     float m_libraryOutAt = -1.f; // since when it is going away
-    struct { bool on = false, moved = false; float from = 0.f; } m_libraryDrag; // a finger on its columns
+    TouchScroll m_libraryFinger; // a finger on its columns
+    bool m_libraryFree = false;  // and it has the scroll
     void leaveLibrary();
     void updateLibraryOut();
     bool m_playtimeSortDeferred = false;

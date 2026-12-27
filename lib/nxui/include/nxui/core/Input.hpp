@@ -61,6 +61,10 @@ public:
     float touchStartY()  const { return m_touchStartY; }
     float touchDeltaX()  const { return m_touchX - m_touchStartX; }
     float touchDeltaY()  const { return m_touchY - m_touchStartY; }
+    // The second finger, while the first one is still there (pinch).
+    bool  twoFingers()   const { return m_touching && m_secondFinger; }
+    float touch2X()      const { return m_touch2X; }
+    float touch2Y()      const { return m_touch2Y; }
     float touchDuration() const;  // seconds since touch began (valid on touchUp)
 
     bool  virtualPointerEnabled() const { return m_virtualPointerEnabled; }
@@ -108,6 +112,10 @@ private:
     bool  m_touchUp     = false;
     float m_touchX = 0, m_touchY = 0;
     float m_touchStartX = 0, m_touchStartY = 0;
+    int64_t m_finger = -1;        // the one followed, as the console numbers it
+    bool  m_fingerGone = false;   // it left before the others: nothing until all are up
+    bool  m_secondFinger = false;
+    float m_touch2X = 0, m_touch2Y = 0;
     uint64_t m_prevUpdateTick = 0;
     uint64_t m_touchStartTick = 0;
 };

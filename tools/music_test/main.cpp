@@ -121,13 +121,13 @@ int main(int argc, char** argv) {
     shot("04-reproduciendo");
     std::printf("  triangles of the background: %d corners in a frame\n", (ren.vertices = 0, frame({}), ren.vertices));
     // The button beside Library: the cover's colours, and back.
-    CHECK(cfg.cards.musicSynthwave);
-    press(B::DRight); { nxui::Input in; in.down = static_cast<std::uint64_t>(B::A); frame(in); }
+    CHECK(cfg.cards.musicScene == 1);
+    press(B::DRight); press(B::A); settle(60); CHECK(cfg.cards.musicScene == 2); shot("04a-ondas"); press(B::A); settle(60); CHECK(cfg.cards.musicScene == 3); shot("04a-ciudad"); { nxui::Input in; in.down = static_cast<std::uint64_t>(B::A); frame(in); }
     settle(16); cairo_surface_write_to_png(surf, (out + "/04b-cambiando.png").c_str());
     shot("04c-colores-de-la-portada");
-    CHECK(!cfg.cards.musicSynthwave);
+    CHECK(cfg.cards.musicScene == 0);
     { nxui::Input d; d.pressed = d.touching = true; d.x = 331; d.y = 653; frame(d); nxui::Input u; u.up = true; u.x = d.x; u.y = d.y; frame(u); }
-    CHECK(cfg.cards.musicSynthwave);
+    CHECK(cfg.cards.musicScene == 1);
     press(B::DLeft); settle(60);
     svc.audio.paused = true;
     settle(60);

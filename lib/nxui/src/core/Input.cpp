@@ -170,9 +170,29 @@ void Input::update() {
     m_ry = rs.y / 32767.f;
 
     HidTouchScreenState tState = {};
-    bool hardwareTouching = hidGetTouchScreenStates(&tState, 1) && tState.count > 0;
-    float hardwareTouchX = hardwareTouching ? tState.touches[0].x : m_touchX;
-    float hardwareTouchY = hardwareTouching ? tState.touches[0].y : m_touchY;
+    const int fingers = hidGetTouchScreenStates(&tState, 1) ? std::clamp<int>(tState.count, 0, 16) : 0;
+    // The same finger from beginning to end: the console lists whoever is
+    // left first, and what it moved would jump to the other one.
+    int first = -1, second = -1;
+    if (fingers == 0) {
+        m_finger = -1;
+        m_fingerGone = false;
+    } else if (!m_fingerGone) {
+        if (m_finger < 0) m_finger = tState.touches[0].finger_id;
+        for (int i = 0; i < fingers; ++i) {
+            if (static_cast<int64_t>(tState.touches[i].finger_id) == m_finger) first = i;
+            else if (second < 0) second = i;
+        }
+        if (first < 0) m_fingerGone = true;
+    }
+    bool hardwareTouching = first >= 0;
+    float hardwareTouchX = hardwareTouching ? tState.touches[first].x : m_touchX;
+    float hardwareTouchY = hardwareTouching ? tState.touches[first].y : m_touchY;
+    m_secondFinger = hardwareTouching && second >= 0;
+    if (m_secondFinger) {
+        m_touch2X = tState.touches[second].x;
+        m_touch2Y = tState.touches[second].y;
+    }
 
     bool navInputUsed =
         isDown(Button::DLeft)  || isDown(Button::DRight) ||

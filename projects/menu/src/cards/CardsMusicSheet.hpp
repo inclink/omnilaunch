@@ -1,6 +1,6 @@
 #pragma once
 // The Music app (Ronda 78: in the style of Apple Music on iOS). Two screens:
-// - Now playing: a synthwave evening behind (CardsSynthwave), or the song's
+// - Now playing: an animated scene behind (CardsScenes), or the song's
 //   colours drifting; the cover on the left (a little smaller while paused);
 //   name, artist, a progress bar that seeks, the controls and the volume.
 // - Library: Songs, Albums (a grid of covers), Artists, Favourites and Most
@@ -123,7 +123,13 @@ private:
     // The synthwave background (3.0): how much of it is in (linear and eased;
     // the player gets smaller with it), its clock and how far the road went.
     float m_neonT = 0.f, m_neonK = 0.f, m_neonTime = 0.f, m_neonTravel = 0.f;
-    void toggleSynthwave();
+    void nextScene();
+public:
+    /// What a background is called, on its button and in Settings.
+    static std::string sceneName(int which);
+private:
+    int m_scene = 1;          // the one drawn (cards::scene::Which)
+    float m_sceneDip = 0.f;   // dark between one and another
     double m_scrub = -1.0;   // seconds being chosen on the progress bar (-1 none)
     bool m_scrubDrag = false;
     float m_scrubIdle = 0.f; // time since the last step; the jump happens after a short rest

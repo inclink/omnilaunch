@@ -1247,6 +1247,20 @@ void CardsHomeActivity::onUpdate(float dt) {
     const float target = static_cast<float>(m_selected);
     if (!m_core.config().cards.motion) {
         m_scroll = target;
+    } else if (m_rowFinger.moved() && app().input().isTouching()) {
+        // it is where the finger has it
+    } else if (m_rowGlide) {
+        // Let go with some speed: a spring takes it to its card from there.
+        constexpr float w = 10.f;
+        const float h = std::min(dt, 1.f / 30.f);
+        for (int i = 0; i < 2; ++i) {
+            m_rowV += (w * w * (target - m_scroll) - 2.f * w * m_rowV) * h * 0.5f;
+            m_scroll += m_rowV * h * 0.5f;
+        }
+        if (std::abs(target - m_scroll) < 0.004f && std::abs(m_rowV) < 0.05f) {
+            m_scroll = target;
+            m_rowGlide = false;
+        }
     } else {
         m_scroll += (target - m_scroll) * std::min(1.f, dt * 12.f);
         if (std::abs(target - m_scroll) < 0.001f)

@@ -3,7 +3,9 @@
 // with nothing on top: the buttons show with a tap (or A on a photo, Y on
 // either) and leave by themselves. The pictures follow the finger from one to
 // the next, and the 320-pixel thumbnail stands in until the full one is ready,
-// so there is never an empty screen.
+// so there is never an empty screen. With the fingers (3.1): two bring it
+// closer, two taps too, pulling it down closes it (it comes along, smaller),
+// and it lets go with their speed. Below, the row of small ones.
 #include "CardsHomeActivity.hpp"
 #include "CardsHomeShared.hpp"
 #include "video/VideoPlayer.hpp"
@@ -16,6 +18,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 namespace cards {
 
@@ -31,6 +34,8 @@ const nxui::Rect kDelete{1280.f - 32.f - 142.f, 26.f, 142.f, 42.f};
 const nxui::Rect kSend{1280.f - 32.f - 142.f * 2.f - 12.f, 26.f, 142.f, 42.f};
 const nxui::Rect kSet{1280.f - 32.f - 142.f, 26.f, 142.f, 42.f};
 const nxui::Rect kSeek{140.f, 654.f, 1000.f, 6.f}; // where a video goes
+constexpr float kStripY = 652.f, kStripW = 74.f, kStripH = 42.f, kStripGap = 6.f; // the small ones below a photo
+constexpr float kTapZoom = 2.5f;
 
 float smooth(float k) { return k * k * (3.f - 2.f * k); }
 
@@ -55,7 +60,7 @@ nxui::Vec2 fitted(const nxui::Texture* tex) {
 } // namespace
 
 bool CardsHomeActivity::viewerCovers() const {
-    return m_sharePreviewK >= 1.f && m_sharePreviewDrawIndex >= 0 &&
+    return m_sharePreviewK >= 1.f && m_viewDropY == 0.f && m_viewDropX == 0.f && m_sharePreviewDrawIndex >= 0 &&
            m_sharePreviewDrawIndex < static_cast<int>(m_shots.size());
 }
 
@@ -72,10 +77,10 @@ void CardsHomeActivity::openSharePreview(int index, int step) {
         m_viewOldTex = std::move(m_sharePreviewTex);
         m_viewOldIndex = m_sharePreview;
     } else {
-        m_viewX = 0.f;
-        m_viewOldTex.reset();
+        resetViewerTouch();
         m_viewOldIndex = -1;
         m_viewBarUntil = 0.f;
+        m_viewStrip = static_cast<float>(index);
         closeGalleryPlayer();
     }
     m_sharePreview = index;
@@ -83,8 +88,8 @@ void CardsHomeActivity::openSharePreview(int index, int step) {
     m_shareFocus = index; // closing it leaves the grid here
     m_shareZoom = 1.f;
     m_viewZoom = 1.f;
-    m_sharePanX = 0.f;
-    m_sharePanY = 0.f;
+    m_sharePanX = m_sharePanY = m_viewPanX = m_viewPanY = 0.f;
+    m_viewPanVX = m_viewPanVY = 0.f;
     m_sharePreviewJobIndex = -1;
     m_sharePreviewImg.reset();
     m_sharePreviewTex.reset();
@@ -101,9 +106,16 @@ void CardsHomeActivity::openSharePreview(int index, int step) {
         return;
     }
 
+    const std::string path = shot.path;
+    if (const auto it = m_viewNext.find(path); it != m_viewNext.end()) { // it was being prepared
+        m_sharePreviewImg = it->second.img;
+        m_sharePreviewJob = std::move(it->second.job);
+        m_sharePreviewJobIndex = index;
+        m_viewNext.erase(it);
+        return;
+    }
     m_sharePreviewImg = std::make_shared<nxui::DecodedImage>();
     auto img = m_sharePreviewImg;
-    const std::string path = shot.path;
     try {
         m_sharePreviewJobIndex = index;
         m_sharePreviewJob = m_core.threadPool().submit([img, path]() {
@@ -115,9 +127,44 @@ void CardsHomeActivity::openSharePreview(int index, int step) {
     }
 }
 
+// The photos at both sides, decoded beforehand: the next one is there, sharp,
+// as it comes in. Only the console's own, which are never big.
+void CardsHomeActivity::prepareNeighbours() {
+    std::set<std::string> keep;
+    for (const int step : {1, -1}) {
+        const int i = m_sharePreview + step;
+        if (m_sharePreview < 0 || i < 0 || i >= static_cast<int>(m_shots.size())) continue;
+        const auto& shot = m_shots[static_cast<std::size_t>(i)];
+        if (shot.video || shot.received || shot.audio) continue;
+        keep.insert(shot.path);
+        if (m_viewNext.count(shot.path)) continue;
+        ViewNext next;
+        next.img = std::make_shared<nxui::DecodedImage>();
+        try {
+            next.job = m_core.threadPool().submit([img = next.img, path = shot.path]() { *img = nxui::Texture::decodeFile(path, 1600); });
+            m_viewNext.emplace(shot.path, std::move(next));
+        } catch (...) {
+            break;
+        }
+    }
+    std::erase_if(m_viewNext, [&keep](const auto& e) { return !keep.count(e.first); });
+}
+
+void CardsHomeActivity::resetViewerTouch() {
+    m_viewHold = Hold::None;
+    m_viewX = 0.f;
+    m_viewDropX = m_viewDropY = 0.f;
+    m_viewPanVX = m_viewPanVY = 0.f;
+    m_viewTapAt = -10.f;
+    m_viewFingerX.stop();
+    m_viewFingerY.stop();
+    m_viewOldTex.reset();
+}
+
 // The picture is in its place: the video starts, the one it left goes.
 void CardsHomeActivity::settleViewer() {
     m_viewSettled = true;
+    prepareNeighbours();
     m_viewOldTex.reset();
     m_viewOldIndex = -1;
     if (m_sharePreview < 0 || m_sharePreview >= static_cast<int>(m_shots.size()))
@@ -153,8 +200,8 @@ void CardsHomeActivity::settleViewer() {
 void CardsHomeActivity::closeSharePreview() {
     m_sharePreview = -1;
     m_sharePreviewJobIndex = -1;
-    m_shareTouching = false;
-    m_viewDrag = false;
+    m_viewHold = Hold::None;
+    m_viewNext.clear();
     m_viewBarUntil = 0.f;
     if (m_galleryVideoPlayer) // it goes back into its tile as it is, then it closes
         m_galleryVideoPlayer->setPaused(true);
@@ -166,18 +213,50 @@ void CardsHomeActivity::updateViewer(float dt) {
     m_sharePreviewK = std::clamp(m_sharePreviewK + (open ? dt / kOpenIn : -dt / kCloseIn), 0.f, 1.f);
     if (m_sharePreviewDrawIndex < 0)
         return;
-    if (!m_viewDrag) {
+    if (m_viewHold != Hold::Row) {
         m_viewX *= std::exp(-dt * 13.f);
         if (std::abs(m_viewX) < 0.002f)
             m_viewX = 0.f;
     }
-    m_viewZoom += (m_shareZoom - m_viewZoom) * (1.f - std::exp(-dt * 16.f));
-    if (std::abs(m_shareZoom - m_viewZoom) < 0.002f)
+    if (open && m_viewHold != Hold::Drop) { // let go before it was enough: back to its place
+        const float k = std::exp(-dt * 14.f);
+        m_viewDropX = std::abs(m_viewDropX) < 0.5f ? 0.f : m_viewDropX * k;
+        m_viewDropY = std::abs(m_viewDropY) < 0.5f ? 0.f : m_viewDropY * k;
+    }
+    // How close and where, together: what is under the fingers (or in the
+    // middle) does not move while the rest grows around it.
+    if (m_viewHold == Hold::Pinch || m_viewHold == Hold::Pan) {
         m_viewZoom = m_shareZoom;
+        m_viewPanX = m_sharePanX;
+        m_viewPanY = m_sharePanY;
+    } else {
+        if (std::hypot(m_viewPanVX, m_viewPanVY) > 20.f) { // it glides after the finger
+            m_sharePanX += m_viewPanVX * dt;
+            m_sharePanY += m_viewPanVY * dt;
+            const float slow = std::exp(-dt / 0.26f);
+            m_viewPanVX *= slow;
+            m_viewPanVY *= slow;
+        }
+        const nxui::Vec2 size = fitted(m_sharePreviewTex.get());
+        const float mostX = std::max(0.f, (size.x * m_shareZoom - 1280.f) * 0.5f), mostY = std::max(0.f, (size.y * m_shareZoom - 720.f) * 0.5f);
+        m_sharePanX = std::clamp(m_sharePanX, -mostX, mostX);
+        m_sharePanY = std::clamp(m_sharePanY, -mostY, mostY);
+        const float k = 1.f - std::exp(-dt * 16.f);
+        m_viewZoom += (m_shareZoom - m_viewZoom) * k;
+        m_viewPanX += (m_sharePanX - m_viewPanX) * k;
+        m_viewPanY += (m_sharePanY - m_viewPanY) * k;
+        if (std::abs(m_shareZoom - m_viewZoom) < 0.002f && std::abs(m_sharePanX - m_viewPanX) + std::abs(m_sharePanY - m_viewPanY) < 0.3f) {
+            m_viewZoom = m_shareZoom;
+            m_viewPanX = m_sharePanX;
+            m_viewPanY = m_sharePanY;
+        }
+    }
+    if (m_viewHold != Hold::Strip)
+        m_viewStrip += (static_cast<float>(m_sharePreviewDrawIndex) - m_viewStrip) * (1.f - std::exp(-dt * 12.f));
     const bool ended = m_galleryVideoPlayer && m_viewPlayerIndex == m_sharePreview && m_galleryVideoPlayer->hasEnded();
     const bool bar = open && m_shareStage == 0 && (m_time < m_viewBarUntil || ended || m_sharePickBg != 0);
     m_viewBarK = std::clamp(m_viewBarK + (bar ? dt / 0.18f : -dt / 0.22f), 0.f, 1.f);
-    if (open && !m_viewSettled && std::abs(m_viewX) < 0.03f && !m_viewDrag)
+    if (open && !m_viewSettled && std::abs(m_viewX) < 0.03f && m_viewHold != Hold::Row && m_viewHold != Hold::Strip)
         settleViewer();
     if (open && m_viewReadyAt < 0.f) {
         const nxui::Texture* frame = m_galleryVideoPlayer && m_viewPlayerIndex == m_sharePreview
@@ -188,9 +267,9 @@ void CardsHomeActivity::updateViewer(float dt) {
     if (!open && m_sharePreviewK <= 0.f) { // back in its tile
         m_sharePreviewDrawIndex = -1;
         m_sharePreviewTex.reset();
-        m_viewOldTex.reset();
+        resetViewerTouch();
+        m_viewNext.clear();
         m_viewOldIndex = -1;
-        m_viewX = 0.f;
         stopGalleryVideo();
     }
 }
@@ -223,81 +302,187 @@ void CardsHomeActivity::handleViewerInput() {
         if (m_galleryDeleteConfirm)
             m_audio.playSfx(Sfx::ModalShow);
     };
-    const auto keepInside = [this]() {
+    const auto keepInside = [this](float loose = 0.f) {
         const nxui::Vec2 size = fitted(m_sharePreviewTex.get());
-        const float mostX = std::max(0.f, (size.x * m_shareZoom - 1280.f) * 0.5f);
-        const float mostY = std::max(0.f, (size.y * m_shareZoom - 720.f) * 0.5f);
+        const float mostX = std::max(0.f, (size.x * m_shareZoom - 1280.f) * 0.5f) + loose;
+        const float mostY = std::max(0.f, (size.y * m_shareZoom - 720.f) * 0.5f) + loose;
         m_sharePanX = std::clamp(m_sharePanX, -mostX, mostX);
         m_sharePanY = std::clamp(m_sharePanY, -mostY, mostY);
     };
+    const bool strip = !video && m_viewBarK > 0.5f && n > 1;
 
     if (in.touchDown()) {
-        m_shareTouchStartX = in.touchX();
-        m_shareTouchStartY = in.touchY();
-        m_shareTouching = true;
-        m_viewDrag = false;
+        m_shareRing = false; // the grid it goes back to is under the finger too
+        m_shareFree = true;
+        m_viewStartX = in.touchX();
+        m_viewStartY = in.touchY();
+        m_sharePanX = m_viewPanX; // it stops where it is
+        m_sharePanY = m_viewPanY;
+        m_viewPanVX = m_viewPanVY = 0.f;
         m_viewPanFromX = m_sharePanX;
         m_viewPanFromY = m_sharePanY;
-        // On the line of a video, the finger moves the video.
-        m_viewSeeking = ready && m_viewBarK > 0.5f && std::abs(m_shareTouchStartY - kSeek.y) < 30.f;
+        m_viewFingerX.down(m_viewStartX, m_time);
+        m_viewFingerY.down(m_viewStartY, m_time);
+        // On the line of a video, the finger moves the video; on the small ones, their row.
+        m_viewHold = ready && m_viewBarK > 0.5f && std::abs(m_viewStartY - kSeek.y) < 30.f ? Hold::Seek
+                   : strip && std::abs(m_viewStartY - kStripY) < 34.f ? Hold::Strip : Hold::Wait;
+        if (m_viewHold == Hold::Strip) m_viewPanFromX = m_viewStrip;
     }
     if (in.isTouching() || in.touchUp()) {
-        if (!m_shareTouching) // the touch that opened it
+        if (m_viewHold == Hold::None) // the touch that opened it
             return;
         const float x = in.touchX(), y = in.touchY();
-        const float dx = x - m_shareTouchStartX, dy = y - m_shareTouchStartY;
-        if (m_viewSeeking) {
-            showViewerBar();
-            if (in.touchUp() && ready && m_galleryVideoPlayer->duration() > 0.0)
-                m_galleryVideoPlayer->seek(std::clamp((x - kSeek.x) / kSeek.width, 0.f, 1.f) *
-                                           m_galleryVideoPlayer->duration());
-        } else if (!m_viewDrag && std::hypot(dx, dy) > 14.f) {
-            m_viewDrag = true;
+        const float dx = x - m_viewStartX, dy = y - m_viewStartY;
+        float unused = 0.f;
+        m_viewFingerX.drag(x, m_time, unused, 0.f); // only to know how fast it goes
+        m_viewFingerY.drag(y, m_time, unused, 0.f);
+        // Two fingers: what is between them stays between them.
+        if (in.isTouching() && in.twoFingers() && !video && (m_viewHold == Hold::Wait || m_viewHold == Hold::Pan || m_viewHold == Hold::Pinch)) {
+            const float len = std::max(30.f, std::hypot(in.touch2X() - x, in.touch2Y() - y));
+            const float mx = (x + in.touch2X()) * 0.5f, my = (y + in.touch2Y()) * 0.5f;
+            if (m_viewHold != Hold::Pinch) {
+                m_viewHold = Hold::Pinch;
+                m_viewPinchLen = len;
+                m_viewPinchZoom = m_shareZoom = m_viewZoom;
+                m_viewPinchX = (mx - 640.f - m_sharePanX) / m_shareZoom;
+                m_viewPinchY = (my - 360.f - m_sharePanY) / m_shareZoom;
+            }
+            float zoom = m_viewPinchZoom * len / m_viewPinchLen;
+            if (zoom < 1.f) zoom = 1.f - (1.f - zoom) * 0.45f; // past both ends it resists
+            if (zoom > kMostZoom) zoom = kMostZoom + (zoom - kMostZoom) * 0.25f;
+            m_shareZoom = std::clamp(zoom, 0.7f, kMostZoom + 0.8f);
+            m_sharePanX = mx - 640.f - m_viewPinchX * m_shareZoom;
+            m_sharePanY = my - 360.f - m_viewPinchY * m_shareZoom;
+            return;
         }
-        if (m_viewDrag && in.isTouching()) {
-            if (m_shareZoom > 1.f) {
-                m_sharePanX = m_viewPanFromX + dx;
-                m_sharePanY = m_viewPanFromY + dy;
-                keepInside();
+        if (m_viewHold == Hold::Pinch) {
+            if (in.isTouching() && m_shareZoom > 1.02f) { // one is left: it goes on moving it
+                m_viewHold = Hold::Pan;
+                m_viewStartX = x;
+                m_viewStartY = y;
+                m_viewPanFromX = m_sharePanX;
+                m_viewPanFromY = m_sharePanY;
             } else {
-                const bool none = dx > 0.f ? m_sharePreview == 0 : m_sharePreview == n - 1;
-                m_viewX = dx / (1280.f + kNextGap) * (none ? 0.25f : 1.f); // nothing further: it resists
+                m_shareZoom = m_shareZoom < 1.05f ? 1.f : std::min(m_shareZoom, kMostZoom);
+                keepInside();
+                m_viewHold = Hold::None;
             }
             return;
         }
-        if (!in.touchUp())
-            return;
-        const bool dragged = m_viewDrag, seeking = m_viewSeeking;
-        m_shareTouching = false;
-        m_viewDrag = false;
-        m_viewSeeking = false;
-        if (seeking)
-            return;
-        if (dragged) {
-            if (m_shareZoom > 1.f) return;
-            if (dy > 140.f && dy > std::abs(dx)) closeSharePreview();
-            else if (dx < -90.f) browse(1);
-            else if (dx > 90.f) browse(-1);
+        if (m_viewHold == Hold::Seek) {
+            showViewerBar();
+            if (in.touchUp()) {
+                m_viewHold = Hold::None;
+                if (ready && m_galleryVideoPlayer->duration() > 0.0)
+                    m_galleryVideoPlayer->seek(std::clamp((x - kSeek.x) / kSeek.width, 0.f, 1.f) * m_galleryVideoPlayer->duration());
+            }
             return;
         }
+        if (m_viewHold == Hold::Strip) {
+            showViewerBar();
+            constexpr float step = kStripW + kStripGap;
+            if (std::abs(dx) > 8.f) {
+                const float at = std::clamp(m_viewPanFromX - dx / step, 0.f, static_cast<float>(n - 1));
+                m_viewStrip = at;
+                if (const int to = static_cast<int>(std::lround(at)); to != m_sharePreview) {
+                    openSharePreview(to, to > m_sharePreview ? 1 : -1);
+                    m_viewX = 0.f; // straight to it, as the finger passes
+                    m_viewOldTex.reset();
+                }
+            } else if (in.touchUp()) { // a tap on one of them
+                const int to = std::clamp(static_cast<int>(std::lround(m_viewStrip + (x - 640.f) / step)), 0, n - 1);
+                if (to != m_sharePreview) openSharePreview(to, to > m_sharePreview ? 1 : -1);
+            }
+            if (in.touchUp()) m_viewHold = Hold::None;
+            return;
+        }
+        if (m_viewHold == Hold::Wait && std::hypot(dx, dy) > 12.f) {
+            // Which way it goes is decided once; and from here, without a jump.
+            m_viewHold = m_shareZoom > 1.f ? Hold::Pan : std::abs(dx) > std::abs(dy) ? Hold::Row : Hold::Drop;
+            m_viewStartX = x;
+            m_viewStartY = y;
+            if (m_viewHold == Hold::Row) m_viewPanFromX = m_viewX;
+            if (in.isTouching()) return;
+        }
+        if (in.isTouching()) {
+            if (m_viewHold == Hold::Pan) {
+                m_sharePanX = m_viewPanFromX + dx;
+                m_sharePanY = m_viewPanFromY + dy;
+                keepInside(60.f);
+            } else if (m_viewHold == Hold::Row) {
+                const float at = m_viewPanFromX + dx / (1280.f + kNextGap);
+                const bool none = at > 0.f ? m_sharePreview == 0 : m_sharePreview == n - 1;
+                m_viewX = at * (none ? 0.28f : 1.f); // nothing further: it resists
+            } else if (m_viewHold == Hold::Drop) {
+                m_viewDropX = dx * 0.85f;
+                m_viewDropY = dy > 0.f ? dy : dy * 0.35f;
+                m_viewBarUntil = 0.f;
+            }
+            return;
+        }
+        // Let go.
+        const Hold was = m_viewHold;
+        m_viewHold = Hold::None;
+        m_viewFingerX.up(m_time);
+        m_viewFingerY.up(m_time);
+        const float vx = -m_viewFingerX.speed(), vy = -m_viewFingerY.speed(); // as the finger went
+        m_viewFingerX.stop();
+        m_viewFingerY.stop();
+        if (was == Hold::Pan) {
+            m_viewPanVX = vx;
+            m_viewPanVY = vy;
+            return;
+        }
+        if (was == Hold::Row) {
+            if (m_viewX < 0.f && (vx < -450.f || (m_viewX < -0.30f && vx < 250.f))) browse(1);
+            else if (m_viewX > 0.f && (vx > 450.f || (m_viewX > 0.30f && vx > -250.f))) browse(-1);
+            return;
+        }
+        if (was == Hold::Drop) {
+            if (m_viewDropY > 40.f && (vy > 700.f || (m_viewDropY > 130.f && vy > -200.f))) closeSharePreview();
+            return;
+        }
+        if (was != Hold::Wait)
+            return;
         if (m_viewBarK > 0.5f) {
             if (kBack.contains(x, y)) { closeSharePreview(); return; }
             if (m_sharePickBg) {
-                if (kSet.contains(x, y)) pickBackground(m_sharePreview);
-                return;
+                if (kSet.contains(x, y)) { pickBackground(m_sharePreview); return; }
+            } else {
+                if ((m_shareAlbumMode ? kSend : kDelete).contains(x, y)) { beginShareSend(m_sharePreview); return; }
+                if (m_shareAlbumMode && kDelete.contains(x, y)) { remove(); return; }
             }
-            if ((m_shareAlbumMode ? kSend : kDelete).contains(x, y)) { beginShareSend(m_sharePreview); return; }
-            if (m_shareAlbumMode && kDelete.contains(x, y)) { remove(); return; }
             if (ready && std::hypot(x - 640.f, y - 360.f) < 80.f) {
                 toggleGalleryVideo();
                 showViewerBar();
                 return;
             }
-            m_viewBarUntil = 0.f;
-        } else {
-            showViewerBar();
         }
+        // Two taps in the same place: closer there, or whole again.
+        if (!video && m_time - m_viewTapAt < 0.32f && std::hypot(x - m_viewTapX, y - m_viewTapY) < 60.f) {
+            m_viewTapAt = -10.f;
+            m_viewBarUntil = 0.f;
+            if (m_shareZoom > 1.02f) {
+                m_shareZoom = 1.f;
+                m_sharePanX = m_sharePanY = 0.f;
+            } else {
+                m_sharePanX = (x - 640.f) * (1.f - kTapZoom);
+                m_sharePanY = (y - 360.f) * (1.f - kTapZoom);
+                m_shareZoom = kTapZoom;
+                keepInside();
+            }
+            return;
+        }
+        m_viewTapAt = m_time;
+        m_viewTapX = x;
+        m_viewTapY = y;
+        if (m_time < m_viewBarUntil && m_viewBarK > 0.5f) m_viewBarUntil = 0.f;
+        else showViewerBar();
         return;
+    }
+    if (in.isDown(B::A) || in.isDown(B::Y) || in.isDown(B::X) || in.isDown(B::DLeft) || in.isDown(B::DRight) || in.isDown(B::LStickL) || in.isDown(B::LStickR)) {
+        m_shareRing = true;
+        m_shareFree = false;
     }
 
     if (in.isDown(B::B)) { closeSharePreview(); return; }
@@ -368,13 +553,15 @@ void CardsHomeActivity::drawViewerItem(nxui::Renderer& ren, int i, float x, floa
 
     const nxui::Vec2 size = fitted(pic ? pic : under);
     const float zoom = main ? m_viewZoom : 1.f;
-    const nxui::Rect full{640.f - size.x * zoom * 0.5f + (main ? m_sharePanX : 0.f),
-                          360.f - size.y * zoom * 0.5f + (main ? m_sharePanY : 0.f), size.x * zoom, size.y * zoom};
+    // Pulled down, it gets smaller and goes with the finger.
+    const float drop = main ? 1.f - 0.45f * std::clamp(std::abs(m_viewDropY) / 720.f, 0.f, 1.f) : 1.f;
+    const nxui::Rect full{640.f - size.x * zoom * drop * 0.5f + (main ? m_viewPanX + m_viewDropX : 0.f),
+                          360.f - size.y * zoom * drop * 0.5f + (main ? m_viewPanY + m_viewDropY : 0.f), size.x * zoom * drop, size.y * zoom * drop};
     const nxui::Rect tile = shareTileRect(i, m_shareScroll);
     const auto mix = [k](float from, float to) { return from + (to - from) * k; };
     const nxui::Rect r{mix(tile.x, full.x) + x * (1280.f + kNextGap), mix(tile.y, full.y),
                        mix(tile.width, full.width), mix(tile.height, full.height)};
-    const float radius = k >= 1.f ? 0.f : 12.f * (1.f - k);
+    const float radius = std::max(10.f * (1.f - k), 60.f * (1.f - drop));
     if (in < 1.f) {
         if (under)
             CardsChrome::drawCover(ren, under, r, radius, {1.f, 1.f, 1.f, a});
@@ -408,7 +595,7 @@ void CardsHomeActivity::drawViewer(nxui::Renderer& ren, float a) {
     if (m_sharePreviewDrawIndex < 0 || m_sharePreviewDrawIndex >= n || m_sharePreviewK <= 0.f)
         return;
     const float k = smooth(m_sharePreviewK);
-    ren.drawRect(kScreen, {0.f, 0.f, 0.f, k * a});
+    ren.drawRect(kScreen, {0.f, 0.f, 0.f, k * a * (1.f - 0.85f * std::clamp(std::abs(m_viewDropY) / 420.f, 0.f, 1.f))});
     if (m_viewX != 0.f)
         drawViewerItem(ren, m_sharePreviewDrawIndex + (m_viewX > 0.f ? -1 : 1), m_viewX + (m_viewX > 0.f ? -1.f : 1.f), 1.f, a * k);
     drawViewerItem(ren, m_sharePreviewDrawIndex, m_viewX, k, a);
@@ -428,13 +615,24 @@ void CardsHomeActivity::drawViewer(nxui::Renderer& ren, float a) {
         const std::string s = m_chrome.fit(sf, label, r.width - 20.f);
         m_chrome.textMid(ren, sf, s, r.x + (r.width - sf.measure(s).x) * 0.5f, r.y + r.height * 0.5f, white);
     };
-    pill(kBack, "B: " + t.tr("cards.gallery_back", "Back"));
+    const auto key = [this](const char* k2) { return m_shareRing ? std::string(k2) + ": " : std::string(); }; // only for who uses the buttons
+    pill(kBack, key("B") + t.tr("cards.gallery_back", "Back"));
     if (m_sharePickBg) {
-        pill(kSet, "A: " + t.tr("cards.gallery_set", "Set"));
+        pill(kSet, key("A") + t.tr("cards.gallery_set", "Set"));
     } else {
-        pill(m_shareAlbumMode ? kSend : kDelete, "X: " + t.tr("cards.share_send", "Send"));
+        pill(m_shareAlbumMode ? kSend : kDelete, key("X") + t.tr("cards.share_send", "Send"));
         if (m_shareAlbumMode)
-            pill(kDelete, "-: " + t.tr("cards.gallery_delete", "Delete"));
+            pill(kDelete, key("-") + t.tr("cards.gallery_delete", "Delete"));
+    }
+    { // What it is: its game, and when.
+        auto& lf = m_chrome.labelFont();
+        const auto& shot = m_shots[static_cast<std::size_t>(m_sharePreviewDrawIndex)];
+        std::string when = galleryDate(shot.date);
+        if (!shot.received && shot.name.size() > 16 && shot.name[16] == '-')
+            when += "  \u00B7  " + shot.name.substr(8, 2) + ":" + shot.name.substr(10, 2);
+        const std::string what = shot.game > 1 ? m_chrome.fit(lf, albumGameName(shot.game), 520.f) : std::string();
+        if (!what.empty()) m_chrome.textMid(ren, lf, what, 640.f - lf.measure(what).x * 0.5f, 36.f, white);
+        m_chrome.textMid(ren, sf, when, 640.f - sf.measure(when).x * 0.5f, what.empty() ? 47.f : 62.f, {1.f, 1.f, 1.f, 0.72f * b});
     }
     std::string hint;
     if (video) {
@@ -451,24 +649,39 @@ void CardsHomeActivity::drawViewer(nxui::Renderer& ren, float a) {
             if (whole > 0.0) {
                 double at = std::clamp(m_galleryVideoPlayer->position(), 0.0, whole);
                 if (m_galleryVideoPlayer->hasEnded()) at = whole;
-                if (m_viewSeeking) // where the finger is
+                if (m_viewHold == Hold::Seek) // where the finger is
                     at = std::clamp((app().input().touchX() - kSeek.x) / kSeek.width, 0.f, 1.f) * whole;
                 const float f = static_cast<float>(at / whole);
                 ren.drawRoundedRect(kSeek, {1.f, 1.f, 1.f, 0.30f * b}, 3.f);
                 ren.drawRoundedRect({kSeek.x, kSeek.y, std::max(6.f, kSeek.width * f), kSeek.height}, white, 3.f);
-                ren.drawCircle({kSeek.x + kSeek.width * f, kSeek.y + 3.f}, m_viewSeeking ? 11.f : 8.f, white, 24);
+                ren.drawCircle({kSeek.x + kSeek.width * f, kSeek.y + 3.f}, m_viewHold == Hold::Seek ? 11.f : 8.f, white, 24);
                 const std::string left = timeLabel(at), right = timeLabel(whole);
                 m_chrome.textWords(ren, sf, left, kSeek.x - 18.f - sf.measure(left).x, kSeek.y + 3.f, white);
                 m_chrome.textWords(ren, sf, right, kSeek.right() + 18.f, kSeek.y + 3.f, white);
             }
             hint = t.tr("cards.gallery_video_hint", "A: pause  ·  L/R: 5 seconds");
         }
-    } else {
-        hint = m_shareZoom > 1.f ? t.tr("cards.gallery_zoom_hint", "Right stick: zoom  ·  Left stick: move")
+    } else if (n > 1) {
+        // The row of small ones, with this one bigger in the middle.
+        const int middle = static_cast<int>(m_viewStrip);
+        for (int i = std::max(0, middle - 9); i <= std::min(n - 1, middle + 9); ++i) {
+            const float off = static_cast<float>(i) - m_viewStrip, near = std::clamp(1.f - std::abs(off), 0.f, 1.f);
+            const float w = kStripW * (1.f + 0.22f * near), h = kStripH * (1.f + 0.22f * near);
+            const float cx = 640.f + off * (kStripW + kStripGap) + std::clamp(off, -1.f, 1.f) * 10.f;
+            const nxui::Rect r{cx - w * 0.5f, kStripY - h * 0.5f, w, h};
+            const float edge = std::clamp((620.f - std::abs(cx - 640.f)) / 160.f, 0.f, 1.f) * b;
+            ren.drawRoundedRect(r, {0.16f, 0.17f, 0.21f, edge}, 7.f);
+            if (const auto it = m_shareThumbs.find(i); it != m_shareThumbs.end() && it->second.tex)
+                CardsChrome::drawCover(ren, it->second.tex.get(), r, 7.f, {1.f, 1.f, 1.f, edge * (0.62f + 0.38f * near)});
+            if (near > 0.f) ren.drawRoundedRectOutline(r.expanded(1.5f), {1.f, 1.f, 1.f, 0.9f * near * b}, 8.f, 2.f);
+        }
+    }
+    if (!video) {
+        hint = !m_shareRing ? std::string() : m_shareZoom > 1.f ? t.tr("cards.gallery_zoom_hint", "Right stick: zoom  ·  Left stick: move")
                                  : t.tr("cards.gallery_photo_hint", "Right stick: zoom");
     }
     if (!hint.empty())
-        m_chrome.textMid(ren, sf, hint, 640.f - sf.measure(hint).x * 0.5f, 690.f, {1.f, 1.f, 1.f, 0.7f * b});
+        m_chrome.textMid(ren, sf, hint, 640.f - sf.measure(hint).x * 0.5f, 699.f, {1.f, 1.f, 1.f, 0.7f * b});
 }
 
 } // namespace cards

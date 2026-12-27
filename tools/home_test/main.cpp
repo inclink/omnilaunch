@@ -18,7 +18,7 @@ int main(int, char** v) {
         h.drawRowGhosts(r); if (!h.m_libraryOpen) { r.setOpacity(a * std::clamp(h.m_pageIn / .55f, 0.f, 1.f)); for (int k = h.m_catalog.count(); k-- > 0;) { const int i = k; nxui::Rect b; float c = 0; if (!layout::cardRect(i, h.m_scroll, b, c)) continue; b.x += h.pageSlideX(); h.libraryReturnRect(b); if (h.m_catalog.at(i).app.titleId == pages::libraryId()) h.drawLibraryTile(r, b, "Biblioteca"); else {
                 float wake = 1; const float here = h.cardPresence(h.m_catalog.at(i).app, &wake); const float was = r.op; r.op = was * (.4f + .6f * here); h.drawCard(r, i, b, c); r.op = was; float up = 0, ink = 0; if (h.cardFlight(h.m_catalog.at(i).app, &up, &ink)) { r.op = was * ink; b.y -= b.height * up; h.drawCard(r, i, b, 1); r.op = was; } } } }
         else h.drawLibrary(r);
-        r.setOpacity(1); if (a > 0) { r.setOpacity(a); h.drawHintChips(r, ""); if (!h.m_libraryOpen) h.drawPanel(r); r.setOpacity(1); } CHECK(r.op == 1.f); };
+        r.setOpacity(1); if (a > 0) { r.setOpacity(a); h.drawHintChips(r, ""); if (!h.m_libraryOpen) h.drawPanel(r); r.setOpacity(1); } h.drawEject(r); CHECK(r.op == 1.f); };
     const auto tick = [&] { h.m_time += 1 / 60.f; h.m_calm += 1 / 60.f; if (h.m_pageIn < 1) h.m_pageIn = std::min(1.f, h.m_pageIn + 1 / 30.f); h.updateLibraryOut(); };
     // `n` pictures, one every `every` frames, in one sheet.
     const auto strip = [&](const std::string& name, int n, int every) { const int W = 640, H = 360, across = 3; auto* big = cairo_image_surface_create(CAIRO_FORMAT_RGB24, W * across, H * ((n + across - 1) / across)); auto* bc = cairo_create(big);
@@ -38,9 +38,10 @@ int main(int, char** v) {
     press(B::Y); CHECK(h.m_core.c.cardsSort == 1 && !h.m_sortLeaving.empty()); { const auto id = h.m_libShown.front().first; const auto was = h.m_sortFrom.at(id); draw(*[&] { static nxui::Renderer q; q.c = cairo_create(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1280, 720)); return &q; }()); for (const auto& [i2, b] : h.m_libShown) if (i2 == id) CHECK(std::abs(b.x - was.x) < 2.f && std::abs(b.y - was.y) < 2.f); }
     strip("6-sort", 9, 5); press(B::Y); strip("x", 1, 12); press(B::Y); strip("x", 1, 60); CHECK(h.m_core.c.cardsSort == 0); for (int i = 0; i < 6; ++i) { CHECK(h.libraryCellRect(i, r)); CHECK(std::abs(h.m_libShown[std::size_t(i)].second.x - r.x) < .01f); }
     press(B::B); CHECK(h.m_libraryOpen); strip("7-library-out", 12, 5); CHECK(!h.m_libraryOpen && h.homeShown() == 1.f);
-    // A game card pulled out: pushed in, up, away; its tile stays see-through.
-    h.m_selected = 0; h.m_scroll = 0; auto& card = h.m_catalog.at(0).app; card.cart = true; strip("x", 1, 2); card.in = card.opens = false; h.m_cardSeats.at(card.titleId).outAt = h.m_calm; float low = 1, high = 0; strip("8-eject", 12, 5); float w = 1; CHECK(h.cardPresence(card, &w) == 0.f); float u, k; CHECK(!h.cardFlight(card, &u, &k));
-    card.in = card.opens = true; strip("9-insert", 12, 6); CHECK(h.cardPresence(card, &w) == 1.f);
+    // A game card pulled out: it springs out of its tile, which stays see-through;
+    // the same with one that is installed too, and with its tile out of sight.
+    h.m_selected = 0; h.m_scroll = 0; auto& card = h.m_catalog.at(0).app; card.cart = true; strip("x", 1, 2); card.in = card.opens = false; h.startEject(card.titleId); float low = 1, high = 0; strip("8-eject", 12, 8); CHECK(h.m_eject.id == 0); float w = 1; CHECK(h.cardPresence(card, &w) == 0.f); float u, k; CHECK(!h.cardFlight(card, &u, &k));
+    card.cart = false; h.startEject(card.titleId); strip("8b-eject-installed", 6, 12); h.startEject(4242); strip("8c-eject-hidden", 6, 12); card.cart = true; card.in = card.opens = true; strip("9-insert", 12, 6); CHECK(h.cardPresence(card, &w) == 1.f);
     // Jelly: a hair past its size, no more, and at rest at the end.
     for (float t = 0; t < 1; t += .01f) { nxui::Rect j{0, 0, 100, 100}; motion::jelly(j, t, .2f); low = std::min({low, j.width / 100, j.height / 100}); high = std::max({high, j.width / 100, j.height / 100}); } std::printf("jelly %.3f to %.3f\n", low, high); CHECK(high > 1.01f && high < 1.06f && low > .75f);
     std::printf(bad ? "%d wrong\n" : "all good\n", bad); return bad ? 1 : 0; }

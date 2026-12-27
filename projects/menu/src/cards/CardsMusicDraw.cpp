@@ -1,7 +1,7 @@
 // The Music app: drawing it (the background, now playing, the library).
 #include "cards/CardsMusicSheet.hpp"
 #include "cards/CardsMusicLayout.hpp"
-#include "cards/CardsSynthwave.hpp"
+#include "cards/CardsScenes.hpp"
 #include "cards/SongLibrary.hpp"
 #include "core/AudioManager.hpp"
 #include "core/Config.hpp"
@@ -153,9 +153,12 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
         ren.drawGradientRect(kCard, {0.f, 0.f, 0.f, (0.16f + 0.22f * m_listK) * a},
                              {0.f, 0.f, 0.f, (0.40f + 0.18f * m_listK) * a});
     }
-    // Or the synthwave evening (3.0), darker behind the library's lists.
+    // Or a scene (3.0), darker behind the library's lists. From one to another
+    // it goes through the dark.
     if (m_neonK > 0.f) {
-        synthwave::draw(ren, {m_neonTravel, m_neonTime, std::clamp(m_bass * 1.3f, 0.f, 1.f)}, a * m_neonK);
+        scene::draw(ren, m_scene, {m_neonTravel, m_neonTime, std::clamp(m_bass * 1.3f, 0.f, 1.f)}, a * m_neonK);
+        if (m_sceneDip > 0.f)
+            ren.drawRect(kCard, {0.01f, 0.005f, 0.03f, smooth(m_sceneDip) * a * m_neonK});
         ren.drawRect(kCard, {0.03f, 0.01f, 0.07f, 0.72f * m_listK * a * m_neonK});
     }
 
@@ -340,14 +343,16 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
             chrome.icon(ren, "playlist", b.x + 30.f, b.y + b.height * 0.5f, 26.f, white.withAlpha(0.95f * al));
             const std::string label = chrome.fit(pf, i18n.tr("cards.music_library", "Library"), b.width - 64.f);
             chrome.textMid(ren, pf, label, b.x + 52.f, b.y + b.height * 0.5f, white.withAlpha(0.95f * al));
-            // The background: lit while it is the synthwave one.
+            // The background: its light has the colour of the scene.
             const nxui::Rect g{kLookButton.x, kLookButton.y + y0, kLookButton.width, kLookButton.height};
             const bool here = m_zone == 3 && m_col == 1 && !m_listOpen;
             ren.drawRoundedRect(g, {1.f, 1.f, 1.f, (here ? 0.20f : 0.12f) * al}, g.height * 0.5f);
             if (here)
                 ren.drawRoundedRectOutline(g.expanded(3.f), CardsChrome::accent(ring * al), g.height * 0.5f + 3.f, 2.f);
+            const nxui::Color lit = m_scene == scene::Waves ? nxui::Color{0.80f, 0.50f, 1.f, 1.f}
+                                  : m_scene == scene::City ? nxui::Color{0.40f, 0.90f, 1.f, 1.f} : nxui::Color{1.f, 0.70f, 0.38f, 1.f};
             chrome.icon(ren, "sun", g.x + g.width * 0.5f, g.y + g.height * 0.5f, 26.f,
-                        nxui::Color{1.f, 1.f - 0.30f * m_neonK, 1.f - 0.62f * m_neonK, (0.70f + 0.25f * m_neonK) * al});
+                        nxui::Color{1.f - (1.f - lit.r) * m_neonK, 1.f - (1.f - lit.g) * m_neonK, 1.f - (1.f - lit.b) * m_neonK, (0.70f + 0.25f * m_neonK) * al});
         }
     }
 

@@ -1,80 +1,15 @@
-#include "cards/CardsSynthwave.hpp"
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <cstddef>
+#include "cards/CardsScenes.hpp"
+#include "cards/CardsSceneMesh.hpp"
 
-namespace cards::synthwave {
+// "Atardecer" (3.0): the sun behind the horizon, mountains with lit edges and
+// a grid that comes towards the viewer.
+
+namespace cards::scene {
 namespace {
 
-using nxui::Color;
-using nxui::Vec2;
-
-constexpr float kW = 1280.f, kH = 720.f;
 constexpr float kHorizon = 432.f;
 const Vec2 kSun{622.f, 296.f};
 constexpr float kSunR = 188.f;
-constexpr float kPi = 3.14159265f;
-
-Color mix(const Color& a, const Color& b, float t) {
-    t = std::clamp(t, 0.f, 1.f);
-    return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t};
-}
-
-// Triangles are gathered and handed over in groups: one draw call for all.
-class Mesh {
-public:
-    Mesh(nxui::Renderer& ren, float a) : m_ren(ren), m_a(a) {}
-    ~Mesh() { flush(); }
-    void tri(Vec2 p, Vec2 q, Vec2 r, const Color& a, const Color& b, const Color& c) {
-        if (m_n + 3 > kMax) flush();
-        add(p, a); add(q, b); add(r, c);
-    }
-    // Corners in order around the shape.
-    void quad(Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3, const Color& c0, const Color& c1, const Color& c2, const Color& c3) {
-        tri(p0, p1, p2, c0, c1, c2);
-        tri(p0, p2, p3, c0, c2, c3);
-    }
-    void band(float y0, float y1, const Color& top, const Color& bottom) {
-        quad({0.f, y0}, {kW, y0}, {kW, y1}, {0.f, y1}, top, top, bottom, bottom);
-    }
-    // A line that fades out to both sides: smooth without anti-aliasing, and
-    // a glow when it is wide.
-    void line(Vec2 p, Vec2 q, float halfP, float halfQ, const Color& cp, const Color& cq) {
-        const float dx = q.x - p.x, dy = q.y - p.y, len = std::sqrt(dx * dx + dy * dy);
-        if (len < 0.01f) return;
-        const float nx = -dy / len, ny = dx / len;
-        const Color op = cp.withAlpha(0.f), oq = cq.withAlpha(0.f);
-        for (const float s : {-1.f, 1.f})
-            quad(p, q, {q.x + nx * halfQ * s, q.y + ny * halfQ * s}, {p.x + nx * halfP * s, p.y + ny * halfP * s}, cp, cq, oq, op);
-    }
-    // A round light, strongest in the middle.
-    void glow(Vec2 c, float rx, float ry, const Color& in) {
-        constexpr int n = 40;
-        const Color out = in.withAlpha(0.f);
-        for (int i = 0; i < n; ++i) {
-            const float a0 = 2.f * kPi * i / n, a1 = 2.f * kPi * (i + 1) / n;
-            tri(c, {c.x + std::cos(a0) * rx, c.y + std::sin(a0) * ry}, {c.x + std::cos(a1) * rx, c.y + std::sin(a1) * ry}, in, out, out);
-        }
-    }
-
-private:
-    static constexpr int kMax = 1536;
-    void add(Vec2 p, const Color& c) {
-        m_p[static_cast<std::size_t>(m_n)] = p;
-        m_c[static_cast<std::size_t>(m_n)] = c.withAlpha(c.a * m_a);
-        ++m_n;
-    }
-    void flush() {
-        if (m_n > 0) m_ren.drawMesh(m_p.data(), m_c.data(), m_n);
-        m_n = 0;
-    }
-    nxui::Renderer& m_ren;
-    float m_a;
-    int m_n = 0;
-    std::array<Vec2, kMax> m_p;
-    std::array<Color, kMax> m_c;
-};
 
 void sky(Mesh& m) {
     const Color top{0.030f, 0.018f, 0.085f, 1.f}, high{0.095f, 0.030f, 0.190f, 1.f}, low{0.330f, 0.055f, 0.360f, 1.f},
@@ -85,64 +20,59 @@ void sky(Mesh& m) {
 }
 
 void stars(Mesh& m, float t) {
-    // The same sky every time: places from a fixed sequence.
-    unsigned seed = 71u;
-    const auto next = [&seed]() { seed = seed * 1103515245u + 12345u; return static_cast<float>((seed >> 16) & 0x7FFFu) / 32767.f; };
-    for (int i = 0; i < 70; ++i) {
-        const float x = next() * kW, y = next() * next() * 330.f, size = 0.7f + next() * 1.1f, phase = next() * 6.28f, speed = 0.5f + next();
-        const float k = (0.45f + 0.45f * std::sin(t * speed + phase)) * (1.f - y / 420.f);
-        const Color c{1.f, 0.93f, 1.f, k}, o = c.withAlpha(0.f);
-        const float r = size * 2.f;
-        m.tri({x, y - r}, {x + r, y}, {x, y}, o, o, c);
-        m.tri({x + r, y}, {x, y + r}, {x, y}, o, o, c);
-        m.tri({x, y + r}, {x - r, y}, {x, y}, o, o, c);
-        m.tri({x - r, y}, {x, y - r}, {x, y}, o, o, c);
+    // The same sky every time; a few are bigger and have a glow.
+    Dice next(71u);
+    for (int i = 0; i < 95; ++i) {
+        const float x = next() * kW, y = next() * next() * 350.f, size = 0.7f + next() * 1.1f, phase = next() * 6.28f, speed = 0.4f + next() * 0.8f;
+        const float k = (0.55f + 0.35f * std::sin(t * speed + phase)) * (1.f - y / 430.f);
+        const Color c = i % 5 == 0 ? Color{0.80f, 0.85f, 1.f, k} : Color{1.f, 0.93f, 1.f, k};
+        m.dot({x, y}, size * 2.f, c);
+        if (i % 13 == 0) {
+            m.dot({x, y}, 11.f, c.withAlpha(k * 0.22f));
+            m.line({x - 8.f, y}, {x + 8.f, y}, 0.6f, 0.6f, c.withAlpha(k * 0.35f), c.withAlpha(k * 0.35f));
+        }
     }
-    // Now and then one falls.
-    const float cycle = std::fmod(t, 14.f) / 0.9f;
-    if (cycle < 1.f) {
-        const int n = static_cast<int>(t / 14.f);
-        const float x0 = 180.f + static_cast<float>((n * 397) % 820), y0 = 40.f + static_cast<float>((n * 211) % 90);
-        const float x = x0 + 190.f * cycle, y = y0 + 74.f * cycle;
-        const Color c{1.f, 0.9f, 1.f, 0.8f * std::sin(cycle * kPi)};
-        m.line({x - 70.f, y - 27.f}, {x, y}, 0.6f, 1.8f, c.withAlpha(0.f), c);
+    shootingStars(m, t, 3.6f, 300.f, {1.f, 0.92f, 1.f, 1.f});
+}
+
+// A smooth, whole sun (3.1: the bars that travelled down it are gone, they took
+// the eyes off the player). Only its light breathes, with the low notes.
+void sun(Mesh& m, const Look& l) {
+    const Color yellow{1.f, 0.90f, 0.42f, 1.f}, orange{1.f, 0.52f, 0.28f, 1.f}, pink{0.98f, 0.16f, 0.52f, 1.f}, wine{0.62f, 0.07f, 0.44f, 1.f};
+    const float breathe = 0.5f + 0.5f * std::sin(l.time * 0.5f);
+    m.glow(kSun, kSunR * (2.35f + 0.10f * l.bass), kSunR * (1.95f + 0.10f * l.bass), {1.f, 0.20f, 0.55f, 0.26f + 0.03f * breathe + 0.16f * l.bass});
+    m.glow(kSun, kSunR * 1.42f, kSunR * 1.40f, {1.f, 0.46f, 0.40f, 0.42f + 0.18f * l.bass});
+    const float r = kSunR * (1.f + 0.014f * l.bass), top = kSun.y - r;
+    const auto colour = [&](float y) {
+        const float k = std::clamp((y - top) / (kHorizon - top), 0.f, 1.f);
+        return k < 0.42f ? mix(yellow, orange, k / 0.42f) : k < 0.78f ? mix(orange, pink, (k - 0.42f) / 0.36f) : mix(pink, wine, (k - 0.78f) / 0.22f);
+    };
+    const auto half = [&](float at) { const float d = at - kSun.y; return std::sqrt(std::max(0.f, r * r - d * d)); };
+    for (float y = top; y < kHorizon - 0.05f;) {
+        const float e = std::min(kHorizon, y + std::clamp((y - top) * 0.35f, 0.4f, 7.f)); // finer where it curves most
+        const float h0 = half(y), h1 = half(e);
+        const Color c0 = colour(y), c1 = colour(e), o0 = c0.withAlpha(0.f), o1 = c1.withAlpha(0.f);
+        m.quad({kSun.x - h0, y}, {kSun.x + h0, y}, {kSun.x + h1, e}, {kSun.x - h1, e}, c0, c0, c1, c1);
+        for (const float s : {-1.f, 1.f})
+            m.quad({kSun.x + s * h0, y}, {kSun.x + s * (h0 + 1.8f), y}, {kSun.x + s * (h1 + 1.8f), e}, {kSun.x + s * h1, e}, c0, o0, o1, c1);
+        y = e;
     }
 }
 
-void sun(Mesh& m, const Look& l) {
-    const Color yellow{1.f, 0.86f, 0.30f, 1.f}, orange{1.f, 0.48f, 0.26f, 1.f}, pink{0.98f, 0.13f, 0.53f, 1.f};
-    m.glow(kSun, kSunR * (1.85f + 0.10f * l.bass), kSunR * (1.75f + 0.10f * l.bass), {1.f, 0.22f, 0.55f, 0.34f + 0.20f * l.bass});
-    const float r = kSunR * (1.f + 0.018f * l.bass), top = kSun.y - r;
-    const auto colour = [&](float y) {
-        const float k = (y - top) / (kHorizon - top);
-        return k < 0.5f ? mix(yellow, orange, k * 2.f) : mix(orange, pink, k * 2.f - 1.f);
-    };
-    // A slice between two heights, its ends softened by a pixel and a half.
-    const auto slice = [&](float y0, float y1) {
-        y1 = std::min(y1, kHorizon);
-        for (float y = y0; y < y1 - 0.05f;) {
-            const float e = std::min(y1, y + std::clamp((y - top) * 0.35f, 0.4f, 6.f)); // finer where it curves most
-            const auto half = [&](float at) { const float d = at - kSun.y; return std::sqrt(std::max(0.f, r * r - d * d)); };
-            const float h0 = half(y), h1 = half(e);
-            const Color c0 = colour(y), c1 = colour(e), o0 = c0.withAlpha(0.f), o1 = c1.withAlpha(0.f);
-            m.quad({kSun.x - h0, y}, {kSun.x + h0, y}, {kSun.x + h1, e}, {kSun.x - h1, e}, c0, c0, c1, c1);
-            for (const float s : {-1.f, 1.f})
-                m.quad({kSun.x + s * h0, y}, {kSun.x + s * (h0 + 1.6f), y}, {kSun.x + s * (h1 + 1.6f), e}, {kSun.x + s * h1, e}, c0, o0, o1, c1);
-            y = e;
+// Long thin clouds that cross very slowly, behind the sun: nothing goes over it.
+void clouds(Mesh& m, float t) {
+    Dice next(29u);
+    for (int i = 0; i < 9; ++i) {
+        const float y = 214.f + 22.f * static_cast<float>(i) + 8.f * next(), len = 260.f + 300.f * next(), tall = 9.f + 12.f * next();
+        const float speed = 2.2f + 3.f * next(), from = next() * (kW + 2.f * len);
+        const float x = std::fmod(from + t * speed, kW + 2.f * len) - len;
+        const float low = static_cast<float>(i) / 8.f;
+        const Color c = mix({0.62f, 0.16f, 0.60f, 0.34f}, {0.95f, 0.26f, 0.52f, 0.34f}, low), o = c.withAlpha(0.f);
+        for (const float s : {-1.f, 1.f}) { // thick in the middle, nothing at both ends
+            m.tri({x - len * 0.5f, y}, {x + len * 0.08f, y}, {x + len * 0.08f, y + s * tall}, o, c, o);
+            m.tri({x + len * 0.5f, y}, {x + len * 0.08f, y}, {x + len * 0.08f, y + s * tall}, o, c, o);
         }
-    };
-    // Whole at the top; below, gaps that travel down and widen on their way.
-    constexpr int kGaps = 8;
-    const float first = kSun.y - 28.f, span = kHorizon - first;
-    float from = top;
-    for (int i = 0; i < kGaps; ++i) {
-        const float k = (static_cast<float>(i) + std::fmod(l.time * 0.10f, 1.f)) / kGaps;
-        const float at = first + span * k, thick = 1.f + 13.f * k;
-        const float open = thick * std::clamp(k * 5.f, 0.f, 1.f);
-        if (at > from) slice(from, at);
-        from = std::max(from, at + open);
     }
-    if (from < kHorizon) slice(from, kHorizon);
 }
 
 struct Peak { float x, y; };
@@ -186,6 +116,14 @@ void ground(Mesh& m, const Look& l) {
     for (const float s : {-1.f, 1.f})
         m.quad({kSun.x, kHorizon}, {kSun.x + s * 190.f, kHorizon}, {kSun.x + s * 330.f, kH}, {kSun.x, kH}, shine, none, none,
                shine.withAlpha(shine.a * 0.25f));
+    for (int i = 0; i < 9; ++i) { // and its glints, that come and go
+        const float k = (static_cast<float>(i) + 0.5f) / 9.f, y = kHorizon + 8.f + 210.f * k * k;
+        const float on = 0.5f + 0.5f * std::sin(l.time * (0.7f + 0.13f * static_cast<float>(i % 4)) + static_cast<float>(i) * 1.9f);
+        const float w = (70.f + 120.f * k) * (0.55f + 0.45f * on);
+        const Color c{1.f, 0.66f, 0.70f, (0.42f - 0.30f * k) * on};
+        for (const float s : {-1.f, 1.f})
+            m.line({kSun.x, y}, {kSun.x + s * w, y}, 1.2f + 2.4f * k, 0.4f, c, c.withAlpha(0.f));
+    }
     const Color violet{0.60f, 0.36f, 1.f, 1.f}, pink{1.f, 0.36f, 0.82f, 1.f};
     constexpr float depth = kH - kHorizon;
     // Lines that run away from the viewer.
@@ -224,14 +162,15 @@ void ground(Mesh& m, const Look& l) {
 
 } // namespace
 
-void draw(nxui::Renderer& ren, const Look& look, float a) {
+void drawSunset(nxui::Renderer& ren, const Look& look, float a) {
     if (a <= 0.f) return;
     Mesh m(ren, a);
     sky(m);
     stars(m, look.time);
+    clouds(m, look.time);
     sun(m, look);
     mountains(m);
     ground(m, look);
 }
 
-} // namespace cards::synthwave
+} // namespace cards::scene

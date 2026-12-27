@@ -73,6 +73,10 @@ inline constexpr float kListX = 772.f, kListS = 62.f, kListB = 100.f, kListCy = 
 /// What moving one place takes, and how much bigger the chosen one is.
 inline float pitch() { return isList() ? kListPitch : g_view == View::Covers ? kCoverW + kTileGap : kCardPitch; }
 inline float extra() { return isList() ? kListB - kListS : g_view == View::Covers ? kCoverB - kCoverW : kTileB - kTileS; }
+/// Top of "Now playing": clear of the light around the chosen icon.
+inline float nowPlayingTop() {
+    return isList() ? kLogoTop - 40.f : g_view == View::Covers ? kCoverTop + kCoverB * 1.5f + 22.f : kRowTop + kTileB + 28.f;
+}
 /// Where a finger takes the row.
 bool onRow(float x, float y);
 

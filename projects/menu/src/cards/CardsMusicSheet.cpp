@@ -50,7 +50,9 @@ void CardsMusicSheet::open(home::HomeAudio& service, AppConfig& config, nxui::Th
     m_scrub = -1.0;
     m_scrubDrag = false;
     m_tagsAsked = false;
-    m_neonT = m_neonK = config.cards.musicSynthwave ? 1.f : 0.f;
+    m_neonT = m_neonK = config.cards.musicScene != 0 ? 1.f : 0.f;
+    if (config.cards.musicScene != 0) m_scene = config.cards.musicScene;
+    m_sceneDip = 0.f;
     m_playK = service.queue != home::HomeAudio::Queue::Home && service.audio.isPlaying() && !service.audio.isPaused() ? 1.f : 0.f;
     m_lastPlayed = service.queue == home::HomeAudio::Queue::User ? service.audio.currentTrackPath() : std::string();
     m_row = std::max(0, playingRow(service));
@@ -453,7 +455,15 @@ void CardsMusicSheet::update(float dt, home::HomeAudio& service) {
     float bass = 0.f;
     for (int i = 0; i < 8; ++i) bass += m_viz[i] / 8.f;
     m_bass += (bass - m_bass) * 0.25f;
-    m_neonT = std::clamp(m_neonT + (m_cfg && m_cfg->cards.musicSynthwave ? dt : -dt) / 0.5f, 0.f, 1.f);
+    const int wanted = m_cfg ? m_cfg->cards.musicScene : 0;
+    if (wanted != 0 && m_neonT <= 0.f) m_scene = wanted; // from the cover's colours: straight in
+    if (wanted != 0 && wanted != m_scene) { // dark, the other one, and light again
+        m_sceneDip = std::min(1.f, m_sceneDip + dt / 0.22f);
+        if (m_sceneDip >= 1.f) m_scene = wanted;
+    } else {
+        m_sceneDip = std::max(0.f, m_sceneDip - dt / 0.35f);
+    }
+    m_neonT = std::clamp(m_neonT + (wanted != 0 ? dt : -dt) / 0.5f, 0.f, 1.f);
     m_neonK = smooth(m_neonT);
     if (!m_cfg || m_cfg->cards.bgMotion) {
         // The road slows down to a crawl while nothing plays.
@@ -619,6 +629,16 @@ void CardsMusicSheet::requestCover(const std::string& path) {
         });
     } catch (...) {
         m_coverPending.reset();
+    }
+}
+
+std::string CardsMusicSheet::sceneName(int which) {
+    auto& t = nxui::I18n::instance();
+    switch (which) {
+    case 1: return t.tr("cards.music_bg_synthwave", "Sunset");
+    case 2: return t.tr("cards.music_bg_waves", "Neon waves");
+    case 3: return t.tr("cards.music_bg_city", "City at night");
+    default: return t.tr("cards.music_bg_cover", "Cover colours");
     }
 }
 

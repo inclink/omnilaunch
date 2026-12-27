@@ -7,6 +7,7 @@
 #include <switch.h>
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <vector>
 
 namespace wifi::nifm {
@@ -27,6 +28,15 @@ Result profile(const Uuid& id, NifmSfNetworkProfileData& out);
 /// An empty id makes a new one; `id` is the one it was saved with.
 Result setProfile(const NifmSfNetworkProfileData& data, Uuid& id);
 Result removeProfile(const Uuid& id);
+
+/// The access point in use, as an entry of a search (kSeen bytes).
+Result accessPoint(std::uint8_t (&entry)[kSeen]);
+/// The addresses in use, also when they are automatic.
+Result addresses(NifmIpAddressSetting& ip, NifmDnsSetting& dns);
+/// Internet really reached (NifmInternetConnectionStatus_Connected).
+Result online(bool& yes);
+/// This console's own, "98:B6:E9:...".
+std::string macAddress();
 
 /// "Connect to this saved network". It lasts as long as the object.
 class Request {

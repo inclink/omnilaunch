@@ -1,6 +1,7 @@
 #include "core/WifiControl.hpp"
 #include "core/DebugLog.hpp"
 #include "core/WifiNifm.hpp"
+#include "services/NetRuntime.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -228,7 +229,108 @@ bool passwordWorked(const Attempt& a) {
     return a.ok || a.failure == Failure::Portal || a.failure == Failure::NoInternet;
 }
 
+Ip fromNifm(const NifmIpV4Address& a) { return {a.addr[0], a.addr[1], a.addr[2], a.addr[3]}; }
+void toNifm(NifmIpV4Address& to, const Ip& ip) { std::memcpy(to.addr, ip.data(), 4); }
+
+template <std::size_t N> void putText(char (&to)[N], const std::string& s) {
+    std::memset(to, 0, N);
+    std::memcpy(to, s.data(), std::min(s.size(), N - 1));
+}
+template <std::size_t N> std::string getText(const char (&from)[N]) {
+    return std::string(from, lengthOf(reinterpret_cast<const std::uint8_t*>(from), N));
+}
+
+Settings settingsOf(const NifmSfNetworkProfileData& p) {
+    const auto& d = p.ip_setting_data;
+    Settings s;
+    s.joins = p.unk_x114 != 0;
+    s.autoIp = d.ip_address_setting.is_automatic != 0;
+    s.ip = fromNifm(d.ip_address_setting.current_addr);
+    if (!s.autoIp) s.mask = fromNifm(d.ip_address_setting.subnet_mask);
+    s.gateway = fromNifm(d.ip_address_setting.gateway);
+    s.autoDns = d.dns_setting.is_automatic != 0;
+    s.dns1 = fromNifm(d.dns_setting.primary_dns_server);
+    s.dns2 = fromNifm(d.dns_setting.secondary_dns_server);
+    s.proxy = d.proxy_setting.enabled != 0;
+    s.server = getText(d.proxy_setting.server);
+    if (d.proxy_setting.port != 0) s.port = d.proxy_setting.port;
+    s.login = d.proxy_setting.auto_auth_enabled != 0;
+    s.user = getText(d.proxy_setting.user);
+    s.password = getText(d.proxy_setting.password);
+    s.mtu = d.mtu;
+    return s;
+}
+
+void apply(const Settings& s, NifmSfNetworkProfileData& p) {
+    auto& d = p.ip_setting_data;
+    p.unk_x114 = s.joins ? 1 : 0;
+    d.ip_address_setting = {};
+    d.ip_address_setting.is_automatic = s.autoIp ? 1 : 0;
+    if (!s.autoIp) {
+        toNifm(d.ip_address_setting.current_addr, s.ip);
+        toNifm(d.ip_address_setting.subnet_mask, s.mask);
+        toNifm(d.ip_address_setting.gateway, s.gateway);
+    }
+    d.dns_setting = {};
+    d.dns_setting.is_automatic = s.autoDns ? 1 : 0;
+    if (!s.autoDns) {
+        toNifm(d.dns_setting.primary_dns_server, s.dns1);
+        toNifm(d.dns_setting.secondary_dns_server, s.dns2);
+    }
+    // Off, it stays written down: to turn it on again without typing it.
+    d.proxy_setting.enabled = s.proxy ? 1 : 0;
+    d.proxy_setting.port = static_cast<u16>(s.port);
+    putText(d.proxy_setting.server, s.server);
+    d.proxy_setting.auto_auth_enabled = s.login ? 1 : 0;
+    putText(d.proxy_setting.user, s.user);
+    putText(d.proxy_setting.password, s.password);
+    d.mtu = static_cast<u16>(s.mtu);
+}
+
 } // namespace
+
+bool readIp(const std::string& text, Ip& out) {
+    int part = 0, value = -1;
+    for (std::size_t i = 0; i <= text.size(); ++i) {
+        const char c = i < text.size() ? text[i] : '.';
+        if (c >= '0' && c <= '9') {
+            value = (value < 0 ? 0 : value * 10) + (c - '0');
+            if (value > 255) return false;
+        } else if (c == '.' && value >= 0 && part < 4) {
+            out[static_cast<std::size_t>(part++)] = static_cast<std::uint8_t>(value);
+            value = -1;
+        } else {
+            return false;
+        }
+    }
+    return part == 4;
+}
+
+std::string ipText(const Ip& ip) {
+    char b[24];
+    std::snprintf(b, sizeof(b), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+    return b;
+}
+
+bool validMask(const Ip& m) {
+    const std::uint32_t v = static_cast<std::uint32_t>(m[0]) << 24 | static_cast<std::uint32_t>(m[1]) << 16 |
+                            static_cast<std::uint32_t>(m[2]) << 8 | m[3];
+    return v != 0 && v != 0xFFFFFFFFu && (~v & (~v + 1u)) == 0; // ones and then zeros
+}
+
+Wrong check(const Settings& s) {
+    const auto host = [](const Ip& a) { return a[0] >= 1 && a[0] <= 223 && a[0] != 127; };
+    if (!s.autoIp) {
+        if (!host(s.ip)) return Wrong::Ip;
+        if (!validMask(s.mask)) return Wrong::Mask;
+        if (!host(s.gateway) || s.gateway == s.ip) return Wrong::Gateway;
+        for (std::size_t i = 0; i < 4; ++i) // on the same street
+            if ((s.gateway[i] & s.mask[i]) != (s.ip[i] & s.mask[i])) return Wrong::Gateway;
+    }
+    if (!s.autoDns && !host(s.dns1)) return Wrong::Dns;
+    if (s.proxy && s.server.empty()) return Wrong::Server;
+    return Wrong::No;
+}
 
 KeyForm keyForm(const std::uint8_t (&key)[0x41]) {
     if (key[0] >= 8 && key[0] <= 64 && lengthOf(key + 1, 64) == key[0])
@@ -289,6 +391,11 @@ std::vector<Network> readSeen(const std::uint8_t* data, std::size_t size, int co
         std::memcpy(&rssi, e + 0x28, sizeof(rssi));
         w.rssi = rssi;
         w.bars = std::min<int>(e[0x2C], 3);
+        std::uint16_t channel = 0;
+        std::memcpy(&channel, e + 0x2E, sizeof(channel));
+        w.channel = channel <= 196 ? channel : 0;
+        w.on24 = w.channel >= 1 && w.channel <= 14;
+        w.on5 = w.channel > 14;
         w.auth = e[0x30];
         w.cipher = e[0x31];
         const bool open = w.auth == kOpen && w.cipher == kNoCipher;
@@ -296,6 +403,10 @@ std::vector<Network> readSeen(const std::uint8_t* data, std::size_t size, int co
         w.supported = e[0x33] != 0 &&
                       (open || ((w.auth == kWpa || w.auth == kWpa2) && (w.cipher == kTkip || w.cipher == kAes)));
         const auto it = std::find_if(out.begin(), out.end(), [&](const Network& o) { return o.ssid == w.ssid && o.locked == w.locked; });
+        if (it != out.end()) { // one name may be on both bands
+            w.on24 = it->on24 = w.on24 || it->on24;
+            w.on5 = it->on5 = w.on5 || it->on5;
+        }
         if (it == out.end())
             out.push_back(std::move(w));
         else if ((w.supported && !it->supported) || (w.supported == it->supported && w.rssi > it->rssi))
@@ -308,6 +419,7 @@ struct Control::Shared {
     mutable std::mutex lock;
     Snapshot snap;
     std::atomic<bool> gone{false};
+    std::atomic<bool> inspecting{false};
     std::atomic<int> turn{0};       ///< a cancelled job sees that it is no longer its turn
     nifm::Request held;             ///< the network stays asked for while the screen is open
 };
@@ -405,6 +517,126 @@ bool Control::remove(const Network& n) {
         ++s.snap.listId;
         ++s.snap.removedId;
     });
+}
+
+bool Control::read(const Network& n) {
+    if (!n.saved)
+        return false;
+    return start(Busy::Reading, [n](Shared& s, const std::function<bool()>&) {
+        NifmSfNetworkProfileData p{};
+        const Result rc = nifm::profile(n.id, p);
+        Settings got = settingsOf(p);
+        wipe(&p, sizeof(p));
+        if (R_FAILED(rc)) DebugLog::log("[wifi] settings rc=0x%x", rc);
+        std::lock_guard<std::mutex> g(s.lock);
+        s.snap.settings = std::move(got);
+        s.snap.settingsOk = R_SUCCEEDED(rc);
+        ++s.snap.settingsId;
+    });
+}
+
+bool Control::configure(const Network& n, const Settings& want) {
+    if (!n.saved)
+        return false;
+    return start(Busy::Connecting, [n, want](Shared& s, const std::function<bool()>& stop) {
+        Attempt a;
+        NifmSfNetworkProfileData p{};
+        a.rc = nifm::profile(n.id, p);
+        // Written back whole, password included: only if it could be read.
+        if (R_SUCCEEDED(a.rc) && (!n.locked || keyForm(p.wireless_setting_data.passphrase) != KeyForm::Unknown)) {
+            apply(want, p);
+            Uuid id = n.id;
+            a.rc = nifm::setProfile(p, id);
+            DebugLog::log("[wifi] settings saved rc=0x%x: ip=%d dns=%d proxy=%d mtu=%d", a.rc, want.autoIp ? 0 : 1,
+                          want.autoDns ? 0 : 1, want.proxy ? 1 : 0, want.mtu);
+            a.failure = R_SUCCEEDED(a.rc) ? Failure::None : Failure::Save;
+            a.ok = R_SUCCEEDED(a.rc);
+            if (a.ok && n.current) {
+                s.held.close();
+                a = reach(s.held, id, stop);
+                if (!a.ok) s.held.close();
+            }
+        } else {
+            DebugLog::log("[wifi] settings not saved: rc=0x%x", a.rc);
+            a.failure = Failure::Save;
+        }
+        wipe(&p, sizeof(p));
+        std::vector<Network> list;
+        {
+            std::lock_guard<std::mutex> g(s.lock);
+            list = s.snap.networks;
+        }
+        if (!s.gone)
+            mark(list);
+        std::lock_guard<std::mutex> g(s.lock);
+        s.snap.networks = std::move(list);
+        ++s.snap.listId;
+        s.snap.failure = a.ok ? Failure::None : a.failure;
+        s.snap.failedCode = a.ok ? std::string() : codeOf(a.rc);
+        s.snap.cancelled = a.cancelled;
+        ++s.snap.endedId;
+    });
+}
+
+bool Control::inspect() {
+    if (m_shared->inspecting.exchange(true))
+        return false;
+    const bool ok = m_run([s = m_shared]() {
+        struct Done { Shared& s; ~Done() { s.inspecting = false; } } done{*s};
+        const auto stop = [&s]() { return s->gone.load(); };
+        Details d;
+        NifmSfNetworkProfileData p{};
+        if (R_SUCCEEDED(nifm::currentProfile(p)) && p.unk_x113 == 1) {
+            const Settings set = settingsOf(p);
+            d.known = true;
+            d.ssid.assign(p.wireless_setting_data.ssid, std::min<std::size_t>(p.wireless_setting_data.ssid_len, 32));
+            d.autoIp = set.autoIp;
+            d.autoDns = set.autoDns;
+            d.proxy = set.proxy;
+            d.mtu = set.mtu;
+        }
+        wipe(&p, sizeof(p));
+        if (d.known) {
+            NifmIpAddressSetting ip{};
+            NifmDnsSetting dns{};
+            if (R_SUCCEEDED(nifm::addresses(ip, dns))) {
+                d.ip = fromNifm(ip.current_addr);
+                d.mask = fromNifm(ip.subnet_mask);
+                d.gateway = fromNifm(ip.gateway);
+                d.dns1 = fromNifm(dns.primary_dns_server);
+                d.dns2 = fromNifm(dns.secondary_dns_server);
+            }
+            std::uint8_t e[nifm::kSeen];
+            const Result rc = nifm::accessPoint(e);
+            const auto here = R_SUCCEEDED(rc) ? readSeen(e, sizeof(e), 1) : std::vector<Network>{};
+            if (!here.empty() && here.front().ssid == d.ssid) { // the shape that was expected
+                d.channel = here.front().channel;
+                d.rssi = here.front().rssi;
+            }
+            DebugLog::log("[wifi] access point rc=0x%x, channel %d", rc, d.channel);
+            d.mac = nifm::macAddress();
+            nifm::online(d.online);
+            d.measuring = d.online;
+        }
+        {
+            std::lock_guard<std::mutex> g(s->lock);
+            d.id = s->snap.details.id + 1;
+            s->snap.details = d;
+        }
+        if (d.measuring && !stop()) {
+            if (const switchu::services::net::Guard net; net) {
+                std::uint32_t local = 0;
+                std::memcpy(&local, d.ip.data(), 4);
+                d.nat = nat::probe(nat::servers(), local, stop);
+            }
+            std::lock_guard<std::mutex> g(s->lock);
+            s->snap.details.nat = d.nat;
+            s->snap.details.measuring = false;
+        }
+    });
+    if (!ok)
+        m_shared->inspecting = false;
+    return ok;
 }
 
 bool Control::connect(const Network& n, const std::string& password) {

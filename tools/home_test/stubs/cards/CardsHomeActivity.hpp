@@ -10,6 +10,7 @@
 #undef Sfx
 #include "cards/CardsLayout.hpp"
 #include "cards/CardsMotion.hpp"
+#include "cards/TouchScroll.hpp"
 #include <nxui/core/Animation.hpp>
 #include <algorithm>
 #include <cmath>
@@ -37,7 +38,7 @@ struct Catalog { std::vector<CardEntry> e; std::vector<int> bySort[3]; bool lib 
 struct CardsHomeActivity {
     struct ReturnOrigin { bool valid = false; int page = 0; std::uint64_t focusId = 0; int panel = -1; } m_returnOrigin, m_launchOrigin; float m_launchOriginAt = 0;
     float m_time = 5, m_libraryScroll = 0, m_libraryIn = 0, m_libraryOutAt = -1, m_detailChangedAt = 0, m_scroll = 0, m_pageIn = 1, m_tabScroll = -1; int m_page = 0, m_pageDir = 1, m_libraryPage = 0, m_selected = 0, m_panelIndex = 0;
-    bool m_waitRelease = false, m_libraryOpen = false, m_pick = false, m_topZone = false, m_panelZone = false, m_returnToLibrary = false; std::vector<std::uint64_t> m_picked; struct { bool on = false, moved = false; float from = 0; } m_libraryDrag;
+    bool m_waitRelease = false, m_libraryOpen = false, m_pick = false, m_topZone = false, m_panelZone = false, m_returnToLibrary = false; std::vector<std::uint64_t> m_picked; TouchScroll m_libraryFinger; bool m_libraryFree = false; float m_inputDt = 1 / 60.f;
     struct { void playSfx(Sfx) {} } m_audio; struct { AppConfig c; AppConfig& config() { return c; } const AppConfig& config() const { return c; } } m_core; struct { bool isLocked() const { return false; } } m_lock;
     struct { nxui::Texture* cover(std::uint64_t) const { return nullptr; } const nxui::Texture* logo(std::uint64_t) const { return nullptr; } bool logoMissing(std::uint64_t) const { return true; } float logoShownAt(std::uint64_t) const { return 0; } } m_art;
     struct { std::uint64_t titleId = 0; std::optional<std::uint64_t> lastPlayed; std::string version; } m_details; float m_detailsAt = 0; std::optional<int> m_hbState; bool m_hbJob = false;
@@ -45,7 +46,7 @@ struct CardsHomeActivity {
     CardsChrome m_chrome; nxui::Font m_fontIcons{24}; Catalog m_catalog; nxui::Input in; struct App { nxui::Input& i; nxui::Input& input() { return i; } }; App app() { return {in}; }
     bool isRunningCard(std::uint64_t id) const { return id == running && id; } std::string lastPlayedText(std::uint64_t) const { return ""; } float driftTime() const { return m_time; }
     int heldStep(int d, float, float) { return d; } void openCardOptions() {} void activateSelected() {} void saveConfig(const char*) {} void drawPanelButton(nxui::Renderer&, float) {}
-    void drawCard(nxui::Renderer& r, int i, const nxui::Rect& b, float chosen) { r.drawTextureRounded(m_catalog.at(i).icon.get(), b, 18, CardsChrome::kWhite); if (chosen < 1) r.drawRoundedRect(b, {0, 0, 0, .3f * (1 - chosen)}, 18); }
+    void drawCard(nxui::Renderer& r, int i, const nxui::Rect& b, float chosen) { if (m_catalog.at(i).app.titleId == m_eject.id) { m_eject.tile = b; m_eject.tileAt = m_time; } r.drawTextureRounded(m_catalog.at(i).icon.get(), b, 18, CardsChrome::kWhite); if (chosen < 1) r.drawRoundedRect(b, {0, 0, 0, .3f * (1 - chosen)}, 18); }
     void saveReturnState(); void loadReturnState(); void showLibraryCard(int); int findCard(std::uint64_t); void resumeLibrary(std::uint64_t); void openLibrary(bool); void closeLibrary(); bool libraryCellRect(int, nxui::Rect&) const; void handleLibraryInput(); void drawLibrary(nxui::Renderer&);
     void drawPanel(nxui::Renderer&); void drawHintChips(nxui::Renderer&, const std::string&); void leaveLibrary(); void updateLibraryOut(); float cardPresence(const AppEntry&, float*);
 #include "state.inc"

@@ -240,6 +240,8 @@ bool CardsHomeActivity::handleTouchInput() {
         in.isDown(B::ZL) || in.isDown(B::ZR) || in.isDown(B::LStick) || in.isDown(B::RStick);
     if (controllerDown || (m_touchWasVirtual && !in.virtualPointerEnabled())) {
         m_touch.cancel();
+        m_rowFinger.stop();
+        m_rowGlide = false;
         m_touchPageIds.clear();
         m_touchWasVirtual = false;
         return false; // deliver this controller edge to handleInput()
@@ -270,6 +272,45 @@ bool CardsHomeActivity::handleTouchInput() {
     c.musicHit = m_chrome.musicHit();
     c.playersHit = m_chrome.playersHit();
     const touch::Result r = m_touch.update(p, c);
+    // The row goes with the finger, point by point, and glides to a stop on a
+    // card (3.1); it went one card at a time.
+    if (m_core.config().cards.motion && c.count > 0) {
+        const float at = layout::isList() ? p.y : p.x, pitch = layout::pitch(), most = static_cast<float>(c.count - 1) * pitch;
+        if (p.down && c.interactive && layout::onRow(p.startX, p.startY)) {
+            m_rowFinger.down(at, m_time);
+            m_rowV = 0.f;
+            m_rowGlide = false;
+        }
+        const auto choose = [this](int i) {
+            if (i == m_selected) return;
+            m_selected = i;
+            m_topZone = m_panelZone = false;
+            m_audio.playSfx(Sfx::Navigate);
+        };
+        if (p.touching && !p.up && m_rowFinger.held()) {
+            float px = m_scroll * pitch;
+            if (m_rowFinger.drag(at, m_time, px, most)) {
+                m_scroll = px / pitch;
+                choose(std::clamp(static_cast<int>(std::lround(m_scroll)), 0, c.count - 1));
+                return true;
+            }
+        } else if (p.up && m_rowFinger.held()) {
+            const bool moved = m_rowFinger.moved();
+            m_rowFinger.up(m_time);
+            if (moved) {
+                const float v = std::clamp(m_rowFinger.speed() / pitch, -34.f, 34.f); // cards per second
+                m_rowFinger.stop();
+                m_rowV = v;
+                m_rowGlide = true;
+                choose(std::clamp(static_cast<int>(std::lround(m_scroll + v * 0.24f)), 0, c.count - 1));
+                return true;
+            }
+        } else if (!p.touching) {
+            m_rowFinger.stop();
+        }
+        if (r.act == touch::Act::DragSelect)
+            return true;
+    }
     switch (r.act) {
     case touch::Act::None:
         return p.touching || p.up; // a finger on the screen owns the frame

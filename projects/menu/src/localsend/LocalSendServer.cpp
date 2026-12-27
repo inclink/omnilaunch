@@ -1,4 +1,5 @@
 #include "localsend/LocalSendServer.hpp"
+#include "localsend/LocalSendIdentity.hpp"
 #include "core/PrismaFolder.hpp"
 #include "core/DebugLog.hpp"
 #include "services/NetRuntime.hpp"
@@ -262,10 +263,14 @@ bool Server::start(const std::string& alias) {
     if (m_running.load())
         return true;
     {
+        // The one of its certificate, once there is one (made with the first
+        // sending): the others know it is the same console as last time.
+        Identity me;
+        const std::string mine = me.load() ? me.fingerprint : randomHex(32);
         std::lock_guard<std::mutex> lk(m_mutex);
         m_status = Status{};
         m_status.alias = alias;
-        m_fingerprint = randomHex(32);
+        m_fingerprint = mine;
     }
     auto fail = [this](const char* why) {
         std::lock_guard<std::mutex> lk(m_mutex);

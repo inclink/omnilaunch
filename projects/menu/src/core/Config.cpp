@@ -219,7 +219,15 @@ bool AppConfig::load() {
         readJsonOpt(c, "friendCode", cards.friendCode);
         readJsonOpt(c, "friendNotices", cards.friendNotices);
         readJsonOpt(c, "musicScreen", cards.musicScreen);
-        readJsonOpt(c, "musicSynthwave", cards.musicSynthwave);
+        readJsonOpt(c, "galleryCols", cards.galleryCols);
+        cards.galleryCols = std::clamp(cards.galleryCols, 3, 6);
+        { // until 3.1 it was yes or no
+            bool sunset = cards.musicScene != 0;
+            readJsonOpt(c, "musicSynthwave", sunset);
+            cards.musicScene = sunset ? 1 : 0;
+            readJsonOpt(c, "musicScene", cards.musicScene);
+            cards.musicScene = std::clamp(cards.musicScene, 0, 3);
+        }
         readJsonOpt(c, "placeMusic", cards.placeMusic);
         // New name: the old one was saved as "true" on its own (it was the default).
         readJsonOpt(c, "musicScreenSave30", cards.musicScreen30Fps);
@@ -607,7 +615,8 @@ bool AppConfig::save() const {
         c["friendNotices"] = cards.friendNotices;
         c["friends"] = cards.friends;
         c["musicScreen"] = cards.musicScreen;
-        c["musicSynthwave"] = cards.musicSynthwave;
+        c["musicScene"] = cards.musicScene;
+        c["galleryCols"] = cards.galleryCols;
         c["placeMusic"] = cards.placeMusic;
         c["musicScreenSave30"] = cards.musicScreen30Fps;
         c["accent"] = cards.accent;

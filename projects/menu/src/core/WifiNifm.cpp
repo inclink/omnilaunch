@@ -1,5 +1,7 @@
 #include "core/WifiNifm.hpp"
 #include "core/DebugLog.hpp"
+#include <cstdio>
+#include <cstring>
 
 namespace wifi::nifm {
 
@@ -131,6 +133,57 @@ Result removeProfile(const Uuid& id) {
     if (R_FAILED(g.rc))
         return g.rc;
     return serviceDispatchIn(&g.s, 10, id);
+}
+
+Result accessPoint(std::uint8_t (&entry)[kSeen]) {
+    // Not in libnx, nor how it answers: as a pointer, as its other big ones,
+    // or in the reply itself. A refused try closes its session, so one each.
+    std::memset(entry, 0, sizeof(entry));
+    Result rc;
+    {
+        General g(kSystem);
+        rc = R_FAILED(g.rc) ? g.rc : serviceDispatch(&g.s, 36, .buffer_attrs = {kOutFixed}, .buffers = {{entry, sizeof(entry)}});
+    }
+    if (R_FAILED(rc)) {
+        struct { std::uint8_t b[kSeen]; } raw{};
+        General g(kSystem);
+        rc = R_FAILED(g.rc) ? g.rc : serviceDispatchOut(&g.s, 36, raw);
+        if (R_SUCCEEDED(rc)) std::memcpy(entry, raw.b, sizeof(entry));
+    }
+    return rc;
+}
+
+Result addresses(NifmIpAddressSetting& ip, NifmDnsSetting& dns) {
+    General g(kSystem);
+    if (R_FAILED(g.rc))
+        return g.rc;
+    struct { NifmIpAddressSetting ip; NifmDnsSetting dns; } out{};
+    const Result rc = serviceDispatchOut(&g.s, 15, out);
+    ip = out.ip;
+    dns = out.dns;
+    return rc;
+}
+
+Result online(bool& yes) {
+    yes = false;
+    General g(kSystem);
+    if (R_FAILED(g.rc))
+        return g.rc;
+    struct { u8 type, strength, status; } out{};
+    const Result rc = serviceDispatchOut(&g.s, 18, out);
+    yes = R_SUCCEEDED(rc) && out.status == 4;
+    return rc;
+}
+
+std::string macAddress() {
+    SetCalMacAddress mac{};
+    if (R_FAILED(setcalInitialize()))
+        return {};
+    const Result rc = setcalGetWirelessLanMacAddress(&mac);
+    setcalExit();
+    char b[24];
+    std::snprintf(b, sizeof(b), "%02X:%02X:%02X:%02X:%02X:%02X", mac.addr[0], mac.addr[1], mac.addr[2], mac.addr[3], mac.addr[4], mac.addr[5]);
+    return R_SUCCEEDED(rc) ? b : std::string();
 }
 
 Result Request::begin(const Uuid& id) {

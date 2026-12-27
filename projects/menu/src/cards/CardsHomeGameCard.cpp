@@ -195,10 +195,12 @@ void CardsHomeActivity::trackGameCards(bool firstLoad) {
                 DebugLog::log("[cards] game card %016llX flags=%08X in=%d opens=%d", static_cast<unsigned long long>(a.titleId),
                               a.viewFlags, a.isGameCardInserted(), a.canLaunch());
     const bool pulled = out && !cartInstallActive() && m_time - m_cartInstalledAt > 15.f;
-    if (pulled) // it pops out of its tile, with the sound (2.9)
+    if (pulled) // it springs out of its tile, with the sound
         for (auto id : m_insertedCards)
-            if (std::find(now.begin(), now.end(), id) == now.end())
-                m_cardSeats.try_emplace(id, CardSeat{true, 1.f, -10.f}).first->second.outAt = m_calm;
+            if (std::find(now.begin(), now.end(), id) == now.end()) {
+                startEject(id);
+                break;
+            }
     if (pulled && m_time - m_usbLeftSoundAt > 3.f &&
         !m_lock.isLocked() && !m_launching && !m_leaving) {
         m_usbLeftSoundAt = m_time;
@@ -213,6 +215,74 @@ void CardsHomeActivity::trackGameCards(bool firstLoad) {
         m_configSaveDirty = true;
         if (m_page == AppConfig::CardsPrefs::kGames && !m_libraryOpen)
             m_catalog.rebuild(m_core.config());
+    }
+}
+
+// A game card pulled out (3.1), as from the console's own slot: a push in, the
+// spring lets it go, it stands half out for a moment and is taken away.
+void CardsHomeActivity::startEject(std::uint64_t id) {
+    if (!m_core.config().cards.motion || (m_eject.id == id && m_calm - m_eject.at < 3.f))
+        return;
+    m_eject = {};
+    m_eject.id = id;
+    m_eject.at = m_calm;
+    DebugLog::log("[cards] game card out: %016llX, in the row %d", static_cast<unsigned long long>(id), m_catalog.indexOf(id));
+}
+
+void CardsHomeActivity::drawEject(nxui::Renderer& ren) {
+    constexpr float kPush = 0.12f, kPop = 0.50f, kRest = 0.92f, kEnd = 1.40f;
+    if (m_eject.id == 0)
+        return;
+    const float s = m_calm - m_eject.at;
+    if (s >= kEnd) {
+        m_eject.id = 0;
+        return;
+    }
+    if (s < kPush)
+        return;
+    // From the top edge of its tile, if that is on screen now; else the bottom of the screen.
+    const bool seen = m_eject.tileAt == m_time && m_eject.tile.x > -20.f && m_eject.tile.right() < 1300.f;
+    const float side = seen ? std::clamp(m_eject.tile.width, 100.f, 170.f) : 170.f;
+    const float cx = seen ? m_eject.tile.x + m_eject.tile.width * 0.5f : 1140.f;
+    const float slot = seen ? m_eject.tile.y + 1.f : 720.f;
+    const float w = side * 0.74f, h = w * 1.20f;
+    const float out = std::min(0.74f, (slot - 14.f) / h); // whole on screen while it stands there
+    float up = out, ink = 1.f;
+    if (s < kPop) {
+        up = out * nxui::Easing::outBack((s - kPush) / (kPop - kPush));
+    } else if (s > kRest) {
+        const float t = (s - kRest) / (kEnd - kRest);
+        up = out + 1.5f * t * t;
+        ink = 1.f - t * t;
+    }
+    const nxui::Rect body{cx - w * 0.5f, slot - h * up, w, h};
+    ren.pushClipRect({0.f, 0.f, 1280.f, slot}); // the rest is still inside
+    ren.drawRoundedRect({body.x - 3.f, body.y + 4.f, body.width + 6.f, body.height + 4.f}, {0.f, 0.f, 0.f, 0.34f * ink}, w * 0.10f);
+    ren.drawRoundedRect(body, {0.17f, 0.18f, 0.21f, ink}, w * 0.085f);
+    ren.drawRoundedRectOutline(body, {1.f, 1.f, 1.f, 0.28f * ink}, w * 0.085f, 1.5f);
+    // The grip at its top, and the label: the game's own icon.
+    for (int k = 0; k < 3; ++k)
+        ren.drawRoundedRect({cx - w * 0.16f, body.y + h * (0.030f + 0.028f * static_cast<float>(k)), w * 0.32f, 1.5f}, {1.f, 1.f, 1.f, 0.22f * ink}, 0.7f);
+    const float label = w * 0.88f;
+    const nxui::Rect art{cx - label * 0.5f, body.y + h * 0.125f, label, label};
+    const int at = m_catalog.indexOf(m_eject.id);
+    const nxui::Texture* icon = at >= 0 && m_catalog.at(at).icon ? m_catalog.at(at).icon.get() : m_catalog.parkedIcon(m_eject.id);
+    if (icon && icon->valid()) {
+        ren.drawTextureRounded(icon, art, w * 0.05f, CardsChrome::kWhite.withAlpha(ink));
+    } else {
+        ren.drawRoundedRect(art, {0.30f, 0.33f, 0.42f, ink}, w * 0.05f);
+        m_chrome.icon(ren, "gamecard", art.x + label * 0.5f, art.y + label * 0.5f, label * 0.5f, CardsChrome::kWhite.withAlpha(ink));
+    }
+    // Dark where it goes into the slot, while it is still in it.
+    if (body.bottom() > slot)
+        ren.drawGradientRect({body.x, slot - 14.f, body.width, 14.f}, {0.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 0.55f * ink});
+    ren.popClipRect();
+    // The slot lights up as the spring lets go.
+    if (const float k = (s - kPush) / 0.55f; k < 1.f) {
+        const float half = w * (0.42f + 0.34f * nxui::Easing::outCubic(k)), a = (1.f - k) * (1.f - k);
+        const float y = std::min(slot, 718.f);
+        ren.drawRoundedRect({cx - half, y - 2.f, half * 2.f, 4.f}, {1.f, 1.f, 1.f, 0.95f * a}, 2.f);
+        ren.drawRoundedRect({cx - half - 6.f, y - 7.f, half * 2.f + 12.f, 14.f}, {1.f, 1.f, 1.f, 0.22f * a}, 7.f);
     }
 }
 

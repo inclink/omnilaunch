@@ -97,14 +97,28 @@ Se editan con las herramientas del dispositivo, siempre que la PC esté prendida
 El resumen de las rondas 40–63 quedó en `cambios\40-a-63-RESUMEN.md` (2026-12-16). **Pendiente:** pasarlas a `04-MIS-PETICIONES.md` y `GUIA-COMPLETA.md`.
 
 Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ahí con `grep`, no leerlo completo**).
+**Ojo (2026-12-26):** ese archivo no está en GitHub: `.gitignore` excluye `/docs/` y solo se subió este. Si aparece la copia, subirla con `git add -f docs/HISTORIAL.md`. Lo mismo con cualquier archivo nuevo en `docs/`.
 
 ## Pendientes (en orden)
 
-- **Ronda 103 — hecha** (Prisma HOME 3.0, build 160, compiló bien; lista directa del dueño, 2026-12-26). **Sin probar en su consola.** Solo menú: el daemon y el overlay no cambiaron (un reinicio).
+- **Ronda 104 — hecha** (Prisma HOME 3.1; lista directa del dueño, 2026-12-26, noche). **Sin probar en su consola.** Solo menú: el daemon y el overlay no cambiaron (un reinicio).
+  1. **«Jugando ahora»** va justo debajo del ícono (`layout::nowPlayingTop()`); en la lista vertical, arriba del logo como antes.
+  2. **Mosaico de la biblioteca:** su texto se compone una vez y crece con el mosaico, como una imagen (`drawLibraryTile`).
+  3. **Cartucho que sale** (`startEject`, `drawEject` en `CardsHomeGameCard.cpp`): aparte del mosaico. Antes dependía de `isGameCard()`, que se apaga en cuanto se saca un cartucho cuyo juego también está instalado: por eso solo sonaba (**es la causa más probable, no confirmada en su consola**). Si el mosaico no está a la vista, sale por el borde de abajo. Log: `[cards] game card out: … in the row N`.
+  4. **LocalSend «SSL connect error»:** desde LocalSend 1.18 (2026-08) el que recibe exige que quien envía muestre un certificado propio. `LocalSendIdentity` lo crea la primera vez (`config/OmniLaunch/localsend_id.pem`, tarda unos segundos; no va en el reporte) y `LocalSendLink` hace la conexión con mbedtls, sin libcurl.
+     Prueba contra el LocalSend real: `bash tools/localsend_test/test.sh <localsend-cli>` (se arma con `cargo build -p localsend-cli` del repositorio de LocalSend).
+  5. **Wi-Fi** (`CardsWifiDetails.cpp`, `CardsWifiSheet.hpp`): A en la red conectada abre su información (banda, canal, señal, internet, NAT, IP, DNS, MAC) y su configuración (IP, DNS, proxy, MTU, conectar automáticamente). En una guardada, X › Configuración de red. La lista dice la banda de cada red.
+     NAT: `core/NatProbe` con servidores STUN públicos (es la medida de Prisma, no la de Nintendo). **Por confirmar en su consola:** que la orden 36 de nifm (`accessPoint`) dé el canal en uso; si no, se usa el de la búsqueda, y si el router usa el mismo nombre en las dos bandas dirá «2.4 / 5 GHz». Log: `[wifi] access point rc=… channel …`.
+     Pruebas: `tools/wifi_test`, `tools/nat_test`.
+  6. **Fondos de la Música** (`CardsScenes.hpp`, `CardsSceneMesh.hpp`): Atardecer (sol liso, sin franjas; más estrellas fugaces, nubes, reflejos), Ondas de neón (`CardsNeonWaves.cpp`, de la imagen que mandó) y Ciudad de noche (`CardsNeonCity.cpp`). `cards.musicScene` 0 a 3 (antes `musicSynthwave`). Prueba: `bash tools/scenes_test/test.sh`.
+  7. **Galería** (`CardsGallery.cpp`: cuadrícula; `CardsViewer.cpp`: una foto): fechas con nombre, 3 a 6 por fila (dos dedos o stick derecho), mantener presionado marca y arrastrar sigue marcando, barra con la fecha, deslizar hacia abajo cierra, zoom con dos dedos o dos toques, tira de miniaturas. Prueba: `tools/viewer_test`.
+  8. **Táctil:** `TouchScroll.hpp` (sigue al dedo, inercia, rebote) en Galería, Wi-Fi, fila de HOME, biblioteca y Ajustes. `nxui::Input` sigue siempre al mismo dedo y da el segundo (`twoFingers`). **Quedan con su arrastre anterior:** Almacenamiento, Actividad, Actualizaciones y Noticias; la Música ya tenía el suyo.
+- **3.0 probada (2026-12-26):** «quedó bien, el Navegador también (dejarlo así)».
+- **Ronda 103 — hecha** (Prisma HOME 3.0, build 160, compiló bien; lista directa del dueño, 2026-12-26). **Probada.** Solo menú: el daemon y el overlay no cambiaron (un reinicio).
   1. **Fondo synthwave en la Música** (`CardsSynthwave.{hpp,cpp}`, todo con `drawMesh`, sin imágenes; unos 5600 vértices): sol con franjas, montañas y cuadrícula que avanza; se frena en pausa y late con los graves. Encendido de fábrica.
      Se cambia con el botón del sol junto a «Biblioteca» (zona 3, columna 1) o en Ajustes › Sonido › Visualizador › «Fondo del reproductor» (`cards.musicSynthwave`). Con él, el reproductor es más chico (`playerAt(k)` en `CardsMusicLayout.hpp`: 0 el grande, 1 el chico); con los colores de la portada queda como antes.
   2. **Navegador:** no era una falla de Prisma. En `switch/BrowseNX/BrowseNX.nro` tenía **otro programa con el mismo nombre** (crc-32, «Press [L] to choose url»). `home::installedBrowserPath` ya lo reconoce (menos de 4 MB y con ese texto) y no lo usa: la tarjeta ofrece descargar el correcto (ad3333m, 14 MB) en `switch/OmniLaunch/apps/`. El otro no se borra.
-     **Sin confirmar** que el de ad3333m abra bien en su consola.
+     El dueño confirmó que funciona: **no tocarlo**.
   3. **Música por apartado** (`HomePlaceMusic.cpp`, `CardsPlaces.cpp`): `Prisma HOME/Musica por apartado/` con un archivo por lugar (`Ajustes.mp3`, `Galeria.mp3`, `PlayStation 2.mp3`…; los nombres los escribe `PrismaFolder.cpp` en su `LEEME.txt`).
      Solo hay un canal de música: la que se va baja (0.60 s) y la que llega, ya abierta en segundo plano (`AudioManager::prepareTrack`), sube (0.90 s); la del menú sigue en el segundo en que se quedó. Nunca entra sobre una canción del dueño. Pasar rápido por una pestaña (menos de 0.28 s) no cambia nada.
      Se apaga en Ajustes › Sonido › Música del menú (`cards.placeMusic`). **Un lugar nuevo:** su nombre en `kPlaceNames` y su caso en `tellPlace()`.
@@ -198,11 +212,12 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsHomeShared.hpp`: lo poco que usan varios de esos archivos.
 - `CardsSheet.cpp`: render de Ajustes (categorías, dos columnas, táctil, `Row::onMove`, `setSlider`).
 - `CardsChrome.cpp`: barra superior, islas, batería, Wi-Fi, `drawFramedArt`, `drawConsoleIcon`, `drawMicroSdIcon` y el camino de una copia (`drawCopyRoute`).
-- `CardsMusicSheet.cpp`: la app de Música (listas, estado, portadas); `CardsMusicInput.cpp`: sus controles y táctil; `CardsMusicDraw.cpp`: su dibujo; `CardsMusicLayout.hpp`: dónde va cada cosa; `CardsSynthwave.cpp`: su fondo animado. `SongLibrary.cpp`: etiquetas y portadas de las canciones, y su copia en la SD.
+- `CardsMusicSheet.cpp`: la app de Música (listas, estado, portadas); `CardsMusicInput.cpp`: sus controles y táctil; `CardsMusicDraw.cpp`: su dibujo; `CardsMusicLayout.hpp`: dónde va cada cosa; `CardsScenes.hpp`: sus fondos animados (`CardsSynthwave.cpp`, `CardsNeonWaves.cpp`, `CardsNeonCity.cpp`). `SongLibrary.cpp`: etiquetas y portadas de las canciones, y su copia en la SD.
 - `CardsMiniPlayer.cpp`: mini reproductor (L+R) y `drawMusicScreen`.
 - `CardsInstall.cpp`: instalar cartuchos (diálogo y progreso).
 - `CardsPads.cpp`: Mandos (buscar, orden, batería y opciones de cada uno). `CardsRemap.cpp` y `core/PadRemap`: qué hace cada botón.
-- `CardsWifi.cpp`: Wi-Fi (redes, contraseña, conectar); la lógica en `core/WifiControl`.
+- `CardsWifi.cpp`: Wi-Fi (redes, contraseña, conectar); `CardsWifiDetails.cpp`: la red en uso y su configuración; `CardsWifiSheet.hpp`: su estado y medidas; la lógica en `core/WifiControl`.
+- `TouchScroll.hpp`: listas que siguen al dedo, para cualquier pantalla nueva.
 - `CardsOnlinePlay.cpp`: jugar ROMs con otros, en línea o en el mismo Wi-Fi; la lógica en `core/OnlineRooms`.
 - `CardsFriends.cpp`: amigos y su aviso; la lógica en `core/Friends`.
 - `CardsStorage.cpp`: administrar almacenamiento. `CardsGift.cpp`: el lazo de lo que llega.
@@ -211,7 +226,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsHomeLaunch.cpp`: también el sonido de inicio por pestaña (`playStartSound`, `watchStartSound`).
 - `CardsReceive.cpp`: Recibir (LocalSend, sin pantalla) y la luz del botón HOME.
 - `CardsSendGame.cpp`: enviar a otra Switch y recibir de ella (menú +); `CardsSendPanel.cpp`: su ventana y sus tarjetas. `CardsOtherSwitch.cpp`: emparejarlas.
-- `CardsShare.cpp`: Galería (álbumes, filtro por juego, borrar) y enviar capturas o canciones. `CardsViewer.cpp`: una foto o video a pantalla completa.
+- `CardsShare.cpp`: Galería (álbumes, filtro por juego, borrar) y enviar capturas o canciones. `CardsGallery.cpp`: su cuadrícula, táctil y dibujo. `CardsViewer.cpp`: una foto o video a pantalla completa.
 - `CardsReport.cpp`: guardar reporte; `core/Report`: qué lleva y qué detecta.
 - `CardsSystemUpdate.cpp`: actualizador. `CardsUsbModule.cpp`: instalar el módulo USB.
 - `CardsOverlay.cpp`: activar, quitar y actualizar el overlay propio (Ajustes › Sistema › Menús de Prisma).

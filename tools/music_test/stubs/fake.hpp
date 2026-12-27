@@ -169,7 +169,7 @@ public:
 struct AppConfig {
     std::vector<std::string> musicFavorites, menuTracks; std::map<std::string, int> musicPlays;
     float playerVolume = 0.7f; bool customBgmShuffle = false, bgmRepeat = false, playerRepeatAll = false, musicEnabled = true;
-    struct { bool bgMotion = true, musicSynthwave = true; } cards;
+    struct { bool bgMotion = true, unused = true; int musicScene = 1; } cards;
 };
 struct ThemePreset {};
 namespace home {

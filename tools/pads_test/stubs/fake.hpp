@@ -51,7 +51,7 @@ struct Renderer {
         cairo_set_source(c, m); cairo_paint(c); cairo_pattern_destroy(m); }
     void drawLine(const Vec2& a, const Vec2& b, const Color& k, float t = 1.f) { cairo_new_path(c); cairo_move_to(c, a.x, a.y); cairo_line_to(c, b.x, b.y); ink(k); cairo_set_line_width(c, t); cairo_stroke(c); }
     void drawTexture(const Texture* t, const Rect& r, const Color& k) { drawTextureRounded(t, r, 0.f, k); }
-    void drawText(const std::string&, const Vec2&, Font*, const Color&, float = 1.f) {}
+    void drawText(const std::string& t, const Vec2& p, Font* f, const Color& k, float z = 1.f) { if (z == 1.f) return; cairo_select_font_face(c, "DejaVu Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL); cairo_set_font_size(c, f->size * z); ink(k); cairo_move_to(c, p.x, p.y + f->size * z * 0.96f); cairo_show_text(c, t.c_str()); cairo_new_path(c); }
     void drawCircle(const Vec2& p, float rad, const Color& k, int = 32) { cairo_new_path(c); cairo_arc(c, p.x, p.y, rad, 0, 2 * M_PI); ink(k); cairo_fill(c); }
 };
 enum class Button : uint64_t { A = HidNpadButton_A, B = HidNpadButton_B, X = HidNpadButton_X, Y = HidNpadButton_Y, Plus = HidNpadButton_Plus, Minus = HidNpadButton_Minus,
@@ -73,7 +73,7 @@ namespace home { inline bool anyInputHeld(nxui::Input&) { return false; } }
 namespace settings::system_prefs { inline float vibrationVolume() { return 1.f; } }
 namespace bluetooth { inline bool IsAvailable() { return true; } inline bool IsRadioEnabled() { return true; } inline void StartGamepadPairing() {}
 inline void StopGamepadPairing() {} inline void KeepGamepadPairing() {} inline bool GamepadPairingFailed() { return false; } }
-enum class Sfx { Navigate, Activate, ModalShow, ModalHide, ToggleOff, ConfirmPositive, PageChange, GiftOpen, ConfirmNegative };
+enum class Sfx { ThemeToggle = 99, Navigate, Activate, ModalShow, ModalHide, ToggleOff, ConfirmPositive, PageChange, GiftOpen, ConfirmNegative };
 
 namespace cards {
 struct CardsSheet { struct Panel { std::function<void(nxui::Renderer&, const nxui::Rect&, float, bool)> draw; std::function<bool(nxui::Input&)> input; std::function<bool()> busy; };

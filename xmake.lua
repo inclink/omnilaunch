@@ -316,7 +316,9 @@ target("SwitchU")
         add_packages("deko3d", {links = is_mode("debug") and "deko3dd" or "deko3d"})
         add_linkorders(is_mode("debug") and "deko3dd" or "deko3d", "nx")
     end
-    add_syslinks("nx", "mbedtls", "mbedcrypto")
+    -- mbedtls: ffmpeg, and sending with LocalSend (its own certificate).
+    add_linkgroups("mbedtls", "mbedx509", "mbedcrypto", "z", "nx", {group = true})
+    add_syslinks("nx")
 
     if is_mode("release") then
         add_cxflags("-O3", "-flto=auto", "-ffast-math", {force = true})

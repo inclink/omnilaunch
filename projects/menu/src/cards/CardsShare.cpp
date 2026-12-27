@@ -1,16 +1,14 @@
-// Send captures (OmniLaunch-Mod): the console's screenshots and videos from
-// the Album (Nintendo/Album on the micro SD card) to a phone or a computer
-// with LocalSend on the same Wi-Fi.
+// The Album and sending (OmniLaunch-Mod): the console's screenshots and
+// videos (Nintendo/Album on the micro SD card) and what other devices sent,
+// their albums and games, deleting them, and giving them to a phone or a
+// computer with LocalSend on the same Wi-Fi.
 //
-// It is also the Gallery (the Album tile): albums (L/R), a filter by game
-// (ZL/ZR) and deleting.
-//
-// Three steps on one full-screen page: the captures (A opens one, Y marks, X
-// sends, - deletes; with songs there is nothing to open and A marks), choose
-// the device (the ones LocalSend announces on the network), then the
-// transfer, with its progress, until the other side has them.
-// The listing and the thumbnails are made on the pool; the transfer runs on
-// its own worker (localsend::sendFiles).
+// Three steps on one full-screen page: the pictures (their grid is in
+// CardsGallery.cpp, one on the whole screen in CardsViewer.cpp), choose the
+// device (the ones LocalSend announces on the network), then the transfer,
+// with its progress, until the other side has them. Songs and the report
+// start at the second. The listing and the thumbnails are made on the pool;
+// the transfer runs on its own worker (localsend::sendFiles).
 
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsMotion.hpp"
@@ -47,38 +45,17 @@ namespace cards {
 
 namespace {
 constexpr const char* kAlbum = "sdmc:/Nintendo/Album";
-constexpr int kCols = 4;
-constexpr float kTileW = 270.f, kTileH = 152.f, kGap = 18.f;
-constexpr float kGridX = (1280.f - (kTileW * kCols + kGap * (kCols - 1))) * 0.5f;
-constexpr float kGridTop = 144.f, kGridBottom = 700.f;
-constexpr int kMaxThumbs = 40;
-const nxui::Rect kSendButton{1280.f - 60.f - 220.f, 40.f, 220.f, 48.f};
-const nxui::Rect kAlbumSendButton{1280.f - 46.f - 142.f, 42.f, 142.f, 38.f};
-const nxui::Rect kAlbumDeleteButton{1280.f - 46.f - 142.f - 154.f, 42.f, 142.f, 38.f};
-// Choosing a background (Ronda 75): no picture (each game's art / the blue).
-const nxui::Rect kPickNoneButton{1280.f - 46.f - 330.f, 42.f, 330.f, 38.f};
+constexpr int kMaxThumbs = 72;
 constexpr const char* kBackgroundsDir = "sdmc:/config/OmniLaunch/backgrounds";
 const nxui::Rect kDevicePanel{290.f, 120.f, 700.f, 480.f};
-const nxui::Rect kGameButton{1234.f - 400.f, 96.f, 400.f, 34.f};
 const nxui::Rect kGamePanel{380.f, 84.f, 520.f, 552.f};
 constexpr int kGameRows = 9;
 constexpr float kGameRowH = 50.f, kGameRowsTop = 74.f;
+float gamePanelMost(int rows) { return std::max(0.f, static_cast<float>(rows - kGameRows) * kGameRowH); }
 const nxui::Rect kDeleteYes{390.f, 398.f, 240.f, 46.f};
 const nxui::Rect kDeleteNo{650.f, 398.f, 240.f, 46.f};
 constexpr std::uint64_t kHomeMenuId = 0x0100000000001000ULL; // and the applets after it
 constexpr std::uint64_t kOtherGames = 1; // captures of a title without a known name
-constexpr float kDateRoom = 34.f; // the date shown above a row
-
-nxui::Rect tileRect(int i, float scroll, int column = -1, float contentY = -1.f) {
-    const int row = i / kCols, col = column >= 0 ? column : i % kCols;
-    return {kGridX + static_cast<float>(col) * (kTileW + kGap),
-            kGridTop + (contentY >= 0.f ? contentY : static_cast<float>(row) * (kTileH + kGap)) - scroll,
-            kTileW, kTileH};
-}
-
-nxui::Rect albumFilterRect(int i) {
-    return {48.f + 150.f * static_cast<float>(i), 96.f, 140.f, 34.f};
-}
 
 std::string captureDate(const std::filesystem::path& path, bool received) {
     if (!received) {
@@ -214,16 +191,9 @@ void CardsHomeActivity::openShare(bool albumMode, int pickBg) {
     m_sharePreviewDrawIndex = -1;
     m_sharePreviewJobIndex = -1;
     m_sharePreviewK = 0.f;
-    m_viewX = 0.f;
-    m_viewBarK = 0.f;
-    m_viewDrag = false;
-    m_viewSeeking = false;
-    m_viewOldTex.reset();
-    m_shareTouching = false;
+    resetGalleryTouch();
+    m_shareRing = !app().input().touchUp(); // opened with the finger: no focus to show
     m_shareScroll = 0.f;
-    m_shareZoom = 1.f;
-    m_sharePanX = 0.f;
-    m_sharePanY = 0.f;
     m_galleryDeleteConfirm = false;
     m_galleryDeleting = false;
     m_shareSel.clear();
@@ -235,7 +205,6 @@ void CardsHomeActivity::openShare(bool albumMode, int pickBg) {
     m_albumGameNames.clear();
     m_gamePanel = false;
     m_shareOnly = -1;
-    m_shareDragging = false;
     m_shareThumbs.clear();
     m_sharePreviewImg.reset();
     m_sharePreviewTex.reset();
@@ -438,56 +407,52 @@ void CardsHomeActivity::applyAlbumFilter(bool keepPlace) {
         return std::lexicographical_compare(x.name.begin(), x.name.end(), y.name.begin(), y.name.end(),
                                             [](unsigned char p, unsigned char q) { return std::tolower(p) < std::tolower(q); });
     });
+    std::map<std::string, ShareThumb> had;
+    for (auto& [i, thumb] : m_shareThumbs)
+        if (i >= 0 && i < static_cast<int>(m_shots.size())) had.emplace(m_shots[static_cast<std::size_t>(i)].path, std::move(thumb));
+    m_shareThumbs.clear();
     m_shots.clear();
     for (const auto& shot : m_albumShots)
         if (pickable(shot) && inAlbum(shot, m_albumFilter) && (m_albumGame == 0 || shot.game == m_albumGame))
             m_shots.push_back(shot);
-    m_albumTileY.clear();
-    m_albumTileColumn.clear();
-    m_albumDateHeaders.clear();
-    float contentY = 0.f;
-    for (std::size_t begin = 0; begin < m_shots.size();) {
-        std::size_t end = begin + 1;
-        while (end < m_shots.size() && m_shots[end].date == m_shots[begin].date)
-            ++end;
-        m_albumDateHeaders.push_back({m_shots[begin].date, contentY});
-        contentY += kDateRoom;
-        const std::size_t count = end - begin;
-        for (std::size_t i = 0; i < count; ++i) {
-            m_albumTileY.push_back(contentY + static_cast<float>(i / kCols) * (kTileH + kGap));
-            m_albumTileColumn.push_back(static_cast<int>(i % kCols));
-        }
-        contentY += static_cast<float>((count + kCols - 1) / kCols) * (kTileH + kGap);
-        begin = end;
-    }
+    layoutGallery();
+    // The small pictures that are still here go on with their new number.
+    std::map<int, ShareThumb> thumbs;
+    for (std::size_t i = 0; !had.empty() && i < m_shots.size(); ++i)
+        if (const auto it = had.find(m_shots[i].path); it != had.end()) thumbs.emplace(static_cast<int>(i), std::move(it->second));
+    m_shareThumbs = std::move(thumbs);
     m_shareSel.assign(m_shots.size(), 0);
     for (std::size_t i = 0; !marked.empty() && i < m_shots.size(); ++i)
         if (marked.count(m_shots[i].path)) m_shareSel[i] = 1;
     m_shareFocus = keepPlace ? std::clamp(oldFocus, 0, std::max(0, static_cast<int>(m_shots.size()) - 1)) : 0;
-    m_shareScroll = keepPlace ? oldScroll : 0.f;
+    m_shareScroll = keepPlace ? std::clamp(oldScroll, 0.f, galleryMost()) : 0.f;
+    if (marked.empty()) m_shareMarking = false;
+    m_shareFinger.stop();
+    m_sharePress = m_shareSweep = -1;
     m_shareOnly = -1;
-    m_shareDragging = false;
-    m_shareThumbs.clear();
     m_sharePreview = -1;
     m_sharePreviewDrawIndex = -1;
     m_sharePreviewJobIndex = -1;
     m_sharePreviewImg.reset();
     m_sharePreviewTex.reset();
     m_sharePreviewFailed = false;
-    m_viewX = 0.f;
-    m_viewDrag = false;
-    m_viewSeeking = false;
-    m_viewOldTex.reset();
+    resetViewerTouch();
     stopGalleryVideo();
 }
 
-nxui::Rect CardsHomeActivity::shareTileRect(int index, float scroll) const {
-    if (m_shareAlbumMode && index >= 0 &&
-        index < static_cast<int>(m_albumTileY.size()) &&
-        index < static_cast<int>(m_albumTileColumn.size()))
-        return tileRect(index, scroll, m_albumTileColumn[static_cast<std::size_t>(index)],
-                        m_albumTileY[static_cast<std::size_t>(index)]);
-    return tileRect(index, scroll);
+void CardsHomeActivity::resetGalleryTouch() {
+    resetViewerTouch();
+    m_viewBarK = 0.f;
+    m_viewNext.clear();
+    m_shareFinger.stop();
+    m_shareFree = m_shareMarking = m_shareScrub = m_sharePinch = false;
+    m_shareRing = true;
+    m_shareMarkK = m_scrubK = m_sharePressK = 0.f;
+    m_sharePress = m_shareSweep = -1;
+    m_shareMovedAt = m_gridAt = m_gridSwapAt = -10.f;
+    m_gridSwapDir = 0;
+    m_galleryTab = static_cast<float>(static_cast<int>(m_albumFilter));
+    m_dateNames.clear(); // "today" may be another day
 }
 
 void CardsHomeActivity::requestGalleryDelete() {
@@ -596,7 +561,6 @@ void CardsHomeActivity::openMusicShare(const std::vector<std::string>& paths, bo
     m_shareOnly = -1;
     m_gamePanel = false;
     m_galleryDeleteConfirm = false;
-    m_shareDragging = false;
     m_shareStage = 1;
     m_shareFocus = 0;
     m_sharePreview = -1;
@@ -604,14 +568,10 @@ void CardsHomeActivity::openMusicShare(const std::vector<std::string>& paths, bo
     m_sharePreviewJobIndex = -1;
     m_shareScroll = 0.f;
     m_sharePreviewK = 0.f;
-    m_viewX = 0.f;
-    m_viewBarK = 0.f;
-    m_viewDrag = false;
-    m_viewSeeking = false;
-    m_viewOldTex.reset();
-    m_shareTouching = false;
+    resetGalleryTouch();
     m_shareSel.assign(songs.size(), 1);
     m_shots = std::move(songs);
+    layoutGallery();
     m_shareThumbs.clear();
     m_sharePreviewImg.reset();
     m_sharePreviewTex.reset();
@@ -724,6 +684,7 @@ void CardsHomeActivity::pollShare() {
             } else {
                 m_shots = std::move(scanned);
                 m_shareSel.assign(m_shots.size(), 0);
+                layoutGallery();
             }
         }
         m_shotsFound.reset();
@@ -789,6 +750,8 @@ void CardsHomeActivity::pollShare() {
             showToast(m_sendPeer + " " + t.tr("cards.share_declined", "declined the files"));
         } else if (st == S::Busy) {
             showToast(m_sendPeer + " " + t.tr("cards.share_busy", "is busy with another transfer"));
+        } else if (st == S::Pin) {
+            showToast(m_sendPeer + " " + t.tr("cards.share_pin", "asks for a PIN. Turn it off in LocalSend"));
         } else if (st == S::Untrusted) {
             showToast(m_sendPeer + " " + t.tr("cards.share_untrusted", "is not the device on the list. Nothing was sent"));
         } else if (st != S::Cancelled) {
@@ -797,6 +760,11 @@ void CardsHomeActivity::pollShare() {
                 std::lock_guard<std::mutex> lk(m_sendJob->mutex);
                 why = m_sendJob->error;
             }
+            // What it says, in words; the rest (a number) as it is.
+            if (why == "no answer" || why == "it stopped receiving" || why == "poll")
+                why = t.tr("cards.share_why_silent", "it does not answer: open LocalSend there");
+            else if (why.rfind("connection lost", 0) == 0 || why == "answer cut short")
+                why = t.tr("cards.share_why_lost", "the connection was lost");
             showToast(t.tr("cards.share_failed", "Could not send") + (why.empty() ? "" : " (" + why + ")"));
         }
         m_sendJob.reset();
@@ -806,8 +774,10 @@ void CardsHomeActivity::pollShare() {
                 if (m_shareMusicMode) {
                     closeShare();
                 } else {
-                    if (m_shareOnly < 0)
+                    if (m_shareOnly < 0) {
                         m_shareSel.assign(m_shots.size(), 0);
+                        m_shareMarking = false;
+                    }
                     m_shareOnly = -1;
                     m_shareStage = 0;
                 }
@@ -822,27 +792,15 @@ void CardsHomeActivity::pollShare() {
     if (!m_shareOpen)
         return;
     updateViewer(m_inputDt);
+    updateGallery(std::min(m_inputDt, 0.05f));
     // Ask the network again now and then while choosing a device.
     if (m_shareStage == 1 && m_receiver && m_time - m_shareAnnounceAt > 3.f) {
         m_shareAnnounceAt = m_time;
         m_receiver->announceNow();
     }
     // Thumbnails: the rows on screen and one more, three decodes at a time.
-    int first = 0;
-    int last = std::min(static_cast<int>(m_shots.size()) - 1, kCols * 6 - 1);
-    if (m_shareAlbumMode && !m_albumTileY.empty()) {
-        const auto firstIt = std::lower_bound(m_albumTileY.begin(), m_albumTileY.end(),
-                                              std::max(0.f, m_shareScroll - kTileH));
-        first = static_cast<int>(std::distance(m_albumTileY.begin(), firstIt));
-        const auto lastIt = std::lower_bound(m_albumTileY.begin(), m_albumTileY.end(),
-                                             m_shareScroll + (kGridBottom - kGridTop) + kTileH * 2.f);
-        last = std::min(static_cast<int>(m_shots.size()) - 1,
-                        static_cast<int>(std::distance(m_albumTileY.begin(), lastIt)) + kCols * 2);
-    } else {
-        const int firstRow = std::max(0, static_cast<int>(m_shareScroll / (kTileH + kGap)) - 1);
-        first = firstRow * kCols;
-        last = std::min(static_cast<int>(m_shots.size()) - 1, first + kCols * 6 - 1);
-    }
+    int first = 0, last = -1;
+    galleryRange(first, last);
     int running = 0;
     for (auto& [i, th] : m_shareThumbs)
         if (th.job.valid() && th.job.wait_for(std::chrono::seconds(0)) != std::future_status::ready) ++running;
@@ -893,6 +851,7 @@ void CardsHomeActivity::pollShare() {
     for (int i = first; i <= last && running < 3; ++i) {
         const auto& shot = m_shots[static_cast<std::size_t>(i)];
         if ((shot.video && !shot.inConsole) || shot.audio || m_shareThumbs.count(i)) continue;
+        if (std::abs(m_shareFinger.speed()) > 3200.f) break; // flying by: once it slows down
         auto& th = m_shareThumbs[i];
         th.img = std::make_shared<nxui::DecodedImage>();
         auto img = th.img;
@@ -913,7 +872,7 @@ void CardsHomeActivity::pollShare() {
         for (auto it = m_shareThumbs.begin(); it != m_shareThumbs.end();) {
             const bool busy = it->second.job.valid() &&
                               it->second.job.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
-            if (!busy && (it->first < first - kCols * 2 || it->first > last + kCols * 2))
+            if (!busy && (it->first < first - 12 || it->first > last + 12))
                 it = m_shareThumbs.erase(it);
             else
                 ++it;
@@ -935,27 +894,6 @@ void CardsHomeActivity::beginShareSend(int only) {
         showToast(nxui::I18n::instance().tr("cards.receive_no_wifi", "Connect to a Wi-Fi network"));
 }
 
-// The tile above (rows < 0) or below. With the dates between them the rows
-// are not all full, so it goes by where the tiles really are.
-int CardsHomeActivity::shareNeighbor(int index, int rows) const {
-    const int n = static_cast<int>(m_shots.size());
-    if (!m_shareAlbumMode || static_cast<int>(m_albumTileY.size()) != n || index < 0 || index >= n)
-        return std::clamp(index + rows * kCols, 0, std::max(0, n - 1));
-    const auto y = [this](int i) { return m_albumTileY[static_cast<std::size_t>(i)]; };
-    const auto column = [this](int i) { return m_albumTileColumn[static_cast<std::size_t>(i)]; };
-    int i = index;
-    if (rows > 0) {
-        while (i < n && y(i) == y(index)) ++i; // the first of the next row
-        if (i >= n) return index;
-        while (i + 1 < n && y(i + 1) == y(i) && column(i) < column(index)) ++i;
-    } else {
-        while (i >= 0 && y(i) == y(index)) --i; // the last of the row before
-        if (i < 0) return index;
-        while (column(i) > column(index)) --i;
-    }
-    return i;
-}
-
 void CardsHomeActivity::openGamePanel() {
     if (m_albumGames.empty())
         return;
@@ -964,7 +902,9 @@ void CardsHomeActivity::openGamePanel() {
     for (std::size_t i = 0; i < m_albumGames.size(); ++i)
         if (m_albumGames[i].id == m_albumGame) m_gamePanelFocus = static_cast<int>(i) + 1;
     const int rows = static_cast<int>(m_albumGames.size()) + 1;
-    m_gamePanelTop = std::clamp(m_gamePanelFocus - kGameRows / 2, 0, std::max(0, rows - kGameRows));
+    m_gameFinger.stop();
+    m_gamePanelFree = false;
+    m_gamePanelScroll = std::clamp(static_cast<float>(m_gamePanelFocus - kGameRows / 2) * kGameRowH, 0.f, gamePanelMost(rows));
     m_audio.playSfx(Sfx::ModalShow);
 }
 
@@ -976,6 +916,8 @@ void CardsHomeActivity::pickAlbumGame(int row) {
     if (id == m_albumGame)
         return;
     m_albumGame = id;
+    m_gridSwapDir = 0;
+    m_gridSwapAt = m_time;
     applyAlbumFilter();
 }
 
@@ -983,18 +925,18 @@ void CardsHomeActivity::handleGamePanelInput() {
     auto& in = app().input();
     using B = nxui::Button;
     const int rows = static_cast<int>(m_albumGames.size()) + 1;
-    const int maxTop = std::max(0, rows - kGameRows);
-    if (in.touchDown())
-        m_gamePanelDragTop = m_gamePanelTop;
-    if (in.isTouching() && kGamePanel.contains(in.touchStartX(), in.touchStartY()) &&
-        std::abs(in.touchDeltaY()) > 14.f) {
-        m_gamePanelTop = std::clamp(m_gamePanelDragTop - static_cast<int>(std::lround(in.touchDeltaY() / kGameRowH)), 0, maxTop);
-        m_gamePanelFocus = std::clamp(m_gamePanelFocus, m_gamePanelTop, std::min(rows, m_gamePanelTop + kGameRows) - 1);
+    const float most = gamePanelMost(rows);
+    const float x = in.touchX(), y = in.touchY();
+    if (in.touchDown()) {
+        if (kGamePanel.contains(x, y)) m_gameFinger.down(y, m_time);
+        else m_gameFinger.stop();
+    }
+    if (in.isTouching()) {
+        if (m_gameFinger.drag(y, m_time, m_gamePanelScroll, most)) m_gamePanelFree = true;
         return;
     }
     if (in.touchUp()) {
-        const float x = in.touchX(), y = in.touchY();
-        if (std::abs(in.touchDeltaY()) > 14.f)
+        if (m_gameFinger.up(m_time))
             return; // it was moving the list
         if (!kGamePanel.contains(x, y)) {
             m_gamePanel = false;
@@ -1002,9 +944,9 @@ void CardsHomeActivity::handleGamePanelInput() {
             return;
         }
         const float at = y - kGamePanel.y - kGameRowsTop;
-        const int line = at < 0.f ? -1 : static_cast<int>(at / kGameRowH);
-        if (line >= 0 && line < kGameRows && m_gamePanelTop + line < rows)
-            pickAlbumGame(m_gamePanelTop + line);
+        const int row = at < 0.f || at > kGameRowH * kGameRows ? -1 : static_cast<int>((at + m_gamePanelScroll) / kGameRowH);
+        if (row >= 0 && row < rows)
+            pickAlbumGame(row);
         return;
     }
     if (in.isDown(B::B) || in.isDown(B::ZL) || in.isDown(B::ZR)) {
@@ -1025,14 +967,14 @@ void CardsHomeActivity::handleGamePanelInput() {
     if (f == m_gamePanelFocus)
         return;
     m_gamePanelFocus = f;
-    m_gamePanelTop = std::clamp(m_gamePanelTop, std::max(0, f - kGameRows + 1), f);
+    m_gamePanelFree = false;
+    m_gameFinger.stop();
     m_audio.playSfx(Sfx::Navigate);
 }
 
 void CardsHomeActivity::handleShareInput() {
     auto& in = app().input();
     using B = nxui::Button;
-    const int n = static_cast<int>(m_shots.size());
     if (m_galleryDeleteConfirm) {
         const bool tap = in.touchUp();
         if (in.isDown(B::B) || (tap && kDeleteNo.contains(in.touchX(), in.touchY()))) {
@@ -1051,17 +993,6 @@ void CardsHomeActivity::handleShareInput() {
         handleGamePanelInput();
         return;
     }
-    const auto mark = [this](int i) {
-        char& marked = m_shareSel[static_cast<std::size_t>(i)];
-        marked ^= 1;
-        m_audio.playSfx(marked ? Sfx::ThemeToggle : Sfx::ToggleOff);
-    };
-    const auto askDelete = [this]() {
-        requestGalleryDelete();
-        if (m_galleryDeleteConfirm)
-            m_audio.playSfx(Sfx::ModalShow);
-    };
-
     // Looking at a photo or a video.
     if (m_shareStage == 0 && m_sharePreviewDrawIndex >= 0) {
         handleViewerInput();
@@ -1101,7 +1032,6 @@ void CardsHomeActivity::handleShareInput() {
             }
             m_shareStage = 0;
             m_shareOnly = -1;
-            m_shareTouching = false;
             m_audio.playSfx(Sfx::ModalHide);
             return;
         }
@@ -1118,129 +1048,7 @@ void CardsHomeActivity::handleShareInput() {
         return;
     }
 
-    // The grid: a finger drags it...
-    if (in.touchDown()) {
-        m_shareDragFrom = m_shareScroll;
-        m_shareDragging = false;
-    }
-    if (in.isTouching() && n > 0 && in.touchStartY() >= kGridTop && std::abs(in.touchDeltaY()) > 14.f)
-        m_shareDragging = true;
-    if (m_shareDragging) {
-        if (in.isTouching()) {
-            const float most = std::max(0.f, shareTileRect(n - 1, 0.f).bottom() - kGridBottom);
-            m_shareScroll = std::clamp(m_shareDragFrom - in.touchDeltaY(), 0.f, most);
-            // The focus stays on screen, so that nothing jumps on release.
-            const auto visible = [this](int i) {
-                const nxui::Rect r = shareTileRect(i, m_shareScroll);
-                return r.y >= kGridTop + (m_shareAlbumMode ? kDateRoom : 0.f) - 1.f && r.bottom() <= kGridBottom + 1.f;
-            };
-            if (!visible(m_shareFocus))
-                for (int i = 0; i < n; ++i)
-                    if (visible(i)) { m_shareFocus = i; break; }
-            return;
-        }
-        m_shareDragging = false;
-        return;
-    }
-    // ...or taps.
-    if (in.touchUp()) {
-        const float x = in.touchX(), y = in.touchY();
-        if (m_shareAlbumMode) {
-            for (int i = 0; i < 4; ++i) {
-                if (!albumFilterRect(i).contains(x, y))
-                    continue;
-                if (m_sharePickBg && static_cast<AlbumFilter>(i) == AlbumFilter::Videos)
-                    return; // no videos as a background
-                const AlbumFilter filter = static_cast<AlbumFilter>(i);
-                if (filter != m_albumFilter) {
-                    m_albumFilter = filter;
-                    applyAlbumFilter();
-                    m_audio.playSfx(Sfx::Navigate);
-                }
-                return;
-            }
-            if (kGameButton.contains(x, y)) { openGamePanel(); return; }
-            if (m_sharePickBg) {
-                if (kPickNoneButton.contains(x, y)) { pickBackground(-1); return; }
-                if (y < kGridTop) return;
-                for (int i = 0; i < n; ++i) { // a tap chooses it
-                    const nxui::Rect r = shareTileRect(i, m_shareScroll);
-                    if (r.y > kGridBottom) break;
-                    if (r.contains(x, y)) { m_shareFocus = i; pickBackground(i); return; }
-                }
-                return;
-            }
-            if (kAlbumDeleteButton.contains(x, y)) { askDelete(); return; }
-        }
-        if ((m_shareAlbumMode ? kAlbumSendButton : kSendButton).contains(x, y)) {
-            if (n > 0) beginShareSend(shareSelectedCount() > 0 ? -1 : m_shareFocus);
-            return;
-        }
-        if (y < kGridTop) return;
-        for (int i = 0; i < n; ++i) {
-            const nxui::Rect r = shareTileRect(i, m_shareScroll);
-            if (r.y > kGridBottom) break;
-            if (!r.contains(x, y)) continue;
-            m_shareFocus = i;
-            // Opens it; marks it by its corner, or anywhere once some are marked.
-            const bool corner = x > r.right() - 56.f && y < r.y + 56.f;
-            if (corner || shareSelectedCount() > 0 || m_shots[static_cast<std::size_t>(i)].audio)
-                mark(i);
-            else
-                openSharePreview(i);
-            return;
-        }
-        return;
-    }
-
-    if (in.isDown(B::B)) {
-        if (m_sharePickBg) leaveBackgroundGallery();
-        else closeShare();
-        return;
-    }
-    if (m_shareAlbumMode && (in.isDown(B::L) || in.isDown(B::R))) {
-        const int step = in.isDown(B::L) ? 3 : 1;
-        int filter = (static_cast<int>(m_albumFilter) + step) % 4;
-        if (m_sharePickBg && static_cast<AlbumFilter>(filter) == AlbumFilter::Videos)
-            filter = (filter + step) % 4; // no videos as a background
-        m_albumFilter = static_cast<AlbumFilter>(filter);
-        applyAlbumFilter();
-        m_audio.playSfx(Sfx::Navigate);
-        return;
-    }
-    if (m_shareAlbumMode && (in.isDown(B::ZL) || in.isDown(B::ZR))) {
-        openGamePanel();
-        return;
-    }
-    if (m_sharePickBg && in.isDown(B::X)) { pickBackground(-1); return; }
-    if (n == 0) return;
-    int f = m_shareFocus;
-    if (in.isStep(B::DLeft) || in.isStep(B::LStickL)) f -= 1;
-    if (in.isStep(B::DRight) || in.isStep(B::LStickR)) f += 1;
-    f = std::clamp(f, 0, n - 1);
-    if (in.isStep(B::DUp) || in.isStep(B::LStickU)) f = shareNeighbor(f, -1);
-    if (in.isStep(B::DDown) || in.isStep(B::LStickD)) f = shareNeighbor(f, 1);
-    if (f != m_shareFocus) { m_shareFocus = f; m_audio.playSfx(Sfx::Navigate); }
-    if (m_sharePickBg) { // A sets it, Y shows it big
-        if (in.isDown(B::A)) pickBackground(m_shareFocus);
-        else if (in.isDown(B::Y)) openSharePreview(m_shareFocus);
-        return;
-    }
-    const bool song = m_shots[static_cast<std::size_t>(m_shareFocus)].audio;
-    if (in.isDown(B::A) && !song) {
-        openSharePreview(m_shareFocus);
-        return;
-    }
-    if (in.isDown(B::Y) || in.isDown(B::A)) {
-        mark(m_shareFocus);
-        return;
-    }
-    if (m_shareAlbumMode && in.isDown(B::Minus)) {
-        askDelete();
-        return;
-    }
-    if (in.isDown(B::X) || in.isDown(B::Plus))
-        beginShareSend(shareSelectedCount() > 0 ? -1 : m_shareFocus); // none marked: the focused one
+    handleGalleryInput(in);
 }
 
 void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
@@ -1248,196 +1056,13 @@ void CardsHomeActivity::drawShare(nxui::Renderer& ren) {
     if (a <= 0.f)
         return;
     auto& t = nxui::I18n::instance();
-    auto& tf = m_chrome.titleFont();
     auto& lf = m_chrome.labelFont();
     auto& sf = m_chrome.smallFont();
     const nxui::Color white = CardsChrome::kWhite.withAlpha(a);
     const nxui::Color dim{1.f, 1.f, 1.f, 0.62f * a};
-    // textMid writes from x; this one centres on it.
-    const auto centred = [&](nxui::Font& f, const std::string& s, float cx, float cy, const nxui::Color& c) {
-        m_chrome.textMid(ren, f, s, cx - f.measure(s).x * 0.5f, cy, c);
-    };
-    // The grid, keeping the focused row in view (a finger moves it freely).
-    if (!m_shareDragging) {
-        const nxui::Rect focused = shareTileRect(m_shareFocus, m_shareScroll);
-        const float rowY = focused.y - kGridTop + m_shareScroll;
-        float want = m_shareScroll;
-        const float above = m_shareAlbumMode ? kDateRoom : 0.f; // its date too
-        if (rowY - above < want) want = std::max(0.f, rowY - above);
-        if (rowY + kTileH - want > kGridBottom - kGridTop) want = rowY + kTileH - (kGridBottom - kGridTop);
-        m_shareScroll += (want - m_shareScroll) * 0.25f;
-    }
     const float ring = 0.75f + 0.25f * std::sin(m_time * 4.f);
-    const bool covered = viewerCovers();
-    if (!covered) {
-    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.02f, 0.03f, 0.05f, 0.97f * a});
-
-    // Header: title, how many, and the Send button.
-    const int n = static_cast<int>(m_shots.size());
-    const int sel = shareSelectedCount();
-    const std::string title = m_sharePickBg == 1 ? t.tr("cards.set_wallpaper", "Background picture")
-                            : m_sharePickBg == 2 ? t.tr("cards.set_default_bg", "Default background")
-                            : m_shareReport ? t.tr("cards.report", "Save report")
-                            : m_shareMusicMode ? t.tr("cards.music_share_title", "Share songs")
-                            : m_shareAlbumMode ? t.tr("cards.tile_album", "Album")
-                                               : t.tr("cards.share_title", "Send captures");
-    m_chrome.textMid(ren, tf, title, 60.f, 64.f, white);
-    {
-        std::string sub = !m_shareMusicMode && m_shotList.valid() ? t.tr("cards.share_loading", "Looking in the Album...")
-                        : m_sharePickBg ? (n == 0 ? std::string() : t.tr("cards.gallery_pickbg_hint", "A: set  ·  Y: view"))
-                        : n == 0 && m_shareAlbumMode && !m_albumShots.empty()
-                              ? t.tr("cards.gallery_empty_filter", "No items in this filter")
-                        : n == 0 ? t.tr("cards.share_empty", "No captures in the Album yet")
-                        : m_cartInstall.id == kUsbFilesId && cartInstallActive()
-                              ? t.tr("cards.usb_files_header", "External storage") + ": " + installStatusText()
-                        : sel > 0 ? std::to_string(sel) + " " + t.tr("cards.share_chosen", "chosen")
-                        : m_shareMusicMode
-                            ? t.tr("cards.music_share_many_hint", "A: mark · X: send · B: back")
-                        : m_shareAlbumMode
-                            ? t.tr("cards.gallery_pick_hint", "A: view or play · Y: choose · X: send · -: delete")
-                            : t.tr("cards.share_pick", "A: view or play  ·  Y: choose  ·  X: send");
-        m_chrome.textMid(ren, sf, sub, 62.f + tf.measure(title).x + 22.f, 66.f, dim);
-    }
-    if (m_shareAlbumMode) {
-        const char* keys[] = {"cards.gallery_filter_captures", "cards.gallery_filter_videos",
-                              "cards.gallery_filter_received", "cards.gallery_filter_all"};
-        const char* fallbacks[] = {"Captures", "Videos", "Received", "All"};
-        for (int i = 0; i < 4; ++i) {
-            const nxui::Rect chip = albumFilterRect(i);
-            const bool active = static_cast<int>(m_albumFilter) == i;
-            const bool off = m_sharePickBg && static_cast<AlbumFilter>(i) == AlbumFilter::Videos;
-            ren.drawRoundedRect(chip, active ? CardsChrome::accent(0.82f * a)
-                                             : nxui::Color{1.f, 1.f, 1.f, 0.07f * a}, 17.f);
-            if (active)
-                ren.drawRoundedRectOutline(chip, CardsChrome::kWhite.withAlpha(0.32f * a), 17.f, 1.f);
-            const auto count = std::count_if(m_albumShots.begin(), m_albumShots.end(), [this, i](const ShareShot& shot) {
-                return pickable(shot) && inAlbum(shot, static_cast<AlbumFilter>(i));
-            });
-            // Choosing a background, "Received" holds every picture of Prisma HOME.
-            const std::string name = m_sharePickBg && static_cast<AlbumFilter>(i) == AlbumFilter::Received
-                ? t.tr("cards.gallery_filter_pictures", "Pictures") : t.tr(keys[i], fallbacks[i]);
-            const std::string label = m_chrome.fit(sf, off ? name : name + "  " + std::to_string(count),
-                                                   chip.width - 14.f);
-            centred(sf, label, chip.x + chip.width * 0.5f, chip.y + chip.height * 0.5f,
-                    CardsChrome::kWhite.withAlpha((off ? 0.3f : active ? 1.f : 0.78f) * a));
-        }
-        m_chrome.textMid(ren, sf, t.tr("cards.gallery_filter_hint", "L/R: album"), 656.f, 113.f, dim);
-        if (!m_albumGames.empty()) { // which game
-            const nxui::Rect g = kGameButton;
-            ren.drawRoundedRect(g, m_albumGame != 0 ? CardsChrome::accent(0.82f * a)
-                                                    : nxui::Color{1.f, 1.f, 1.f, 0.07f * a}, 17.f);
-            const std::string hint = t.tr("cards.gallery_game_hint", "ZL/ZR: game");
-            const float hintW = sf.measure(hint).x;
-            m_chrome.textMid(ren, sf, hint, g.x + 16.f, g.y + g.height * 0.5f, dim);
-            m_chrome.textMarquee(ren, sf, albumGameName(m_albumGame), g.x + 30.f + hintW, g.y + g.height * 0.5f,
-                                 g.width - hintW - 46.f, white, true);
-        }
-    }
-    if (m_sharePickBg) { // X: no picture
-        const nxui::Rect b = kPickNoneButton;
-        const bool inUse = pickedBackground().empty();
-        ren.drawRoundedRect(b, inUse ? CardsChrome::accent(0.82f * a) : nxui::Color{1.f, 1.f, 1.f, 0.13f * a},
-                            b.height * 0.5f);
-        ren.drawRoundedRectOutline(b, {1.f, 1.f, 1.f, 0.16f * a}, b.height * 0.5f, 1.f);
-        const std::string label = m_chrome.fit(sf, "X: " + (m_sharePickBg == 1
-            ? t.tr("cards.wall_game_art", "Each game's art")
-            : t.tr("cards.default_bg_blue", "Deep blue (drawn)")), b.width - 20.f);
-        centred(sf, label, b.x + b.width * 0.5f, b.y + b.height * 0.5f, white);
-    } else if (m_shareAlbumMode) {
-        const nxui::Rect del = kAlbumDeleteButton;
-        const bool canDelete = sel > 0 || n > 0;
-        ren.drawRoundedRect(del, {1.f, 1.f, 1.f, (canDelete ? 0.08f : 0.04f) * a}, del.height * 0.5f);
-        ren.drawRoundedRectOutline(del, {1.f, 1.f, 1.f, 0.13f * a}, del.height * 0.5f, 1.f);
-        const std::string deleteLabel = t.tr("cards.gallery_delete", "Delete") +
-            (sel > 0 ? " (" + std::to_string(sel) + ")" : "");
-        m_chrome.textMid(ren, sf, deleteLabel,
-                         del.x + (del.width - sf.measure(deleteLabel).x) * 0.5f,
-                         del.y + del.height * 0.5f, white);
-    }
-    if (!m_sharePickBg) {
-        const nxui::Rect b = m_shareAlbumMode ? kAlbumSendButton : kSendButton;
-        const bool can = sel > 0 || n > 0;
-        const nxui::Color button = m_shareAlbumMode
-            ? nxui::Color{1.f, 1.f, 1.f, (can ? 0.13f : 0.06f) * a}
-            : (can ? CardsChrome::accent(0.9f * a) : nxui::Color{1.f, 1.f, 1.f, 0.10f * a});
-        ren.drawRoundedRect(b, button, b.height * 0.5f);
-        if (m_shareAlbumMode)
-            ren.drawRoundedRectOutline(b, {1.f, 1.f, 1.f, 0.16f * a}, b.height * 0.5f, 1.f);
-        const std::string label = t.tr("cards.share_send", "Send") + (sel > 0 ? " (" + std::to_string(sel) + ")" : "");
-        m_chrome.textMid(ren, m_shareAlbumMode ? sf : lf, label,
-                         b.x + (b.width - (m_shareAlbumMode ? sf : lf).measure(label).x) * 0.5f,
-                         b.y + b.height * 0.5f, white);
-    }
-
-    // The grid.
-    ren.pushClipRect({0.f, kGridTop - 8.f, 1280.f, kGridBottom - kGridTop + 20.f});
-    if (m_shareAlbumMode) {
-        for (const auto& header : m_albumDateHeaders) {
-            const float y = kGridTop + header.y - m_shareScroll;
-            if (y < kGridTop - 34.f || y > kGridBottom)
-                continue;
-            m_chrome.textMid(ren, sf, header.date.empty() ? t.tr("cards.gallery_no_date", "No date") : header.date,
-                             kGridX, y + 14.f, dim);
-            ren.drawRect({kGridX, y + 27.f, 1280.f - kGridX * 2.f, 1.f}, {1.f, 1.f, 1.f, 0.10f * a});
-        }
-    }
-    for (int i = 0; i < n; ++i) {
-        const nxui::Rect r = shareTileRect(i, m_shareScroll);
-        if (r.bottom() < kGridTop - 10.f) continue;
-        if (r.y > kGridBottom + 10.f) break;
-        const auto& s = m_shots[static_cast<std::size_t>(i)];
-        if (m_sharePreviewK > 0.f && i == m_sharePreviewDrawIndex) // it is on the screen now: its place waits
-            continue;
-        ren.drawRoundedRect(r, {0.14f, 0.16f, 0.21f, a}, 12.f);
-        auto it = m_shareThumbs.find(i);
-        if (s.audio) {
-            m_chrome.icon(ren, m_shareReport ? "copy" : "music", r.x + r.width * 0.5f, r.y + r.height * 0.42f, 38.f,
-                          CardsChrome::kWhite.withAlpha(a * 0.9f));
-            const std::string name = m_chrome.fit(sf, s.name, r.width - 24.f);
-            centred(sf, name, r.x + r.width * 0.5f, r.bottom() - 20.f, white);
-        } else if (it != m_shareThumbs.end() && it->second.tex) {
-            const float in = std::clamp((m_time - it->second.at) / 0.2f, 0.f, 1.f);
-            CardsChrome::drawCover(ren, it->second.tex.get(), r, 12.f, CardsChrome::kWhite.withAlpha(a * in));
-        } else if (s.video) {
-            if (!s.inConsole) { // no picture of it: its name
-                const std::string name = m_chrome.fit(sf, s.name, r.width - 24.f);
-                centred(sf, name, r.x + r.width * 0.5f, r.bottom() - 20.f, dim);
-            }
-        } else if (it != m_shareThumbs.end() && it->second.failed) {
-            centred(sf, t.tr("cards.share_thumb_failed", "Preview unavailable"), r.x + r.width * 0.5f, r.bottom() - 18.f, dim);
-        }
-        if (s.video) { // a play mark for videos
-            const nxui::Vec2 c{r.x + r.width * 0.5f, r.y + r.height * 0.5f};
-            ren.drawCircle(c, 24.f, {0.f, 0.f, 0.f, 0.5f * a}, 32);
-            ren.drawTriangle({c.x - 8.f, c.y - 12.f}, {c.x - 8.f, c.y + 12.f}, {c.x + 13.f, c.y}, white);
-        }
-        // Choosing a background, the tick is on the one in use.
-        const bool chosen = m_sharePickBg ? s.path == pickedBackground()
-                          : i < static_cast<int>(m_shareSel.size()) && m_shareSel[static_cast<std::size_t>(i)];
-        if (chosen) {
-            ren.drawRoundedRect(r, {0.f, 0.f, 0.f, 0.25f * a}, 12.f);
-            ren.drawRoundedRectOutline(r, CardsChrome::accent(a), 12.f, 3.f);
-            const nxui::Vec2 c{r.right() - 22.f, r.y + 22.f};
-            ren.drawCircle(c, 13.f, CardsChrome::accent(a), 24);
-            // A tick.
-            ren.drawTriangle({c.x - 7.f, c.y}, {c.x - 4.f, c.y - 3.f}, {c.x - 1.f, c.y + 5.f}, white);
-            ren.drawTriangle({c.x - 1.f, c.y + 5.f}, {c.x - 3.f, c.y + 1.f}, {c.x + 7.f, c.y - 6.f}, white);
-        }
-        if (!m_sharePickBg && !chosen && (sel > 0 || i == m_shareFocus)) // where a finger marks it
-            ren.drawCircle({r.right() - 22.f, r.y + 22.f}, 11.f, {1.f, 1.f, 1.f, 0.28f * a}, 24);
-        if (i == m_shareFocus && m_shareStage == 0)
-            ren.drawRoundedRectOutline(r.expanded(4.f), CardsChrome::kWhite.withAlpha(ring * a), 15.f, 2.5f);
-    }
-    ren.popClipRect();
-
-    if (m_sharePickBg && n == 0 && !m_shotList.valid() &&
-        std::none_of(m_albumShots.begin(), m_albumShots.end(), [this](const ShareShot& shot) { return pickable(shot); })) {
-        centred(lf, t.tr("cards.wall_none", "No pictures yet"), 640.f, 370.f, white);
-        centred(sf, t.tr("cards.wall_none_desc", "Copy JPG or PNG files to Prisma HOME/Imagenes"), 640.f, 404.f, dim);
-    } else if (m_shareAlbumMode && n == 0 && !m_albumShots.empty())
-        centred(lf, t.tr("cards.gallery_empty_filter", "No items in this filter"), 640.f, 390.f, dim);
-
-    } // not covered
+    if (!viewerCovers())
+        drawGallery(ren, a);
     drawViewer(ren, a);
 
     // Choosing the device / sending: a card over the grid.
@@ -1537,11 +1162,20 @@ void CardsHomeActivity::drawGamePanel(nxui::Renderer& ren, float a) {
     for (const auto& shot : m_albumShots)
         if (inAlbum(shot, m_albumFilter)) ++all;
     const float ring = 0.75f + 0.25f * std::sin(m_time * 4.f);
-    for (int line = 0; line < kGameRows && m_gamePanelTop + line < rows; ++line) {
-        const int i = m_gamePanelTop + line;
-        const nxui::Rect r{p.x + 18.f, p.y + kGameRowsTop + kGameRowH * line, p.width - 36.f, kGameRowH - 6.f};
+    const float most = gamePanelMost(rows);
+    if (m_gamePanelFree) {
+        m_gameFinger.glide(std::min(m_inputDt, 0.05f), m_gamePanelScroll, most);
+    } else { // the focus in view
+        const float at = static_cast<float>(m_gamePanelFocus) * kGameRowH;
+        const float to = std::clamp(m_gamePanelScroll, at - kGameRowH * (kGameRows - 1), at);
+        m_gamePanelScroll += (std::clamp(to, 0.f, most) - m_gamePanelScroll) * 0.28f;
+    }
+    ren.pushClipRect({p.x + 10.f, p.y + kGameRowsTop - 3.f, p.width - 20.f, kGameRowH * kGameRows + 2.f});
+    for (int i = 0; i < rows; ++i) {
+        const nxui::Rect r{p.x + 18.f, p.y + kGameRowsTop + kGameRowH * static_cast<float>(i) - m_gamePanelScroll, p.width - 36.f, kGameRowH - 6.f};
+        if (r.bottom() < p.y + kGameRowsTop - 6.f || r.y > p.y + kGameRowsTop + kGameRowH * kGameRows) continue;
         const auto* game = i > 0 ? &m_albumGames[static_cast<std::size_t>(i - 1)] : nullptr;
-        const bool focus = i == m_gamePanelFocus, current = (game ? game->id : 0) == m_albumGame;
+        const bool focus = i == m_gamePanelFocus && !m_gamePanelFree, current = (game ? game->id : 0) == m_albumGame;
         ren.drawRoundedRect(r, {1.f, 1.f, 1.f, (focus ? 0.14f : 0.05f) * a}, 14.f);
         if (focus) ren.drawRoundedRectOutline(r, CardsChrome::accent(ring * a), 14.f, 2.f);
         if (current) ren.drawCircle({r.x + 18.f, r.y + r.height * 0.5f}, 5.f, CardsChrome::accent(a), 16);
@@ -1551,10 +1185,11 @@ void CardsHomeActivity::drawGamePanel(nxui::Renderer& ren, float a) {
         m_chrome.textMarquee(ren, sf, game ? game->name : albumGameName(0), r.x + 36.f, r.y + r.height * 0.5f,
                              r.width - 72.f - countW, white);
     }
+    ren.popClipRect();
     if (rows > kGameRows) { // how far down the list
         const float h = kGameRowH * kGameRows - 6.f, top = p.y + kGameRowsTop;
         const float part = h * kGameRows / rows;
-        ren.drawRoundedRect({p.right() - 11.f, top + (h - part) * m_gamePanelTop / (rows - kGameRows), 4.f, part},
+        ren.drawRoundedRect({p.right() - 11.f, top + (h - part) * std::clamp(m_gamePanelScroll / most, 0.f, 1.f), 4.f, part},
                             {1.f, 1.f, 1.f, 0.35f * a}, 2.f);
     }
 }

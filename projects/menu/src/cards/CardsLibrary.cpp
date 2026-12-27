@@ -124,6 +124,8 @@ void CardsHomeActivity::openLibrary(bool quiet) {
     m_libraryPage = m_page;
     m_returnToLibrary = false;
     m_libraryIn = m_calm; // open time, for the fade-in
+    m_libraryFree = false;
+    m_libraryFinger.stop();
     m_libraryScroll = 0.f;
     m_sortAt = -10.f;
     m_libShown.clear();
@@ -243,6 +245,8 @@ void CardsHomeActivity::handleLibraryInput() {
         m_selected = 0;
         m_scroll = 0.f;
         m_libraryScroll = 0.f;
+        m_libraryFree = false;
+        m_libraryFinger.stop();
         m_detailChangedAt = m_time;
         m_sortLeaving.clear();
         for (const auto& [id, r] : m_libShown) {
@@ -294,27 +298,29 @@ void CardsHomeActivity::handleLibraryInput() {
 
     // Touch: a finger drags the columns; a tap selects a tile, and a tap on the
     // selected one opens it.
+    const float most = std::max(0.f, static_cast<float>((n - 1) / kRows - (layout::kLibColsVisible - 2))) * layout::kLibPitchX;
+    if (step != 0) {
+        m_libraryFinger.stop();
+        m_libraryFree = false; // the buttons have it again
+    }
     if (in.touchDown())
-        m_libraryDrag = {true, false, m_libraryScroll};
-    if (m_libraryDrag.on && in.isTouching()) {
-        const float dx = in.touchX() - in.touchStartX();
-        if (std::abs(dx) > 14.f) m_libraryDrag.moved = true;
-        if (m_libraryDrag.moved) {
-            const float most = std::max(0.f, static_cast<float>((n - 1) / kRows - (layout::kLibColsVisible - 2)));
-            m_libraryScroll = std::clamp(m_libraryDrag.from - dx / layout::kLibPitchX, 0.f, most);
-            // The chosen one stays on screen.
-            const int col = std::clamp(m_selected / kRows, static_cast<int>(std::ceil(m_libraryScroll)),
-                                       static_cast<int>(std::floor(m_libraryScroll)) + layout::kLibColsVisible - 2);
-            if (col != m_selected / kRows) {
-                m_selected = std::min(n - 1, col * kRows + m_selected % kRows);
-                m_scroll = static_cast<float>(m_selected);
-            }
+        m_libraryFinger.down(in.touchX(), m_time);
+    float px = m_libraryScroll * layout::kLibPitchX;
+    const bool dragged = in.isTouching() && m_libraryFinger.drag(in.touchX(), m_time, px, most);
+    if (dragged) m_libraryFree = true;
+    if (m_libraryFree && (dragged || m_libraryFinger.glide(m_inputDt, px, most))) {
+        m_libraryScroll = px / layout::kLibPitchX;
+        // The chosen one stays on screen.
+        const float at = std::max(0.f, m_libraryScroll);
+        const int col = std::clamp(m_selected / kRows, static_cast<int>(std::ceil(at)),
+                                   std::max(static_cast<int>(std::ceil(at)), static_cast<int>(std::floor(at)) + layout::kLibColsVisible - 2));
+        if (col != m_selected / kRows) {
+            m_selected = std::clamp(col * kRows + m_selected % kRows, 0, n - 1);
+            m_scroll = static_cast<float>(m_selected);
         }
     }
     if (in.touchUp()) {
-        const bool dragged = m_libraryDrag.moved;
-        m_libraryDrag = {};
-        if (dragged)
+        if (m_libraryFinger.up(m_time))
             return;
         const float x = in.touchX(), y = in.touchY();
         for (int i = 0; i < n; ++i) {
@@ -351,7 +357,7 @@ void CardsHomeActivity::drawLibrary(nxui::Renderer& ren) {
                              : nxui::Easing::inOutCubic(std::clamp((m_calm - m_libraryIn - 0.04f) / 0.32f, 0.f, 1.f));
 
     // The chosen column stays on screen, smoothly.
-    const float target = m_libraryDrag.moved ? m_libraryScroll : layout::libraryTarget(m_selected, m_libraryScroll);
+    const float target = m_libraryFree ? m_libraryScroll : layout::libraryTarget(m_selected, m_libraryScroll);
     m_libraryScroll += (target - m_libraryScroll) * 0.25f;
     if (std::abs(target - m_libraryScroll) < 0.002f)
         m_libraryScroll = target;

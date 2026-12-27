@@ -5,6 +5,7 @@
 // capture or blur (those belong to E8), so it adds no offscreen GPU work.
 // Owned and driven by CardsHomeActivity; no widget-tree or focus coupling.
 
+#include "cards/TouchScroll.hpp"
 #include <nxui/core/Types.hpp>
 #include <functional>
 #include <string>
@@ -223,6 +224,11 @@ private:
     bool m_touching = false, m_dragged = false;
     float m_touchX0 = 0.f, m_touchY0 = 0.f;
     int m_scroll0 = 0;
+    TouchScroll m_finger;      // Settings: m_scrollY goes with it, and glides after it
+    bool m_free = false;       // it has the scroll, until a button or another page
+    float m_clock = 0.f;
+    float rowsMost() const;
+    void followFinger();
     int m_touchSlider = -1;
     bool m_grab = false; // a row picked up to move (Row::onMove)
 };

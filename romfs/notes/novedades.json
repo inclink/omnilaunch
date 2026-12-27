@@ -1,12 +1,10 @@
 {
-  "id": 113,
-  "version": "3.6.1",
+  "id": 114,
+  "version": "3.6.2",
   "es": [
-    [1, "wifi", "La pantalla de arriba en tu TV Roku", "Se prepara mejor la conexión con la TV. Necesitas también el canal Prisma DS nuevo."],
-    [1, "power", "Reporte más completo", "Si la consola entera se detiene con un error de Atmosphère, el reporte ya incluye qué falló."]
+    [1, "wifi", "DS en la TV, más fluido", "La imagen se adelanta un poco y se aligera sola cuando el Wi-Fi no alcanza. Necesitas también el canal Prisma DS nuevo en la Roku."]
   ],
   "en": [
-    [1, "wifi", "The top screen on your Roku TV", "The connection with the TV is set up better. It also needs the new Prisma DS channel."],
-    [1, "power", "A fuller report", "If the whole console stops with an Atmosphère error, the report now includes what failed."]
+    [1, "wifi", "DS on the TV, smoother", "Pictures are sent a little ahead and get lighter by themselves when the Wi-Fi cannot keep up. It also needs the new Prisma DS channel on the Roku."]
   ]
 }

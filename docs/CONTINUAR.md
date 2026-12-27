@@ -102,6 +102,11 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
+- **Ronda 114 — hecha** (Prisma HOME 3.6.2; pedido del dueño, 2026-12-27). Solo Prisma DS (un reinicio) y el canal de la Roku (`build_version` 3).
+  1. **La TV ya funciona** (3.6.1 y su canal): «va muy bien, no noto latencia». Kirby (60 fps) se veía de 20 a 45, con 37 KB y 5 a 6 ms por cuadro: la TV sobra, el límite era el viaje por la red.
+  2. El canal pide 4 cuadros por adelantado (antes 2) y salta el que ya es viejo; la consola lleva hasta 3 a la vez y baja la calidad (90 a 60) cuando la red no alcanza, y la sube sola. En `ds/log.txt`, `quality` es la última.
+     Prueba: `python3 tools/ds_test/network.py <tv> <ms de ida> <variación> <Mbit/s>` imita la red: con 8 10 25 pasó de 39 a 58 por segundo; con 12 12 14, de 30 a 54. **Por confirmar en su TV.**
+  3. **Sigue pendiente** el error de Atmosphère de la Ronda 113: falta su reporte.
 - **Ronda 113 — hecha** (Prisma HOME 3.6.1, build 173, compiló bien; reporte del dueño, 2026-12-27). Menú y Prisma DS (un reinicio).
   1. **Lo que confirmó su reporte de la 3.6:** HOME deja abierto el juego de DS, y al cerrarlo suspendido tarda 0.7 s y guarda el punto. Retomar un estado nuevo: sin confirmar (abrió desde el título porque la partida era más nueva).
   2. **La TV conectaba y se soltaba cada 3 s, 0 imágenes:** en una Roku real, si el `roStreamSocket` recibe su puerto de mensajes antes de `Connect()`, nunca dice que está listo (el simulador no lo reproduce). El canal ahora conecta primero y luego se lo da. Es la causa más probable. En la pantalla de espera sale abajo, chico, lo último que pasó: `S2` = pidió imágenes, `R<llegó>/<leído>`, `E<error>`.

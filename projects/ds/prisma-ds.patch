@@ -1786,7 +1786,7 @@ index 0000000..965d43b
 +
 +#endif // FREEBIOS_H
 diff --git a/src/GPU2D_Deko.cpp b/src/GPU2D_Deko.cpp
-index 87825b7..0f2823e 100644
+index 87825b7..8a46d70 100644
 --- a/src/GPU2D_Deko.cpp
 +++ b/src/GPU2D_Deko.cpp
 @@ -5,6 +5,7 @@
@@ -1801,7 +1801,7 @@ index 87825b7..0f2823e 100644
      BGOBJTexture.initialize(intermedFbLayout, Gfx::TextureHeap->MemBlock, BGOBJTextureMemory.Offset);
  
      DisplayCaptureMemory = Gfx::DataHeap->Alloc(256*192*4, 64);
-+    TvMemory = Gfx::DataHeap->Alloc(256*192*4 * 2, 64);
++    TvMemory = Gfx::DataHeap->Alloc(256*192*4 * Prisma::Tv::Slots, 64);
  
      dk::ImageLayout disabledBGLayout;
      dk::ImageLayoutMaker{Gfx::Device}
@@ -1828,15 +1828,23 @@ index 87825b7..0f2823e 100644
  
              CmdBufOpen = false;
 diff --git a/src/GPU2D_Deko.h b/src/GPU2D_Deko.h
-index e89c8eb..0d54c62 100644
+index e89c8eb..fa53e6d 100644
 --- a/src/GPU2D_Deko.h
 +++ b/src/GPU2D_Deko.h
-@@ -50,6 +50,9 @@ private:
+@@ -7,6 +7,7 @@
+ #include "frontend/switch/GpuMemHeap.h"
+ #include "frontend/switch/CmdMemRing.h"
+ #include "frontend/switch/UploadBuffer.h"
++#include "frontend/switch/PrismaTv.h"
+ 
+ namespace GPU2D
+ {
+@@ -50,6 +51,9 @@ private:
      GpuMemHeap::Allocation DisplayCaptureMemory;
      dk::Fence DisplayCaptureFence;
  
 +    GpuMemHeap::Allocation TvMemory; // Prisma DS
-+    dk::Fence TvFence[2] = {};
++    dk::Fence TvFence[Prisma::Tv::Slots] = {};
 +
      enum
      {
@@ -3400,10 +3408,10 @@ index 0000000..cd3e1dd
 +}
 diff --git a/src/frontend/switch/PrismaTv.cpp b/src/frontend/switch/PrismaTv.cpp
 new file mode 100644
-index 0000000..1e68c25
+index 0000000..71bfecf
 --- /dev/null
 +++ b/src/frontend/switch/PrismaTv.cpp
-@@ -0,0 +1,344 @@
+@@ -0,0 +1,382 @@
 +#include "PrismaTv.h"
 +#include "PrismaJpeg.h"
 +
@@ -3434,6 +3442,10 @@ index 0000000..1e68c25
 +constexpr int kBytes = 256 * 192 * 4;
 +constexpr double kSilence = 4.0;      // the TV says something at least once a second
 +
++// How good each picture is. With 90 one of a game weighs 35 to 40 KB; with 60, half.
++constexpr int kQuality[] = {90, 82, 74, 66, 60};
++constexpr int kLast = sizeof(kQuality) / sizeof(*kQuality) - 1;
++
 +struct Slot
 +{
 +    std::atomic<int> state{0};        // 0 free, 1 being drawn, 2 waiting to be sent
@@ -3445,7 +3457,8 @@ index 0000000..1e68c25
 +std::function<void(const std::string&)> Say;
 +std::atomic<bool> Alive{false}, Seen{false};
 +std::atomic<int> Wanted{0};           // pictures the TV is ready for
-+Slot Slots[2];
++Slot Places[Slots];
++std::atomic<int> Frames{0}, Missed{0}; // drawn by the game, and those the TV was not ready for
 +unsigned Next = 0;
 +#ifdef __SWITCH__
 +::Thread Worker;
@@ -3458,6 +3471,8 @@ index 0000000..1e68c25
 +double LastHeard = 0, LastSent = 0, LastTold = 0, Since = 0;
 +unsigned Sent = 0;
 +double Bytes = 0, Work = 0;
++int Step = 0;                         // in kQuality
++double LastLook = 0, Good = 0, Patience = 4;
 +std::vector<uint8_t> Now, Before, Packet;
 +
 +double Clock()
@@ -3495,9 +3510,9 @@ index 0000000..1e68c25
 +    Seen = false;
 +    Wanted = 0;
 +    const double t = Clock() - Since;
-+    char line[200];
-+    snprintf(line, sizeof(line), "TV %s: %s after %.0f s, %u pictures (%.1f per second, %.0f KB and %.1f ms each)", ClientName.c_str(), why, t,
-+             Sent, t > 0 ? Sent / t : 0, Sent ? Bytes / Sent / 1024 : 0, Sent ? Work / Sent * 1000 : 0);
++    char line[240];
++    snprintf(line, sizeof(line), "TV %s: %s after %.0f s, %u pictures (%.1f per second, %.0f KB and %.1f ms each, quality %d)", ClientName.c_str(), why, t,
++             Sent, t > 0 ? Sent / t : 0, Sent ? Bytes / Sent / 1024 : 0, Sent ? Work / Sent * 1000 : 0, kQuality[Step]);
 +    Say(line);
 +}
 +
@@ -3575,6 +3590,10 @@ index 0000000..1e68c25
 +        Sent = 0;
 +        Bytes = Work = 0;
 +        Wanted = 0;
++        Step = 0;
++        LastLook = Good = Since;
++        Patience = 4;
++        Frames = Missed = 0;
 +        Before.clear();
 +        Say("TV " + ClientName + ": connected");
 +        if (!SendPacket(0, nullptr)) Drop("no answer"); // so it knows at once who this is
@@ -3595,26 +3614,23 @@ index 0000000..1e68c25
 +        if (n < 0) break;
 +        LastHeard = Clock();
 +        for (ssize_t i = 0; i < n; i++)
-+            if (text[i] == 'N') { if (!Seen) Say("TV " + ClientName + ": asks for pictures"); Seen = true; if (Wanted < 3) Wanted++; }
++            if (text[i] == 'N') { if (!Seen) Say("TV " + ClientName + ": asks for pictures"); Seen = true; if (Wanted < 6) Wanted++; }
 +    }
 +    if (Clock() - LastHeard > kSilence) Drop("silent");
 +}
 +
 +void Pictures()
 +{
-+    // The older one first; with two waiting, only the newer is worth sending.
++    // Of those waiting only the newest is worth sending.
 +    Slot* pick = nullptr;
-+    for (Slot& s : Slots)
++    for (Slot& s : Places)
 +        if (s.state == 2)
 +        {
++            Slot* old = nullptr;
 +            if (!pick) pick = &s;
-+            else
-+            {
-+                Slot* old = s.number - pick->number < 0x80000000u ? pick : &s;
-+                pick = old == pick ? &s : pick;
-+                old->done();
-+                old->state = 0;
-+            }
++            else if (s.number - pick->number < 0x80000000u) { old = pick; pick = &s; }
++            else old = &s;
++            if (old) { old->done(); old->state = 0; }
 +        }
 +    if (!pick) return;
 +    const bool ready = pick->done();
@@ -3626,9 +3642,9 @@ index 0000000..1e68c25
 +        pick->state = 0;
 +        if (Before != Now && Wanted > 0)
 +        {
-+            static Jpeg writer(90);
++            static Jpeg writers[] = {Jpeg(kQuality[0]), Jpeg(kQuality[1]), Jpeg(kQuality[2]), Jpeg(kQuality[3]), Jpeg(kQuality[4])};
 +            static std::vector<uint8_t> file;
-+            writer.Encode(Now.data(), 256, 192, file);
++            writers[Step].Encode(Now.data(), 256, 192, file);
 +            Work += Clock() - start;
 +            Wanted--;
 +            Before.swap(Now);
@@ -3638,6 +3654,29 @@ index 0000000..1e68c25
 +        }
 +    }
 +    pick->state = 0;
++}
++
++// Once a second: how many frames found the TV not ready yet.
++void Look()
++{
++    const double now = Clock();
++    if (now - LastLook < 1) return;
++    LastLook = now;
++    const int frames = Frames.exchange(0), missed = Missed.exchange(0);
++    if (frames < 20) { Good = now; return; } // the game's menu, or stopped
++    if (missed * 12 > frames)
++    {
++        // Better did not work: wait longer before trying it again.
++        if (now - Good < 3) Patience = Patience < 60 ? Patience * 2 : 60;
++        if (Step < kLast) Step++;
++        Good = now;
++    }
++    else if (missed * 40 > frames) Good = now;
++    else if (Step > 0 && now - Good > Patience)
++    {
++        Step--;
++        Good = now;
++    }
 +}
 +
 +void Loop()
@@ -3676,6 +3715,7 @@ index 0000000..1e68c25
 +        if (p[1].revents) Answer();
 +        if (Client >= 0) Hear();
 +        Pictures();
++        if (Client >= 0) Look();
 +        const double now = Clock();
 +        if (Client >= 0 && now - LastSent > 1 && !SendPacket(0, nullptr)) Drop("no answer");
 +        if (Client < 0 && Asked >= 0 && now - LastTold > 2)
@@ -3697,7 +3737,7 @@ index 0000000..1e68c25
 +{
 +    if (Alive) return;
 +    Say = std::move(log);
-+    for (Slot& s : Slots) s.state = 0;
++    for (Slot& s : Places) s.state = 0;
 +    Alive = true;
 +#ifdef __SWITCH__
 +    // Not on the game's core.
@@ -3729,19 +3769,25 @@ index 0000000..1e68c25
 +
 +int Begin()
 +{
-+    if (Wanted <= 0) return -1;
-+    for (int i = 0; i < 2; i++)
-+        if (Slots[i].state == 0)
++    Frames++;
++    if (Wanted <= 0)
++    {
++        if (Seen) Missed++;
++        return -1;
++    }
++    for (int i = 0; i < Slots; i++)
++        if (Places[i].state == 0)
 +        {
-+            Slots[i].state = 1;
++            Places[i].state = 1;
 +            return i;
 +        }
++    Missed++; // the network still has them all
 +    return -1;
 +}
 +
 +void Submitted(int slot, const void* pixels, std::function<bool()> done)
 +{
-+    Slot& s = Slots[slot];
++    Slot& s = Places[slot];
 +    s.pixels = pixels;
 +    s.done = std::move(done);
 +    s.number = Next++;
@@ -3750,10 +3796,10 @@ index 0000000..1e68c25
 +}
 diff --git a/src/frontend/switch/PrismaTv.h b/src/frontend/switch/PrismaTv.h
 new file mode 100644
-index 0000000..0dabf17
+index 0000000..ffa0d74
 --- /dev/null
 +++ b/src/frontend/switch/PrismaTv.h
-@@ -0,0 +1,27 @@
+@@ -0,0 +1,30 @@
 +#pragma once
 +// Prisma DS: the top screen on a TV, over the home network. The TV runs Prisma's
 +// channel (projects/roku). Only plain sockets here: tools/ds_test/tv.sh runs it
@@ -3764,11 +3810,14 @@ index 0000000..0dabf17
 +// TCP 8790  console -> TV: 'P' 'D' kind 0, length (4 bytes, low first), then the data
 +//             kind 1 a JPEG of 256 x 192, kind 0 nothing (still here)
 +//           TV -> console: 'N' ready for one more picture, 'K' still here
++// The TV asks for a few ahead; when the network does not keep up, each picture
++// weighs less until it does.
 +#include <functional>
 +#include <string>
 +
 +namespace Prisma::Tv
 +{
++constexpr int Slots = 3;          // pictures on their way at the same time
 +constexpr int PortPictures = 8790, PortAsk = 8791, PortTell = 8792;
 +
 +void Start(std::function<void(const std::string&)> log);

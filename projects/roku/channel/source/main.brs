@@ -89,6 +89,7 @@ sub Forget(app as object)
     app.linked = false
     app.have = 0
     app.need = 8
+    app.skipped = 0
     app.picture = invalid
     app.dirty = true
     app.heard = 0
@@ -144,10 +145,11 @@ sub Listen(app as object)
     tcp.SetNoDelay(true)
     tcp.SetMessagePort(app.port)
     tcp.NotifyReadable(true)
+    tcp.SetRcvBuf(262144)
     app.tcp = tcp
     app.linked = true
     app.heard = app.clock.TotalMilliseconds()
-    sent = tcp.SendStr("NN") ' two at a time: one travels while the other is drawn
+    sent = tcp.SendStr("NNNN") ' a few ahead: the network does not deliver them evenly
     app.note = app.note + "   S" + sent.ToStr()
 end sub
 
@@ -180,8 +182,13 @@ sub Read(app as object, now as integer)
                 length = app.need - 8
                 app.have = 0
                 app.need = 8
-                Show(app, length)
-                return ' the remote control, too, gets its turn
+                ' If the next one is already here whole, this one is old.
+                if app.tcp.GetCountRcvBuf() < length * 1.5 or app.skipped > 1
+                    app.skipped = 0
+                    Show(app, length)
+                    return ' the remote control, too, gets its turn
+                end if
+                app.skipped = app.skipped + 1
             end if
         end if
     end while

@@ -102,7 +102,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 115 — hecha** (Prisma HOME 3.7; pedido del dueño, 2026-12-27). Solo Prisma DS (un reinicio) y el canal de la Roku (`build_version` 4). La 3.6.2 le dio 57 a 60 fps, con ruido en la imagen.
+- **Ronda 115 — hecha** (Prisma HOME 3.7, build 176, compiló bien; pedido del dueño, 2026-12-27). Solo Prisma DS (un reinicio) y el canal de la Roku (`build_version` 4). La 3.6.2 le dio 57 a 60 fps, con ruido en la imagen.
   1. **Segunda pantalla** (menú de Prisma DS, ZL + ZR): código QR y dirección (`http://<ip>:8080`, o 8794) de una página que da la propia consola, para celular, tablet, PC, Samsung y LG. Dos aparatos a la vez, cada uno con su pantalla. La fuente es `projects/ds/page/index.html`; `pack.py` la vuelve `PrismaPage.h`, dentro del parche (**regenerarlo al cambiarla**).
   2. **Qué pantalla:** cada uno cambia con un botón (en la Roku, izquierda o derecha). El celular en el dock empieza siempre en la táctil; en portátil, en la última elegida (`PhoneShows`); la TV, en `TvShows`. La consola se queda con la que nadie más muestra; con las dos fuera, en el dock la de arriba y en portátil la táctil.
   3. **El celular es táctil** cuando muestra la táctil (`Tv::Finger`: un toque dura al menos 3 cuadros).

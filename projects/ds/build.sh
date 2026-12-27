@@ -22,7 +22,9 @@ cd "$WORK"
 git clone --quiet https://github.com/fincs/dekotools
 (cd dekotools && git checkout --quiet "$DEKOTOOLS" && meson setup build >/dev/null && ninja -C build && cp build/dekodef build/dekomme /usr/bin/)
 git clone --quiet https://github.com/RSDuck/deko3d
-(cd deko3d && git checkout --quiet "$DEKO3D" && make -j"$(nproc)" >/dev/null && cp lib/libdeko3d.a "$DEVKITPRO/libnx/lib/")
+(cd deko3d && git checkout --quiet "$DEKO3D")
+bash "$HERE/deko3d-upright.sh" deko3d
+(cd deko3d && make -j"$(nproc)" >/dev/null && cp lib/libdeko3d.a "$DEVKITPRO/libnx/lib/")
 
 git clone --quiet https://github.com/ArcDelta/melonDS
 cd melonDS

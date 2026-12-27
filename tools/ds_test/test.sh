@@ -13,6 +13,11 @@ if [ ! -d mds ]; then
 fi
 (cd mds && git checkout -q -f "$COMMIT" && git clean -qfd -e a && git apply "$HERE/../../projects/ds/prisma-ds.patch")
 g++ -std=c++17 -Imds/src/frontend/switch "$HERE/tilt.cpp" -o tilt && ./tilt
+# The picture and the finger: deko3d's own rule, melonDS's own matrices and turns.
+DEKO3D=$(sed -n 's/^DEKO3D=//p' "$HERE/../../projects/ds/build.sh")
+[ -d dk ] || git clone -q https://github.com/RSDuck/deko3d dk
+(cd dk && git checkout -q -f "$DEKO3D"); bash "$HERE/../../projects/ds/deko3d-upright.sh" dk
+bash "$HERE/view.sh" mds dk
 # The console's renderer out, the plain one in.
 sed -i -e '/Deko.h"/d' -e 's/GPU2D::DekoRenderer/GPU2D::SoftRenderer/; s/GPU3D::DekoRenderer/GPU3D::SoftRenderer/' mds/src/GPU.cpp
 X=aarch64-linux-gnu

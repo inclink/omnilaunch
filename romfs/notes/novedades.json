@@ -1,18 +1,12 @@
 {
-  "id": 110,
-  "version": "3.5",
+  "id": 111,
+  "version": "3.5.1",
   "es": [
-    [0, "pad", "Nintendo DS, mucho más rápido", "Los juegos de DS se abren con un emulador nuevo, Prisma DS. No tienes que instalar nada y trae tus partidas de RetroArch."],
-    [0, "arrows", "DS en vertical", "Gira la consola y las dos pantallas giran con ella, una sobre otra y a todo lo ancho. El táctil también."],
-    [0, "play", "Sigue donde te quedaste", "Al salir de un juego de DS se guarda solo. Con ZL + ZR se abre su menú."],
-    [1, "wifi", "La TV ya no se cierra", "Se corrigió la falla que cerraba Prisma TV cuando el canal cambiaba de video, por ejemplo al empezar un anuncio."],
-    [1, "bell", "Vibración suave", "Los avisos se sienten como un toque corto, sin ruido en los mandos. Eliminar en la Galería ya no avisa."]
+    [1, "pad", "Los juegos de DS se ven derechos", "En la 3.5 los fondos y el menú salían de cabeza. Ya se ven bien, con la consola en horizontal y en vertical."],
+    [1, "arrows", "Táctil de DS", "Al tocar la pantalla responde lo que está debajo de tu dedo, también en vertical."]
   ],
   "en": [
-    [0, "pad", "Nintendo DS, much faster", "DS games open with a new emulator, Prisma DS. There is nothing to install, and it brings your RetroArch saves."],
-    [0, "arrows", "DS held upright", "Turn the console and both screens turn with it, one above the other and full width. Touch too."],
-    [0, "play", "Go on where you left", "Leaving a DS game saves it. ZL + ZR opens its menu."],
-    [1, "wifi", "The TV no longer closes", "Fixed the fault that closed Prisma TV when the channel changed its video, for example when an ad started."],
-    [1, "bell", "Soft vibration", "Notices feel like one short touch, without noise in the controllers. Deleting in the Gallery gives no notice."]
+    [1, "pad", "DS games the right way up", "In 3.5 the backgrounds and the menu were upside down. They look right now, with the console sideways and upright."],
+    [1, "arrows", "DS touch", "Touching the screen reaches what is under your finger, upright too."]
   ]
 }

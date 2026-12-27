@@ -102,6 +102,11 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
+- **Ronda 111 — hecha** (Prisma HOME 3.5.1; reporte del dueño, 2026-12-27). Solo Prisma DS (un reinicio). **Sin probar en su consola.**
+  1. **Juegos de DS de cabeza y táctil mal** (sus capturas de la 3.5): la deko3d que se fijó en `projects/ds/build.sh` (RSDuck 4a37258) traía al revés `Device::viewportFlipY`; su autor lo corrigió en devkitPro/deko3d 373bfd4 (2026-10-17). Todo se dibujaba volteado de arriba abajo: menú y fondos una vez, los personajes dos (por eso salían bien), y el dedo tocaba el lugar contrario. En vertical, lo mismo.
+     `projects/ds/deko3d-upright.sh` cambia esa línea y detiene la compilación si no la encuentra. No quitarlo al mover `DEKO3D`.
+  2. Prueba: `bash tools/ds_test/view.sh <melonDS con el parche> <deko3d>` (también dentro de `test.sh`): imagen, táctil y recorte en los cuatro giros, con el código real. Con la 3.5 fallaba en los cuatro.
+  3. **Por confirmar en su consola:** todo lo de Prisma DS de la Ronda 110 (velocidad, sonido, giro). No ha dicho nada de lo demás de la 3.5.
 - **Ronda 110 — hecha** (Prisma HOME 3.5, build 169, compiló bien; pedido del dueño, 2026-12-27). Menú y dos programas aparte; daemon y overlay sin cambios (un reinicio). **Sin probar en su consola.**
   1. **Galería:** eliminar bien ya no avisa (ni luz, ni vibración, ni sonido). Si algo no se pudo eliminar, sí.
   2. **Vibración de avisos** (`core/Rumble.cpp`): un solo toque grave de 0.17 s que sube y baja (máximo 0.26, sin la voz de 320 Hz). Antes eran dos golpes de 0.6 y 0.5 en dos tonos. La prueba de Mandos sigue igual. Si aún suena, bajar `kPeak`.

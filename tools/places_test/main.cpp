@@ -67,6 +67,28 @@ int main() {
         stay({nullptr, "Ajustes", nullptr}, 3.0f); CHECK(near(600));
         CHECK(svc.playHomeTrack(0, cfg)); stay({nullptr, "Ajustes", nullptr}, 2.0f); CHECK(near(1500));
         stay({nullptr, nullptr, "PlayStation"}, 2.0f); CHECK(near(1500)); CHECK(low > 0.05f);
+        // 3.4: from any second at once, whatever the file: 1700 Hz up to its second 30, 700 from there on.
+        for (const std::string name : {"cbr.mp3", "vbr.mp3", "corte.ogg"}) {
+            const int at = int(std::find_if(svc.homeTracks.begin(), svc.homeTracks.end(), [&](const auto& t) { return t.path.ends_with(name); }) - svc.homeTracks.begin());
+            CHECK(at < int(svc.homeTracks.size()));
+            const std::string path = svc.homeTracks[std::size_t(at)].path;
+            for (int i = 0; i < 200 && !svc.audio.prepareTrack(path, 33.0); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            const auto t0 = std::chrono::steady_clock::now();
+            CHECK(svc.playHomeTrack(at, cfg, 33.0));
+            std::printf("%s from 33 s: the menu waited %.1f ms\n", name.c_str(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+            stay({nullptr, nullptr, nullptr}, 1.0f); CHECK(near(700)); CHECK(std::fabs(svc.audio.trackPositionSeconds() - 34.0) < 0.6);
+            CHECK(svc.audio.seekTo(26.0)); stay({nullptr, nullptr, nullptr}, 1.0f); CHECK(near(1700)); // back
+            CHECK(svc.audio.seekTo(29.0)); stay({nullptr, nullptr, nullptr}, 0.5f); CHECK(near(1700));
+            stay({nullptr, nullptr, nullptr}, 1.5f); CHECK(near(700)); // and the change comes when it should
+            svc.audio.pause(); CHECK(svc.audio.seekTo(10.0)); CHECK(svc.audio.isPaused()); CHECK(std::fabs(svc.audio.trackPositionSeconds() - 10.0) < 0.1);
+            svc.audio.resume(); stay({nullptr, nullptr, nullptr}, 0.6f); CHECK(near(1700));
+            svc.audio.setRepeat(true); CHECK(svc.audio.seekTo(58.0)); stay({nullptr, nullptr, nullptr}, 3.2f); // to its end, and whole again
+            CHECK(near(1700)); CHECK(svc.audio.trackPositionSeconds() < 3.0); svc.audio.setRepeat(false);
+        }
+        // Left playing when a game opened: the next menu has it back.
+        CHECK(svc.audio.seekTo(40.0)); svc.saveUserSession(); svc.finishUserSession(cfg, {});
+        for (int i = 0; i < 200 && !svc.userSessionReady(true); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        CHECK(svc.restoreUserSession(cfg)); stay({nullptr, nullptr, nullptr}, 0.6f); CHECK(near(700)); CHECK(svc.audio.trackPositionSeconds() > 40.0);
         svc.finishUserSession(cfg, {}); stay({nullptr, "Ajustes", nullptr}, 3.0f); CHECK(near(600));
         // Switched off: the menu's everywhere.
         cfg.cards.placeMusic = false; stay({nullptr, "Ajustes", nullptr}, 3.0f); CHECK(near(450));

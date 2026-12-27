@@ -226,30 +226,34 @@ Params paramsOf(Set set) {
     const auto colour = [&p](int i, float r, float g, float b) { p.colour[i][0] = r; p.colour[i][1] = g; p.colour[i][2] = b; };
     switch (set) {
     case Set::Base: break;
-    case Set::Day: day(); break;
+    case Set::Day: day(); p.flakeSize = 0.0464771f; p.flakeFar = 12.2008f; p.flakeFarDist = 4.02735f; p.flakeGlare = 0.201367f; break;
     case Set::Dawn: // yoake
         day();
         p.brightness = 1.12108f; p.mipmapBias = 1.86511f; p.fresnel = 0.463044f; p.perturbation = 0.1f;
         p.ffdScale2[1] = 1.27473f; p.ffdScale2[2] = 2.88939f; p.ffdParam1 = -1.34164f;
         p.exposure = 1.1f; p.whiteLevel = 0.999878f; p.glareLevel = 1.5f; p.glareThresh = 0.8f; radii(1.23638f, 1.43047f, 1.55683f); p.glareSumPow = 0.5f;
+        p.flakeFar = 12.0064f; p.flakeFarDist = 4.02735f; p.flakeGlare = 0.180536f;
         break;
     case Set::Dusk: // higure
         day();
         p.brightness = 1.06f; p.mipmapBias = 1.75802f; p.fresnel = 0.501002f; p.perturbation = 0.1f;
         p.ffdScale2[1] = 1.2f; p.ffdScale2[2] = 3.f; p.ffdParam1 = -1.83395f;
         p.exposure = 1.2f; p.whiteLevel = 0.999878f; p.glareLevel = 1.1f; p.glareThresh = 0.8f; radii(1.1f, 1.36f, 1.5f); p.glareSumPow = 0.5f;
+        p.flakeSize = 0.0464771f; p.flakeFar = 12.6869f; p.flakeFarDist = 4.02735f; p.flakeGlare = 0.18748f;
         break;
     case Set::Night:
         day();
         p.brightness = 0.9f; p.mipmapBias = 1.75802f; p.fresnel = 0.52f; p.perturbation = 0.1f; p.angRot = 10.f;
         p.ffdScale2[1] = 1.2f; p.ffdScale2[2] = 3.f; p.ffdParam1 = -1.83395f;
         p.exposure = 1.41f; p.whiteLevel = 0.999878f; p.glareLevel = 1.33f; p.glareThresh = 0.699812f; radii(1.1f, 1.36f, 1.5f); p.glareSumPow = 0.5f;
+        p.flakeFarDist = 4.09678f;
         break;
     case Set::Music: // music_1
         p.timestep = 3.72102f; p.pos[0] = -7.5f; p.pos[1] = 0.f; p.pos[2] = -5.2f; p.ang[1] = 0.796751f; p.ang[2] = 0.190364f; p.angRot = 13.1208f;
         p.ffdScale1[0] = 5.13725f; p.ffdScale2[0] = 3.2f; p.ffdScale2[1] = 0.99579f; p.ffdScale2[2] = 3.41782f;
         p.exposure = 1.51f; p.whiteLevel = 0.999878f; p.glareLevel = 2.46f; p.glareThresh = 0.260814f; radii(2.f, 2.2f, 2.5f); p.glareSumPow = 0.738001f;
         colour(0, 0.579004f, 0.435001f, 0.472f); colour(1, 0.f, 0.f, 0.f); colour(2, 1.2f, 1.f, 1.1f); colour(3, 0.5f, 0.f, 0.5f);
+        p.flakeSize = 0.0464771f; p.flakeFar = 12.0064f; p.flakeGlare = 0.201367f;
         break;
     }
     return p;

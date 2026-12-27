@@ -26,12 +26,13 @@ using nxui::GpuPool;
 constexpr int M = ps3::Wave::kMesh, kLevels = 6;
 constexpr std::uint32_t kW = 1280, kH = 720;
 constexpr std::uint32_t kIndices = (M - 1) * (M - 1) * 6, kFrameBytes = 64 * 1024;
+constexpr std::uint32_t kSpots = 2048, kSpotBytes = kSpots * sizeof(ps3::Flakes::Spot); // seen at once, in a frame
 constexpr float kChange = 1.5f; // seconds from one look to another
 
 enum { Back, Light, Screen, Pre, Acc, Pyr, Across = Pyr + kLevels, Down = Across + kLevels, Targets = Down + kLevels };
-enum { ToneFs, CopyFs, GaussFs, SumFs, ShowFs, BackFs, WaveFs, WaveVs, PassVs, Shaders };
+enum { ToneFs, CopyFs, GaussFs, SumFs, ShowFs, BackFs, WaveFs, WaveVs, PassVs, FlakeVs, FlakeFs, Shaders };
 constexpr const char* kNames[Shaders] = {"ps3_tone_fsh", "ps3_copy_fsh", "ps3_gauss_fsh", "ps3_sum_fsh", "ps3_show_fsh",
-                                         "ps3_back_fsh", "ps3_wave_fsh", "ps3_wave_vsh", "ps3_pass_vsh"};
+                                         "ps3_back_fsh", "ps3_wave_fsh", "ps3_wave_vsh", "ps3_pass_vsh", "ps3_flake_vsh", "ps3_flake_fsh"};
 
 // The uniform blocks, as the shaders lay them out (std140).
 struct WaveBlock { float control[ps3::Wave::kPoints * 4]; float look[4]; };
@@ -50,6 +51,7 @@ struct Gpu {
     std::uint32_t wide[Targets], tall[Targets];
     dk::Shader shader[Shaders];
     std::uint32_t vtx = 0, idx = 0, imgDesc = 0, samDesc = 0, frame[GpuDevice::NUM_FB]{};
+    std::uint32_t spots[GpuDevice::NUM_FB]{}, corners = 0;
     std::uint32_t used = 0;   // of this frame's part
     int slot = 0;
 };
@@ -58,6 +60,9 @@ struct State {
     std::unique_ptr<Gpu> gpu;
     bool failed = false;
     ps3::Wave wave;
+    ps3::Flakes flakes;
+    bool withFlakes = true;
+    std::uint32_t spots = 0, spotSlot = 0; // of the last picture: how many, and where
     int shape = ShapeAuto, colour = 0;
     bool any = false;               // something was drawn already
     ps3::Params now, from;
@@ -129,7 +134,7 @@ bool prepare(GpuDevice& dev) {
 
     constexpr std::uint32_t vtxBytes = (M * M + 3) * sizeof(Vertex), idxBytes = kIndices * sizeof(std::uint16_t);
     const std::uint32_t bytes = up(vtxBytes, 256) + up(idxBytes, 256) + up(Targets * sizeof(DkImageDescriptor), 256) + 256 +
-                                GpuDevice::NUM_FB * kFrameBytes + 1024;
+                                GpuDevice::NUM_FB * (kFrameBytes + kSpotBytes) + 2048;
     if (!u.data.create(dev.device(), bytes, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached)) {
         DebugLog::log("[ps3] no memory for the mesh (%u KB)", bytes / 1024);
         dev.freeImageMemory(total);
@@ -140,6 +145,10 @@ bool prepare(GpuDevice& dev) {
     u.imgDesc = u.data.alloc(Targets * sizeof(DkImageDescriptor), DK_IMAGE_DESCRIPTOR_ALIGNMENT);
     u.samDesc = u.data.alloc(sizeof(DkSamplerDescriptor), DK_SAMPLER_DESCRIPTOR_ALIGNMENT);
     for (auto& f : u.frame) f = u.data.alloc(kFrameBytes, DK_UNIFORM_BUF_ALIGNMENT);
+    for (auto& s : u.spots) s = u.data.alloc(kSpotBytes, 256);
+    u.corners = u.data.alloc(4 * sizeof(Vertex), 256);
+    static constexpr Vertex kCorners[4] = {{-1.f, -1.f}, {1.f, -1.f}, {-1.f, 1.f}, {1.f, 1.f}};
+    std::memcpy(u.data.cpuAddr(u.corners), kCorners, sizeof(kCorners));
 
     // The net's places, and after them the triangle that covers a whole target.
     std::vector<Vertex> net;
@@ -202,6 +211,26 @@ struct Pass {
     }
     void program(int vs, int fs) { cmd.bindShaders(DkStageFlag_GraphicsMask, {&u.shader[vs], &u.shader[fs]}); }
     void cover() { cmd.draw(DkPrimitive_Triangles, 3, 1, M * M, 0); }
+    // The flakes add their light to what is there.
+    void flakes(std::uint32_t slot, std::uint32_t count, float alpha) {
+        using Spot = ps3::Flakes::Spot;
+        static const std::array<DkVtxAttribState, 5> attribs = {{
+            DkVtxAttribState{0, 0, offsetof(Spot, at), DkVtxAttribSize_4x32, DkVtxAttribType_Float, 0},
+            DkVtxAttribState{0, 0, offsetof(Spot, across), DkVtxAttribSize_4x32, DkVtxAttribType_Float, 0},
+            DkVtxAttribState{0, 0, offsetof(Spot, up), DkVtxAttribSize_3x32, DkVtxAttribType_Float, 0},
+            DkVtxAttribState{0, 0, offsetof(Spot, colour), DkVtxAttribSize_3x32, DkVtxAttribType_Float, 0},
+            DkVtxAttribState{1, 0, 0, DkVtxAttribSize_2x32, DkVtxAttribType_Float, 0}}};
+        static const std::array<DkVtxBufferState, 2> buffers = {{DkVtxBufferState{sizeof(Spot), 1}, DkVtxBufferState{sizeof(Vertex), 0}}};
+        program(FlakeVs, FlakeFs);
+        blend(true);
+        const float opacity[4] = {alpha, 0.f, 0.f, 0.f};
+        block(DkStage_Fragment, 1, opacity);
+        cmd.bindVtxAttribState(attribs);
+        cmd.bindVtxBufferState(buffers);
+        cmd.bindVtxBuffer(0, u.data.gpuAddr(u.spots[slot]), kSpotBytes);
+        cmd.bindVtxBuffer(1, u.data.gpuAddr(u.corners), 4 * sizeof(Vertex));
+        cmd.draw(DkPrimitive_TriangleStrip, 4, count, 0, 0);
+    }
     void done() { cmd.barrier(DkBarrier_Full, DkInvalidateFlags_Image); } // what was drawn can be read
     void begin() {
         cmd.bindImageDescriptorSet(u.data.gpuAddr(u.imgDesc), Targets);
@@ -256,7 +285,16 @@ void frame(nxui::Renderer& ren, float dt) {
     g.change = std::min(1.f, g.change + dt / kChange);
     const float k = ease(g.change);
     g.now = k < 1.f ? ps3::blend(g.from, want, k) : want;
+    const auto before = g.wave.control();
     g.wave.update(g.now, dt, 16.f / 9.f);
+    g.spots = 0;
+    if (g.withFlakes) {
+        g.flakes.update(g.now, g.wave.control().data(), before.data(), dt, 16.f / 9.f);
+        const auto& all = g.flakes.spots(g.now, 16.f / 9.f);
+        g.spots = std::min<std::uint32_t>(static_cast<std::uint32_t>(all.size()), kSpots);
+        g.spotSlot = static_cast<std::uint32_t>(u.slot);
+        std::memcpy(u.data.cpuAddr(u.spots[u.slot]), all.data(), g.spots * sizeof(all[0]));
+    }
 
     Pass p{u, ren.gpu().cmdBuf()};
     p.begin();
@@ -351,7 +389,8 @@ void frame(nxui::Renderer& ren, float dt) {
 
 } // namespace
 
-void setLook(int shape, int colour) {
+void setLook(int shape, int colour, bool flakes) {
+    g.withFlakes = flakes;
     shape = std::clamp(shape, 0, int(ShapeCount) - 1);
     colour = std::clamp(colour, 0, kColours - 1);
     if (shape == g.shape && colour == g.colour)
@@ -405,6 +444,7 @@ bool draw(nxui::Renderer& ren, float alpha, bool motion) {
     post.opacity = alpha;
     p.block(DkStage_Fragment, 1, post);
     p.cover();
+    if (g.withFlakes && g.spots > 0) p.flakes(g.spotSlot, g.spots, alpha);
     ren.endForeign();
     return true;
 }

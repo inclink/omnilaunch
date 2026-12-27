@@ -21,6 +21,9 @@ float noiseAt(vec2 px) {
     return trunc(clamp(u * dither * 8.0, -1.0, 1.0) * 255.0) / 255.0;
 }
 void main() {
-    vec3 screen = texture(screenTex, vUv).rgb, glare = texture(glareTex, vUv).rgb;
-    outColor = vec4(screen + clamp(glare - noiseAt(vUv * size) * 0.125, 0.0, 1.0), opacity);
+    // The noise first: see ps3_tone_fsh.glsl. It is never under 0, so the min() moves nothing.
+    float noise = noiseAt(vUv * size) * 0.125;
+    vec2 at = vUv + min(noise, 0.0);
+    vec3 screen = texture(screenTex, at).rgb, glare = texture(glareTex, at).rgb;
+    outColor = vec4(screen + clamp(glare - noise, 0.0, 1.0), opacity);
 }

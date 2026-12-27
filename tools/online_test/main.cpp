@@ -86,6 +86,22 @@ static void checkNames() {
     CHECK(names::recover("/r/n_u.sfc", there) == "/r/n\xCC\x83u.sfc");
     asked = 0;
     CHECK(names::recover("/r/____.sfc", there).empty() && asked < 2000);
+    { // 3.4: by the short name. A card that lists "ñ" as "_" and opens neither.
+        struct F { std::string real, brief; std::int64_t size; };
+        std::vector<F> card = {{"Donkey Kong Country 3 Español.sfc", "DONKEY~1.SFC", 4}, {"Donkey Kong Country (USA).sfc", "DONKEY~2.SFC", 4},
+                               {"Donkey Kong Country 2 Español.sfc", "DONKEY~3.SFC", 4}, {"Super Metroid [SNES] Español.smc", "SUPERM~1.SMC", 3},
+                               {"a_b.smc", "A_B.SMC", 3}, {"Zelda Español.smc", "", 1}};
+        const auto shown = [](std::string s) { for (std::size_t at; (at = s.find("ñ")) != std::string::npos;) s.replace(at, 2, "_"); return s; };
+        const auto find = [&](const std::string& n) { return std::find_if(card.begin(), card.end(), [&](const F& f) { return (f.real == n && f.real.find("ñ") == std::string::npos) || (!f.brief.empty() && f.brief == n); }); };
+        const auto list = [&] { std::vector<names::Listed> l; for (const auto& f : card) l.push_back({shown(f.real), f.size}); return l; };
+        const auto size = [&](const std::string& n) { const auto it = find(n); return it == card.end() ? std::int64_t(-1) : it->size; };
+        const auto rename = [&](const std::string& a, const std::string& b) { const auto it = find(a); if (it == card.end() || find(b) != card.end()) return false; it->real = b; it->brief = "NEW~1"; return true; };
+        CHECK(names::shortName("Super Metroid [SNES] Espa_ol.smc", 1) == "SUPERM~1.SMC" && names::shortName("Mario vs. Donkey Kong.nds", 2) == "MARIOV~2.NDS");
+        CHECK(names::mend(list, size, rename) == 3);
+        CHECK(card[0].real == "Donkey Kong Country 3 Espa_ol.sfc" && card[1].real == "Donkey Kong Country (USA).sfc" && card[2].real == "Donkey Kong Country 2 Espa_ol.sfc");
+        CHECK(card[3].real == "Super Metroid [SNES] Espa_ol.smc" && card[4].real == "a_b.smc" && card[5].real == "Zelda Español.smc");
+        CHECK(names::mend(list, size, rename) == 0);
+    }
 }
 
 static int check() {

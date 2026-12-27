@@ -13,7 +13,8 @@ enum Shape { ShapeAuto = 0, ShapeDawn, ShapeDay, ShapeDusk, ShapeNight, ShapeMus
 /// Its colour (cards.ps3Colour): 0 by the month and the day, 1 to 12 always that month's.
 inline constexpr int kColours = 13;
 
-void setLook(int shape, int colour);
+/// `flakes`: with the lights that the cloth lets go (3.4).
+void setLook(int shape, int colour, bool flakes);
 
 /// Fills the screen with as much of it as `alpha`. `motion` off: it stays still.
 /// False: it could not be prepared on this console (said once in the log), and nothing was drawn.

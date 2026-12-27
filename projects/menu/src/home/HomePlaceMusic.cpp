@@ -90,9 +90,7 @@ void HomeAudio::switchPlace(const std::string& path) {
         }
         audio.loadTrack(m_menuList[i].path, m_menuList[i].title);
     }
-    audio.playTrack(at);
-    if (same)
-        audio.seekTo(m_menuPos);
+    audio.playTrack(at, same ? m_menuPos : 0.0);
     m_menuList.clear();
 }
 
@@ -123,11 +121,13 @@ void HomeAudio::updatePlace(const AppConfig& config, bool mayPlay) {
     if (now - m_placeWantAt < kRest)
         return;
     std::string next = want;
+    double from = 0.0;
     if (next.empty()) {
         const bool kept = std::any_of(m_menuList.begin(), m_menuList.end(), [this](const TrackInfo& t) { return t.path == m_menuAt; });
         next = kept ? m_menuAt : m_menuList.empty() ? std::string() : m_menuList.front().path;
+        if (kept) from = m_menuPos;
     }
-    const bool ready = audio.prepareTrack(next);
+    const bool ready = audio.prepareTrack(next, from);
     if (fade > 0.f) {
         fade = std::max(0.f, fade - dt / kOut);
         audio.setPlaceFade(fade);

@@ -692,6 +692,8 @@ void CardsHomeActivity::finishAudioLoad() {
     m_audio.setSfxVolume(config.cards.sounds ? config.sfxVolume : 0.f);
     m_audio.setShuffle(config.customBgmShuffle); // one setting for both frontends
     m_audio.setRepeat(config.bgmRepeat);
+    if (!audio.userSessionReady(config.musicEnabled && !m_lock.isLocked() && !m_audio.isPaused())) // the rest of the menu goes on meanwhile
+        return;
     // The player's song that was playing when a game opened carries on from
     // where it was; the menu music only starts when there is none.
     const bool restored = !m_lock.isLocked() && audio.restoreUserSession(config);

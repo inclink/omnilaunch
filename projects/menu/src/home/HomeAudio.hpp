@@ -32,7 +32,7 @@ public:
     // Automatic HOME BGM, explicitly selected downloads and explicitly selected
     // installed-theme music are separate playback queues on the same mixer.
     enum class Queue { Home, User, Themes };
-    bool playHomeTrack(int index, const AppConfig& config);
+    bool playHomeTrack(int index, const AppConfig& config, double from = 0.0);
     void finishUserSession(const AppConfig& config, const std::vector<ThemePreset>& themes);
     // mayPlay: the HOME is in front and unlocked, so silence there is a fault.
     // mayPark: nothing on screen needs the paused song loaded (see Parked).
@@ -83,6 +83,9 @@ public:
     // are written before the hand-off and picked up by the next menu.
     void saveUserSession() const;
     bool restoreUserSession(const AppConfig& config);
+    /// Whether restoreUserSession would not make the menu wait. Call it until it says so.
+    /// `menuMusic`: the menu's own song will start if there is none.
+    bool userSessionReady(bool menuMusic);
     static bool deleteCustomTrack(const std::string& path);
     static bool isCustomTrack(const std::string& path);
     // Display title of a theme song: the theme's name, numbered when it has
@@ -119,6 +122,10 @@ private:
     mutable std::mutex m_placesMutex;
     std::map<std::string, std::string> m_places; // name -> file; under m_placesMutex
     std::future<void> m_placesJob;
+    bool m_sessionLooked = false;
+    std::string m_sessionPath;
+    double m_sessionPos = 0.0;
+    std::chrono::steady_clock::time_point m_sessionSince{};
     std::string m_placePath;        // the place's song in the mixer; empty: the menu's list
     std::string m_placeWant;        // where it is going
     std::vector<TrackInfo> m_menuList; // the menu's list while a place has the mixer

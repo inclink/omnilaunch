@@ -264,17 +264,25 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
     // The wave's form, and its colour (Ps3Background.hpp): the console's own.
     Row shape;
     shape.label = i18n.tr("cards.ps3_shape", "Waves: shape");
-    shape.detail = i18n.tr("cards.ps3_shape_desc", "The PS3's own: its shape, its light and how fast it moves");
+    shape.subline = [this]() {
+        static constexpr const char* kSays[ps3bg::ShapeCount][2] = {
+            {"cards.ps3_auto_desc", "Clear by day and dark by night. It changes little by little"}, {"cards.ps3_dawn_desc", "The brightest: the wave melts into the background"},
+            {"cards.ps3_day_desc", "Clear, with a soft glow"}, {"cards.ps3_dusk_desc", "Clear, with a strong glow"},
+            {"cards.ps3_night_desc", "Dark background at any hour"}, {"cards.ps3_music_desc", "Purple and black, with a higher wave. It brings its own colour"},
+            {"cards.ps3_classic_desc", "The PS3's first one: it moves faster"}};
+        const auto& k = kSays[std::clamp(m_core.config().cards.ps3Shape, 0, int(ps3bg::ShapeCount) - 1)];
+        return nxui::I18n::instance().tr(k[0], k[1]);
+    };
     shape.value = [this]() {
         static constexpr const char* kKeys[ps3bg::ShapeCount][2] = {{"cards.ps3_auto", "By the hour"}, {"cards.ps3_dawn", "Dawn"}, {"cards.ps3_day", "Day"},
-            {"cards.ps3_dusk", "Dusk"}, {"cards.ps3_night", "Night"}, {"cards.ps3_music", "Music"}, {"cards.ps3_classic", "Classic"}};
+            {"cards.ps3_dusk", "Dusk"}, {"cards.ps3_night", "Night"}, {"cards.ps3_music", "Nebula"}, {"cards.ps3_classic", "Classic"}};
         const auto& k = kKeys[std::clamp(m_core.config().cards.ps3Shape, 0, int(ps3bg::ShapeCount) - 1)];
         return nxui::I18n::instance().tr(k[0], k[1]);
     };
     shape.onChange = [this](int dir) {
         auto& c = m_core.config().cards;
         c.ps3Shape = (c.ps3Shape + dir + ps3bg::ShapeCount) % ps3bg::ShapeCount;
-        ps3bg::setLook(c.ps3Shape, c.ps3Colour);
+        ps3bg::setLook(c.ps3Shape, c.ps3Colour, c.ps3Flakes);
         saveConfig("ps3 shape");
     };
     shape.active = [this]() { return wavesSeen(); };
@@ -282,27 +290,40 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
     s.rows.push_back(std::move(shape));
     Row tone;
     tone.label = i18n.tr("cards.ps3_colour", "Waves: colour");
-    tone.detail = i18n.tr("cards.ps3_colour_desc", "Each month has its own, as on the PS3. The Music shape brings its own");
+    tone.detail = i18n.tr("cards.ps3_colour_desc", "Automatic changes it every month, as the PS3 did");
     tone.value = [this]() {
         auto& t = nxui::I18n::instance();
         const int at = m_core.config().cards.ps3Colour;
-        if (at <= 0) return t.tr("cards.ps3_month", "This month's");
-        const std::string all = t.tr("cards.gallery_months", "January,February,March,April,May,June,July,August,September,October,November,December");
-        std::size_t from = 0;
-        for (int i = 1; i < at && from != std::string::npos; ++i) from = all.find(',', from) + 1;
-        std::string name = all.substr(from, all.find(',', from) - from);
-        if (!name.empty()) name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
-        return name;
+        if (at <= 0) return t.tr("cards.ps3_month", "Automatic (by the month)");
+        // By its colour, not by the PS3's month (3.4). In the months' order.
+        static constexpr const char* kNames[ps3bg::kColours - 1][2] = {
+            {"cards.ps3_c1", "Silver"}, {"cards.ps3_c2", "Yellow"}, {"cards.ps3_c3", "Lime green"}, {"cards.ps3_c4", "Pink"}, {"cards.ps3_c5", "Green"}, {"cards.ps3_c6", "Violet"},
+            {"cards.ps3_c7", "Turquoise"}, {"cards.ps3_c8", "Blue"}, {"cards.ps3_c9", "Purple"}, {"cards.ps3_c10", "Gold"}, {"cards.ps3_c11", "Brown"}, {"cards.ps3_c12", "Red"}};
+        const auto& k = kNames[std::min(at, ps3bg::kColours - 1) - 1];
+        return t.tr(k[0], k[1]);
     };
     tone.onChange = [this](int dir) {
         auto& c = m_core.config().cards;
         c.ps3Colour = (c.ps3Colour + dir + ps3bg::kColours) % ps3bg::kColours;
-        ps3bg::setLook(c.ps3Shape, c.ps3Colour);
+        ps3bg::setLook(c.ps3Shape, c.ps3Colour, c.ps3Flakes);
         saveConfig("ps3 colour");
     };
     tone.active = [this]() { return wavesSeen() && m_core.config().cards.ps3Shape != ps3bg::ShapeMusic; };
     tone.ground = preview;
     s.rows.push_back(std::move(tone));
+    Row lights;
+    lights.label = i18n.tr("cards.ps3_flakes", "Waves: sparkles");
+    lights.detail = i18n.tr("cards.ps3_flakes_desc", "Small lights that come off the wave, as on the PS3");
+    lights.toggle = [this]() { return m_core.config().cards.ps3Flakes; };
+    lights.onChange = [this](int) {
+        auto& c = m_core.config().cards;
+        c.ps3Flakes = !c.ps3Flakes;
+        ps3bg::setLook(c.ps3Shape, c.ps3Colour, c.ps3Flakes);
+        saveConfig("ps3 flakes");
+    };
+    lights.active = [this]() { return wavesSeen(); };
+    lights.ground = preview;
+    s.rows.push_back(std::move(lights));
     Row batt;
     batt.label = i18n.tr("cards.set_batt_color", "Battery colour while charging");
     batt.detail = i18n.tr("cards.set_batt_color_desc", "Red at 20% or less");

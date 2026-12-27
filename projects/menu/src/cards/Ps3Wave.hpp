@@ -6,7 +6,7 @@
 //
 // Ported from ps3xmbwave/ of https://github.com/bungholesurfers/Nagare
 // (wave-reverse.js, spline-settings.js, scene-themes.js, backdrop.js,
-// background-months.js, postprocess.js), the work of
+// background-months.js, postprocess.js, particles-reverse.js, particles.js), the work of
 // https://github.com/faquino/PlayStation-3-XMB and
 // https://github.com/linkev/PlayStation-3-XMB. No file of the console's is here.
 //
@@ -31,6 +31,8 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <vector>
 
 namespace ps3 {
 
@@ -47,6 +49,7 @@ struct Params {
     float colour[4][3] = {{1.f, 1.f, 1.f}, {1.f, 1.f, 1.f}, {0.847347f, 0.846155f, 0.846448f}, {0.92487f, 0.922603f, 0.922933f}};
     float nightBlend = 1.f, night2dayBegin = 4.f, night2dayEnd = 6.f, day2nightBegin = 18.f, day2nightEnd = 20.f;
     float dayspread = 1.f, nightWhitBias = 0.5f;
+    float flakeSize = 0.0536233f, flakeFar = 12.8327f, flakeFarDist = 3.54129f, flakeGlare = 0.159705f; // PARTICLES.mnu's that change with the set
 };
 static_assert(sizeof(Params) % sizeof(float) == 0);
 
@@ -76,6 +79,37 @@ private:
     std::array<float, kPoints * 4> m_p{}, m_prev{}, m_v{}, m_control{};
     double m_clock = 0, m_smoothed = 0, m_acc = 0, m_latticeTime = 0, m_latticeFrom = 0, m_latticeShare = 0;
     unsigned m_noise = 0;
+};
+
+/// The flakes that the cloth lets go (3.4): particles-reverse.js and particles.js,
+/// at rest: no pad, no icons that blow them. Each one is worked out here whole,
+/// so that the GPU only has to paint a spot.
+class Flakes {
+public:
+    static constexpr int kMost = 2049;
+    struct Spot { float at[3], blur, across[3], fuzz, up[3], colour[3]; }; // from the eye; blur under 0: a glint's glare
+    static_assert(sizeof(Spot) == 56);
+    Flakes();
+    /// `dt` seconds on; the wave's control points of this frame and of the one before.
+    void update(const Params& p, const float* now, const float* before, float dt, float aspect);
+    /// What is seen of them, for a screen of `aspect`. Good until the next one.
+    const std::vector<Spot>& spots(const Params& p, float aspect);
+    int alive() const { return kMost - int(m_free.size()); }
+
+private:
+    void step(const Params& p, const float* now, const float* before, float dt, float aspect);
+    void born(int cell, const float* now, const float* before, float dt, float aspect);
+    double draw();
+    double share() { return (draw() + 1) * 0.5; }
+    struct One { float p[3], life, v[3], aging, q[4]; };
+    std::vector<One> m_all;
+    std::vector<std::uint16_t> m_free;
+    std::vector<int> m_picked, m_due;
+    std::vector<Spot> m_spots;
+    int m_sweep = 0, m_column = 0, m_line = 0, m_warm = 300;
+    unsigned m_frame = 0;
+    std::uint32_t m_seed = 1;
+    float m_carry = 0.f;
 };
 
 /// What the backdrop's program reads (backdrop.js `uniforms`), at an hour of a day of a month (0 to 11, 1 to 31).

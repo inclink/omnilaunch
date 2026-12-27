@@ -23,10 +23,16 @@ float noiseAt(vec2 px) {
 }
 vec3 tone(vec3 x) { return x * (1.0 + x * whiteSqrRcp) / (1.0 + x); }
 void main() {
-    vec3 back = texture(backTex, vUv).rgb * mix(colour[1].rgb, colour[0].rgb, vUp);
-    vec2 code = texture(waveTex, vUv + vec2(0.25, -0.25) / size).rg; // a quarter of a pixel up and right
+    // The order is on purpose (3.4). uam issued the blue of the wave's colour in
+    // the same cycle as the second texture read, and the console lost it: the
+    // wave was seen in red and green alone. The min() is always 0 and makes the
+    // second read wait for the first. tools/ps3wave_test/pairs.py checks it.
+    vec3 back = texture(backTex, vUv).rgb;
+    vec2 code = texture(waveTex, vUv + vec2(0.25, -0.25) / size + min(back.r, 0.0)).rg; // a quarter of a pixel up and right
     float light = code.r * 0.03125 + code.g * 0.5;
-    vec3 texel = clamp((back + light * mix(colour[2].rgb, colour[3].rgb, vUv.x)) * 8.0 - 0.5, 0.0, 127.0);
+    vec3 wave = mix(light * colour[2].rgb, light * colour[3].rgb, vUv.x);
+    back *= mix(colour[1].rgb, colour[0].rgb, vUp);
+    vec3 texel = clamp((back + wave) * 8.0 - 0.5, 0.0, 127.0);
     vec3 y = tone(exposure * (16.0 / 127.0) * texel);
     float top = tone(vec3(exposure * (16.0 / 127.0) * max(texel.r, max(texel.g, texel.b)))).r;
     float mask = top > 0.0 ? (top - threshold) * top / (8.0 * min(top, 1.0)) : 0.0;

@@ -5,6 +5,7 @@
 #include <chrono>
 #include <functional>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -48,7 +49,7 @@ public:
     void loadTrack(const std::string& path, const std::string& title = "");
     void clearTracks();
     void play();
-    void playTrack(int index);
+    void playTrack(int index, double from = 0.0);
     void pause();
     void resume();
     bool isPaused() const { return m_paused.load(); }
@@ -74,8 +75,11 @@ public:
     void setPlaceFade(float fade);
     float placeFade() const { return m_placeFade; }
     /// Opens a song on a worker, for the next playTrack of that file. Call it
-    /// until it says true: then it starts without holding the frame.
-    bool prepareTrack(const std::string& path);
+    /// until it says true: then it starts without holding the frame. `from`:
+    /// the second it will start at (3.4; playTrack takes the same one).
+    bool prepareTrack(const std::string& path, double from = 0.0);
+    /// The song that play() would start with now; empty: none.
+    std::string firstTrack() const;
 
     // OmniLaunch-Mod: the notice sound. Its own channel and volume; the music
     // sinks under it (setDuck 0..1, on top of the volume and the fade).
@@ -152,17 +156,31 @@ private:
 
     void applyMusicVolume();
     void rebuildShuffleOrderLocked();
-    void playCurrentTrackLocked();
+    void playCurrentTrackLocked(double from = 0.0);
     // OmniLaunch-Mod: the song that most likely comes next is opened on a
     // worker while this one plays. Opening an MP3 reads the whole file, which
     // froze the HOME for a moment at every change of song.
     void preloadNextLocked();
     void dropPreload();
-    struct Preloaded { std::string path; Mix_Music* music = nullptr; };
+    // The whole song in memory (3.4): the mixer never waits for the card, and
+    // an MP3 starts at any second by handing it the bytes from there on.
+    using Bytes = std::shared_ptr<const std::vector<unsigned char>>;
+    struct Preloaded {
+        std::string path;
+        Mix_Music* music = nullptr;
+        Bytes bytes;           // what `music` reads: it goes after it
+        double asked = 0.0;    // the second it was asked to start at
+        double from = 0.0;     // and the one it does
+        double seconds = 0.0;  // the whole song's length, 0 unknown
+    };
+    static Preloaded openSong(const std::string& path, double from);
+    static Mix_Music* openBytes(const Bytes& bytes, double& from);
+    void freeActive();
     std::future<Preloaded> m_preload;
     Preloaded m_opened; // what the worker left, until a song starts
     void collectPreloadLocked();
-    void openAheadLocked(const std::string& path);
+    bool seekLocked(double seconds);
+    void openAheadLocked(const std::string& path, double from = 0.0);
 
     mutable std::mutex m_vizMutex;
     std::array<std::array<float, kBands>, 4> m_viz{};
@@ -203,6 +221,8 @@ private:
     bool  m_initialized = false;
     Mix_Music* m_activeMusic = nullptr;
     std::string m_activeMusicPath; // file m_activeMusic was loaded from
+    Bytes m_activeBytes;           // what it reads, when it is in memory
+    double m_activeFrom = 0.0;     // the second of the song it starts at
 
     std::mutex m_sfxMutex;
     std::unordered_map<int, Mix_Chunk*> m_sfx;

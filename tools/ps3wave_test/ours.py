@@ -44,4 +44,4 @@ for name, theme, date in CASES:
     im = np.frombuffer(final.read(components=3), "u1").reshape(720, 1280, 3); Image.fromarray(im).save(f"{out}/{name}-prisma.png")
     ref = np.array(Image.open(f"{out}/{name}-original.png").convert("RGB")).astype(int); df = np.abs(ref - im.astype(int))
     print(f"{name}: average difference {df.mean():.2f} of 255, worst {df.max()}, over 12: {100 * (df.max(2) > 12).mean():.2f} %"); bad += df.mean() > 2.5
-print("all good" if not bad else f"{bad} do not look the same"); sys.exit(bad)
+print("all good" if not bad else f"{bad} do not look the same"); sys.exit(int(bad))

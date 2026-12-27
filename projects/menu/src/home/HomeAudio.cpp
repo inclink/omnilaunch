@@ -601,6 +601,27 @@ void HomeAudio::saveUserSession() const {
     DebugLog::log("[audio] player session saved: %s @%.1f", s.path.c_str(), s.position);
 }
 
+// The song that was left playing, opened at its second on a worker (3.4): on
+// the menu's own thread it held the screen for more than a second.
+bool HomeAudio::userSessionReady(bool menuMusic) {
+    if (!m_sessionLooked) {
+        m_sessionLooked = true;
+        m_sessionSince = std::chrono::steady_clock::now();
+        std::ifstream in(kPlayerSessionFile);
+        nlohmann::json j;
+        if (in) try { in >> j; } catch (...) { j = nullptr; }
+        if (j.is_object() && !j.value("paused", false)) {
+            m_sessionPath = prisma::movedPath(j.value("track", std::string()));
+            m_sessionPos = j.value("pos", 0.0);
+        }
+    }
+    // Without one, the menu's own song the same way.
+    const bool left = !m_sessionPath.empty();
+    const std::string path = left ? m_sessionPath : menuMusic ? audio.firstTrack() : std::string();
+    return path.empty() || audio.prepareTrack(path, left ? m_sessionPos : 0.0) ||
+           std::chrono::steady_clock::now() - m_sessionSince > std::chrono::seconds(12);
+}
+
 bool HomeAudio::restoreUserSession(const AppConfig& config) {
     std::ifstream in(kPlayerSessionFile);
     if (!in)
@@ -632,10 +653,9 @@ bool HomeAudio::restoreUserSession(const AppConfig& config) {
         DebugLog::log("[audio] player session restored: %s @%.1f (paused)", path.c_str(), pos);
         return false;
     }
-    if (!playHomeTrack(index, config))
+    if (!playHomeTrack(index, config, pos))
         return false;
     audio.setVolume(config.playerVolume);
-    audio.seekTo(pos);
     DebugLog::log("[audio] player session restored: %s @%.1f", path.c_str(), pos);
     return true;
 }
@@ -672,13 +692,12 @@ bool HomeAudio::unpark(const AppConfig& config, bool play) {
     m_parked = {};
     const auto it = std::find_if(homeTracks.begin(), homeTracks.end(),
                                  [&](const TrackInfo& t) { return t.path == s.path; });
-    if (it == homeTracks.end() || !playHomeTrack(static_cast<int>(it - homeTracks.begin()), config)) {
+    if (it == homeTracks.end() || !playHomeTrack(static_cast<int>(it - homeTracks.begin()), config, s.position)) {
         if (queue == Queue::User)
             finishUserSession(config, {}); // unreadable now: back to the menu music
         return false;
     }
     audio.setVolume(config.playerVolume);
-    audio.seekTo(s.position);
     if (!play)
         audio.pause();
     return true;
@@ -736,7 +755,7 @@ void HomeAudio::refreshNotice(nxui::ThreadPool& pool) {
     }
 }
 
-bool HomeAudio::playHomeTrack(int index, const AppConfig& config) {
+bool HomeAudio::playHomeTrack(int index, const AppConfig& config, double from) {
     waitForLoad();
     if (index < 0 || index >= static_cast<int>(homeTracks.size()))
         return false;
@@ -753,7 +772,7 @@ bool HomeAudio::playHomeTrack(int index, const AppConfig& config) {
     audio.setShuffle(config.customBgmShuffle);
     audio.setRepeat(config.bgmRepeat);
     audio.setRepeatAll(config.playerRepeatAll);
-    audio.playTrack(index);
+    audio.playTrack(index, from);
     const bool started = audio.isPlaying() && audio.currentTrackPath() == homeTracks[index].path;
     return started;
 }

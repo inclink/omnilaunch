@@ -307,6 +307,7 @@ bool AppConfig::load() {
         cards.wallPicture = prisma::movedPath(cards.wallPicture);
         readJsonOpt(c, "ps3Shape", cards.ps3Shape);
         readJsonOpt(c, "ps3Colour", cards.ps3Colour);
+        readJsonOpt(c, "ps3Flakes", cards.ps3Flakes);
         cards.ps3Shape = std::clamp(cards.ps3Shape, 0, 6);
         cards.ps3Colour = std::clamp(cards.ps3Colour, 0, 12);
     }
@@ -615,6 +616,7 @@ bool AppConfig::save() const {
         c["wallPicture"] = cards.wallPicture;
         c["ps3Shape"] = cards.ps3Shape;
         c["ps3Colour"] = cards.ps3Colour;
+        c["ps3Flakes"] = cards.ps3Flakes;
         c["settingsOrder"] = cards.settingsOrder;
         c["tutorialDone"] = cards.tutorialDone;
         c["whatsNewSeen"] = cards.whatsNewSeen;

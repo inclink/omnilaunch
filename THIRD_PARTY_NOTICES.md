@@ -96,7 +96,7 @@ OmniLaunch combines software licensed under GNU General Public License version 3
 - **Source:** https://github.com/switchbrew/libnx
 
 ### Nagare, `ps3xmbwave` (the PS3 waves)
-- **Path:** `projects/menu/src/cards/Ps3Wave.{hpp,cpp}`, `Ps3WaveData.inc`, `Ps3Background.{hpp,cpp}`, `shaders/ps3_*.glsl`
+- **Path:** `projects/menu/src/cards/Ps3Wave.{hpp,cpp}`, `Ps3Flakes.cpp`, `Ps3WaveData.inc`, `Ps3Background.{hpp,cpp}`, `shaders/ps3_*.glsl`
 - **Source:** https://github.com/bungholesurfers/Nagare, folder `ps3xmbwave/`, ported to C++ and deko3d. Nothing else of that project is used, and no file of the console's firmware is included.
 - **Copyright:** (c) 2025 Mart, (c) 2026 Fran
 - **License:** MIT License (full text in `projects/menu/src/cards/Ps3Wave.hpp`)

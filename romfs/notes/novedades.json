@@ -1,14 +1,16 @@
 {
-  "id": 106,
-  "version": "3.3",
+  "id": 107,
+  "version": "3.4",
   "es": [
-    [0, "home", "Las olas de la PS3", "El fondo de la PlayStation 3, con su movimiento, su luz y sus colores. Se ve en los juegos sin imagen, o siempre si lo eliges."],
-    [0, "home", "Formas y colores", "Amanecer, Día, Atardecer, Noche, Música o Clásica, y el color de cada mes. También pueden cambiar solas con la hora y el mes."],
-    [1, "gear", "Un solo Fondo", "En Ajustes, Apariencia, cambia el fondo con izquierda y derecha y míralo al momento. Con A eliges una de tus imágenes."]
+    [0, "home", "Los brillos de la PS3", "De las olas salen pequeñas luces, como en la PlayStation 3. Se quitan en Ajustes, Apariencia, Brillos de las olas."],
+    [1, "home", "Las olas con sus colores reales", "Al listón le faltaba el azul y se veía verde o rojo. Ahora toma el color del fondo."],
+    [1, "gear", "Colores por su nombre", "Plata, Turquesa, Rojo y los demás, en lugar de los meses. Automático lo cambia cada mes. La forma Música ahora se llama Nebulosa."],
+    [1, "music", "Tu canción sin pausas", "Al volver de un juego el menú responde al momento, y la canción sigue donde iba."]
   ],
   "en": [
-    [0, "home", "The PS3's waves", "The PlayStation 3's background, with its movement, its light and its colours. Seen with games without a picture, or always if you choose it."],
-    [0, "home", "Shapes and colours", "Dawn, Day, Dusk, Night, Music or Classic, and each month's colour. They can also change by themselves with the hour and the month."],
-    [1, "gear", "One Background", "In Settings, Appearance, change the background with left and right and see it at once. A chooses one of your pictures."]
+    [0, "home", "The PS3's sparkles", "Small lights come off the waves, as on the PlayStation 3. Turn them off in Settings, Appearance, Waves: sparkles."],
+    [1, "home", "The waves in their true colours", "The ribbon was missing its blue and looked green or red. Now it takes the background's colour."],
+    [1, "gear", "Colours by their name", "Silver, Turquoise, Red and the others, instead of the months. Automatic changes it every month. The Music shape is now called Nebula."],
+    [1, "music", "Your song without a stop", "Back from a game the menu answers at once, and the song goes on from where it was."]
   ]
 }

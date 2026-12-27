@@ -12,6 +12,9 @@
 #include <mutex>
 #include <unordered_map>
 #include <nxui/core/I18n.hpp>
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
 
 namespace retro {
 
@@ -90,6 +93,46 @@ std::string niceTitle(const std::string& stem) {
     return out.empty() ? stem : out;
 }
 
+// Once for each folder and start: gives names that open to the files that have none.
+void mendFolder(const std::string& dir) {
+#ifdef __SWITCH__
+    static std::mutex once;
+    static std::vector<std::string> seen;
+    std::lock_guard<std::mutex> lk(once);
+    if (std::find(seen.begin(), seen.end(), dir) != seen.end()) return;
+    seen.push_back(dir);
+    FsFileSystem* sd = fsdevGetDeviceFileSystem("sdmc");
+    if (!sd || dir.rfind("sdmc:/", 0) != 0) return;
+    const std::string inside = dir.substr(5);
+    const auto list = [&] {
+        std::vector<names::Listed> out;
+        FsDir d;
+        if (R_FAILED(fsFsOpenDirectory(sd, inside.c_str(), FsDirOpenMode_ReadFiles, &d))) return out;
+        std::vector<FsDirectoryEntry> some(16);
+        for (s64 got = 0; R_SUCCEEDED(fsDirRead(&d, &got, some.size(), some.data())) && got > 0;)
+            for (s64 i = 0; i < got; ++i) out.push_back({some[static_cast<std::size_t>(i)].name, some[static_cast<std::size_t>(i)].file_size});
+        fsDirClose(&d);
+        return out;
+    };
+    Result last = 0;
+    const auto size = [&](const std::string& name) -> std::int64_t {
+        std::error_code ec;
+        const auto n = std::filesystem::file_size(dir + "/" + name, ec);
+        if (ec) last = fsdevGetLastResult();
+        return ec ? -1 : static_cast<std::int64_t>(n);
+    };
+    const auto rename = [&](const std::string& from, const std::string& to) {
+        const bool ok = std::rename((dir + "/" + from).c_str(), (dir + "/" + to).c_str()) == 0;
+        DebugLog::log("[roms] '%s' to '%s': %s 0x%X", from.c_str(), to.c_str(), ok ? "done" : "no", ok ? 0u : fsdevGetLastResult());
+        return ok;
+    };
+    const int done = names::mend(list, size, rename);
+    DebugLog::log("[roms] %s: %d file(s) got a name that opens (last answer 0x%X)", dir.c_str(), done, last);
+#else
+    (void)dir;
+#endif
+}
+
 void scanDir(const System& sys, const std::filesystem::path& dir, int depth, std::vector<Rom>& out) {
     std::error_code ec;
     for (auto it = std::filesystem::directory_iterator(dir, ec); !ec && it != std::filesystem::directory_iterator();
@@ -106,9 +149,13 @@ void scanDir(const System& sys, const std::filesystem::path& dir, int depth, std
             continue;
         std::string path = p.string();
         if (p.filename().string().find('_') != std::string::npos && !isFile(path)) {
-            const std::string real = names::recover(path, isFile);
+            std::string real = names::recover(path, isFile);
+            if (real.empty()) {
+                mendFolder(dir.string());
+                if (isFile(path)) real = path; // by its short name (3.4)
+            }
             DebugLog::log("[roms] listed as '%s': %s", path.c_str(), real.empty() ? "its real name was not found" : "found with its real name");
-            if (!real.empty()) {
+            if (!real.empty() && real != path) {
                 {
                     std::lock_guard<std::mutex> lk(g_romsMutex);
                     g_listed[real] = path;

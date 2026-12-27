@@ -1,6 +1,7 @@
 #include "AudioManager.hpp"
 #include "core/DebugLog.hpp"
 #include "core/AudioQueuePrune.hpp"
+#include "core/Mp3Seek.hpp"
 #include <SDL2/SDL.h>
 #include <algorithm>
 #include <cmath>
@@ -83,7 +84,71 @@ double mp3Seconds(const std::string& path) {
     if (fileSize <= audioStart) return 0.0;
     return static_cast<double>(fileSize - audioStart) * 8.0 / (kbps * 1000.0);
 }
+constexpr long kMostInMemory = 16 * 1024 * 1024; // of a song; a bigger one is read from the card, as before
+
+bool isMp3(const std::string& path) {
+    if (path.size() < 4) return false;
+    std::string e = path.substr(path.size() - 4);
+    for (char& c : e) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return e == ".mp3";
+}
+
+std::shared_ptr<const std::vector<unsigned char>> readSong(const std::string& path) {
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return {};
+    std::shared_ptr<std::vector<unsigned char>> out;
+    std::fseek(f, 0, SEEK_END);
+    if (const long size = std::ftell(f); size > 0 && size <= kMostInMemory) {
+        std::fseek(f, 0, SEEK_SET);
+        try {
+            out = std::make_shared<std::vector<unsigned char>>(static_cast<std::size_t>(size));
+        } catch (...) {
+            out.reset(); // no room: from the card
+        }
+        if (out && std::fread(out->data(), 1, out->size(), f) != out->size()) out.reset();
+    }
+    std::fclose(f);
+    return out;
+}
 } // namespace
+
+// `from`: the second to start at, and on return the one it does (0 when the bytes do not say where that is).
+Mix_Music* AudioManager::openBytes(const Bytes& bytes, double& from) {
+    const std::size_t at = from > 0.0 ? mp3::startOf(*bytes, from) : 0;
+    if (at == 0) from = 0.0;
+    SDL_RWops* rw = SDL_RWFromConstMem(bytes->data() + at, static_cast<int>(bytes->size() - at));
+    if (!rw) return nullptr;
+    return at > 0 ? Mix_LoadMUSType_RW(rw, MUS_MP3, 1) : Mix_LoadMUS_RW(rw, 1);
+}
+
+AudioManager::Preloaded AudioManager::openSong(const std::string& path, double from) {
+    Preloaded p;
+    p.path = path;
+    p.asked = from;
+    p.seconds = mp3Seconds(path);
+    if ((p.bytes = readSong(path))) {
+        p.from = isMp3(path) ? from : 0.0;
+        p.music = openBytes(p.bytes, p.from);
+        if (!p.music && p.from > 0.0) {
+            p.from = 0.0;
+            p.music = openBytes(p.bytes, p.from);
+        }
+    }
+    if (!p.music) { // too big, no room, or only known by its name
+        p.bytes.reset();
+        p.from = 0.0;
+        p.music = Mix_LoadMUS(path.c_str());
+    }
+    return p;
+}
+
+void AudioManager::freeActive() {
+    if (m_activeMusic) Mix_FreeMusic(m_activeMusic);
+    m_activeMusic = nullptr;
+    m_activeMusicPath.clear();
+    m_activeBytes.reset();
+    m_activeFrom = 0.0;
+}
 
 AudioManager::~AudioManager() { shutdown(); }
 
@@ -135,11 +200,7 @@ void AudioManager::shutdown() {
     m_paused.store(false);
     m_trackFinished.store(false);
 
-    if (m_activeMusic) {
-        Mix_FreeMusic(m_activeMusic);
-        m_activeMusic = nullptr;
-    }
-    m_activeMusicPath.clear();
+    freeActive();
     m_tracks.clear();
     m_shuffleOrder.clear();
     m_current = -1;
@@ -249,11 +310,7 @@ void AudioManager::clearTracks() {
     std::lock_guard<std::mutex> lk(m_trackMutex);
     Mix_HookMusicFinished(nullptr);
     Mix_HaltMusic();
-    if (m_activeMusic) {
-        Mix_FreeMusic(m_activeMusic);
-        m_activeMusic = nullptr;
-    }
-    m_activeMusicPath.clear();
+    freeActive();
     m_tracks.clear();
     m_shuffleOrder.clear();
     m_current = -1;
@@ -274,7 +331,7 @@ void AudioManager::onTrackFinished() {
     }
 }
 
-void AudioManager::playCurrentTrackLocked() {
+void AudioManager::playCurrentTrackLocked(double from) {
     if (m_current < 0 || m_current >= static_cast<int>(m_tracks.size())) {
         m_playing.store(false);
         return;
@@ -286,28 +343,25 @@ void AudioManager::playCurrentTrackLocked() {
     // Replaying the track that is already loaded (repeat, or a one-track list
     // restarted) reuses it. Loading an MP3 reads and indexes the whole file on
     // this thread: a 200 ms frame at every loop of a repeated theme track.
-    const bool reuse = m_activeMusic && m_activeMusicPath == track.path;
-    if (m_activeMusic && !reuse) {
-        Mix_FreeMusic(m_activeMusic);
-        m_activeMusic = nullptr;
-        m_activeMusicPath.clear();
-    }
-
+    const bool reuse = m_activeMusic && m_activeMusicPath == track.path && m_activeFrom == 0.0 && from <= 0.0;
     if (!reuse) {
+        freeActive();
         // Take the copy opened in advance when it is this song.
         // Only when it is ready: waiting for it would be the same freeze.
         collectPreloadLocked();
-        if (m_opened.music) {
-            if (m_opened.path == track.path)
-                m_activeMusic = m_opened.music;
-            else
-                Mix_FreeMusic(m_opened.music);
-        }
+        Preloaded song = std::move(m_opened);
         m_opened = {};
-        if (!m_activeMusic)
-            m_activeMusic = Mix_LoadMUS(track.path.c_str());
-        if (m_activeMusic)
+        if (!song.music || song.path != track.path || song.asked != from) {
+            if (song.music) Mix_FreeMusic(song.music);
+            song = openSong(track.path, from);
+        }
+        m_activeMusic = song.music;
+        if (m_activeMusic) {
             m_activeMusicPath = track.path;
+            m_activeBytes = std::move(song.bytes);
+            m_activeFrom = song.from;
+            m_durationCache[track.path] = song.seconds;
+        }
     }
     if (!m_activeMusic) {
         DebugLog::log("[audio] Failed to load %s: %s", track.path.c_str(), Mix_GetError());
@@ -324,7 +378,8 @@ void AudioManager::playCurrentTrackLocked() {
     Mix_HookMusicFinished(onTrackFinished);
     applyMusicVolume();
 
-    const int loops = (m_tracks.size() == 1 && !m_stopAtQueueEnd) ? -1 : (m_stopAtQueueEnd ? 0 : 1);
+    // One that starts halfway plays to its end once; update() then starts it whole.
+    const int loops = m_activeFrom > 0.0 ? 0 : (m_tracks.size() == 1 && !m_stopAtQueueEnd) ? -1 : (m_stopAtQueueEnd ? 0 : 1);
     DebugLog::log("[audio] playing track %d/%zu: '%s' (loops=%d vol=%d)",
                   m_current, m_tracks.size(), track.path.c_str(), loops,
                   (int)(m_volume * m_musicFade * MIX_MAX_VOLUME));
@@ -336,7 +391,8 @@ void AudioManager::playCurrentTrackLocked() {
     m_playing.store(true);
     m_paused.store(false);
     m_trackFinished.store(false);
-    m_trackStart = std::chrono::steady_clock::now();
+    m_trackStart = std::chrono::steady_clock::now() - std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                                          std::chrono::duration<double>(m_activeFrom));
     m_pausedTotal = 0.0;
     // One small header read per file, then remembered: track changes do not
     // touch the card again for a song already measured.
@@ -344,6 +400,8 @@ void AudioManager::playCurrentTrackLocked() {
     if (known == m_durationCache.end())
         known = m_durationCache.emplace(track.path, mp3Seconds(track.path)).first;
     m_trackDuration = known->second;
+    if (from > 0.0 && m_activeFrom == 0.0) // not one that can start there: it jumps, as before
+        (void)seekLocked(from);
     preloadNextLocked();
 }
 
@@ -351,8 +409,12 @@ void AudioManager::preloadNextLocked() {
     if (m_preload.valid())
         return; // one at a time (playCurrentTrackLocked collects it)
     const int n = static_cast<int>(m_tracks.size());
-    if (n < 2 || m_current < 0 || m_repeat)
+    if (m_current < 0 || n < 1)
         return;
+    if (n < 2 || m_repeat) { // the same one again: it is open already, unless it started halfway
+        if (m_activeFrom > 0.0 && (m_repeat || !m_stopAtQueueEnd)) openAheadLocked(m_tracks[static_cast<std::size_t>(m_current)].path);
+        return;
+    }
     int next = -1;
     if (m_shuffle) {
         if (m_shufflePos + 1 < static_cast<int>(m_shuffleOrder.size()))
@@ -377,29 +439,31 @@ void AudioManager::collectPreloadLocked() {
     m_opened = std::move(pre);
 }
 
-void AudioManager::openAheadLocked(const std::string& path) {
+void AudioManager::openAheadLocked(const std::string& path, double from) {
     try {
-        m_preload = std::async(std::launch::async, [path]() {
-            Preloaded p;
-            p.path = path;
-            p.music = Mix_LoadMUS(path.c_str());
-            return p;
-        });
+        m_preload = std::async(std::launch::async, [path, from]() { return openSong(path, from); });
     } catch (...) {
         // No thread available: the song opens when it starts, as before.
     }
 }
 
-bool AudioManager::prepareTrack(const std::string& path) {
+bool AudioManager::prepareTrack(const std::string& path, double from) {
     std::lock_guard<std::mutex> lk(m_trackMutex);
-    if (!m_initialized || path.empty() || path == m_activeMusicPath)
+    if (!m_initialized || path.empty() || (path == m_activeMusicPath && m_activeFrom == 0.0 && from <= 0.0))
         return true;
     collectPreloadLocked();
-    if (m_opened.path == path)
+    if (m_opened.path == path && m_opened.asked == from)
         return true; // also one that could not be opened: playing it says so
     if (!m_preload.valid())
-        openAheadLocked(path);
+        openAheadLocked(path, from);
     return false;
+}
+
+std::string AudioManager::firstTrack() const {
+    std::lock_guard<std::mutex> lk(m_trackMutex);
+    const int n = static_cast<int>(m_tracks.size());
+    const int at = m_current >= 0 && m_current < n ? m_current : m_shuffle && !m_shuffleOrder.empty() ? m_shuffleOrder[0] : 0;
+    return at < n ? m_tracks[static_cast<std::size_t>(at)].path : std::string();
 }
 
 void AudioManager::dropPreload() {
@@ -432,7 +496,7 @@ void AudioManager::play() {
     playCurrentTrackLocked();
 }
 
-void AudioManager::playTrack(int index) {
+void AudioManager::playTrack(int index, double from) {
     std::lock_guard<std::mutex> lk(m_trackMutex);
     if (index < 0 || index >= static_cast<int>(m_tracks.size())) return;
     m_quickEnds = 0;
@@ -448,7 +512,7 @@ void AudioManager::playTrack(int index) {
             }
         }
     }
-    playCurrentTrackLocked();
+    playCurrentTrackLocked(from);
 }
 
 void AudioManager::pause() {
@@ -624,19 +688,45 @@ double AudioManager::trackPositionSeconds() const {
 
 bool AudioManager::seekTo(double seconds) {
     std::lock_guard<std::mutex> lk(m_trackMutex);
+    return seekLocked(seconds);
+}
+
+bool AudioManager::seekLocked(double seconds) {
     if (!m_activeMusic || !m_playing.load() || seconds <= 0.0)
         return false;
     if (m_trackDuration > 0.0 && seconds >= m_trackDuration - 1.0)
         return false;
-    if (Mix_SetMusicPosition(seconds) != 0) {
-        DebugLog::log("[audio] seek to %.1f failed: %s", seconds, Mix_GetError());
-        return false;
+    const bool paused = m_paused.load();
+    double from = seconds;
+    Mix_Music* there = m_activeBytes && isMp3(m_activeMusicPath) ? openBytes(m_activeBytes, from) : nullptr;
+    if (there && (from > 0.0 || seconds < 1.0)) {
+        // The mixer jumps by decoding everything before: over a second of a
+        // stopped menu in the middle of a song. This starts there instead.
+        Mix_HookMusicFinished(nullptr);
+        Mix_HaltMusic();
+        Mix_FreeMusic(m_activeMusic);
+        m_activeMusic = there;
+        m_activeFrom = from;
+        m_trackFinished.store(false);
+        const int loops = from > 0.0 || m_stopAtQueueEnd ? 0 : m_tracks.size() == 1 ? -1 : 1;
+        if (Mix_FadeInMusic(m_activeMusic, loops, 60) < 0) Mix_PlayMusic(m_activeMusic, loops);
+        Mix_HookMusicFinished(onTrackFinished);
+        applyMusicVolume();
+        if (paused) Mix_PauseMusic();
+        preloadNextLocked();
+    } else {
+        if (there) Mix_FreeMusic(there);
+        const double at = seconds - m_activeFrom;
+        if (at <= 0.0 || Mix_SetMusicPosition(at) != 0) {
+            DebugLog::log("[audio] seek to %.1f failed: %s", seconds, Mix_GetError());
+            return false;
+        }
     }
     const auto now = std::chrono::steady_clock::now();
     m_trackStart = now - std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                              std::chrono::duration<double>(seconds));
     m_pausedTotal = 0.0;
-    if (m_paused.load())
+    if (paused)
         m_pausedAt = now;
     return true;
 }

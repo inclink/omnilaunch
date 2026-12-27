@@ -904,7 +904,7 @@ void CardsHomeActivity::loadDefaultBackground() {
     const std::string& path = m_core.config().defaultBgPicture;
     // Where a game has no picture: the wave (3.3), or a picture chosen before for that.
     CardsChrome::setDefaultWaves(!m_core.config().safeMode() && (path.empty() || path == ps3bg::kPs3Waves));
-    ps3bg::setLook(m_core.config().cards.ps3Shape, m_core.config().cards.ps3Colour);
+    ps3bg::setLook(m_core.config().cards.ps3Shape, m_core.config().cards.ps3Colour, m_core.config().cards.ps3Flakes);
     if (path.empty() || path == ps3bg::kPs3Waves)
         return;
     nxui::DecodedImage img = nxui::Texture::decodeFile(path, 1920);

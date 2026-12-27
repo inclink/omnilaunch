@@ -101,7 +101,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 104 — hecha** (Prisma HOME 3.1; lista directa del dueño, 2026-12-26, noche). **Sin probar en su consola.** Solo menú: el daemon y el overlay no cambiaron (un reinicio).
+- **Ronda 104 — hecha** (Prisma HOME 3.1, build 161, compiló bien; lista directa del dueño, 2026-12-26, noche). **Sin probar en su consola.** Solo menú: el daemon y el overlay no cambiaron (un reinicio).
   1. **«Jugando ahora»** va justo debajo del ícono (`layout::nowPlayingTop()`); en la lista vertical, arriba del logo como antes.
   2. **Mosaico de la biblioteca:** su texto se compone una vez y crece con el mosaico, como una imagen (`drawLibraryTile`).
   3. **Cartucho que sale** (`startEject`, `drawEject` en `CardsHomeGameCard.cpp`): aparte del mosaico. Antes dependía de `isGameCard()`, que se apaga en cuanto se saca un cartucho cuyo juego también está instalado: por eso solo sonaba (**es la causa más probable, no confirmada en su consola**). Si el mosaico no está a la vista, sale por el borde de abajo. Log: `[cards] game card out: … in the row N`.

@@ -10,7 +10,38 @@ permissions:
   contents: read
 
 jobs:
+  # OmniLaunch-Mod: the two programs that travel with Prisma HOME. Each is made
+  # again only when its own folder changes; otherwise the last one is reused.
+  programs:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ds
+            file: projects/ds/out/prisma-ds.nro
+          - name: tv
+            file: projects/tv/out/switch/PrismaTV/PrismaTV.nro
+    steps:
+      - uses: actions/checkout@v5
+      - id: made
+        uses: actions/cache@v4
+        with:
+          path: projects/${{ matrix.name }}/out
+          key: program-${{ matrix.name }}-${{ hashFiles(format('projects/{0}/**', matrix.name)) }}
+      - name: Build
+        if: steps.made.outputs.cache-hit != 'true'
+        run: bash projects/${{ matrix.name }}/build.sh
+      - run: test -s "${{ matrix.file }}"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: program-${{ matrix.name }}
+          if-no-files-found: error
+          path: ${{ matrix.file }}
+
   build-switch:
+    needs: programs
     runs-on: ubuntu-latest
     container: devkitpro/devkita64
 
@@ -127,6 +158,14 @@ jobs:
       - name: Package install layout
         run: xmake install -o "dist/${{ matrix.variant }}/${{ matrix.mode }}" --root
 
+      - name: Download the programs that travel with it
+        if: matrix.variant == 'sysmodule'
+        uses: actions/download-artifact@v5
+        with:
+          pattern: program-*
+          merge-multiple: true
+          path: programs
+
       - name: Create sysmodule zip
         if: matrix.variant == 'sysmodule'
         shell: bash
@@ -145,6 +184,11 @@ jobs:
           mkdir -p "$package_root/switch/OmniLaunch/bin"
           cp -f "$loader" "$package_root/switch/OmniLaunch/bin/loader.nro"
           rm -rf "$package_root/switch/OmniLaunch-Loader"
+
+          # Nintendo DS games open with this one; Live TV with the other.
+          cp -f programs/prisma-ds.nro "$package_root/switch/OmniLaunch/bin/prisma-ds.nro"
+          mkdir -p "$package_root/switch/PrismaTV"
+          cp -f programs/PrismaTV.nro "$package_root/switch/PrismaTV/PrismaTV.nro"
 
           # OmniLaunch-Mod: the build number this ZIP is; the menu compares
           # it with the latest release to offer updates.

@@ -21,7 +21,8 @@ En «Acerca de» se llama **Prisma HOME**. El fork es `inclink/omnilaunch`.
 - **menu** (`projects/menu`): applet de biblioteca `0x010000000000100D`, es decir, el lugar del Álbum del sistema.
   - Todo el diseño «Cards» está en `projects/menu/src/cards/`.
 - **share** (`projects/share`): módulo de sistema `0100000000001E01` de «Mi otra Switch». Lo enciende el daemon solo cuando el menú lo pide.
-- **Prisma TV**: basada en TsVitch, se arma con `projects/tv/prisma-tv.patch`.
+- **Prisma TV**: basada en TsVitch, se arma con `projects/tv/prisma-tv.patch`. Desde la 3.5 viaja en el ZIP de Prisma HOME.
+- **Prisma DS**: melonDS con JIT para los juegos de DS, se arma con `projects/ds/prisma-ds.patch` (Ronda 110).
 - **overlay** (`projects/overlay`): applet de overlay `010000000000100C`, lo que se dibuja encima de los juegos (volumen, menú de apagado). Solo si el dueño lo activa (Ronda 80).
 
 ## Reglas del dueño (obligatorias)
@@ -101,6 +102,20 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
+- **Ronda 110 — hecha** (Prisma HOME 3.5, build @BUILD@; pedido del dueño, 2026-12-27). Menú y dos programas aparte; daemon y overlay sin cambios (un reinicio). **Sin probar en su consola.**
+  1. **Galería:** eliminar bien ya no avisa (ni luz, ni vibración, ni sonido). Si algo no se pudo eliminar, sí.
+  2. **Vibración de avisos** (`core/Rumble.cpp`): un solo toque grave de 0.17 s que sube y baja (máximo 0.26, sin la voz de 320 Hz). Antes eran dos golpes de 0.6 y 0.5 en dos tonos. La prueba de Mandos sigue igual. Si aún suena, bajar `kPeak`.
+  3. **Prisma DS** (`projects/ds`): melonDS para Switch (ArcDelta 831b7c7, GPL-3.0) con `prisma-ds.patch`; viaja en `switch/OmniLaunch/bin/prisma-ds.nro`. Los dos de RetroArch no traen JIT en la Switch: por eso iban lentos.
+     - Abre el `.nds` o `.zip` que manda HOME (`retro::coreFor`, página 19); los `.7z` siguen con RetroArch. Ajustes › Inicio › Juegos › «Abrir los juegos de Nintendo DS con» (`cards.dsRetroArch`) regresa a RetroArch. No lleva sala en línea.
+     - Lo nuestro está en `Prisma.cpp` y `PrismaTilt.h` (dentro del parche). Sin BIOS usa el abierto (`FreeBIOS.h`) y un firmware hecho ahí en español; si están `bios7.bin`, `bios9.bin` y `firmware.bin` en `config/OmniLaunch/ds/` o `switch/melonds/`, usa esos.
+     - Partida: `<juego>.sav` junto al ROM. Si no hay, copia la más nueva de RetroArch (`.dsv`, `.srm`, `.sav`), sin tocar la original. Al salir guarda el punto en `<juego>.mla` y lo retoma; si la partida es más nueva, o si retomar cerró el emulador, empieza desde el título.
+     - Giro: por el acelerómetro, solo en portátil. El signo del sensor lo aprende al sostenerla en horizontal (`TiltSign`). Con los Joy-Con puestos, cruceta, sticks y A B X Y giran también.
+     - Botones: ZL + ZR menú, ZL avance rápido, ZR toca con el cursor, L3 sopla, R3 cambia de pantalla, ZL + L / ZL + R guardado y carga rápidos. Procesador a 1785 MHz de fábrica (se baja en su menú, Pantalla).
+     - Log: `config/OmniLaunch/ds/log.txt` (va en el reporte). **Por confirmar en su consola:** velocidad, sonido, que el JIT abra, el giro (`sensor: …`, `turned to …`) y el giro con los Joy-Con sueltos.
+     - Prueba en la PC: `bash tools/ds_test/test.sh <programa libre .nds>`. Para cambiar el parche: clonar, aplicarlo, editar y `git diff --cached <commit>`.
+  4. **Cierres de Prisma TV:** los dos puntos eran `ff_nvtegra_wait_decode` y `ff_nvtegra_dfs_update`, del decodificador de video de ffmpeg: una imagen pendiente leía su decodificador ya liberado cuando el video cambiaba (anuncios, otro canal). `projects/tv/ffmpeg/frame-outlives-decoder.patch` hace que cada imagen guarde lo que usa; `build.sh` recompila solo ese archivo y lo pone en la biblioteca. **Por confirmar.**
+     Ojo: el reproductor de video del menú (`VideoPlayer.cpp`) usa la misma pieza sin corregir; si la Galería se cierra con un video, es eso.
+  5. **Compilación:** `switch.yml` arma primero DS y TV (`programs`) y los mete en el ZIP; cada uno se rehace solo si cambia su carpeta. `symbolize.yml` sirve también para la TV (`artifact` PrismaTV-symbols de `tv.yml`, `crashed_run` = la build que falló).
 - **Ronda 109 — hecha** (Prisma HOME 3.4.2, build 166, compiló bien; pedido del dueño, 2026-12-27). Solo menú (un reinicio). **Sin probar en su consola.** La 3.4.1 tampoco la había probado cuando la pidió.
   1. **Fundidos de la música** (idea suya; `AudioManager::pause`, `resume`, `comeIn`, `stepGate`): pausar baja en 0.4 s, reanudar sube en 0.6 s, y al volver de un juego la música espera 1.2 s de menú y sube en 1.5 s. `isPaused()` dice que sí desde el primer momento; `pause(true)` es sin fundido.
   2. **Reproductor:** poner una canción la abre en segundo plano (`playHomeTrackSoon`; lo que suena sigue hasta entonces) y buscar canciones nuevas también (`refreshLibrary`). La música del menú que entra tras una pausa va ya abierta.
@@ -126,7 +141,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
      También debería evitar pausas como la de 8.6 s al cerrar Dusklight: la SD estaba ocupada y el mezclador leía de ella (es lo más probable, no confirmado). El dueño aclara que Dusklight no falló a la vista: el informe de error se escribió al cerrarlo.
      Prueba: `tools/places_test`.
   5. **ROMs con «ñ»** (12 suyas: «Espa_ol»): ninguna letra servía para abrirlas (`names::recover`). `names::mend` las busca por su nombre corto 8.3 y les deja para siempre el nombre con que se listan, así conservan imágenes y lugar. **Por confirmar:** si la SD es exFAT no hay nombres cortos y no servirá. Log: `[roms] … file(s) got a name that opens`. Si da 0, que las renombre en la PC (ñ por n).
-  6. **Siguiente (3.5, pedida):** los cierres de **Prisma TV** (6 el 2026-12-26, en `TsVitch` + 0x1227f88 y 0x11301d8; el reporte dice «hbloader»). Usar `symbolize.yml` con la build de la TV. **Es lo que sigue**: ya confirmó que la 3.4 está bien.
+  6. **Hecho en la Ronda 110:** los cierres de **Prisma TV** (6 el 2026-12-26, en `TsVitch` + 0x1227f88 y 0x11301d8; el reporte dice «hbloader»).
      También fallaron antes RetroArch (12-20 a 12-24) y N-Xplorer (12-25 y 26); no lo ha mencionado.
 - **Ronda 106 — hecha y probada** (Prisma HOME 3.3, build 163; 2026-12-26 y 27). Va fluida (62 cuadros por segundo) y le gusta que Ajustes se vuelva transparente al elegir.
   1. **Olas de la PS3, portadas del código** de `ps3xmbwave/` (github.com/bungholesurfers/Nagare, commit f549bf8, MIT de Mart y Fran: aviso en `Ps3Wave.hpp`, `THIRD_PARTY_NOTICES.md` y Acerca de). Sin barco (era de `native/`, no se usa) y sin ningún archivo de Sony: no agregar ninguno.

@@ -430,6 +430,12 @@ void CardsHomeActivity::addAboutSettings(SettingsMap& all) {
     waves.detail = i18n.tr("cards.about_waves_desc", "Ported from the open Nagare project, MIT licence");
     waves.enabled = false;
     s.rows.push_back(std::move(waves));
+    Row ds; // projects/ds and THIRD_PARTY_NOTICES.md
+    ds.label = "Prisma DS";
+    ds.value = []() { return std::string("melonDS"); };
+    ds.detail = i18n.tr("cards.about_ds_desc", "By Arisotura, Hydr8gon, RSDuck and Gheovgos, GPL-3.0 licence");
+    ds.enabled = false;
+    s.rows.push_back(std::move(ds));
     Row games;
     games.label = i18n.tr("cards.set_installed", "Installed software");
     games.value = [this]() { return std::to_string(m_catalog.installedCount()); };

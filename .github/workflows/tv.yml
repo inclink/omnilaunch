@@ -14,4 +14,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: PrismaTV
-          path: projects/tv/out/
+          path: |
+            projects/tv/out/switch
+            projects/tv/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PrismaTV-symbols
+          path: projects/tv/out/symbols

@@ -702,8 +702,8 @@ bool CardsHomeActivity::homebrewStaysOpen(const std::string& nroPath) const {
         return true; // the general switch is off: everything stays
     std::string low = nroPath;
     for (auto& ch : low) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    if (low.find("/retroarch/cores/") != std::string::npos)
-        return false; // the daemon closes it anyway (it saves the game)
+    if (retro::isEmulator(low))
+        return false; // the daemon closes it (it saves the game)
     for (const auto& r : cfg.homebrewOpenRules) { // chosen on its card
         std::string rl = r.size() > 1 ? r.substr(1) : std::string();
         for (auto& ch : rl) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));

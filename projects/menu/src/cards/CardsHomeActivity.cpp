@@ -178,6 +178,7 @@ bool CardsHomeActivity::onCreate() {
     // Lock screen (Classic's widget). The clock font loads on first lock.
     m_lock.setFonts(&m_fontClock, &m_fontSmall);
     layout::g_view = static_cast<layout::View>(m_core.config().cards.rowView);
+    retro::g_dsRetroArch = m_core.config().cards.dsRetroArch;
     m_lock.setPs5Fonts(&m_fontClock, &m_fontLockText);
     m_lock.setBattery({layout::kPillRight - battery_icon::kNub - battery_icon::kWidth, layout::kTopY}, &m_chrome.pillFont());
     m_lock.setTheme(&m_lockTheme);

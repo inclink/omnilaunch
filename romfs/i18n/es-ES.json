@@ -741,7 +741,6 @@
     "gallery_zoom_hint": "Stick derecho: zoom  ·  Stick izquierdo: mover",
     "gallery_delete": "Eliminar",
     "gallery_deleting": "Eliminando...",
-    "gallery_deleted": "Archivos eliminados",
     "gallery_deleted_partial": "No se pudieron eliminar algunos archivos",
     "gallery_delete_failed": "No se pudieron eliminar los archivos",
     "share_send": "Enviar",
@@ -1516,7 +1515,10 @@
     "ps3_c9": "Morado",
     "ps3_c10": "Dorado",
     "ps3_c11": "Café",
-    "ps3_c12": "Rojo"
+    "ps3_c12": "Rojo",
+    "ds_with": "Abrir los juegos de Nintendo DS con",
+    "ds_with_desc": "Prisma DS es mucho más rápido y gira con la consola. RetroArch, si algún juego no va bien",
+    "about_ds_desc": "De Arisotura, Hydr8gon, RSDuck y Gheovgos, licencia GPL-3.0"
   },
   "suspended": {
     "active": "Programa suspendido: ",

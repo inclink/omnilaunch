@@ -762,9 +762,7 @@ void CardsHomeActivity::pollShare() {
             showToast(t.tr("cards.gallery_delete_failed", "The selected items could not be deleted."));
         } else if (result.failed > 0) {
             showToast(t.tr("cards.gallery_deleted_partial", "Some items could not be deleted."));
-        } else {
-            showToast(t.tr("cards.gallery_deleted", "Items deleted."));
-        }
+        } // all of them: seen leaving, so no notice (its light, sound and vibration were too much)
     }
     if (m_shareOpen && m_sharePreview >= 0 && m_galleryVideoPlayer && m_viewPlayerIndex == m_sharePreview &&
         m_sharePreview < static_cast<int>(m_shots.size()) &&

@@ -308,6 +308,7 @@ bool AppConfig::load() {
         readJsonOpt(c, "ps3Shape", cards.ps3Shape);
         readJsonOpt(c, "ps3Colour", cards.ps3Colour);
         readJsonOpt(c, "ps3Flakes", cards.ps3Flakes);
+        readJsonOpt(c, "dsRetroArch", cards.dsRetroArch);
         cards.ps3Shape = std::clamp(cards.ps3Shape, 0, 6);
         cards.ps3Colour = std::clamp(cards.ps3Colour, 0, 12);
     }
@@ -617,6 +618,7 @@ bool AppConfig::save() const {
         c["ps3Shape"] = cards.ps3Shape;
         c["ps3Colour"] = cards.ps3Colour;
         c["ps3Flakes"] = cards.ps3Flakes;
+        c["dsRetroArch"] = cards.dsRetroArch;
         c["settingsOrder"] = cards.settingsOrder;
         c["tutorialDone"] = cards.tutorialDone;
         c["whatsNewSeen"] = cards.whatsNewSeen;

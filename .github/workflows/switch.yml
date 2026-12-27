@@ -16,6 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     container: devkitpro/devkita64
     strategy:
+      fail-fast: false
       matrix:
         include:
           - name: ds

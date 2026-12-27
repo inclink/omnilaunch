@@ -95,6 +95,19 @@ void CardsHomeActivity::addHomeSettings(SettingsMap& all) {
         s.rows.push_back(std::move(view));
     }
     {
+        Row ds; // 3.5: what opens the Nintendo DS games
+        ds.label = i18n.tr("cards.ds_with", "Open Nintendo DS games with");
+        ds.detail = i18n.tr("cards.ds_with_desc", "Prisma DS is much faster and turns with the console. RetroArch, if a game does not work well");
+        ds.value = [this]() { return std::string(m_core.config().cards.dsRetroArch ? "RetroArch" : "Prisma DS"); };
+        ds.onChange = [this](int) {
+            bool& v = m_core.config().cards.dsRetroArch;
+            v = !v;
+            retro::g_dsRetroArch = v;
+            saveConfig("cards DS emulator");
+        };
+        s.rows.push_back(std::move(ds));
+    }
+    {
         // The top bar's user icon (OmniLaunch-Mod): decorative, chosen here.
         Row user;
         user.label = i18n.tr("cards.set_user_icon", "User icon");

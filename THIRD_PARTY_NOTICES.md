@@ -143,6 +143,15 @@ OmniLaunch combines software licensed under GNU General Public License version 3
 - **Sources:** USB Loader NX v1.4.0 (https://github.com/NedcloarBR/USB-Loader-NX), Atmosphère 1.12.2 (https://github.com/Atmosphere-NX/Atmosphere) and Xenosphere (https://github.com/aks796/xenosphere), with the patches and build workflows in branch `usbloader-xenosphere` of this repository (`tools/usbloader/`, `.github/workflows/usbloader-mitm.yml`, `.github/workflows/usbloader-loader.yml`).
 - **License:** GNU General Public License v2.0. Separate programs, only distributed together with OmniLaunch.
 
+### Prisma DS (melonDS)
+- **Path:** `switch/OmniLaunch/bin/prisma-ds.nro` of each release, built by `projects/ds/build.sh`.
+- **Sources:** melonDS for Switch (https://github.com/ArcDelta/melonDS, commit 831b7c7; Arisotura, Hydr8gon, RSDuck, Gheovgos and contributors) with `projects/ds/prisma-ds.patch`. **License:** GNU General Public License v3.0.
+- **Open DS BIOS** (inside that patch, `src/FreeBIOS.h`): Copyright (c) 2013, Gilead Kutnick, BSD 2-Clause (reproduced in that file). No Nintendo BIOS or firmware is included.
+
+### Prisma TV (TsVitch)
+- **Path:** `switch/PrismaTV/PrismaTV.nro` of each release, built by `projects/tv/build.sh`.
+- **Sources:** TsVitch (https://github.com/giovannimirulla/tsvitch, commit 8965bfd) with `projects/tv/prisma-tv.patch`, and FFmpeg 6.1 with the Switch patches of wiliwili and `projects/tv/ffmpeg/`. **License:** GNU General Public License v3.0.
+
 ---
 
 ## 6. Media and Assets

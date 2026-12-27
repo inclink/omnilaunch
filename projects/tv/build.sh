@@ -22,7 +22,8 @@ git apply "$HERE/prisma-tv.patch"
 cp "$HERE/icon.jpg" resources/icon/icon.jpg
 
 # The same prebuilt ffmpeg / mpv packages upstream builds with.
-dkp-pacman -Syu --noconfirm
+# (its server sometimes refuses for a while; the container already has them)
+for TRY in 1 2 3; do dkp-pacman -Syu --noconfirm && break; sleep 20; done
 BASE_URL="https://github.com/xfangfang/wiliwili/releases/download/v0.1.0/"
 for PKG in switch-libass-0.17.1-1-any.pkg.tar.zst switch-ffmpeg-6.1-5-any.pkg.tar.zst \
            switch-libmpv-0.36.0-2-any.pkg.tar.zst; do

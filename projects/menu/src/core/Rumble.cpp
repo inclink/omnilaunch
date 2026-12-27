@@ -1,5 +1,7 @@
 #include "core/Rumble.hpp"
 #include "core/DebugLog.hpp"
+#include <algorithm>
+#include <cmath>
 
 #ifdef __SWITCH__
 #include <switch.h>
@@ -37,7 +39,9 @@ Notifier::~Notifier() {
 
 void Notifier::send(float amp) {
 #ifdef __SWITCH__
-    const HidVibrationValue v{amp, 160.f, amp * 0.8f, 320.f};
+    // Only the low motor voice: the high one (320 Hz) is what sings in the
+    // plastic of a Joy-Con, more than it is felt.
+    const HidVibrationValue v{amp, 160.f, 0.f, 320.f};
     for (int i = 0; i < g_count; ++i)
         hidSendVibrationValue(g_handles[i], &v);
 #else
@@ -71,22 +75,26 @@ void Notifier::notify(float now) {
         m_permit = R_SUCCEEDED(hidBeginPermitVibrationSession());
 #endif
     m_ready = true;
-    // Tap, pause, tap: short, firm enough to feel.
-    m_steps = {{now, 0.6f}, {now + 0.08f, 0.f}, {now + 0.17f, 0.5f}, {now + 0.25f, 0.f}, {now + 0.30f, 0.f}};
+    m_startedAt = now;
+    m_endings = 0;
     update(now);
 }
 
 void Notifier::update(float now) {
-    if (m_steps.empty())
+    if (m_startedAt < 0.f)
         return;
-    while (!m_steps.empty() && m_steps.front().at <= now) {
-        m_level = m_steps.front().amp;
-        m_steps.erase(m_steps.begin());
-    }
+    // One touch that swells and goes: the motor of a Joy-Con is a weight on a
+    // spring, and starting or stopping it at once makes it knock on the case.
+    constexpr float kLasts = 0.17f, kPeak = 0.26f;
+    const float t = std::clamp((now - m_startedAt) / kLasts, 0.f, 1.f);
+    const float swell = std::sin(3.14159265f * std::sqrt(t)); // quicker up than down
     // Again in every frame while it lasts: a controller may miss a single one.
-    send(m_level);
+    send(t < 1.f ? kPeak * swell * swell : 0.f);
+    if (t < 1.f || ++m_endings < 3) // "still" is said three times
+        return;
+    m_startedAt = -1.f;
 #ifdef __SWITCH__
-    if (m_steps.empty() && m_permit) {
+    if (m_permit) {
         hidEndPermitVibrationSession();
         m_permit = false;
     }

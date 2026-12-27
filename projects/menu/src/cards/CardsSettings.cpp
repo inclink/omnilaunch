@@ -202,6 +202,7 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
     static const std::vector<Page> kLayout = {
         {"home", 0, "cards.grp_games", "Games", {
             {"home", "cards.row_view", "Game view"},
+            {"home", "cards.ds_with", "Open Nintendo DS games with"},
             {"home", "cards.ask_user", "Ask who's playing"},
             {"home", "cards.set_user_icon", "User icon"},
             {"home", "cards.sort_library", "Game library order"},

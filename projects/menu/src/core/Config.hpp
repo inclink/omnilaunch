@@ -223,6 +223,7 @@ struct AppConfig {
         std::string wallPicture; // 3.3: the last picture chosen, to come back to it with left and right
         int ps3Shape = 0;        // 3.3: the PlayStation 3's wave (Ps3Background.hpp): 0 by the hour, or one form for good
         int ps3Colour = 0;       // 0 by the month, or 1 to 12
+        bool dsRetroArch = false; // 3.5: Nintendo DS games with RetroArch, not with Prisma DS
         bool ps3Flakes = true;   // 3.4: the lights that the wave lets go
 
         bool pageHidden(int page) const {

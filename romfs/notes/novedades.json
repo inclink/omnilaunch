@@ -1,14 +1,18 @@
 {
-  "id": 109,
-  "version": "3.4.2",
+  "id": 110,
+  "version": "3.5",
   "es": [
-    [0, "music", "La música entra y sale suave", "Al volver de un juego, el menú aparece primero y la canción sube poco a poco. Al pausar baja antes de detenerse, y al reanudar vuelve a subir."],
-    [1, "music", "Elegir canción sin pausas", "La pantalla ya no se detiene al abrir el reproductor ni al poner una canción."],
-    [1, "gear", "Ajustes al momento", "Entrar en Ajustes ya no espera a la micro SD."]
+    [0, "pad", "Nintendo DS, mucho más rápido", "Los juegos de DS se abren con un emulador nuevo, Prisma DS. No tienes que instalar nada y trae tus partidas de RetroArch."],
+    [0, "console", "DS en vertical", "Gira la consola y las dos pantallas giran con ella, una sobre otra y a todo lo ancho. El táctil también."],
+    [0, "play", "Sigue donde te quedaste", "Al salir de un juego de DS se guarda solo. Con ZL + ZR se abre su menú."],
+    [1, "wifi", "La TV ya no se cierra", "Se corrigió la falla que cerraba Prisma TV cuando el canal cambiaba de video, por ejemplo al empezar un anuncio."],
+    [1, "bell", "Vibración suave", "Los avisos se sienten como un toque corto, sin ruido en los mandos. Eliminar en la Galería ya no avisa."]
   ],
   "en": [
-    [0, "music", "Music comes and goes gently", "Back from a game, the menu shows first and the song comes up little by little. Pausing lowers it before it stops, and resuming brings it up again."],
-    [1, "music", "Choose a song without a stop", "The screen no longer stops when the player opens or a song starts."],
-    [1, "gear", "Settings at once", "Opening Settings no longer waits for the micro SD card."]
+    [0, "pad", "Nintendo DS, much faster", "DS games open with a new emulator, Prisma DS. There is nothing to install, and it brings your RetroArch saves."],
+    [0, "console", "DS held upright", "Turn the console and both screens turn with it, one above the other and full width. Touch too."],
+    [0, "play", "Go on where you left", "Leaving a DS game saves it. ZL + ZR opens its menu."],
+    [1, "wifi", "The TV no longer closes", "Fixed the fault that closed Prisma TV when the channel changed its video, for example when an ad started."],
+    [1, "bell", "Soft vibration", "Notices feel like one short touch, without noise in the controllers. Deleting in the Gallery gives no notice."]
   ]
 }

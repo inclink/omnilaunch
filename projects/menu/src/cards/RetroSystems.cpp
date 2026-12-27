@@ -215,7 +215,20 @@ std::string coreFor(const System& sys, const std::string& romPath) {
             if (isFile(p)) return p;
         }
     }
+    if (sys.page == 19) { // Nintendo DS
+        const auto ends = [&](const char* e) { return low.size() > 4 && low.compare(low.size() - 4, 4, e) == 0; };
+        const std::string other = coreFor(sys);
+        // It does not open .7z: RetroArch does.
+        if ((ends(".nds") || ends(".zip")) && (!g_dsRetroArch || other.empty()) && isFile(kPrismaDs))
+            return kPrismaDs;
+        return other;
+    }
     return coreFor(sys);
+}
+
+bool isEmulator(const std::string& nroPath) {
+    const std::string low = lower(nroPath);
+    return low.find("/retroarch/cores/") != std::string::npos || low == lower(kPrismaDs);
 }
 
 int portPage(const std::string& nroPath) {

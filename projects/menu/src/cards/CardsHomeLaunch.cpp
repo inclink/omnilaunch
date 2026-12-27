@@ -493,8 +493,8 @@ std::uint64_t CardsHomeActivity::runningCardId() const {
     // the running copy lives, so its glow and X-to-close work.
     if (nro == home::kLegacyBrowserNro)
         return pages::homebrewId(home::kBrowserNro);
-    // A RetroArch core: the card is the ROM it was opened with (OmniLaunch-Mod).
-    if (nro.find("/retroarch/cores/") != std::string::npos) {
+    // An emulator: the card is the ROM it was opened with (OmniLaunch-Mod).
+    if (retro::isEmulator(nro)) {
         // Read once per menu (it changes only with a launch, which ends it).
         if (!m_runningRomRead) {
             m_runningRomRead = true;

@@ -102,7 +102,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 117 — hecha** (Prisma HOME 3.8, build PENDIENTE; pedido del dueño, 2026-12-27). Menú y Prisma DS (un reinicio) y el canal de la Roku (`build_version` 6).
+- **Ronda 117 — hecha** (Prisma HOME 3.8, build 179, compiló bien; pedido del dueño, 2026-12-27). Menú y Prisma DS (un reinicio) y el canal de la Roku (`build_version` 6).
   1. **Los juegos de DS empiezan desde el principio** (antes seguían donde se quedaron). Ajuste "Al abrir un juego" (`Config::StartMode`: 0 principio, 1 seguir, 2 preguntar). Al empezar de cero avisa, y el menú (ZL + ZR) trae "Donde me quedé" mientras el juego no haya guardado algo más nuevo. Se sigue guardando al salir, salvo que salga antes de un minuto sin haber vuelto: así no se pierde el punto anterior.
   2. **ROMs por LocalSend a su sistema** (`cards/RomPlace.cpp`): se reconocen por dentro (.zip por los nombres que trae, .iso/.bin por su cabecera, .chd por sus notas, .pbp por su clase, .cue y .m3u con sus partes). Lo dudoso se queda en Descargas. No borra ni reemplaza. Una sola vez mueve también las que ya estaban en Descargas (marca: `config/OmniLaunch/roms_sorted.txt`). El aviso dice el sistema. Prueba: `tools/rom_place_test/test.sh`.
   3. **Todos los ajustes juntos en ZL + ZR:** "Ajustes" con páginas (L y R): Emulador, Pantalla, Segunda pantalla, Controles y Logros. Son los de melonDS y los de Prisma DS, sin separar. Consola, arranque y JIT se cambian con el juego abierto pero se aplican al reiniciarlo o abrirlo otra vez (`Prisma::Next`); el modo difícil, solo al abrirlo. Si se elige DSi sin sus archivos, avisa y abre como DS.

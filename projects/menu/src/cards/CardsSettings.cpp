@@ -4,6 +4,7 @@
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsHomeShared.hpp"
 #include "home/HomeCore.hpp"
+#include "settings/SystemPrefs.hpp"
 #include <nxui/Application.hpp>
 #include "core/DebugLog.hpp"
 #include <algorithm>
@@ -26,8 +27,66 @@ namespace cards {
 
 // Settings sheet (E7, C-ST / C-UI-14): the open sheet again, with fresh values.
 void CardsHomeActivity::reopenSettings() {
+    m_factsKnown = false; // something changed: read now
+    m_factsJob.reset();
     const int s = m_sheet.section(), r = m_sheet.row();
     m_sheet.open(m_sheet.title(), settingsSections(), s, r);
+}
+
+std::string CardsHomeActivity::SettingsFacts::all() const {
+    const auto n = [](auto v) { return std::to_string(v) + "|"; };
+    return n(drive.count) + n(drive.free) + n(drive.module) + n(int(drive.needsFormat)) + n(int(drive.unreadable)) + drive.formatName + "|" +
+           n(int(usb3)) + n(int(overlay)) + otherSwitch + "|" + zone + "|" + utc;
+}
+
+CardsHomeActivity::SettingsFacts CardsHomeActivity::readSettingsFacts() {
+    SettingsFacts f;
+    f.drive = usbDrive();
+    f.usb3 = usb3Enabled();
+    f.overlay = overlayOn();
+    f.otherSwitch = otherSwitchName();
+#ifdef SWITCHU_MENU
+    f.zone = settings::system_prefs::currentTimezone();
+    f.utc = settings::system_prefs::utcOffsetText(settings::system_prefs::currentUtcOffset());
+#endif
+    return f;
+}
+
+const CardsHomeActivity::SettingsFacts& CardsHomeActivity::settingsFacts() {
+    if (!m_factsKnown) {
+        m_facts = readSettingsFacts();
+        m_factsKnown = true;
+    }
+    return m_facts;
+}
+
+void CardsHomeActivity::refreshSettingsFacts() {
+    if (m_factsJob || !m_core.threadPool().acceptingTasks())
+        return;
+    auto job = std::make_shared<FactsJob>();
+    try {
+        (void)m_core.threadPool().submit([job]() {
+            try { job->facts = readSettingsFacts(); } catch (...) {}
+            job->done.store(true);
+        });
+        m_factsJob = std::move(job);
+    } catch (...) {
+        // Pool shutting down.
+    }
+}
+
+void CardsHomeActivity::pollSettingsFacts() {
+    if (!m_factsJob || !m_factsJob->done.load())
+        return;
+    const bool changed = m_factsKnown && m_factsJob->facts.all() != m_facts.all();
+    m_facts = std::move(m_factsJob->facts);
+    m_factsKnown = true;
+    m_factsJob.reset();
+    // Settings itself on screen, not a sheet opened from it.
+    if (changed && m_sheet.isSettings() && !m_sheet.isClosing()) {
+        const int s = m_sheet.section(), r = m_sheet.row();
+        m_sheet.open(m_sheet.title(), settingsSections(), s, r);
+    }
 }
 
 // Settings, sorted: ten places (settingsPlaces), each with a few pages of a few
@@ -448,6 +507,10 @@ void CardsHomeActivity::warmSettings() {
         return;
     auto& tr = nxui::I18n::instance();
     if (m_warmAt == -1) {
+        if (!m_factsKnown) { // first what it asks of the card, then its rows
+            refreshSettingsFacts();
+            if (m_factsJob) return;
+        }
         auto *title = &m_chrome.titleFont(), *label = &m_chrome.labelFont(), *small = &m_chrome.smallFont();
         m_warmTexts.emplace_back(title, tr.tr("sidebar.settings", "Settings"));
         for (const auto& place : settingsPlaces())

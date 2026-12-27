@@ -1,6 +1,7 @@
 #pragma once
 #include <functional>
 #include <atomic>
+#include <chrono>
 #include <string>
 #include <switch.h>
 #include <switchu/smi_protocol.hpp>
@@ -57,6 +58,11 @@ public:
         switchu::smi::LaunchTransitionTrace trace);
 #endif
     void terminateApplication();
+    /// It was asked less than `ms` ago.
+    bool justAskedToClose(int ms) const {
+        return m_closeAsked != std::chrono::steady_clock::time_point{} &&
+               std::chrono::steady_clock::now() - m_closeAsked < std::chrono::milliseconds(ms);
+    }
 #ifdef SWITCHU_TERMINATION_QUEUE_TEST
     void terminateApplicationDuplicate();
     void terminateApplicationHold();
@@ -85,6 +91,7 @@ private:
     std::atomic<bool>     m_appRunning{false};
     std::atomic<bool>     m_appHasForeground{false};
     std::atomic<uint64_t> m_suspendedTitleId{0};
+    std::chrono::steady_clock::time_point m_closeAsked{};
     std::string           m_runningHomebrew;
     void forgetRunningHomebrew();
 #endif

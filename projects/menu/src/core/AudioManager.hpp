@@ -50,8 +50,11 @@ public:
     void clearTracks();
     void play();
     void playTrack(int index, double from = 0.0);
-    void pause();
+    /// The song goes down (0.4 s) and only then stops; `atOnce`: no fade.
+    void pause(bool atOnce = false);
     void resume();
+    /// Call it right after a song starts: it comes up from silence.
+    void comeIn(float seconds);
     bool isPaused() const { return m_paused.load(); }
     void togglePlayPause();
     void stop();
@@ -155,6 +158,9 @@ private:
     std::function<void(Sint16*, int)> m_external;
 
     void applyMusicVolume();
+    void stepGate();
+    void openGate(); // sounding, with no fade on the way
+    void stopForPauseLocked();
     void rebuildShuffleOrderLocked();
     void playCurrentTrackLocked(double from = 0.0);
     // OmniLaunch-Mod: the song that most likely comes next is opened on a
@@ -210,6 +216,11 @@ private:
     float m_musicFade = 1.f;
     float m_duck = 1.f;
     float m_placeFade = 1.f;
+    // The fades of pausing, going on and coming in (3.4.2). Under m_trackMutex.
+    float m_gate = 1.f;     // how open it is
+    float m_gateRate = 0.f; // a second: up, down, or still
+    bool m_pausing = false; // m_paused already, the mixer still going down
+    std::chrono::steady_clock::time_point m_gateClock{};
     std::mutex m_noticeMutex;
     Mix_Chunk* m_notice = nullptr;
     Mix_Chunk* m_cart[2] = {}; // out, in; under m_noticeMutex too

@@ -7,7 +7,7 @@ set -e
 cd "$(dirname "$0")/../.."
 OUT=${1:-/tmp/home_test}; mkdir -p "$OUT" ~/.fonts; cp romfs/fonts/DejaVuSans.ttf ~/.fonts/
 S=projects/menu/src/cards
-sed -n '/^    struct CardSeat {/,/^    float m_libraryClosedAt/p' $S/CardsHomeActivity.hpp | grep -v 'cardPresence\|warmSettings\|m_warm' > "$OUT/state.inc"
+sed -n '/^    struct CardSeat {/,/^    float m_libraryClosedAt/p' $S/CardsHomeActivity.hpp | sed '/struct WarmIcons/,/^    };/d' | grep -v 'cardPresence\|warmSettings\|m_warm' > "$OUT/state.inc"
 { echo '#include "cards/CardsHomeActivity.hpp"'; echo '#define SWITCHU_MENU'; echo 'namespace cards {'
   sed -n '/^\/\/ Back from the library (2.9)/,/^\/\/ Icons that are still loading/p;/^namespace {$/,/^void CardsHomeActivity::drawCard(/{/drawCard(/d;p};/^void CardsHomeActivity::drawHintChips/,/^}/p' $S/CardsHomeDraw.cpp
   sed -n '/^\/\/ A game card pulled out (3.1)/,$p' $S/CardsHomeGameCard.cpp | grep -v '^} // namespace cards'; sed -n '/^bool CardsHomeActivity::canCloseChosen/,/^}/p;/^void CardsHomeActivity::drawPanel(/,/^}/p' $S/CardsHomePanel.cpp; echo '}'; } > "$OUT/parts.cpp"

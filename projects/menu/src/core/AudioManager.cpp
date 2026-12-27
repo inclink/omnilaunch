@@ -406,6 +406,7 @@ void AudioManager::clearTracks() {
     std::lock_guard<std::mutex> lk(m_trackMutex);
     Mix_HookMusicFinished(nullptr);
     Mix_HaltMusic();
+    openGate();
     freeActive();
     m_tracks.clear();
     m_shuffleOrder.clear();
@@ -472,6 +473,7 @@ void AudioManager::playCurrentTrackLocked(double from) {
 
     s_instance.store(this);
     Mix_HookMusicFinished(onTrackFinished);
+    openGate();
     applyMusicVolume();
 
     // One that starts halfway plays to its end once; update() then starts it whole.
@@ -525,7 +527,8 @@ void AudioManager::preloadNextLocked() {
     if (next < 0 || next >= n || next == m_current)
         return;
     const std::string path = m_tracks[static_cast<std::size_t>(next)].path;
-    if (path != m_activeMusicPath)
+    collectPreloadLocked();
+    if (path != m_activeMusicPath && !(m_opened.path == path && m_opened.asked == 0.0))
         openAheadLocked(path);
 }
 
@@ -615,24 +618,86 @@ void AudioManager::playTrack(int index, double from) {
     playCurrentTrackLocked(from);
 }
 
-void AudioManager::pause() {
+namespace {
+constexpr float kPauseOut = 0.4f, kPauseIn = 0.6f; // seconds
+}
+
+void AudioManager::openGate() {
+    m_gate = 1.f;
+    m_gateRate = 0.f;
+    m_pausing = false;
+}
+
+void AudioManager::stopForPauseLocked() {
+    Mix_PauseMusic();
+    m_pausedAt = std::chrono::steady_clock::now();
+    m_pausing = false;
+    m_gate = m_gateRate = 0.f;
+}
+
+void AudioManager::pause(bool atOnce) {
     std::lock_guard<std::mutex> lk(m_trackMutex);
     m_suspendedByLifecycle = false;
     if (m_playing.load() && !m_paused.load()) {
-        Mix_PauseMusic();
-        m_pausedAt = std::chrono::steady_clock::now();
+        // Paused for whoever asks from now on; the sound takes a moment more.
         m_paused.store(true);
+        if (atOnce) {
+            stopForPauseLocked();
+            return;
+        }
+        m_pausing = true;
+        m_gateRate = -1.f / kPauseOut;
+        m_gateClock = std::chrono::steady_clock::now();
+    } else if (atOnce && m_pausing) {
+        stopForPauseLocked();
     }
+}
+
+void AudioManager::comeIn(float seconds) {
+    std::lock_guard<std::mutex> lk(m_trackMutex);
+    if (!m_playing.load() || m_paused.load() || seconds <= 0.f)
+        return;
+    m_gate = 0.f;
+    m_gateRate = 1.f / seconds;
+    m_gateClock = std::chrono::steady_clock::now();
+    applyMusicVolume();
+}
+
+// Every frame. By the clock, but never more than a twentieth of a second at a
+// time: a frame that takes long does not turn a fade into a cut.
+void AudioManager::stepGate() {
+    std::lock_guard<std::mutex> lk(m_trackMutex);
+    if (m_gateRate == 0.f)
+        return;
+    const auto now = std::chrono::steady_clock::now();
+    const float dt = std::clamp(std::chrono::duration<float>(now - m_gateClock).count(), 0.f, 0.05f);
+    m_gateClock = now;
+    m_gate = std::clamp(m_gate + m_gateRate * dt, 0.f, 1.f);
+    if (m_gateRate > 0.f && m_gate >= 1.f)
+        m_gateRate = 0.f;
+    applyMusicVolume();
+    if (m_pausing && m_gate <= 0.f)
+        stopForPauseLocked();
 }
 
 void AudioManager::resume() {
     std::lock_guard<std::mutex> lk(m_trackMutex);
     m_suspendedByLifecycle = false;
     if (m_paused.load()) {
-        Mix_ResumeMusic();
-        m_pausedTotal += std::chrono::duration<double>(std::chrono::steady_clock::now() - m_pausedAt).count();
+        const auto now = std::chrono::steady_clock::now();
+        if (m_pausing) { // it was still going down: up again from there
+            m_pausing = false;
+        } else {
+            m_gate = 0.f;
+            applyMusicVolume();
+            Mix_ResumeMusic();
+            m_pausedTotal += std::chrono::duration<double>(now - m_pausedAt).count();
+        }
+        m_gateRate = 1.f / kPauseIn;
+        m_gateClock = now;
         m_paused.store(false);
         m_playing.store(true);
+        preloadNextLocked(); // the pause may have opened the menu's song in its place
     } else if (!m_playing.load()) {
         if (!m_tracks.empty()) {
             m_quickEnds = 0;
@@ -658,6 +723,7 @@ void AudioManager::stop() {
     std::lock_guard<std::mutex> lk(m_trackMutex);
     Mix_HookMusicFinished(nullptr);
     Mix_HaltMusic();
+    openGate();
     m_playing.store(false);
     m_paused.store(false);
     m_trackFinished.store(false);
@@ -678,6 +744,8 @@ void AudioManager::suspendForLifecycle() {
             m_pausedAt = std::chrono::steady_clock::now();
             m_paused.store(true);
             m_suspendedByLifecycle = true;
+        } else if (m_pausing) {
+            stopForPauseLocked(); // the console sleeps: no time to go down
         }
     }
     Mix_HaltChannel(-1);
@@ -690,6 +758,10 @@ bool AudioManager::resumeFromLifecycle() {
     m_suspendedByLifecycle = false;
     if (!m_paused.load() || m_tracks.empty())
         return false;
+    m_gate = 0.f;
+    m_gateRate = 1.f / kPauseIn;
+    m_gateClock = std::chrono::steady_clock::now();
+    applyMusicVolume();
     Mix_ResumeMusic();
     m_pausedTotal += std::chrono::duration<double>(std::chrono::steady_clock::now() - m_pausedAt).count();
     m_paused.store(false);
@@ -781,7 +853,7 @@ bool AudioManager::isRepeat() const {
 double AudioManager::trackPositionSeconds() const {
     std::lock_guard<std::mutex> lk(m_trackMutex);
     if (!m_activeMusic || !m_playing.load()) return 0.0;
-    const auto now = m_paused.load() ? m_pausedAt : std::chrono::steady_clock::now();
+    const auto now = m_paused.load() && !m_pausing ? m_pausedAt : std::chrono::steady_clock::now();
     const double s = std::chrono::duration<double>(now - m_trackStart).count() - m_pausedTotal;
     return s > 0.0 ? s : 0.0;
 }
@@ -816,7 +888,7 @@ bool AudioManager::seekLocked(double seconds) {
         if (Mix_FadeInMusic(m_activeMusic, loops, 60) < 0) Mix_PlayMusic(m_activeMusic, loops);
         Mix_HookMusicFinished(onTrackFinished);
         applyMusicVolume();
-        if (paused) Mix_PauseMusic();
+        if (paused) stopForPauseLocked();
         preloadNextLocked();
     } else {
         if (there) Mix_FreeMusic(there);
@@ -906,6 +978,12 @@ bool AudioManager::takeQueueEnded() {
 }
 
 void AudioManager::update() {
+    stepGate();
+    bool pausing = false;
+    {
+        std::lock_guard<std::mutex> lk(m_trackMutex);
+        pausing = m_pausing;
+    }
     if (m_trackFinished.exchange(false)) {
         if (m_playing.load()) {
             // A track that ends at once (undecodable or truncated file) made
@@ -967,12 +1045,14 @@ void AudioManager::update() {
                 if (!finishedQueue)
                     nextTrack();
             }
+            if (pausing) // it ended while it was being paused: the next one waits
+                pause(true);
         }
     }
 }
 
 void AudioManager::applyMusicVolume() {
-    Mix_VolumeMusic((int)(m_volume * m_musicFade * m_duck * m_placeFade * MIX_MAX_VOLUME));
+    Mix_VolumeMusic((int)(m_volume * m_musicFade * m_duck * m_placeFade * m_gate * m_gate * MIX_MAX_VOLUME));
 }
 
 void AudioManager::setVolume(float vol) {

@@ -115,6 +115,7 @@ public:
     void close();
     bool isOpen() const { return m_open; }
     /// True while the close animation plays (still drawn, takes no input).
+    bool isSettings() const { return m_open && !m_onGround && twoColumns(); } ///< itself, no sheet of its own over it
     bool isClosing() const { return m_closing; }
     /// Called when B closes the sheet.
     void onClosed(std::function<void()> cb) { m_onClosed = std::move(cb); }

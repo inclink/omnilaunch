@@ -358,8 +358,8 @@ void CardsHomeActivity::samplePerfFrame() {
     }
 
     if (m_perfLastFrameTick != 0) {
-        const float interval = static_cast<float>(
-            armTicksToNs(frameTick - m_perfLastFrameTick) / 1000000ULL);
+        // With its decimals: whole milliseconds made 60 a second look like 62.
+        const float interval = static_cast<float>(armTicksToNs(frameTick - m_perfLastFrameTick)) / 1000000.f;
         m_perfFrames++;
         m_perfWindow += interval;
         if (interval > m_perfWorst)

@@ -25,7 +25,7 @@ public:
                                     const std::vector<ThemePreset>& themes) const;
     void loadSoundPreset(const std::string& preset, const AppConfig& config,
                          const std::vector<ThemePreset>& themes);
-    std::vector<TrackInfo> scanCustomBgmTracks(const AppConfig& config);
+    static std::vector<TrackInfo> scanCustomBgmTracks(const AppConfig& config);
     bool reloadMusicTracks(const AppConfig& config, const std::vector<ThemePreset>& themes);
     std::vector<std::string> scanAvailablePresets();
 
@@ -33,6 +33,11 @@ public:
     // installed-theme music are separate playback queues on the same mixer.
     enum class Queue { Home, User, Themes };
     bool playHomeTrack(int index, const AppConfig& config, double from = 0.0);
+    /// The same, once a worker has it open (3.4.2): what sounds goes on until
+    /// then and no frame waits for the card. update() starts it.
+    void playHomeTrackSoon(int index);
+    /// Looks for songs added or deleted, on a worker; update() takes them.
+    void refreshLibrary(nxui::ThreadPool& pool, const AppConfig& config);
     void finishUserSession(const AppConfig& config, const std::vector<ThemePreset>& themes);
     // mayPlay: the HOME is in front and unlocked, so silence there is a fault.
     // mayPark: nothing on screen needs the paused song loaded (see Parked).
@@ -108,6 +113,12 @@ public:
     Queue queue = Queue::Home;
 
 private:
+    void startWanted(const AppConfig& config);
+    void adoptLibrary(const AppConfig& config, const std::vector<ThemePreset>& themes);
+    std::string m_wantSong; // asked for, not open yet
+    std::chrono::steady_clock::time_point m_wantSongAt{};
+    std::future<std::vector<TrackInfo>> m_libraryJob;
+    std::string m_menuFirst; // the first of the menu's own songs
     void park(const AppConfig& config, const std::vector<ThemePreset>& themes);
     void loadNoticeFile(const std::string& path);
 

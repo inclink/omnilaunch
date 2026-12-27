@@ -694,11 +694,14 @@ void CardsHomeActivity::finishAudioLoad() {
     m_audio.setRepeat(config.bgmRepeat);
     if (!audio.userSessionReady(config.musicEnabled && !m_lock.isLocked() && !m_audio.isPaused())) // the rest of the menu goes on meanwhile
         return;
+    if (m_time < 1.2f)
+        return; // the menu first; then the music comes up (3.4.2, the owner's idea)
     // The player's song that was playing when a game opened carries on from
     // where it was; the menu music only starts when there is none.
     const bool restored = !m_lock.isLocked() && audio.restoreUserSession(config);
     if (!restored && config.musicEnabled && !m_lock.isLocked() && !m_audio.isPaused())
         m_audio.play();
+    m_audio.comeIn(1.5f);
     m_audioStarted = true;
     // Shared with Classic: a later startClassic keeps the mixer and track
     // instead of reloading them after a live switch (D2).
@@ -1006,6 +1009,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     updateLock(dt);
     pollUsbPrompt();
     updateLibraryOut();
+    pollSettingsFacts();
     warmSettings();
     focusInsertedGameCard();
     if (m_cartLandAt >= 0.f && m_calm >= m_cartLandAt) {

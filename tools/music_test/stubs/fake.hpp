@@ -182,6 +182,7 @@ public:
     Song song() const { Song s; if (queue == Queue::Home || audio.cur < 0) return s; s.any = true; s.paused = audio.paused;
         s.path = audio.currentTrackPath(); s.title = audio.currentTrackTitle(); s.position = audio.pos; s.duration = audio.len; return s; }
     bool playHomeTrack(int i, const AppConfig&) { queue = Queue::User; audio.list = homeTracks; audio.cur = i; audio.playing = true; audio.paused = false; audio.pos = 0; audio.len = 200; return true; }
+    void playHomeTrackSoon(int i) { playHomeTrack(i, {}); audio.setVolume(1.f); }
     void finishUserSession(const AppConfig&, const std::vector<ThemePreset>&) { queue = Queue::Home; audio.playing = false; }
     static bool isCustomTrack(const std::string&) { return true; }
     static bool deleteCustomTrack(const std::string&) { return false; }

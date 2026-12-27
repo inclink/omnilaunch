@@ -200,6 +200,22 @@ private:
         std::string formatName;
     };
     static UsbDrive usbDrive();
+    // What Settings needs from the card and the console (3.4.2): read by a
+    // worker, so that opening it waits for nothing.
+    struct SettingsFacts {
+        UsbDrive drive;
+        bool usb3 = false, overlay = false;
+        std::string otherSwitch, zone, utc;
+        std::string all() const; // to know whether anything changed
+    };
+    static SettingsFacts readSettingsFacts();
+    const SettingsFacts& settingsFacts(); ///< the last ones; read here only if there are none
+    void refreshSettingsFacts();
+    void pollSettingsFacts();
+    struct FactsJob { SettingsFacts facts; std::atomic<bool> done{false}; };
+    std::shared_ptr<FactsJob> m_factsJob;
+    SettingsFacts m_facts;
+    bool m_factsKnown = false;
     static constexpr std::uint64_t kUsbFilesId = 0xF11E5; // "a game" for a copy of captures
     bool usbBusy() const { return cartInstallActive() || m_formatAskedAt >= 0.f || transferActive(); }
     void copyShotsToUsb();

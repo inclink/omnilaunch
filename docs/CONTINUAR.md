@@ -101,6 +101,14 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
+- **Ronda 109 — hecha** (Prisma HOME 3.4.2; pedido del dueño, 2026-12-27). Solo menú (un reinicio). **Sin probar en su consola.** La 3.4.1 tampoco la había probado cuando la pidió.
+  1. **Fundidos de la música** (idea suya; `AudioManager::pause`, `resume`, `comeIn`, `stepGate`): pausar baja en 0.4 s, reanudar sube en 0.6 s, y al volver de un juego la música espera 1.2 s de menú y sube en 1.5 s. `isPaused()` dice que sí desde el primer momento; `pause(true)` es sin fundido.
+  2. **Reproductor:** poner una canción la abre en segundo plano (`playHomeTrackSoon`; lo que suena sigue hasta entonces) y buscar canciones nuevas también (`refreshLibrary`). La música del menú que entra tras una pausa va ya abierta.
+  3. **Ajustes:** lo que leía de la SD y de la consola al armarse (disco, USB 3.0, overlay, otra Switch, zona horaria) lo lee un hilo aparte (`SettingsFacts`). Se abre con lo último que se supo y, si algo cambió, se rehace un momento después; `reopenSettings` lee en el acto. Era también el tirón de 50 ms al volver (`cards-lock` = `warmSettings`).
+  4. **Cerrar un juego:** el menú no pregunta nada a la consola en los 0.45 s siguientes (`justAskedToClose`): el cuadro se quedaba esperando de 0.1 a 0.5 s (`cards-daemon`). **Por confirmar.** Los 220 ms de la GPU (`acquire`) siguen.
+  5. **El medidor decía 62 cuadros por segundo:** cortaba los decimales. Son 60, sincronizados con la pantalla. En los reportes anteriores, 62.5 quiere decir 60.
+  6. En el reporte del 27, `svc-hbupdates` de 0.27 a 0.48 s era el reinicio de una actualización, no un tirón.
+  Pruebas: `tools/places_test` (fundidos, canción pedida, biblioteca).
 - **Ronda 108 — hecha** (Prisma HOME 3.4.1, build 165, compiló bien; pedido del dueño, 2026-12-27). Solo menú (un reinicio). **Sin probar en su consola.**
   La 3.4 le funcionó «sin ningún fallo, solo unos microcortes». Su reporte confirma: ROMs con «ñ» (12 renombradas), volver de un juego sin la pausa de más de 1 s, brillitos a 62 cuadros por segundo; en sus capturas el listón ya sale morado.
   1. **LocalSend a su PC, «bad answer»:** la PC tiene LocalSend 1.17.0, que contesta por trozos (`Transfer-Encoding: chunked`); `readAnswer` comparaba 9 letras con `" chunked"`, que tiene 8, y nunca lo reconocía. El «busy» de después era la PC esperando los archivos. Si un envío falla a medias ahora se le avisa (`bye`).

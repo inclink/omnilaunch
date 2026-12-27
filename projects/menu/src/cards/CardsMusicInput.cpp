@@ -48,8 +48,7 @@ void CardsMusicSheet::controlAction(int col, home::HomeAudio& service, AppConfig
                 const auto rows = homeQueueRows(service);
                 if (!rows.empty()) {
                     config.musicEnabled = true;
-                    service.playHomeTrack(rows.front(), config);
-                    service.audio.setVolume(config.playerVolume);
+                    service.playHomeTrackSoon(rows.front());
                 }
             }
         } else if (audio.isPaused()) {

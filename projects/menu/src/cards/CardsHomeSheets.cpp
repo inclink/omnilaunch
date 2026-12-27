@@ -171,10 +171,11 @@ void CardsHomeActivity::openMusicSheet() {
     if (m_audioStarted)
         m_core.audioServices().unpark(m_core.config(), false);
     m_audio.playSfx(Sfx::ModalShow);
+    // On a worker (3.4.2): the sheet opens with the list as it was.
     // Songs downloaded or deleted since the list was built (YouTube store,
     // MTP) appear here; the playing song keeps playing.
     if (m_audioStarted)
-        m_core.audioServices().reloadMusicTracks(m_core.config(), {});
+        m_core.audioServices().refreshLibrary(m_core.threadPool(), m_core.config());
     // Shuffle and repeat flipped in the sheet only change the config in
     // memory; write it once on close when either one changed.
     const bool shuffleAtOpen = m_core.config().customBgmShuffle;

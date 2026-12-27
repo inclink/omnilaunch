@@ -334,8 +334,7 @@ void CardsMusicSheet::playRow(int row, home::HomeAudio& service, AppConfig& conf
     for (std::size_t i = 0; i < service.homeTracks.size(); ++i)
         if (service.homeTracks[i].path == path) {
             config.musicEnabled = true;
-            service.playHomeTrack(static_cast<int>(i), config);
-            service.audio.setVolume(config.playerVolume);
+            service.playHomeTrackSoon(static_cast<int>(i));
             return;
         }
 }

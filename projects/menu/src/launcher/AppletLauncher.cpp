@@ -282,6 +282,7 @@ void AppletLauncher::terminateApplication() {
         return;
     }
     DebugLog::log("[launcher] requesting terminate 0x%016lX", (uint64_t)m_suspendedTitleId);
+    m_closeAsked = std::chrono::steady_clock::now();
     const Result rc = switchu::menu::smi_cmd::terminateApplication();
     if (R_FAILED(rc))
         DebugLog::log("[launcher] terminate command FAIL: 0x%X", rc);

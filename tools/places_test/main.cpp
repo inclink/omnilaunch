@@ -85,6 +85,27 @@ int main() {
             svc.audio.setRepeat(true); CHECK(svc.audio.seekTo(58.0)); stay({nullptr, nullptr, nullptr}, 3.2f); // to its end, and whole again
             CHECK(near(1700)); CHECK(svc.audio.trackPositionSeconds() < 3.0); svc.audio.setRepeat(false);
         }
+        // 3.4.2: pausing goes down and then stops, going on comes up; the second it was at is kept.
+        CHECK(svc.playHomeTrack(0, cfg)); stay({nullptr, nullptr, nullptr}, 1.5f); CHECK(level > 0.2f);
+        const auto run = [&](float seconds) { drop = 0; low = 1; last = level; for (int i = 0; i < seconds * 100; ++i) { svc.audio.update(); std::this_thread::sleep_for(std::chrono::milliseconds(10)); hear(level, hz); drop = std::max(drop, last - level); low = std::min(low, level); last = level; } };
+        svc.audio.pause(); CHECK(svc.audio.isPaused()); run(0.2f); CHECK(level > 0.02f); std::printf("pausing: %.2f after 0.2 s, biggest fall %.2f\n", level, drop);
+        run(0.7f); CHECK(level < 0.01f); CHECK(drop < 0.12f); const double kept = svc.audio.trackPositionSeconds(); run(0.5f); CHECK(std::fabs(svc.audio.trackPositionSeconds() - kept) < 0.01);
+        svc.audio.resume(); CHECK(!svc.audio.isPaused()); run(0.25f); CHECK(level < 0.15f); run(0.9f); CHECK(level > 0.2f); CHECK(near(1500)); CHECK(std::fabs(svc.audio.trackPositionSeconds() - kept - 1.15) < 0.3);
+        svc.audio.pause(); run(0.15f); svc.audio.resume(); run(0.8f); CHECK(level > 0.2f); CHECK(low > 0.02f); // changed one's mind: it never went silent
+        svc.audio.pause(true); run(0.25f); CHECK(level < 0.01f); svc.audio.resume(); run(0.9f);
+        svc.audio.pause(); run(0.1f); svc.audio.stop(); run(0.6f); CHECK(svc.playHomeTrack(0, cfg)); run(0.8f); CHECK(level > 0.2f); // stopped halfway: the next one sounds
+        svc.audio.comeIn(1.5f); run(0.4f); CHECK(level < 0.08f); run(1.6f); CHECK(level > 0.2f);
+        // Asked for and opened by a worker: the one that sounds goes on until then.
+        { const auto at = std::find_if(svc.homeTracks.begin(), svc.homeTracks.end(), [](const auto& t) { return t.path.ends_with("cbr.mp3"); });
+          svc.playHomeTrackSoon(int(at - svc.homeTracks.begin())); CHECK(svc.audio.currentTrackPath() != at->path); stay({nullptr, nullptr, nullptr}, 1.5f); CHECK(near(1700)); CHECK(svc.audio.currentTrackPath() == at->path); }
+        // Paused and left: the menu's own comes up, and the song waits where it was.
+        svc.audio.pause(); for (int i = 0; i < 180; ++i) { svc.update(cfg, {}, true, true); std::this_thread::sleep_for(std::chrono::milliseconds(16)); } hear(level, hz); CHECK(near(450)); CHECK(svc.hasParked()); CHECK(level > 0.2f);
+        CHECK(svc.unpark(cfg, true)); stay({nullptr, nullptr, nullptr}, 1.2f); CHECK(near(1700)); CHECK(level > 0.2f);
+        // A song copied while the menu is open: found by a worker, the music goes on.
+        const std::size_t had = svc.homeTracks.size(); std::filesystem::copy_file("sdmc:/Prisma HOME/Musica/mia.mp3", "sdmc:/Prisma HOME/Musica/nueva.mp3");
+        svc.refreshLibrary(pool, cfg); stay({nullptr, nullptr, nullptr}, 0.6f); CHECK(svc.homeTracks.size() == had + 1); CHECK(near(1700)); CHECK(low > 0.05f);
+        std::filesystem::remove("sdmc:/Prisma HOME/Musica/nueva.mp3"); svc.refreshLibrary(pool, cfg); stay({nullptr, nullptr, nullptr}, 0.6f); CHECK(svc.homeTracks.size() == had); CHECK(near(1700));
+        CHECK(svc.playHomeTrack(int(std::find_if(svc.homeTracks.begin(), svc.homeTracks.end(), [](const auto& t) { return t.path.ends_with("corte.ogg"); }) - svc.homeTracks.begin()), cfg));
         // Left playing when a game opened: the next menu has it back.
         CHECK(svc.audio.seekTo(40.0)); svc.saveUserSession(); svc.finishUserSession(cfg, {});
         for (int i = 0; i < 200 && !svc.userSessionReady(true); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));

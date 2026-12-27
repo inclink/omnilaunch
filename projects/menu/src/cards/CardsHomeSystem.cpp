@@ -21,6 +21,12 @@ namespace cards {
 
 void CardsHomeActivity::pollDaemonNotifications() {
 #ifdef SWITCHU_MENU
+    // While the console closes a game it does not answer this, and the frame
+    // waited for it (0.1 to 0.5 s in the reports): its answer is not here yet.
+    if (m_core.launcher().justAskedToClose(450)) {
+        m_sysMsg.pump();
+        return;
+    }
     AppletStorage st;
     while (R_SUCCEEDED(appletPopInteractiveInData(&st))) {
         switchu::smi::DaemonNotification notif{};

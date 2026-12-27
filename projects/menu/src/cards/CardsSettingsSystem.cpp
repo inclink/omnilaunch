@@ -188,7 +188,8 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     manage.onA = [this]() { openStorage(); };
     s.rows.push_back(std::move(manage));
 #endif
-    const UsbDrive drive = usbDrive();
+    const SettingsFacts& facts = settingsFacts();
+    const UsbDrive drive = facts.drive;
     {
         // Ronda 74: space, format and the rest in a screen of its own.
         Row storage;
@@ -241,7 +242,7 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     if (drive.module < 2) {
         // Said, not hidden: what is missing and where it comes from.
         for (const bool format : {true, false}) {
-            if (!format && usb3Enabled())
+            if (!format && facts.usb3)
                 continue;
             Row missing;
             missing.label = format ? i18n.tr("cards.usb_format", "Format external storage") : i18n.tr("cards.usb3", "USB 3.0");
@@ -252,7 +253,7 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
             s.rows.push_back(std::move(missing));
         }
     }
-    if (const bool usb3 = usb3Enabled(); usb3 || drive.module >= 2) {
+    if (const bool usb3 = facts.usb3; usb3 || drive.module >= 2) {
         Row fast;
         fast.label = i18n.tr("cards.usb3", "USB 3.0");
         fast.detail = i18n.tr("cards.usb3_desc", "Faster in the dock. Applies after a restart");
@@ -334,9 +335,9 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     s.rows.push_back(std::move(dateTime));
     Row zone;
     zone.label = i18n.tr("settings.system.timezone", "Timezone");
-    const std::string zoneName = settings::system_prefs::currentTimezone();
+    const std::string zoneName = facts.zone;
     // Ronda 76: with its difference from UTC (from the console's own rule).
-    zone.value = [zoneName, utc = settings::system_prefs::utcOffsetText(settings::system_prefs::currentUtcOffset())]() {
+    zone.value = [zoneName, utc = facts.utc]() {
         return zoneName + "  \u00B7  " + utc;
     };
     zone.opens = true; // Ronda 73: drawn with ›
@@ -394,7 +395,7 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     Row ovl;
     ovl.label = i18n.tr("cards.ovl", "Prisma menus");
     ovl.detail = i18n.tr("cards.ovl_desc", "Volume and power. Applies after a restart");
-    const bool ovlOn = overlayOn();
+    const bool ovlOn = facts.overlay;
     ovl.toggle = [ovlOn]() { return ovlOn; };
     ovl.onChange = [this](int) {
         askOverlay();
@@ -595,7 +596,7 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
     Row other; // Ronda E
     other.label = i18n.tr("cards.other_title", "My other Switch");
     other.detail = i18n.tr("cards.other_desc", "Links your two consoles");
-    other.value = [name = otherSwitchName()]() { return name; };
+    other.value = [name = settingsFacts().otherSwitch]() { return name; };
     other.opens = true; // Ronda 73: drawn with ›
     other.onA = [this]() { openOtherSwitchSheet(); };
     s.rows.push_back(std::move(other));

@@ -360,6 +360,7 @@ bool HomeAudio::reloadMusicTracks(const AppConfig& config, const std::vector<The
         }
     }
 
+    m_menuFirst = desired.empty() ? std::string() : desired.front().path;
     homeTracks = customBgmTracks;
     ++libraryGen;
     if (m_parked.any && std::none_of(homeTracks.begin(), homeTracks.end(),
@@ -424,7 +425,7 @@ bool HomeAudio::reloadMusicTracks(const AppConfig& config, const std::vector<The
         else if (!wasPaused)
             audio.play();
         if (wasPaused && keep >= 0)
-            audio.pause();
+            audio.pause(true);
     }
     return true;
 }
@@ -435,6 +436,8 @@ void HomeAudio::update(const AppConfig& config, const std::vector<ThemePreset>& 
     if (loadFuture.valid())
         return;
     audio.update();
+    adoptLibrary(config, themes);
+    startWanted(config);
     if (audio.takeQueueEnded() && queue == Queue::User)
         finishUserSession(config, themes);
     updatePlace(config, mayPlay);
@@ -442,11 +445,13 @@ void HomeAudio::update(const AppConfig& config, const std::vector<ThemePreset>& 
     // The owner's song is paused: a moment later the menu music takes over.
     {
         const auto t = std::chrono::steady_clock::now();
-        if (!mayPark || !config.musicEnabled || queue != Queue::User || !audio.isPlaying() || !audio.isPaused())
+        if (!mayPark || !m_wantSong.empty() || !config.musicEnabled || queue != Queue::User || !audio.isPlaying() || !audio.isPaused())
             m_pausedSince = {};
         else if (m_pausedSince == std::chrono::steady_clock::time_point{})
             m_pausedSince = t;
-        else if (t - m_pausedSince > std::chrono::milliseconds(800)) {
+        else if (t - m_pausedSince > std::chrono::milliseconds(800) &&
+                 // Opened ahead: starting it held the screen for a moment.
+                 (audio.prepareTrack(m_menuFirst) || t - m_pausedSince > std::chrono::seconds(4))) {
             m_pausedSince = {};
             park(config, themes);
         }
@@ -482,14 +487,18 @@ void HomeAudio::update(const AppConfig& config, const std::vector<ThemePreset>& 
 void HomeAudio::resumeAfterLock(const AppConfig& config) {
     // Back from a game through the lock screen: the player's song (saved when
     // the game opened) comes back here, not at the menu's start.
-    if (queue == Queue::Home && !audio.isPlaying() && restoreUserSession(config))
+    if (queue == Queue::Home && !audio.isPlaying() && restoreUserSession(config)) {
+        audio.comeIn(1.5f);
         return;
+    }
     if (!config.musicEnabled)
         return;
     if (audio.resumeFromLifecycle())
         return;
-    if (queue == Queue::Home && !audio.isPlaying() && !audio.isPaused())
+    if (queue == Queue::Home && !audio.isPlaying() && !audio.isPaused()) {
         audio.play();
+        audio.comeIn(1.5f);
+    }
 }
 
 void HomeAudio::setMusicEnabled(AppConfig& config, bool enabled,
@@ -522,6 +531,7 @@ void HomeAudio::finishUserSession(const AppConfig& config, const std::vector<The
     // a song paused and then deleted left the menu silent until the next game).
     audio.stop();
     audio.clearTracks();
+    m_wantSong.clear();
     queue = Queue::Home;
     leavePlace();
     audio.setStopAtQueueEnd(false);
@@ -680,6 +690,7 @@ void HomeAudio::park(const AppConfig& config, const std::vector<ThemePreset>& th
     if (!s.any || s.path.empty())
         return;
     finishUserSession(config, themes); // the menu music starts
+    audio.comeIn(1.0f);
     m_parked = s;
     DebugLog::log("[audio] paused song set aside: %s @%.1f", s.path.c_str(), s.position);
 }
@@ -698,9 +709,58 @@ bool HomeAudio::unpark(const AppConfig& config, bool play) {
         return false;
     }
     audio.setVolume(config.playerVolume);
-    if (!play)
-        audio.pause();
+    if (play)
+        audio.comeIn(0.6f);
+    else
+        audio.pause(true);
     return true;
+}
+
+void HomeAudio::playHomeTrackSoon(int index) {
+    if (index < 0 || index >= static_cast<int>(homeTracks.size()))
+        return;
+    m_wantSong = homeTracks[static_cast<std::size_t>(index)].path;
+    m_wantSongAt = std::chrono::steady_clock::now();
+}
+
+void HomeAudio::startWanted(const AppConfig& config) {
+    if (m_wantSong.empty())
+        return;
+    if (!audio.prepareTrack(m_wantSong) && std::chrono::steady_clock::now() - m_wantSongAt < std::chrono::seconds(3))
+        return;
+    const std::string path = std::move(m_wantSong);
+    m_wantSong.clear();
+    for (std::size_t i = 0; i < homeTracks.size(); ++i)
+        if (homeTracks[i].path == path) {
+            playHomeTrack(static_cast<int>(i), config);
+            audio.setVolume(config.playerVolume);
+            return;
+        }
+}
+
+void HomeAudio::refreshLibrary(nxui::ThreadPool& pool, const AppConfig& config) {
+    if (m_libraryJob.valid() || loadFuture.valid())
+        return;
+    try {
+        auto task = std::make_shared<std::packaged_task<std::vector<TrackInfo>()>>([config]() { return scanCustomBgmTracks(config); });
+        auto got = task->get_future();
+        (void)pool.submit([task]() { (*task)(); });
+        m_libraryJob = std::move(got);
+    } catch (...) {
+        // Pool shutting down: the list stays as it is.
+    }
+}
+
+void HomeAudio::adoptLibrary(const AppConfig& config, const std::vector<ThemePreset>& themes) {
+    if (!m_libraryJob.valid() || m_libraryJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return;
+    std::vector<TrackInfo> found;
+    try { found = m_libraryJob.get(); } catch (...) { return; }
+    const bool same = found.size() == homeTracks.size() &&
+        std::equal(found.begin(), found.end(), homeTracks.begin(),
+                   [](const TrackInfo& a, const TrackInfo& b) { return a.path == b.path && a.title == b.title; });
+    if (!same)
+        reloadMusicTracks(config, themes); // seldom: the whole way, once
 }
 
 std::vector<TrackInfo> HomeAudio::menuMusicChoices(const AppConfig& config) {
@@ -762,6 +822,7 @@ bool HomeAudio::playHomeTrack(int index, const AppConfig& config, double from) {
     // Refresh the selected queue on explicit action so indices cannot refer to
     // an older library snapshot after downloads or deletions.
     m_parked = {};
+    m_wantSong.clear();
     leavePlace();
     queue = Queue::User;
     audio.stop();

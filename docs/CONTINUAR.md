@@ -102,7 +102,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 110 — hecha** (Prisma HOME 3.5, build @BUILD@; pedido del dueño, 2026-12-27). Menú y dos programas aparte; daemon y overlay sin cambios (un reinicio). **Sin probar en su consola.**
+- **Ronda 110 — hecha** (Prisma HOME 3.5, build 169, compiló bien; pedido del dueño, 2026-12-27). Menú y dos programas aparte; daemon y overlay sin cambios (un reinicio). **Sin probar en su consola.**
   1. **Galería:** eliminar bien ya no avisa (ni luz, ni vibración, ni sonido). Si algo no se pudo eliminar, sí.
   2. **Vibración de avisos** (`core/Rumble.cpp`): un solo toque grave de 0.17 s que sube y baja (máximo 0.26, sin la voz de 320 Hz). Antes eran dos golpes de 0.6 y 0.5 en dos tonos. La prueba de Mandos sigue igual. Si aún suena, bajar `kPeak`.
   3. **Prisma DS** (`projects/ds`): melonDS para Switch (ArcDelta 831b7c7, GPL-3.0) con `prisma-ds.patch`; viaja en `switch/OmniLaunch/bin/prisma-ds.nro`. Los dos de RetroArch no traen JIT en la Switch: por eso iban lentos.

@@ -102,7 +102,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 116 — hecha** (Prisma HOME 3.7.1; reporte del dueño, 2026-12-27). Menú y Prisma DS (un reinicio) y el canal de la Roku (`build_version` 5).
+- **Ronda 116 — hecha** (Prisma HOME 3.7.1, build 177, compiló bien; reporte del dueño, 2026-12-27). Menú y Prisma DS (un reinicio) y el canal de la Roku (`build_version` 5).
   1. **Tironcitos en la TV y en el celular (3.7):** el Wi-Fi entrega los cuadros amontonados y se dibujaban al llegar. Ahora cada cuadro lleva su número (el byte más alto del largo) y cada pantalla lo muestra a su momento, con la espera justa (6 a 60 ms, se ajusta sola). `tools/ds_test/even.py`: quieta 11 % de los refrescos a 1 %; con mala red, 26 % a 2 %. **Por confirmar en sus aparatos.**
   2. La consola trabaja menos: la compresión usa las instrucciones vectoriales y dos aparatos con la misma pantalla comparten el trabajo.
   3. **Registro de la segunda pantalla:** `ds/tv.txt` (y `tv-anterior.txt`), en el reporte. Una línea por segundo y aparato: `game` (la consola: fps y el cuadro más lento), `sent` (enviados, sin pérdida, KB, pérdida, trabajo, hueco), `not ready` (la pantalla no había pedido: red o aparato lento), `busy` (la red aún tenía los anteriores), `there` (lo que dice la pantalla: vistos, hueco, espera, perdidos, tarde, abrir).

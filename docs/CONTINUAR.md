@@ -101,7 +101,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 105 — hecha** (Prisma HOME 3.2; lista directa del dueño, 2026-12-26, noche). **Sin probar en su consola.** Cambian menú, overlay y share (el overlay nuevo se copia al arrancar: ver Ronda 81; share necesita reinicio, y la imagen llega solo si **las dos** consolas tienen la 3.2).
+- **Ronda 105 — hecha** (Prisma HOME 3.2, build 162, compiló bien; lista directa del dueño, 2026-12-26, noche). **Sin probar en su consola.** Cambian menú, overlay y share (el overlay nuevo se copia al arrancar: ver Ronda 81; share necesita reinicio, y la imagen llega solo si **las dos** consolas tienen la 3.2).
   1. **Recibir de otra Switch:** la imagen se guardaba después de aceptar; ahora antes de preguntar (`saveIcon` en `share/src/main.cpp`). También la lleva un ROM con portada y el aviso de «aceptar sin preguntar». De varios, la del primero. Prueba: `tools/share_e2e` (necesita `apt-get install iproute2`).
   2. **Sonidos que viajan con Prisma:** `romfs/sounds/incluidos/` con las mismas carpetas y nombres que `Prisma HOME` (`PrismaFolder::included`). Suenan solo donde el dueño no puso uno. **La carpeta está vacía:** falta que diga en qué carpeta de su PC los dejó. Antes de subir cada uno, saber de dónde salió: nada de Sony, Nintendo ni con derechos de otros.
   3. **Novedades al iniciar** (`CardsWhatsNew.cpp`): una vez por versión, con el sonido de notificación. Los textos se escriben a mano en `romfs/notes/novedades.json` (es y en). **En cada ronda:** subir `id` (el número de la ronda) y `version`, y escribir las novedades sin palabras técnicas; si no cambia el `id`, no aparece. Guardado en `cards.whatsNewSeen`. Prueba: `tools/whatsnew_test`.

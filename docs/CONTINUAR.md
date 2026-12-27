@@ -101,7 +101,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 106 — hecha** (Prisma HOME 3.3, build PENDIENTE; pedido directo del dueño, 2026-12-26 y 27). Solo menú: el daemon y el overlay no cambiaron (un reinicio). **Sin probar en su consola:** falta que diga si se ve igual y si va fluida.
+- **Ronda 106 — hecha** (Prisma HOME 3.3, build 163, compiló bien; pedido directo del dueño, 2026-12-26 y 27). Solo menú: el daemon y el overlay no cambiaron (un reinicio). **Sin probar en su consola:** falta que diga si se ve igual y si va fluida.
   1. **Olas de la PS3, portadas del código** de `ps3xmbwave/` (github.com/bungholesurfers/Nagare, commit f549bf8, MIT de Mart y Fran: aviso en `Ps3Wave.hpp`, `THIRD_PARTY_NOTICES.md` y Acerca de). Sin barco (era de `native/`, no se usa) y sin ningún archivo de Sony: no agregar ninguno.
      - `cards/Ps3Wave.{hpp,cpp}`: simulación (19 líneas con resortes a 60 Hz) y parámetros, sin nada de la Switch. `Ps3WaveData.inc` lo escribe `tools/ps3wave_test/bake.js`.
      - `cards/Ps3Background.{hpp,cpp}`: los pases en deko3d, una vez por cuadro (fondo 64 × 32, luz de la tela, tono, resplandor), con memoria, búferes y shaders propios (`shaders/ps3_*.glsl`). Entra y sale del dibujo del menú con `Renderer::beginForeign()` / `endForeign()`, que deja todo como estaba. La malla se evalúa en el shader de vértices: a la GPU solo van los 19 × 19 puntos.

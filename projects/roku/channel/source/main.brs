@@ -1,8 +1,8 @@
-' Prisma DS on a Roku: shows the top screen of the game that the console sends
-' over the home network. The rules of the conversation are in PrismaTv.h
+' Prisma DS on a Roku: shows the screen of the game that the console sends (the top one
+' or, with a button, the touch one) over the home network. The rules of the conversation are in PrismaTv.h
 ' (projects/ds/prisma-ds.patch). Plays no sound: that stays on the console.
 '
-' OK changes the size, * shows the numbers, Back leaves.
+' Left or right change the screen, OK the size, * shows the numbers, Back leaves.
 
 sub Main()
     app = {
@@ -43,6 +43,7 @@ sub Main()
                 key = message.GetInt()
                 if key = 0 then return
                 if key = 6 then app.size = (app.size + 1) mod 3
+                if (key = 4 or key = 5) and app.tcp <> invalid then app.tcp.SendStr("S")
                 if key = 10 then app.numbers = not app.numbers
                 if key < 100 then app.dirty = true
             end if
@@ -90,6 +91,7 @@ sub Forget(app as object)
     app.have = 0
     app.need = 8
     app.skipped = 0
+    app.exact = false
     app.picture = invalid
     app.dirty = true
     app.heard = 0
@@ -149,7 +151,7 @@ sub Listen(app as object)
     app.tcp = tcp
     app.linked = true
     app.heard = app.clock.TotalMilliseconds()
-    sent = tcp.SendStr("NNNN") ' a few ahead: the network does not deliver them evenly
+    sent = tcp.SendStr("PNNNN") ' P: PNG too. N, a few ahead: the network does not deliver them evenly
     app.note = app.note + "   S" + sent.ToStr()
 end sub
 
@@ -198,7 +200,10 @@ sub Show(app as object, length as integer)
     start = app.clock.TotalMilliseconds()
     ' A Roku only opens pictures from a file; tmp: is memory.
     app.file = (app.file + 1) mod 3
-    name = "tmp:/picture" + app.file.ToStr() + ".jpg"
+    ending = ".jpg"
+    if app.data[2] = 2 then ending = ".png" ' without any loss
+    app.exact = app.data[2] = 2
+    name = "tmp:/picture" + app.file.ToStr() + ending
     if not app.data.WriteFile(name, 8, length) then return
     bitmap = CreateObject("roBitmap", name)
     if bitmap = invalid then return
@@ -233,7 +238,8 @@ sub DrawPicture(app as object)
     app.screen.DrawScaledObject(int((1280 - 256 * across) / 2), int((720 - 192 * down) / 2), across, down, region)
     if app.numbers
         text = app.rate.ToStr() + " fps   " + int(app.weight / 1024).ToStr() + " KB   " + app.effort.ToStr() + " ms"
-        app.screen.DrawRect(24, 24, 380, 48, &h000000B0)
+        if app.exact then text = text + "   PNG"
+        app.screen.DrawRect(24, 24, 440, 48, &h000000B0)
         app.screen.DrawText(text, 40, 34, &hFFFFFFFF, app.small)
     end if
     app.screen.SwapBuffers()

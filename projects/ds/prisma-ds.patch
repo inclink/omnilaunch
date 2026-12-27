@@ -1786,7 +1786,7 @@ index 0000000..965d43b
 +
 +#endif // FREEBIOS_H
 diff --git a/src/GPU2D_Deko.cpp b/src/GPU2D_Deko.cpp
-index 87825b7..8a46d70 100644
+index 87825b7..8d88f8a 100644
 --- a/src/GPU2D_Deko.cpp
 +++ b/src/GPU2D_Deko.cpp
 @@ -5,6 +5,7 @@
@@ -1801,20 +1801,28 @@ index 87825b7..8a46d70 100644
      BGOBJTexture.initialize(intermedFbLayout, Gfx::TextureHeap->MemBlock, BGOBJTextureMemory.Offset);
  
      DisplayCaptureMemory = Gfx::DataHeap->Alloc(256*192*4, 64);
-+    TvMemory = Gfx::DataHeap->Alloc(256*192*4 * Prisma::Tv::Slots, 64);
++    TvMemory = Gfx::DataHeap->Alloc(2 * Prisma::Tv::Bytes * Prisma::Tv::Slots, 64);
  
      dk::ImageLayout disabledBGLayout;
      dk::ImageLayoutMaker{Gfx::Device}
-@@ -598,9 +600,21 @@ void DekoRenderer::DrawScanline(u32 line, Unit* unit)
+@@ -598,9 +600,29 @@ void DekoRenderer::DrawScanline(u32 line, Unit* unit)
  
          if (unit->Num == 1)
          {
-+            // Prisma DS: the top screen for the TV, if one waits for a picture
-+            const int tv = Prisma::Tv::Begin();
++            // Prisma DS: the screens that a TV or a phone waits for
++            int tvScreens = 0;
++            const int tv = Prisma::Tv::Begin(tvScreens);
++            const u32 tvPlace = tv * 2 * Prisma::Tv::Bytes;
 +            if (tv >= 0)
 +            {
-+                dk::ImageView src{FinalFramebuffers[GPU::FrontBuffer^1][0]};
-+                EmuCmdBuf.copyImageToBuffer(src, {0, 0, 0, 256, 192, 1}, {Gfx::DataHeap->GpuAddr(TvMemory) + tv * 256*192*4});
++                u32 at = tvPlace;
++                for (int s = 0; s < 2; s++)
++                {
++                    if (!(tvScreens >> s & 1)) continue;
++                    dk::ImageView src{FinalFramebuffers[GPU::FrontBuffer^1][s]};
++                    EmuCmdBuf.copyImageToBuffer(src, {0, 0, 0, 256, 192, 1}, {Gfx::DataHeap->GpuAddr(TvMemory) + at});
++                    at += Prisma::Tv::Bytes;
++                }
 +                EmuCmdBuf.signalFence(TvFence[tv], true);
 +            }
 +
@@ -1822,7 +1830,7 @@ index 87825b7..8a46d70 100644
              EmuQueue.submitCommands(CmdMem.End(EmuCmdBuf));
              EmuQueue.flush();
 +            if (tv >= 0)
-+                Prisma::Tv::Submitted(tv, Gfx::DataHeap->CpuAddr<u8>(TvMemory) + tv * 256*192*4,
++                Prisma::Tv::Submitted(tv, Gfx::DataHeap->CpuAddr<u8>(TvMemory) + tvPlace,
 +                    [this, tv]() { return TvFence[tv].wait(1000000000) == DkResult_Success; });
              UploadBuf.LastFlushBuffer = 0;
  
@@ -2593,7 +2601,7 @@ index 7617a36..b36b2e1 100644
  
  FILE* OpenDataFile(const char* path)
 diff --git a/src/frontend/switch/PlatformConfig.cpp b/src/frontend/switch/PlatformConfig.cpp
-index ac36ce7..e51b7ef 100644
+index ac36ce7..ad50b65 100644
 --- a/src/frontend/switch/PlatformConfig.cpp
 +++ b/src/frontend/switch/PlatformConfig.cpp
 @@ -4,6 +4,9 @@ namespace Config
@@ -2602,17 +2610,20 @@ index ac36ce7..e51b7ef 100644
  int GlobalRotation;
 +int AutoRotate;
 +int TiltSign;
-+int TvScreen;
++int TvScreen, TvQuality, TvShows, PhoneShows;
  
  int TouchscreenMode;
  int TouchscreenClickMode;
-@@ -46,17 +49,20 @@ int notification = 0;
+@@ -46,17 +49,23 @@ int notification = 0;
  ConfigEntry PlatformConfigFile[] =
  {
      {"GlobalRotation",          0, &GlobalRotation,         0, NULL, 0},
 +    {"AutoRotate",              0, &AutoRotate,             1, NULL, 0},
 +    {"TiltSign",                0, &TiltSign,               0, NULL, 0},
 +    {"TvScreen",                0, &TvScreen,               1, NULL, 0},
++    {"TvQuality",               0, &TvQuality,              0, NULL, 0},
++    {"TvShows",                 0, &TvShows,                0, NULL, 0},
++    {"PhoneShows",              0, &PhoneShows,             0, NULL, 0},
      
      {"TouchscreenMode",         0, &TouchscreenMode,        0, NULL, 0},
      {"TouchscreenClickMode",    0, &TouchscreenClickMode,   0, NULL, 0},
@@ -2629,7 +2640,7 @@ index ac36ce7..e51b7ef 100644
      {"ScreenSwap",              0, &ScreenSwap,             0, NULL, 0},
      {"ScreenSizing",            0, &ScreenSizing,           0, NULL, 0},
      {"Filtering",               0, &Filtering,              1, NULL, 0},
-@@ -73,7 +79,7 @@ ConfigEntry PlatformConfigFile[] =
+@@ -73,7 +82,7 @@ ConfigEntry PlatformConfigFile[] =
  
      {"LastROMFolder",           1, LastROMFolder,           0, "/", 511},
  
@@ -2639,7 +2650,7 @@ index ac36ce7..e51b7ef 100644
      {"ConsoleType",             0, &ConsoleType,            0, NULL, 0},
      {"DirectBoot",              0, &DirectBoot,             1, NULL, 0},
 diff --git a/src/frontend/switch/PlatformConfig.h b/src/frontend/switch/PlatformConfig.h
-index 2d31df7..bd624df 100644
+index 2d31df7..445761c 100644
 --- a/src/frontend/switch/PlatformConfig.h
 +++ b/src/frontend/switch/PlatformConfig.h
 @@ -7,6 +7,9 @@ namespace Config
@@ -2648,16 +2659,16 @@ index 2d31df7..bd624df 100644
  extern int GlobalRotation;
 +extern int AutoRotate; // Prisma DS: 0 no, 1 with the console, 2 the other way
 +extern int TiltSign;
-+extern int TvScreen;   // Prisma DS: what the sensor means (PrismaTilt.h)
++extern int TvScreen, TvQuality, TvShows, PhoneShows;   // Prisma DS: what the sensor means (PrismaTilt.h)
  
  extern int TouchscreenMode;
  extern int TouchscreenClickMode;
 diff --git a/src/frontend/switch/Prisma.cpp b/src/frontend/switch/Prisma.cpp
 new file mode 100644
-index 0000000..1acd2aa
+index 0000000..1082476
 --- /dev/null
 +++ b/src/frontend/switch/Prisma.cpp
-@@ -0,0 +1,436 @@
+@@ -0,0 +1,460 @@
 +// Prisma DS: what Prisma HOME adds to melonDS for Switch (GPL-3.0, as melonDS).
 +// - Opens the game HOME asks for, and continues it where it was left.
 +// - Brings the saves RetroArch had.
@@ -2694,7 +2705,8 @@ index 0000000..1acd2aa
 +
 +bool FromHome = false;
 +bool Attached = false;
-+bool OnTv = false;
++int Leaves = 0;
++int PhoneInDock = 1;
 +
 +namespace
 +{
@@ -2784,7 +2796,16 @@ index 0000000..1acd2aa
 +        {"Limit framerate", "Velocidad normal (60)"}, {"GUI", "Consola en vertical"},
 +        {"Turn with the console", "Girar con la consola"}, {"Off", "No"}, {"On", "Sí"}, {"On, the other way", "Sí, al revés"},
 +        {"Global rotation", "Giro fijo"}, {"Show performance metrics", "Mostrar rendimiento"}, {"Screens", "Pantallas"},
-+        {"Rotation", "Giro de las pantallas"}, {"Top screen on the TV (Roku)", "La de arriba en la TV (Roku)"},
++        {"Rotation", "Giro de las pantallas"}, {"Second screen", "Segunda pantalla"},
++        {"Send a screen to a TV or a phone", "Mandar una pantalla a la TV o al celular"}, {"Picture", "Imagen"},
++        {"Automatic", "Automática"}, {"Best picture", "Mejor imagen"}, {"Smoothest", "Más fluida"},
++        {"What each one shows", "Qué muestra cada uno"}, {"The TV", "La TV"}, {"The phone", "El celular"},
++        {"The phone (console in the dock)", "El celular (consola en el dock)"},
++        {"Top screen", "La de arriba"}, {"Touch screen", "La táctil"}, {"On a phone, a tablet, a computer or a TV with a browser", "En un celular, tablet, PC o TV con navegador"},
++        {"Point the camera here, or write this address:", "Apunta la cámara aquí, o escribe esta dirección:"},
++        {"The console has no network now.", "La consola no tiene red ahora."},
++        {"On a Roku, open the Prisma DS channel.", "En una Roku, abre el canal Prisma DS."},
++        {"Both have to be on the same network as the console.", "Los dos deben estar en la misma red que la consola."},
 +        {"Sizing", "Tamaño"}, {"Even", "Iguales"},
 +        {"Emphasise top", "Más grande la de arriba"}, {"Emphasise bottom", "Más grande la de abajo"}, {"Auto", "Automático"},
 +        {"Top only", "Solo la de arriba"}, {"Bottom only", "Solo la de abajo"}, {"Gap", "Separación"},
@@ -2997,9 +3018,23 @@ index 0000000..1acd2aa
 +        if (Config::TvScreen) Tv::Start([](const std::string& line) { Log("%s", line.c_str()); });
 +        else Tv::Stop();
 +    }
-+    const bool now = Tv::Watching();
-+    if (now == OnTv) return false;
-+    OnTv = now;
++    // In the dock the phone is the touch screen, which the TV does not have.
++    // Either one changes with a button on the phone or on the TV's remote.
++    const bool dock = appletGetOperationMode() == AppletOperationMode_Console;
++    static bool wasDock = false;
++    if (dock != wasDock) { wasDock = dock; PhoneInDock = 1; }
++    int& phone = dock ? PhoneInDock : Config::PhoneShows;
++    if (Tv::TakeSwap(Tv::Kind_Phone)) phone ^= 1;
++    if (Tv::TakeSwap(Tv::Kind_Tv)) Config::TvShows ^= 1;
++    Tv::Show(Tv::Kind_Phone, phone);
++    Tv::Show(Tv::Kind_Tv, Config::TvShows);
++    Tv::Quality(Config::TvQuality);
++    // The console keeps the one nobody else shows; with both away, the one
++    // that is of use where it is.
++    const int shown = Tv::Shown();
++    const int now = shown == 0 ? 0 : shown == 1 ? 5 : shown == 2 ? 4 : dock ? 4 : 5;
++    if (now == Leaves) return false;
++    Leaves = now;
 +    return true;
 +}
 +
@@ -3096,10 +3131,10 @@ index 0000000..1acd2aa
 +}
 diff --git a/src/frontend/switch/Prisma.h b/src/frontend/switch/Prisma.h
 new file mode 100644
-index 0000000..a023eea
+index 0000000..d635a4e
 --- /dev/null
 +++ b/src/frontend/switch/Prisma.h
-@@ -0,0 +1,22 @@
+@@ -0,0 +1,23 @@
 +#pragma once
 +// Prisma DS: what Prisma HOME adds to this melonDS (GPL-3.0). See Prisma.cpp.
 +#include <switch.h>
@@ -3108,7 +3143,8 @@ index 0000000..a023eea
 +namespace Prisma
 +{
 +extern bool Attached;                 // the Joy-Con are on the console: they turn with it
-+extern bool OnTv;                     // a TV shows the top screen: the console, only the other
++extern int Leaves;                    // 4 only the top screen on the console, 5 only the touch one, 0 as set
++extern int PhoneInDock;               // what a phone shows with the console in the dock: the touch one
 +extern bool FromHome;                 // opened with a game: leaving it leaves the emulator
 +void Init(bool withGame);
 +const char* T(const char* text);      // the menu in the console's language (Spanish or as it is)
@@ -3124,10 +3160,10 @@ index 0000000..a023eea
 +}
 diff --git a/src/frontend/switch/PrismaJpeg.h b/src/frontend/switch/PrismaJpeg.h
 new file mode 100644
-index 0000000..86088aa
+index 0000000..5495876
 --- /dev/null
 +++ b/src/frontend/switch/PrismaJpeg.h
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,200 @@
 +#pragma once
 +// Prisma DS: a small JPEG writer for the picture that goes to the TV (baseline,
 +// every pixel with its own colour: the DS draws with single pixels). No console
@@ -3142,21 +3178,17 @@ index 0000000..86088aa
 +class Jpeg
 +{
 +public:
-+    explicit Jpeg(int quality)
++    // `loss`: 8 is hard to tell from the original, 28 shows. The usual tables are
++    // for photographs: they drop the fine detail, which in the DS's drawings is
++    // the edge of every pixel (that was the noise of 3.6.2). These are nearly even.
++    explicit Jpeg(int loss)
 +    {
-+        static const uint8_t luma[64] = {
-+            16,11,10,16,24,40,51,61,12,12,14,19,26,58,60,55,14,13,16,24,40,57,69,56,14,17,22,29,51,87,80,62,
-+            18,22,37,56,68,109,103,77,24,35,55,64,81,104,113,92,49,64,78,87,103,121,120,101,72,92,95,98,112,100,103,99};
-+        static const uint8_t chroma[64] = {
-+            17,18,24,47,99,99,99,99,18,21,26,66,99,99,99,99,24,26,56,99,99,99,99,99,47,66,99,99,99,99,99,99,
-+            99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99};
 +        static const float aan[8] = {1.f, 1.387039845f, 1.306562965f, 1.175875602f, 1.f, 0.785694958f, 0.541196100f, 0.275899379f};
-+        const int scale = quality < 50 ? 5000 / quality : 200 - quality * 2;
 +        for (int i = 0; i < 64; i++)
 +        {
 +            for (int c = 0; c < 2; c++)
 +            {
-+                int q = ((c ? chroma[i] : luma[i]) * scale + 50) / 100;
++                int q = (int)(loss * (c ? 1.4f : 1.f) * (0.7f + 0.6f * ((i >> 3) + (i & 7)) / 14.f));
 +                q = q < 1 ? 1 : q > 255 ? 255 : q;
 +                Quant[c][i] = (uint8_t)q;
 +                Divide[c][i] = 1.f / (q * aan[i >> 3] * aan[i & 7] * 8.f);
@@ -3332,6 +3364,313 @@ index 0000000..86088aa
 +};
 +
 +}
+diff --git a/src/frontend/switch/PrismaPage.h b/src/frontend/switch/PrismaPage.h
+new file mode 100644
+index 0000000..be8d409
+--- /dev/null
++++ b/src/frontend/switch/PrismaPage.h
+@@ -0,0 +1,117 @@
++#pragma once
++// Made by projects/ds/page/pack.py of Prisma HOME from index.html: change it there.
++namespace Prisma::Tv { static const char kPage[] =
++R"PRISMA(<!DOCTYPE html>
++<html><head><meta charset="utf-8"><title>Prisma DS</title>
++<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
++<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
++<meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="theme-color" content="#000000">
++<style>
++*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
++html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font:16px/1.4 system-ui,-apple-system,Roboto,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none;overscroll-behavior:none}
++#s{position:absolute;touch-action:none}
++#s.sharp{image-rendering:pixelated;image-rendering:crisp-edges;image-rendering:pixelated}
++#w{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;background:#0E0B1F}
++#w b{font-size:22px}#w span{color:#B9B2D9;margin-top:8px;max-width:28em}
++#b{position:absolute;display:flex;transition:opacity .3s}
++#b.off{opacity:0;pointer-events:none}
++button{font:600 15px/1 inherit;font-family:inherit;color:#fff;background:rgba(41,36,72,.92);border:1px solid rgba(255,255,255,.18);border-radius:22px;height:44px;padding:0 18px;margin:4px;touch-action:manipulation}
++button:active{background:#5B3FB8}
++#n{position:absolute;left:8px;top:8px;font:13px monospace;background:rgba(0,0,0,.65);padding:4px 8px;border-radius:6px;display:none;pointer-events:none}
++</style></head><body>
++<canvas id="s" width="256" height="192"></canvas><div id="n"></div>
++<div id="b"><button id="x"></button><button id="q"></button><button id="f"></button></div>
++<div id="w"><b id="t"></b><span id="d"></span></div>
++<script>
++(function(){
++var es=/^es/i.test(navigator.language||''),ua=navigator.userAgent;
++var T=es?{x:'Cambiar pantalla',q:['Suave','Píxeles'],f:'Pantalla completa',c:'Conectando...',l:'Buscando el juego...',h:'Abre un juego de Nintendo DS en Prisma HOME. Esta página se conecta sola.',p:'El juego está en pausa o la consola en HOME.',o:'Otro aparato tomó este lugar',r:'Toca aquí o pulsa OK para volver.'}
++:{x:'Other screen',q:['Smooth','Pixels'],f:'Full screen',c:'Connecting...',l:'Looking for the game...',h:'Open a Nintendo DS game in Prisma HOME. This page connects by itself.',p:'The game is paused or the console is at HOME.',o:'Another device took this place',r:'Tap here or press OK to go back.'};
++var tv=/Tizen|SMART-TV|SmartTV|Web0S|NetCast|AFT[A-Z]|BRAVIA|Android TV|GoogleTV|CrKey|HbbTV/i.test(ua);
++function $(i){return document.getElementById(i)}
++var s=$('s'),g=s.getContext('2d'),w=$('w'),b=$('b'),n=$('n'),sock=null,heard=0,screen=0,have=false,busy=false,next=null,sharp=false,numbers=false,count=0,rate=0,weight=0,hide=0,out=false,id=Math.random().toString(36).slice(2,10);
++try{sharp=localStorage.getItem('sharp')=='1'}catch(e){}
++$('x').textContent=T.x;$('f').textContent=T.f;
++function look(){s.className=sharp?'sharp':'';$('q').textContent=T.q[sharp?0:1]}
++look();
++function text(a,c){$('t').textContent=a;$('d').textContent=c;w.style.display=a?'flex':'none'}
++function say(m){if(sock&&sock.readyState==1)sock.send(m)}
++function place(){
++ var W=innerWidth,H=innerHeight,k=Math.min(W/256,H/192),up=H>W;
++ var cw=Math.round(256*k),ch=Math.round(192*k),top=Math.round((H-ch)/2);
++ s.style.width=cw+'px';s.style.height=ch+'px';s.style.left=Math.round(up||tv?(W-cw)/2:Math.max(0,Math.min((W-cw)/2,W-cw-176)))+'px';s.style.top=top+'px';
++ b.style.flexDirection=up?'row':'column';b.style.flexWrap='wrap';b.style.justifyContent='center';
++ if(up){b.style.left='0';b.style.right='0';b.style.top=Math.min(top+ch+16,H-60)+'px';b.style.bottom='auto'}
++ else{b.style.left='auto';b.style.right='6px';b.style.top='auto';b.style.bottom='10px'}
++ show()
++}
++// With the picture under them the buttons go away; beside it they can stay.
++function show(){
++ b.className='';clearTimeout(hide);
++ var r=s.getBoundingClientRect(),q=b.getBoundingClientRect(),over=q.left<r.right&&q.right>r.left&&q.top<r.bottom&&q.bottom>r.top;
++ if(over||tv)hide=setTimeout(function(){b.className='off'},3500)
++}
++function draw(p){
++ busy=true;
++ var type=p.kind==2?'image/png':'image/jpeg',blob=new Blob([p.data],{type:type});
++ function done(i){if(i)g.drawImage(i,0,0,256,192);have=true;count++;weight=p.data.byteLength;busy=false;if(next){var q=next;next=null;draw(q)}}
++ if(window.createImageBitmap)createImageBitmap(blob).then(function(i){done(i);if(i.close)i.close()},function(){done(null)});
++ else{var u=URL.createObjectURL(blob),i=new Image();i.onload=function(){done(i);URL.revokeObjectURL(u)};i.onerror=function(){done(null);URL.revokeObjectURL(u)};i.src=u}
++}
++function open(){
++ if(sock||document.hidden||out)return;
++ text(have?T.c:T.l,have?T.p:T.h);
++ var k=new WebSocket('ws://'+location.host+'/ws?'+id);sock=k;heard=Date.now();k.binaryType='arraybuffer';
++ k.onopen=function(){heard=Date.now();if(tv)k.send('T');k.send('P');k.send('NNNN')};
++ k.onmessage=function(e){
++  heard=Date.now();var v=new Uint8Array(e.data);if(v[0]!=80||v[1]!=68)return;
++  if(v[2]==0){k.send('K');return}
++  k.send('N');text('','');
++  if(v[3]!=screen){screen=v[3];up()}
++  var p={kind:v[2],data:e.data.slice(8)};if(busy)next=p;else draw(p)
++ };
++ k.onclose=k.onerror=function(e){if(sock==k){if(e&&e.code==4001){sock=null;finger=null;out=true;text(T.o,T.r);return}sock=null;finger=null;text(have?T.c:T.l,have?T.p:T.h);setTimeout(open,1000)}}
++}
++function shut(){var k=sock;sock=null;finger=null;if(k)k.close()}
++w.onclick=back;function back(){if(out){out=false;open()}}
++setInterval(function(){if(sock&&Date.now()-heard>4000){shut()}open();rate=count;count=0;if(numbers)n.textContent=rate+' fps  '+(weight/1024|0)+' KB'},1000);
++document.addEventListener('visibilitychange',function(){if(document.hidden)shut();else open()});
++// The finger: only on the touch screen.
++var finger=null,moved=null,last='';
++function at(e){var r=s.getBoundingClientRect();return Math.max(0,Math.min(255,Math.floor((e.clientX-r.left)*256/r.width)))+','+Math.max(0,Math.min(191,Math.floor((e.clientY-r.top)*192/r.height)))}
++function down(id,e){awake();if(screen!=1){show();return}if(finger!==null)return;finger=id;last=at(e);moved=null;say('D'+last)}
++function move(id,e){if(finger!==id)return;var a=at(e);if(a==last)return;last=a;if(moved===null)requestAnimationFrame(function(){if(finger!==null&&moved)say('M'+moved);moved=null});moved=a}
++function up(id){if(finger===null||(id!==undefined&&finger!==id))return;if(moved){say('M'+moved);moved=null}finger=null;say('U')}
++if(window.PointerEvent){
++ s.addEventListener('pointerdown',function(e){e.preventDefault();try{s.setPointerCapture(e.pointerId)}catch(x){}down(e.pointerId,e)});
++ s.addEventListener('pointermove',function(e){move(e.pointerId,e)});
++ s.addEventListener('pointerup',function(e){up(e.pointerId)});s.addEventListener('pointercancel',function(e){up(e.pointerId)})
++}else{
++ s.addEventListener('touchstart',function(e){e.preventDefault();var t=e.changedTouches[0];down(t.identifier,t)});
++ s.addEventListener('touchmove',function(e){e.preventDefault();for(var i=0;i<e.changedTouches.length;i++)move(e.changedTouches[i].identifier,e.changedTouches[i])});
++ s.addEventListener('touchend',function(e){for(var i=0;i<e.changedTouches.length;i++)up(e.changedTouches[i].identifier)});
++ s.addEventListener('mousedown',function(e){down(-1,e)});addEventListener('mousemove',function(e){move(-1,e)});addEventListener('mouseup',function(){up(-1)})
++}
++document.addEventListener('touchmove',function(e){e.preventDefault()},{passive:false});
++document.addEventListener('contextmenu',function(e){e.preventDefault()});
++document.body.addEventListener('pointerdown',function(e){if(e.target!=s)show()});
++if(tv)document.addEventListener('mousemove',show);
++$('x').onclick=function(){up();say('S');show()};
++$('q').onclick=function(){sharp=!sharp;try{localStorage.setItem('sharp',sharp?'1':'0')}catch(e){}look();show()};
++)PRISMA"
++R"PRISMA(var full=document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen;
++if(!full||navigator.standalone)$('f').style.display='none';
++$('f').onclick=function(){awake();if(document.fullscreenElement||document.webkitFullscreenElement)(document.exitFullscreen||document.webkitExitFullscreen).call(document);else full.call(document.documentElement)};
++// A TV's remote: OK the other screen, up and down the look, right the numbers.
++document.addEventListener('keydown',function(e){
++ var k=e.keyCode;if(out&&k==13)back();else if(k==13||k==83)$('x').onclick();else if(k==38||k==40)$('q').onclick();else if(k==39||k==78){numbers=!numbers;n.style.display=numbers?'block':'none'}else if(k==70)$('f').onclick();else return;e.preventDefault()});
++// The phone's own screen must not go off while it only shows. The proper way is
++// not given to pages without https: a silent clip that never ends does it in most.
++var clip=null;
++function awake(){if(clip||tv)return;clip=document.createElement('video');clip.setAttribute('playsinline','');clip.loop=true;clip.src='data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAXrbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAC7gAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAmB0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAC7gAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAACAAAAAgAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAu4AAAAAAABAAAAAAHYbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAAwABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABg21pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAUNzdGJsAAAAt3N0c2QAAAAAAAAAAQAAAKdhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAACAAIABIAAAASAAAAAAAAAABFUxhdmM2MC4zMS4xMDIgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAALWF2Y0MBQsAK/+EAFmdCwAraJbARAAADAAEAAAMAAg8SJqABAARozjyAAAAAEHBhc3AAAAABAAAAAQAAABRidHJ0AAAAAAAABxAAAAcQAAAAGHN0dHMAAAAAAAAAAQAAAAMAAEAAAAAAFHN0c3MAAAAAAAAAAQAAAAEAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAEAAAABAAAAIHN0c3oAAAAAAAAAAAAAAAMAAAKSAAAACgAAAAoAAAAcc3RjbwAAAAAAAAADAAAGMAAACOIAAAkMAAACtXRyYWsAAABcdGtoZAAAAAMAAAAAAAAAAAAAAAIAAAAAAAALuAAAAAAAAAAAAAAAAQEAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAACRlZHRzAAAAHGVsc3QAAAAAAAAAAQAAC7gAAAQAAAEAAAAAAi1tZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAAB9AAABhwFXEAAAAAAAtaGRscgAAAAAAAAAAc291bgAAAAAAAAAAAAAAAFNvdW5kSGFuZGxlcgAAAAHYbWluZgAAABBzbWhkAAAAAAAAAAAAAAAkZGluZgAAABxkcmVmAAAAAAAAAAEAAAAMdXJsIAAAAAEAAAGcc3RibAAAAH5zdHNkAAAAAAAAAAEAAABubXA0YQAAAAAAAAABAAAAAAAAAAAAAQAQAAAAAB9AAAAAAAA2ZXNkcwAAAAADgICAJQACAASAgIAXQBUAAAAAAB9AAAABKwWAgIAFFYhW5QAGgICAAQIAAAAUYnRydAAAAAAAAB9AAAABKwAAACBzdHRzAAAAAAAAAAIAAAAYAAAEAAAAAAEAAAHAAAAAKHN0c2MAAAAAAAAAAgAAAAEAAAABAAAAAQAAAAIAAAAIAAAAAQAAAHhzdHN6AAAAAAAAAAAAAAAZAAAAFQAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAACBzdGNvAAAAAAAAAAQAAAYbAAAIwgAACOwAAAkWAAAAGnNncGQBAAAAcm9sbAAAAAIAAAAB//8AAAAcc2JncAAAAAByb2xsAAAAAQAAABkAAAABAAAAYnVkdGEAAABabWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAtaWxzdAAAACWpdG9vAAAAHWRhdGEAAAABAAAAAExhdmY2MC4xNi4xMDEAAAAIZnJlZQAAAyNtZGF03gIATGF2YzYwLjMxLjEwMgACMEAOAAACegYF//923EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NCByMzEwOCAzMWUxOWY5IC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0IDIwMDMtMjAyMyAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTAgcmVmPTEgZGVibG9jaz0xOjA6MCBhbmFseXNlPTB4MToweDEgbWU9aGV4IHN1Ym1lPTIgcHN5PTEgcHN5X3JkPTEuMDA6MC4wMCBtaXhlZF9yZWY9MCBtZV9yYW5nZT0xNiBjaHJvbWFfbWU9MSB0cmVsbGlzPTAgOHg4ZGN0PTAgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9MCB0aHJlYWRzPTEgbG9va2FoZWFkX3RocmVhZHM9MSBzbGljZWRfdGhyZWFkcz0wIG5yPTAgZGVjaW1hdGU9MSBpbnRlcmxhY2VkPTAgYmx1cmF5X2NvbXBhdD0wIHN0aXRjaGFibGU9MSBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9MCB3ZWlnaHRwPTAga2V5aW50PTI1MCBrZXlpbnRfbWluPTEgc2NlbmVjdXQ9NDAgaW50cmFfcmVmcmVzaD0wIHJjX2xvb2thaGVhZD0xMCByYz1jcmYgbWJ0cmVlPTEgY3JmPTIzLjAgcWNvbXA9MC42MCBxcG1pbj0wIHFwbWF4PTY5IHFwc3RlcD00IGlwX3JhdGlvPTEuNDAgYXE9MToxLjAwAIAAAAAQZYiEBr///w9FAAFXnyddeAEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHAAAABkGaIBnywAEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHAAAABkGaQBjywAEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAH';clip.style.cssText='position:absolute;width:1px;height:1px;opacity:.01;pointer-events:none';document.body.appendChild(clip);var p=clip.play();if(p&&p.catch)p.catch(function(){clip.remove();clip=null})}
++addEventListener('resize',place);addEventListener('orientationchange',function(){setTimeout(place,300)});
++place();open()
++})();
++</script></body></html>
++)PRISMA";
++}
+diff --git a/src/frontend/switch/PrismaPng.h b/src/frontend/switch/PrismaPng.h
+new file mode 100644
+index 0000000..1ff0b4a
+--- /dev/null
++++ b/src/frontend/switch/PrismaPng.h
+@@ -0,0 +1,80 @@
++#pragma once
++// Prisma DS: the picture without any loss, when it has 256 colours or fewer (many
++// moments of a 2D game). Then it weighs about the same as a JPEG.
++#include <cstdint>
++#include <cstring>
++#include <vector>
++#include <zlib.h>
++
++namespace Prisma
++{
++
++class Png
++{
++public:
++    // False: more than 256 colours, or heavier than `most`.
++    bool Encode(const uint8_t* rgba, int width, int height, size_t most, std::vector<uint8_t>& out)
++    {
++        memset(Table, 0xFF, sizeof(Table));
++        int colours = 0;
++        uint8_t palette[768];
++        Rows.resize((width + 1) * height);
++        uint8_t* to = Rows.data();
++        uint32_t last = 0;
++        int lastIndex = -1;
++        for (int y = 0; y < height; y++)
++        {
++            *to++ = 0;
++            for (int x = 0; x < width; x++, rgba += 4)
++            {
++                const uint32_t v = rgba[0] | rgba[1] << 8 | rgba[2] << 16;
++                if (v != last || lastIndex < 0)
++                {
++                    uint32_t h = (v * 2654435761u) >> 21; // 2048 places
++                    while (Table[h].index != 0xFFFF && Table[h].colour != v) h = (h + 1) & 2047;
++                    if (Table[h].index == 0xFFFF)
++                    {
++                        if (colours == 256) return false;
++                        memcpy(palette + colours * 3, rgba, 3);
++                        Table[h].colour = v;
++                        Table[h].index = (uint16_t)colours++;
++                    }
++                    last = v;
++                    lastIndex = Table[h].index;
++                }
++                *to++ = (uint8_t)lastIndex;
++            }
++        }
++        uLongf size = compressBound(Rows.size());
++        Packed.resize(size);
++        if (compress2(Packed.data(), &size, Rows.data(), Rows.size(), 1) != Z_OK || size > most) return false;
++
++        static const uint8_t mark[8] = {0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10};
++        out.assign(mark, mark + 8);
++        const uint8_t head[13] = {0, 0, (uint8_t)(width >> 8), (uint8_t)width, 0, 0, (uint8_t)(height >> 8), (uint8_t)height, 8, 3, 0, 0, 0};
++        Chunk(out, "IHDR", head, 13);
++        Chunk(out, "PLTE", palette, colours * 3);
++        Chunk(out, "IDAT", Packed.data(), size);
++        Chunk(out, "IEND", nullptr, 0);
++        return true;
++    }
++
++private:
++    struct Place { uint32_t colour; uint16_t index; } Table[2048];
++    std::vector<uint8_t> Rows, Packed;
++
++    static void Four(std::vector<uint8_t>& out, uint32_t v)
++    {
++        for (int s = 24; s >= 0; s -= 8) out.push_back((uint8_t)(v >> s));
++    }
++    static void Chunk(std::vector<uint8_t>& out, const char* name, const uint8_t* data, size_t size)
++    {
++        Four(out, size);
++        const size_t from = out.size();
++        out.insert(out.end(), name, name + 4);
++        if (size) out.insert(out.end(), data, data + size);
++        Four(out, crc32(0, out.data() + from, out.size() - from));
++    }
++};
++
++}
+diff --git a/src/frontend/switch/PrismaQr.h b/src/frontend/switch/PrismaQr.h
+new file mode 100644
+index 0000000..24ee721
+--- /dev/null
++++ b/src/frontend/switch/PrismaQr.h
+@@ -0,0 +1,92 @@
++#pragma once
++// Prisma DS: a QR code of up to 53 letters (version 3, level L, mask 0): enough
++// for the address of the second screen.
++#include <cstdint>
++#include <cstring>
++
++namespace Prisma
++{
++
++struct Qr
++{
++    static constexpr int Size = 29;
++    bool Dark[Size][Size] = {};
++
++    explicit Qr(const char* text)
++    {
++        int length = strlen(text);
++        if (length > 53) length = 53;
++        uint8_t data[70] = {};
++        int at = 0;
++        auto put = [&](unsigned v, int bits) { for (int i = bits - 1; i >= 0; i--, at++) if (v >> i & 1) data[at >> 3] |= 128 >> (at & 7); };
++        put(4, 4);
++        put(length, 8);
++        for (int i = 0; i < length; i++) put((uint8_t)text[i], 8);
++        put(0, at + 4 <= 440 ? 4 : 440 - at);
++        at = (at + 7) & ~7;
++        for (int i = 0; at < 440; i++) put(i & 1 ? 0x11 : 0xEC, 8);
++        Correct(data);
++
++        for (int c = 0; c < 3; c++) // the three corners, and their white edge
++            for (int y = -1; y < 8; y++) for (int x = -1; x < 8; x++)
++            {
++                const int px = x + (c == 1 ? Size - 7 : 0), py = y + (c == 2 ? Size - 7 : 0);
++                if (px < 0 || py < 0 || px >= Size || py >= Size) continue;
++                const int dx = x < 3 ? 3 - x : x - 3, dy = y < 3 ? 3 - y : y - 3, d = dx > dy ? dx : dy;
++                Set(px, py, d != 2 && d != 4);
++            }
++        for (int i = 8; i < Size - 8; i++) { Set(i, 6, i % 2 == 0); Set(6, i, i % 2 == 0); }
++        for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) Set(22 + x, 22 + y, x == 2 || x == -2 || y == 2 || y == -2 || (!x && !y));
++        const int format = 0x77C4; // level L, mask 0
++        for (int i = 0; i < 15; i++)
++        {
++            const bool on = format >> i & 1;
++            if (i < 6) Set(8, i, on); else if (i < 8) Set(8, i + 1, on); else if (i == 8) Set(7, 8, on); else Set(14 - i, 8, on);
++            if (i < 8) Set(Size - 1 - i, 8, on); else Set(8, Size - 15 + i, on);
++        }
++        Set(8, Size - 8, true);
++
++        int bit = 0;
++        for (int right = Size - 1; right > 0; right -= 2)
++        {
++            if (right == 6) right = 5;
++            for (int v = 0; v < Size; v++)
++                for (int j = 0; j < 2; j++)
++                {
++                    const int x = right - j, y = ((right + 1) & 2) == 0 ? Size - 1 - v : v;
++                    if (Used[y][x]) continue;
++                    const bool on = bit < 560 && data[bit >> 3] >> (7 - (bit & 7)) & 1;
++                    bit++;
++                    Dark[y][x] = on != ((x + y) % 2 == 0);
++                }
++        }
++    }
++
++private:
++    bool Used[Size][Size] = {};
++    void Set(int x, int y, bool on) { Dark[y][x] = on; Used[y][x] = true; }
++    static uint8_t Times(uint8_t a, uint8_t b)
++    {
++        int r = 0;
++        for (int i = 7; i >= 0; i--) { r = r << 1 ^ (r >> 7) * 0x11D; r ^= (b >> i & 1) * a; }
++        return (uint8_t)r;
++    }
++    static void Correct(uint8_t* data) // 15 bytes after the 55
++    {
++        uint8_t by[15] = {}, root = 1;
++        by[14] = 1;
++        for (int i = 0; i < 15; i++, root = Times(root, 2))
++            for (int j = 0; j < 15; j++) { by[j] = Times(by[j], root); if (j + 1 < 15) by[j] ^= by[j + 1]; }
++        uint8_t* rest = data + 55;
++        memset(rest, 0, 15);
++        for (int i = 0; i < 55; i++)
++        {
++            const uint8_t f = data[i] ^ rest[0];
++            memmove(rest, rest + 1, 14);
++            rest[14] = 0;
++            for (int j = 0; j < 15; j++) rest[j] ^= Times(by[j], f);
++        }
++    }
++};
++
++}
 diff --git a/src/frontend/switch/PrismaTilt.h b/src/frontend/switch/PrismaTilt.h
 new file mode 100644
 index 0000000..cd3e1dd
@@ -3408,12 +3747,14 @@ index 0000000..cd3e1dd
 +}
 diff --git a/src/frontend/switch/PrismaTv.cpp b/src/frontend/switch/PrismaTv.cpp
 new file mode 100644
-index 0000000..71bfecf
+index 0000000..6410b5c
 --- /dev/null
 +++ b/src/frontend/switch/PrismaTv.cpp
-@@ -0,0 +1,382 @@
+@@ -0,0 +1,766 @@
 +#include "PrismaTv.h"
 +#include "PrismaJpeg.h"
++#include "PrismaPng.h"
++#include "PrismaPage.h"
 +
 +#include <arpa/inet.h>
 +#include <errno.h>
@@ -3422,11 +3763,15 @@ index 0000000..71bfecf
 +#include <netinet/tcp.h>
 +#include <poll.h>
 +#include <stdio.h>
++#include <stdlib.h>
 +#include <string.h>
++#include <strings.h>
 +#include <sys/socket.h>
 +#include <unistd.h>
++#include <algorithm>
 +#include <atomic>
 +#include <chrono>
++#include <deque>
 +#include <mutex>
 +#include <vector>
 +#ifdef __SWITCH__
@@ -3439,26 +3784,58 @@ index 0000000..71bfecf
 +{
 +namespace
 +{
-+constexpr int kBytes = 256 * 192 * 4;
-+constexpr double kSilence = 4.0;      // the TV says something at least once a second
++constexpr int Eyes = 2;               // viewers at the same time: a TV and a phone
++constexpr double kSilence = 4.0;      // a viewer says something at least once a second
 +
-+// How good each picture is. With 90 one of a game weighs 35 to 40 KB; with 60, half.
-+constexpr int kQuality[] = {90, 82, 74, 66, 60};
-+constexpr int kLast = sizeof(kQuality) / sizeof(*kQuality) - 1;
++// How much each picture may lose (PrismaJpeg.h) and how heavy one without any
++// loss may be. By itself: from the second one, up or down with the network.
++constexpr int kLoss[] = {8, 12, 16, 20, 28};
++constexpr int kWhole[] = {60 * 1024, 40 * 1024, 32 * 1024, 26 * 1024, 20 * 1024};
++constexpr int kFirst[3] = {0, 0, 2}, kStart[3] = {1, 0, 2}, kLast[3] = {3, 0, 4};
 +
 +struct Slot
 +{
 +    std::atomic<int> state{0};        // 0 free, 1 being drawn, 2 waiting to be sent
-+    const void* pixels = nullptr;
++    int screens = 0;
++    const uint8_t* pixels = nullptr;
 +    std::function<bool()> done;
 +    unsigned number = 0;
 +};
 +
++// What the renderer looks at of each viewer.
++struct Eye
++{
++    std::atomic<bool> seen{false};
++    std::atomic<int> wanted{0}, kind{Kind_Phone}, missed{0};
++};
++
++struct Link                           // a connection: a Roku, the page, or a request for it
++{
++    int fd = -1;
++    int eye = -1;
++    bool web = false, talk = false, last = false; // on the page's port; past its greeting; close when all is sent
++    bool png = false;
++    std::string name, in;             // its address; what it said and is not read yet
++    std::string id;                   // two pages of one device are not the same one
++    std::vector<uint8_t> out;
++    size_t gone = 0;                  // of `out`
++    double since = 0, heard = 0, sent = 0, stuck = 0;
++    std::vector<uint8_t> before;      // the last picture it got
++    int beforeScreen = -1;
++    // how it goes
++    unsigned pictures = 0, whole = 0;
++    double bytes = 0, work = 0;
++    int step = 0, how = -1, bad = 0, still = 0;
++    double looked = 0, good = 0, patience = 4;
++};
++
 +std::function<void(const std::string&)> Say;
-+std::atomic<bool> Alive{false}, Seen{false};
-+std::atomic<int> Wanted{0};           // pictures the TV is ready for
++std::atomic<bool> Alive{false};
 +Slot Places[Slots];
-+std::atomic<int> Frames{0}, Missed{0}; // drawn by the game, and those the TV was not ready for
++Eye Seers[Eyes];
++std::atomic<int> Screens[2] = {{0}, {0}};  // by kind
++std::atomic<bool> Swaps[2] = {{false}, {false}};
++std::atomic<int> Frames{0}, How{0}, PagePort{0};
 +unsigned Next = 0;
 +#ifdef __SWITCH__
 +::Thread Worker;
@@ -3466,14 +3843,13 @@ index 0000000..71bfecf
 +std::thread Worker;
 +#endif
 +
-+int Listener = -1, Asked = -1, Client = -1;
-+std::string ClientName;
-+double LastHeard = 0, LastSent = 0, LastTold = 0, Since = 0;
-+unsigned Sent = 0;
-+double Bytes = 0, Work = 0;
-+int Step = 0;                         // in kQuality
-+double LastLook = 0, Good = 0, Patience = 4;
-+std::vector<uint8_t> Now, Before, Packet;
++struct Move { char what; int x, y; };
++std::mutex FingerLock;
++std::deque<Move> Moves;
++int FingerFrom = -1;                  // the eye it belongs to
++
++int Doors[3] = {-1, -1, -1};          // a Roku's, the page's, the questions'
++std::vector<Link> Links;
 +
 +double Clock()
 +{
@@ -3481,6 +3857,7 @@ index 0000000..71bfecf
 +}
 +
 +void Quiet(int fd) { fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK); }
++bool Later() { return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR; }
 +
 +int Open(int type, int port)
 +{
@@ -3502,53 +3879,321 @@ index 0000000..71bfecf
 +    return fd;
 +}
 +
-+void Drop(const char* why)
++void Lift(int eye) // its finger, if it had one down
 +{
-+    if (Client < 0) return;
-+    close(Client);
-+    Client = -1;
-+    Seen = false;
-+    Wanted = 0;
-+    const double t = Clock() - Since;
-+    char line[240];
-+    snprintf(line, sizeof(line), "TV %s: %s after %.0f s, %u pictures (%.1f per second, %.0f KB and %.1f ms each, quality %d)", ClientName.c_str(), why, t,
-+             Sent, t > 0 ? Sent / t : 0, Sent ? Bytes / Sent / 1024 : 0, Sent ? Work / Sent * 1000 : 0, kQuality[Step]);
++    std::lock_guard<std::mutex> lock(FingerLock);
++    if (FingerFrom != eye) return;
++    Moves.push_back({'U', 0, 0});
++    FingerFrom = -1;
++}
++
++const char* Kind(const Link& l) { return l.eye >= 0 && Seers[l.eye].kind == Kind_Phone ? "phone" : "TV"; }
++
++void Drop(Link& l, const char* why)
++{
++    if (l.fd < 0) return;
++    close(l.fd);
++    l.fd = -1;
++    if (l.eye < 0) return;
++    const double t = Clock() - l.since;
++    const unsigned n = l.pictures;
++    char line[300];
++    snprintf(line, sizeof(line), "%s %s: %s after %.0f s, %u pictures (%.1f per second, %.0f KB and %.1f ms each, %u without loss, loss %d)", Kind(l),
++             l.name.c_str(), why, t, n, t > 0 ? n / t : 0, n ? l.bytes / n / 1024 : 0, n ? l.work / n * 1000 : 0, l.whole, kLoss[l.step]);
 +    Say(line);
++    Seers[l.eye].seen = false;
++    Seers[l.eye].wanted = 0;
++    Lift(l.eye);
++    l.eye = -1;
 +}
 +
-+// All of it, or the TV is gone.
-+bool Send(const uint8_t* data, size_t size)
++// Sends what can go now. Nobody waits here: one slow viewer does not stop the other.
++void Flush(Link& l)
 +{
-+    const double limit = Clock() + 3;
-+    while (size)
++    while (l.fd >= 0 && l.gone < l.out.size())
 +    {
-+        const ssize_t n = send(Client, data, size, 0);
-+        if (n > 0) { data += n; size -= n; continue; }
-+        if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) return false;
-+        if (Clock() > limit || !Alive) return false;
-+        pollfd p = {Client, POLLOUT, 0};
-+        poll(&p, 1, 20);
++        const ssize_t n = send(l.fd, l.out.data() + l.gone, l.out.size() - l.gone, 0);
++        if (n > 0)
++        {
++            l.gone += n;
++            l.sent = l.stuck = Clock();
++            continue;
++        }
++        if (n < 0 && !Later()) Drop(l, "gone");
++        else if (Clock() - l.stuck > 3) Drop(l, "no answer");
++        return;
 +    }
-+    LastSent = Clock();
-+    return true;
++    if (l.fd < 0) return;
++    l.out.clear();
++    l.gone = 0;
++    if (l.last) Drop(l, "served");
 +}
 +
-+bool SendPacket(int kind, const std::vector<uint8_t>* data)
++void Put(Link& l, const void* data, size_t size)
++{
++    if (l.out.empty()) l.stuck = Clock();
++    l.out.insert(l.out.end(), (const uint8_t*)data, (const uint8_t*)data + size);
++}
++
++void Packet(Link& l, int kind, const std::vector<uint8_t>* data)
 +{
 +    const uint32_t size = data ? data->size() : 0;
-+    Packet.assign({'P', 'D', (uint8_t)kind, 0, (uint8_t)size, (uint8_t)(size >> 8), (uint8_t)(size >> 16), (uint8_t)(size >> 24)});
-+    if (data) Packet.insert(Packet.end(), data->begin(), data->end());
-+    return Send(Packet.data(), Packet.size());
++    if (l.web) // the head of a WebSocket message
++    {
++        const uint32_t all = size + 8;
++        if (all < 126) { const uint8_t h[2] = {0x82, (uint8_t)all}; Put(l, h, 2); }
++        else if (all < 65536) { const uint8_t h[4] = {0x82, 126, (uint8_t)(all >> 8), (uint8_t)all}; Put(l, h, 4); }
++        else { const uint8_t h[10] = {0x82, 127, 0, 0, 0, 0, (uint8_t)(all >> 24), (uint8_t)(all >> 16), (uint8_t)(all >> 8), (uint8_t)all}; Put(l, h, 10); }
++    }
++    const int screen = kind ? l.beforeScreen : Screens[Seers[l.eye].kind].load();
++    const uint8_t head[8] = {'P', 'D', (uint8_t)kind, (uint8_t)screen, (uint8_t)size, (uint8_t)(size >> 8), (uint8_t)(size >> 16), (uint8_t)(size >> 24)};
++    Put(l, head, 8);
++    if (data) Put(l, data->data(), size);
++    Flush(l);
 +}
 +
-+void Answer()
++// It starts to watch. The newest one counts: the same device after HOME, or
++// another one in the place of the oldest.
++void Sit(Link& l, int kind)
++{
++    Link* leaves = nullptr;
++    int taken = 0;
++    bool same = false;
++    for (Link& o : Links)
++        if (o.fd >= 0 && o.eye >= 0)
++        {
++            taken++;
++            if (o.web == l.web && o.id == l.id) { leaves = &o; same = true; break; }
++            // Of its own kind before the other one: a second phone does not turn off the Roku.
++            if (!leaves || (o.web == l.web) > (leaves->web == l.web) || (o.web == leaves->web && o.since < leaves->since)) leaves = &o;
++        }
++    if (leaves && (same || taken >= Eyes))
++    {
++        if (!same && leaves->web && leaves->out.empty())
++        {
++            const uint8_t bye[4] = {0x88, 2, 4001 >> 8, 4001 & 255}; // so it does not come back for its place
++            Put(*leaves, bye, 4);
++            Flush(*leaves);
++        }
++        Drop(*leaves, same ? "connected again" : "another one took its place");
++    }
++    for (int i = 0; i < Eyes && l.eye < 0; i++)
++    {
++        bool free = true;
++        for (Link& o : Links) free &= o.fd < 0 || o.eye != i;
++        if (free) l.eye = i;
++    }
++    Eye& e = Seers[l.eye];
++    e.kind = kind;
++    e.wanted = 0;
++    e.missed = 0;
++    e.seen = false;
++    l.talk = true;
++    l.since = l.heard = l.sent = l.looked = l.good = Clock();
++    const int room = 128 * 1024;
++    setsockopt(l.fd, SOL_SOCKET, SO_SNDBUF, &room, sizeof(room));
++    Say(std::string(l.web ? "page " : "TV ") + l.name + ": connected");
++    Packet(l, 0, nullptr); // so it knows at once who this is
++}
++
++void Accept(int door)
++{
++    for (;;)
++    {
++        sockaddr_in from = {};
++        socklen_t length = sizeof(from);
++        const int fd = accept(Doors[door], (sockaddr*)&from, &length);
++        if (fd < 0) return;
++        if (Links.size() >= 8) { close(fd); continue; }
++        Quiet(fd);
++        const int yes = 1;
++        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof(yes));
++        char name[32] = "?";
++        inet_ntop(AF_INET, &from.sin_addr, name, sizeof(name));
++        Links.emplace_back();
++        Link& l = Links.back();
++        l.fd = fd;
++        l.name = name;
++        l.web = door == 1;
++        l.id = name;
++        l.since = l.heard = Clock();
++        if (!l.web) Sit(l, Kind_Tv);
++    }
++}
++
++// ---------------------------------------------------------------- what a viewer says
++
++void Word(Link& l, const char* text, size_t size)
++{
++    Eye& e = Seers[l.eye];
++    int x = 0, y = 0;
++    switch (text[0])
++    {
++    case 'N':
++        for (size_t i = 0; i < size && text[i] == 'N'; i++) if (e.wanted < 6) e.wanted++;
++        if (!e.seen) Say(std::string(Kind(l)) + " " + l.name + ": asks for pictures");
++        e.seen = true;
++        break;
++    case 'S': Swaps[e.kind] = true; break;
++    case 'P': l.png = true; break;
++    case 'T': e.kind = Kind_Tv; break;
++    case 'D': case 'M':
++        if (sscanf(text + 1, "%d,%d", &x, &y) != 2) break;
++        x = x < 0 ? 0 : x > 255 ? 255 : x;
++        y = y < 0 ? 0 : y > 191 ? 191 : y;
++        {
++            std::lock_guard<std::mutex> lock(FingerLock);
++            if (text[0] == 'D') FingerFrom = l.eye;
++            if (FingerFrom != l.eye) break;
++            if (text[0] == 'M' && !Moves.empty() && Moves.back().what == 'M') Moves.pop_back();
++            if (Moves.size() < 32) Moves.push_back({text[0], x, y});
++        }
++        break;
++    case 'U': Lift(l.eye); break;
++    }
++}
++
++std::string Field(const std::string& head, const char* name)
++{
++    const size_t n = strlen(name);
++    for (size_t at = head.find("\r\n"); at != std::string::npos; at = head.find("\r\n", at))
++    {
++        at += 2;
++        if (strncasecmp(head.c_str() + at, name, n) || head[at + n] != ':') continue;
++        at += n + 1;
++        while (head[at] == ' ') at++;
++        return head.substr(at, head.find("\r\n", at) - at);
++    }
++    return {};
++}
++
++// The answer a WebSocket expects: SHA-1 of its key and a fixed text, in base 64.
++std::string Greeting(const std::string& key)
++{
++    std::string m = key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
++    const uint64_t bits = m.size() * 8;
++    m += (char)0x80;
++    while (m.size() % 64 != 56) m += '\0';
++    for (int i = 56; i >= 0; i -= 8) m += (char)(bits >> i);
++    uint32_t h[5] = {0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0};
++    auto turn = [](uint32_t v, int n) { return v << n | v >> (32 - n); };
++    for (size_t at = 0; at < m.size(); at += 64)
++    {
++        uint32_t w[80];
++        for (int i = 0; i < 16; i++) w[i] = (uint8_t)m[at + i * 4] << 24 | (uint8_t)m[at + i * 4 + 1] << 16 | (uint8_t)m[at + i * 4 + 2] << 8 | (uint8_t)m[at + i * 4 + 3];
++        for (int i = 16; i < 80; i++) w[i] = turn(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
++        uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
++        for (int i = 0; i < 80; i++)
++        {
++            const uint32_t f = i < 20 ? (b & c) | (~b & d) : i < 40 ? b ^ c ^ d : i < 60 ? (b & c) | (b & d) | (c & d) : b ^ c ^ d;
++            const uint32_t k = i < 20 ? 0x5A827999 : i < 40 ? 0x6ED9EBA1 : i < 60 ? 0x8F1BBCDC : 0xCA62C1D6;
++            const uint32_t t = turn(a, 5) + f + e + k + w[i];
++            e = d; d = c; c = turn(b, 30); b = a; a = t;
++        }
++        h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e;
++    }
++    uint8_t raw[21] = {};
++    for (int i = 0; i < 20; i++) raw[i] = (uint8_t)(h[i / 4] >> (24 - i % 4 * 8));
++    static const char* letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
++    std::string out;
++    for (int i = 0; i < 21; i += 3)
++    {
++        const uint32_t v = raw[i] << 16 | raw[i + 1] << 8 | raw[i + 2];
++        for (int s = 18; s >= 0; s -= 6) out += letters[v >> s & 63];
++    }
++    out.back() = '=';
++    return out;
++}
++
++void Reply(Link& l, const char* status, const char* type, const void* body, size_t size)
++{
++    char head[256];
++    const int n = snprintf(head, sizeof(head), "HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", status, type, size);
++    Put(l, head, n);
++    Put(l, body, size);
++    l.last = true;
++    Flush(l);
++}
++
++void Request(Link& l)
++{
++    const size_t end = l.in.find("\r\n\r\n");
++    if (end == std::string::npos)
++    {
++        if (l.in.size() > 8192) Drop(l, "");
++        return;
++    }
++    const std::string head = l.in.substr(0, end + 2);
++    l.in.erase(0, end + 4);
++    const std::string host = Field(head, "Host"), key = Field(head, "Sec-WebSocket-Key"), origin = Field(head, "Origin");
++    // Only under the console's own number, and only from its own page: other
++    // pages open in that phone cannot look at the game nor touch it.
++    const bool own = !host.empty() && host.find_first_not_of("0123456789.:") == std::string::npos;
++    if (!own) return Reply(l, "403 Forbidden", "text/plain", "", 0);
++    if (!strncmp(head.c_str(), "GET /ws", 7) && !key.empty() && origin == "http://" + host)
++    {
++        const std::string answer = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + Greeting(key) + "\r\n\r\n";
++        l.id += head.substr(7, std::min<size_t>(head.find(' ', 7) - 7, 40));
++        Put(l, answer.data(), answer.size());
++        return Sit(l, Kind_Phone);
++    }
++    if (!strncmp(head.c_str(), "GET / ", 6) || !strncmp(head.c_str(), "GET /?", 6)) return Reply(l, "200 OK", "text/html; charset=utf-8", kPage, sizeof(kPage) - 1);
++    Reply(l, "404 Not Found", "text/plain", "", 0);
++}
++
++void Messages(Link& l)
++{
++    while (l.fd >= 0 && l.in.size() >= 2)
++    {
++        const uint8_t* d = (const uint8_t*)l.in.data();
++        const int op = d[0] & 15;
++        size_t size = d[1] & 127, at = 2;
++        if (!(d[1] & 128) || size == 127) return Drop(l, "strange message");
++        if (size == 126)
++        {
++            if (l.in.size() < 4) return;
++            size = d[2] << 8 | d[3];
++            at = 4;
++        }
++        if (size > 1024) return Drop(l, "strange message");
++        if (l.in.size() < at + 4 + size) return;
++        std::string text(size, '\0');
++        for (size_t i = 0; i < size; i++) text[i] = d[at + 4 + i] ^ d[at + (i & 3)];
++        l.in.erase(0, at + 4 + size);
++        if (op == 8) return Drop(l, "left");
++        if (op == 1 && size) Word(l, text.c_str(), size);
++    }
++}
++
++void Hear(Link& l)
++{
++    char text[2048];
++    while (l.fd >= 0 && !l.last)
++    {
++        const ssize_t n = recv(l.fd, text, sizeof(text), 0);
++        if (n == 0 || (n < 0 && !Later())) return Drop(l, "left");
++        if (n < 0) break;
++        l.heard = Clock();
++        if (!l.web)
++        {
++            for (ssize_t i = 0; i < n; i++) if (strchr("NSP", text[i])) Word(l, text + i, 1);
++            continue;
++        }
++        l.in.append(text, n);
++        if (!l.talk) Request(l);
++        if (l.fd >= 0 && l.talk) Messages(l);
++    }
++    if (l.fd >= 0 && Clock() - l.heard > (l.talk || !l.web ? kSilence : 8)) Drop(l, "silent");
++}
++
++void Questions()
 +{
 +    char text[32];
 +    sockaddr_in from = {};
 +    socklen_t length = sizeof(from);
-+    for (ssize_t n; (n = recvfrom(Asked, text, sizeof(text), 0, (sockaddr*)&from, &length)) > 0; length = sizeof(from))
++    for (ssize_t n; (n = recvfrom(Doors[2], text, sizeof(text), 0, (sockaddr*)&from, &length)) > 0; length = sizeof(from))
 +        if (n >= 10 && !memcmp(text, "PRISMA-DS?", 10))
-+            sendto(Asked, "PRISMA-DS1", 10, 0, (sockaddr*)&from, sizeof(from));
++            sendto(Doors[2], "PRISMA-DS1", 10, 0, (sockaddr*)&from, sizeof(from));
 +}
 +
 +void Tell()
@@ -3557,67 +4202,19 @@ index 0000000..71bfecf
 +    to.sin_family = AF_INET;
 +    to.sin_port = htons(PortTell);
 +    to.sin_addr.s_addr = 0xFFFFFFFF;
-+    sendto(Asked, "PRISMA-DS1", 10, 0, (sockaddr*)&to, sizeof(to));
++    sendto(Doors[2], "PRISMA-DS1", 10, 0, (sockaddr*)&to, sizeof(to));
 +#ifdef __SWITCH__
 +    // Some networks only pass on the address of the home's own one.
 +    const u32 own = gethostid();
 +    if (own && own != 0xFFFFFFFF && own != htonl(INADDR_LOOPBACK))
 +    {
 +        to.sin_addr.s_addr = own | htonl(0xFF);
-+        sendto(Asked, "PRISMA-DS1", 10, 0, (sockaddr*)&to, sizeof(to));
++        sendto(Doors[2], "PRISMA-DS1", 10, 0, (sockaddr*)&to, sizeof(to));
 +    }
 +#endif
 +}
 +
-+void Accept()
-+{
-+    for (;;)
-+    {
-+        sockaddr_in from = {};
-+        socklen_t length = sizeof(from);
-+        const int fd = accept(Listener, (sockaddr*)&from, &length);
-+        if (fd < 0) return;
-+        Drop("another connection"); // the newest one counts: the same TV, after HOME
-+        Client = fd;
-+        Quiet(fd);
-+        const int yes = 1, room = 128 * 1024;
-+        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof(yes));
-+        setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &room, sizeof(room));
-+        char name[32] = "?";
-+        inet_ntop(AF_INET, &from.sin_addr, name, sizeof(name));
-+        ClientName = name;
-+        Since = LastHeard = LastSent = Clock();
-+        Sent = 0;
-+        Bytes = Work = 0;
-+        Wanted = 0;
-+        Step = 0;
-+        LastLook = Good = Since;
-+        Patience = 4;
-+        Frames = Missed = 0;
-+        Before.clear();
-+        Say("TV " + ClientName + ": connected");
-+        if (!SendPacket(0, nullptr)) Drop("no answer"); // so it knows at once who this is
-+    }
-+}
-+
-+void Hear()
-+{
-+    char text[64];
-+    for (;;)
-+    {
-+        const ssize_t n = recv(Client, text, sizeof(text), 0);
-+        if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
-+        {
-+            Drop("left");
-+            return;
-+        }
-+        if (n < 0) break;
-+        LastHeard = Clock();
-+        for (ssize_t i = 0; i < n; i++)
-+            if (text[i] == 'N') { if (!Seen) Say("TV " + ClientName + ": asks for pictures"); Seen = true; if (Wanted < 6) Wanted++; }
-+    }
-+    if (Clock() - LastHeard > kSilence) Drop("silent");
-+}
++// ---------------------------------------------------------------- pictures
 +
 +void Pictures()
 +{
@@ -3633,103 +4230,169 @@ index 0000000..71bfecf
 +            if (old) { old->done(); old->state = 0; }
 +        }
 +    if (!pick) return;
++    static std::vector<uint8_t> now[2];
++    static std::vector<uint8_t> jpeg[2], png[2];
++    static Png whole;
++    static Jpeg writers[] = {Jpeg(kLoss[0]), Jpeg(kLoss[1]), Jpeg(kLoss[2]), Jpeg(kLoss[3]), Jpeg(kLoss[4])};
++    static int skip[2] = {0, 0};
 +    const bool ready = pick->done();
-+    if (ready && Client >= 0)
-+    {
-+        const double start = Clock();
-+        Now.resize(kBytes);
-+        memcpy(Now.data(), pick->pixels, kBytes);
-+        pick->state = 0;
-+        if (Before != Now && Wanted > 0)
++    const int screens = ready ? pick->screens : 0;
++    const uint8_t* from = pick->pixels;
++    for (int s = 0; s < 2; s++)
++        if (screens >> s & 1)
 +        {
-+            static Jpeg writers[] = {Jpeg(kQuality[0]), Jpeg(kQuality[1]), Jpeg(kQuality[2]), Jpeg(kQuality[3]), Jpeg(kQuality[4])};
-+            static std::vector<uint8_t> file;
-+            writers[Step].Encode(Now.data(), 256, 192, file);
-+            Work += Clock() - start;
-+            Wanted--;
-+            Before.swap(Now);
-+            Sent++;
-+            Bytes += file.size();
-+            if (!SendPacket(1, &file)) Drop("no answer");
++            now[s].resize(Bytes);
++            memcpy(now[s].data(), from, Bytes); // this memory is slow to read: once
++            from += Bytes;
 +        }
-+    }
 +    pick->state = 0;
++    int jpegStep[2] = {-1, -1}, pngMost[2] = {-1, -1};
++    bool pngGood[2] = {false, false};
++    for (Link& l : Links)
++    {
++        if (l.fd < 0 || l.eye < 0) continue;
++        Eye& e = Seers[l.eye];
++        const int s = Screens[e.kind];
++        if (!(screens >> s & 1) || e.wanted <= 0) continue;
++        if (!l.out.empty()) { e.missed++; continue; } // the network still has the last ones
++        if (l.beforeScreen == s && l.before == now[s]) continue;
++        const double start = Clock();
++        // Two viewers of the same screen share the work.
++        if (l.png && pngMost[s] != kWhole[l.step] && (pngGood[s] || skip[s] == 0))
++        {
++            pngMost[s] = kWhole[l.step];
++            pngGood[s] = whole.Encode(now[s].data(), 256, 192, pngMost[s], png[s]);
++            if (!pngGood[s]) skip[s] = 20; // too many colours: not worth trying each time
++        }
++        else if (skip[s] > 0) skip[s]--;
++        const bool exact = l.png && pngGood[s];
++        if (!exact && jpegStep[s] != l.step)
++        {
++            jpegStep[s] = l.step;
++            writers[l.step].Encode(now[s].data(), 256, 192, jpeg[s]);
++        }
++        const std::vector<uint8_t>& file = exact ? png[s] : jpeg[s];
++        l.before = now[s];
++        l.beforeScreen = s;
++        l.work += Clock() - start;
++        l.pictures++;
++        l.whole += exact;
++        l.bytes += file.size();
++        e.wanted--;
++        Packet(l, exact ? 2 : 1, &file);
++    }
 +}
 +
-+// Once a second: how many frames found the TV not ready yet.
-+void Look()
++// Once a second: how many frames found it not ready yet.
++void Look(Link& l, int frames)
 +{
 +    const double now = Clock();
-+    if (now - LastLook < 1) return;
-+    LastLook = now;
-+    const int frames = Frames.exchange(0), missed = Missed.exchange(0);
-+    if (frames < 20) { Good = now; return; } // the game's menu, or stopped
-+    if (missed * 12 > frames)
++    const int how = How, missed = Seers[l.eye].missed.exchange(0);
++    if (l.how != how)
 +    {
-+        // Better did not work: wait longer before trying it again.
-+        if (now - Good < 3) Patience = Patience < 60 ? Patience * 2 : 60;
-+        if (Step < kLast) Step++;
-+        Good = now;
++        l.how = how;
++        l.step = kStart[how];
++        l.bad = 0;
++        l.good = now;
++        l.patience = 4;
 +    }
-+    else if (missed * 40 > frames) Good = now;
-+    else if (Step > 0 && now - Good > Patience)
++    if (frames < 20) { l.good = now; return; } // the game's menu, or stopped
++    if (missed * 10 > frames)
 +    {
-+        Step--;
-+        Good = now;
++        // One bad second is the Wi-Fi being itself; two, or a very bad one, are not.
++        if (++l.bad >= 2 || missed * 3 > frames)
++        {
++            // Better did not work: wait longer before trying it again.
++            if (now - l.good < 4) l.patience = l.patience < 60 ? l.patience * 2 : 60;
++            if (l.step < kLast[how]) l.step++;
++            l.bad = 0;
++        }
++        l.good = now;
++        return;
++    }
++    l.bad = 0;
++    if (missed * 25 > frames) l.good = now;
++    else if (l.step > kFirst[how] && now - l.good > l.patience)
++    {
++        l.step--;
++        l.good = now;
 +    }
 +}
 +
 +void Loop()
 +{
-+    double tried = -10;
++    double tried = -10, told = 0, looked = 0;
 +    while (Alive)
 +    {
-+        if (Listener < 0 || Asked < 0)
++        if (Doors[0] < 0 || Doors[1] < 0 || Doors[2] < 0)
 +        {
 +            // No network yet: again every few seconds.
 +            if (Clock() - tried > 3)
 +            {
 +                tried = Clock();
-+                if (Listener < 0) Listener = Open(SOCK_STREAM, PortPictures);
-+                if (Asked < 0) Asked = Open(SOCK_DGRAM, PortAsk);
++                if (Doors[0] < 0) Doors[0] = Open(SOCK_STREAM, PortPictures);
++                if (Doors[2] < 0) Doors[2] = Open(SOCK_DGRAM, PortAsk);
++                for (int port : {PortPage, PortPageToo})
++                    if (Doors[1] < 0 && (Doors[1] = Open(SOCK_STREAM, port)) >= 0) PagePort = port;
 +            }
-+            if (Listener < 0 || Asked < 0)
-+            {
-+                usleep(100000);
-+                continue;
-+            }
++            if (Doors[0] < 0 && Doors[1] < 0 && Doors[2] < 0) { usleep(100000); continue; }
 +        }
-+        pollfd p[3] = {{Listener, POLLIN, 0}, {Asked, POLLIN, 0}, {Client, POLLIN, 0}};
-+        // With a TV, the next picture is looked for every 2 ms.
-+        if (poll(p, Client >= 0 ? 3 : 2, Client >= 0 ? 2 : 100) < 0) usleep(20000);
-+        for (int i = 0; i < 2; i++)
-+            if (p[i].revents & (POLLERR | POLLHUP | POLLNVAL)) // the network went away (sleep)
++        std::vector<pollfd> p;
++        for (int d : Doors) p.push_back({d, POLLIN, 0});
++        bool watched = false;
++        for (Link& l : Links)
++        {
++            p.push_back({l.fd, (short)(l.out.empty() ? POLLIN : POLLIN | POLLOUT), 0});
++            watched |= l.eye >= 0;
++        }
++        // With a viewer, the next picture is looked for every 2 ms.
++        if (poll(p.data(), p.size(), watched ? 2 : 100) < 0) usleep(20000);
++        for (int i = 0; i < 3; i++)
++            if (Doors[i] >= 0 && p[i].revents & (POLLERR | POLLHUP | POLLNVAL)) // the network went away (sleep)
 +            {
-+                int& fd = i ? Asked : Listener;
-+                close(fd);
-+                fd = -1;
++                close(Doors[i]);
++                Doors[i] = -1;
 +                p[i].revents = 0;
 +                tried = Clock();
 +            }
-+        if (p[0].revents) Accept();
-+        if (p[1].revents) Answer();
-+        if (Client >= 0) Hear();
-+        Pictures();
-+        if (Client >= 0) Look();
-+        const double now = Clock();
-+        if (Client >= 0 && now - LastSent > 1 && !SendPacket(0, nullptr)) Drop("no answer");
-+        if (Client < 0 && Asked >= 0 && now - LastTold > 2)
++        Links.reserve(Links.size() + 8);
++        for (int i = 0; i < 2; i++) if (p[i].revents) Accept(i);
++        if (p[2].revents) Questions();
++        for (size_t i = 0; i < Links.size(); i++)
 +        {
-+            LastTold = now;
++            if (Links[i].fd >= 0 && !Links[i].out.empty()) Flush(Links[i]);
++            if (Links[i].fd >= 0) Hear(Links[i]);
++        }
++        Pictures();
++        const double now = Clock();
++        if (now - looked >= 1)
++        {
++            looked = now;
++            const int frames = Frames.exchange(0);
++            for (Link& l : Links) if (l.fd >= 0 && l.eye >= 0) Look(l, frames);
++        }
++        int sitting = 0;
++        for (Link& l : Links)
++            if (l.fd >= 0 && l.eye >= 0)
++            {
++                sitting++;
++                if (l.out.empty() && now - l.sent > 1) Packet(l, 0, nullptr);
++            }
++        for (size_t i = Links.size(); i-- > 0;) if (Links[i].fd < 0) Links.erase(Links.begin() + i);
++        if (sitting < Eyes && Doors[2] >= 0 && now - told > 2)
++        {
++            told = now;
 +            Tell();
 +        }
 +    }
-+    Drop("closed");
-+    for (int* fd : {&Listener, &Asked})
++    for (Link& l : Links) Drop(l, "closed");
++    Links.clear();
++    for (int& d : Doors)
 +    {
-+        if (*fd >= 0) close(*fd);
-+        *fd = -1;
++        if (d >= 0) close(d);
++        d = -1;
 +    }
++    PagePort = 0;
 +}
 +}
 +
@@ -3741,7 +4404,7 @@ index 0000000..71bfecf
 +    Alive = true;
 +#ifdef __SWITCH__
 +    // Not on the game's core.
-+    if (R_FAILED(threadCreate(&Worker, [](void*) { Loop(); }, nullptr, nullptr, 64 * 1024, 0x30, 2)))
++    if (R_FAILED(threadCreate(&Worker, [](void*) { Loop(); }, nullptr, nullptr, 128 * 1024, 0x30, 2)))
 +    {
 +        Alive = false;
 +        return;
@@ -3765,30 +4428,90 @@ index 0000000..71bfecf
 +}
 +
 +bool Running() { return Alive; }
-+bool Watching() { return Seen; }
 +
-+int Begin()
++std::string Address()
++{
++    if (!Alive || !PagePort) return {};
++#ifdef __SWITCH__
++    in_addr own = {};
++    own.s_addr = gethostid();
++    if (!own.s_addr || own.s_addr == 0xFFFFFFFF || own.s_addr == htonl(INADDR_LOOPBACK)) return {};
++    char name[32] = "";
++    inet_ntop(AF_INET, &own, name, sizeof(name));
++#else
++    const char* name = "127.0.0.1";
++#endif
++    return std::string(name) + ":" + std::to_string(PagePort);
++}
++
++void Quality(int how) { How = how < 0 || how > 2 ? 0 : how; }
++void Show(int kind, int screen) { Screens[kind] = screen ? 1 : 0; }
++bool TakeSwap(int kind) { return Swaps[kind].exchange(false); }
++
++int Shown()
++{
++    int out = 0;
++    for (Eye& e : Seers) if (e.seen) out |= 1 << Screens[e.kind];
++    return out;
++}
++
++int Viewers(int kind)
++{
++    int n = 0;
++    for (Eye& e : Seers) n += e.seen && e.kind == kind;
++    return n;
++}
++
++bool Finger(int& x, int& y)
++{
++    // A quick tap may start and end between two frames: a game needs to see it
++    // for a few, and the pause between two taps as well.
++    static bool down = false;
++    static int hold = 0, atX = 0, atY = 0;
++    std::lock_guard<std::mutex> lock(FingerLock);
++    if (hold > 0) hold--;
++    while (!Moves.empty())
++    {
++        const Move m = Moves.front();
++        if (m.what != 'M' && hold > 0) break;
++        Moves.pop_front();
++        if (m.what == 'U') { if (down) { down = false; hold = 2; } break; }
++        if (m.what == 'D') { down = true; hold = 3; }
++        atX = m.x;
++        atY = m.y;
++        if (m.what == 'D') break;
++    }
++    x = atX;
++    y = atY;
++    return down;
++}
++
++int Begin(int& screens)
 +{
 +    Frames++;
-+    if (Wanted <= 0)
-+    {
-+        if (Seen) Missed++;
-+        return -1;
-+    }
++    screens = 0;
++    for (Eye& e : Seers)
++        if (e.seen)
++        {
++            if (e.wanted > 0) screens |= 1 << Screens[e.kind];
++            else e.missed++;
++        }
++    if (!screens) return -1;
 +    for (int i = 0; i < Slots; i++)
 +        if (Places[i].state == 0)
 +        {
 +            Places[i].state = 1;
++            Places[i].screens = screens;
 +            return i;
 +        }
-+    Missed++; // the network still has them all
++    for (Eye& e : Seers) if (e.seen && e.wanted > 0) e.missed++; // still busy with the last ones
 +    return -1;
 +}
 +
 +void Submitted(int slot, const void* pixels, std::function<bool()> done)
 +{
 +    Slot& s = Places[slot];
-+    s.pixels = pixels;
++    s.pixels = (const uint8_t*)pixels;
 +    s.done = std::move(done);
 +    s.number = Next++;
 +    s.state = 2;
@@ -3796,21 +4519,26 @@ index 0000000..71bfecf
 +}
 diff --git a/src/frontend/switch/PrismaTv.h b/src/frontend/switch/PrismaTv.h
 new file mode 100644
-index 0000000..ffa0d74
+index 0000000..6983bfe
 --- /dev/null
 +++ b/src/frontend/switch/PrismaTv.h
-@@ -0,0 +1,30 @@
+@@ -0,0 +1,44 @@
 +#pragma once
-+// Prisma DS: the top screen on a TV, over the home network. The TV runs Prisma's
-+// channel (projects/roku). Only plain sockets here: tools/ds_test/tv.sh runs it
-+// on a computer against the channel itself.
++// Prisma DS: one of the two screens on a TV, a phone, a tablet or a computer, over
++// the home network. A Roku runs Prisma's channel (projects/roku); anything else
++// opens the page the console gives (PrismaPage.h). Only plain sockets here:
++// tools/ds_test/tv.sh and page.py run it on a computer.
 +//
-+// UDP 8791  the TV asks "PRISMA-DS?" to everyone, the console answers "PRISMA-DS1"
-+// UDP 8792  the console says "PRISMA-DS1" to everyone while no TV is watching
-+// TCP 8790  console -> TV: 'P' 'D' kind 0, length (4 bytes, low first), then the data
-+//             kind 1 a JPEG of 256 x 192, kind 0 nothing (still here)
-+//           TV -> console: 'N' ready for one more picture, 'K' still here
-+// The TV asks for a few ahead; when the network does not keep up, each picture
++// UDP 8791  a Roku asks "PRISMA-DS?" to everyone, the console answers "PRISMA-DS1"
++// UDP 8792  the console says "PRISMA-DS1" to everyone while there is room
++// TCP 8790  a Roku. TCP 8080 (or 8794): the page, and /ws, the same talk in a WebSocket
++//   console -> viewer: 'P' 'D' kind screen, length (4 bytes, low first), then the data
++//       kind 1 a JPEG of 256 x 192, 2 a PNG, 0 nothing (still here)
++//       screen 0 the top one, 1 the touch one
++//   viewer -> console: 'N' ready for one more picture, 'K' still here, 'S' the
++//       other screen, 'P' it understands PNG, 'T' it is a TV, and with the page
++//       'D'/'M' x,y a finger goes down or moves (256 x 192), 'U' it leaves
++// A viewer asks for a few ahead; when the network does not keep up, each picture
 +// weighs less until it does.
 +#include <functional>
 +#include <string>
@@ -3818,31 +4546,42 @@ index 0000000..ffa0d74
 +namespace Prisma::Tv
 +{
 +constexpr int Slots = 3;          // pictures on their way at the same time
-+constexpr int PortPictures = 8790, PortAsk = 8791, PortTell = 8792;
++constexpr int Bytes = 256 * 192 * 4;
++constexpr int PortPictures = 8790, PortAsk = 8791, PortTell = 8792, PortPage = 8080, PortPageToo = 8794;
++enum { Kind_Tv, Kind_Phone };     // a phone, a tablet or a computer
 +
 +void Start(std::function<void(const std::string&)> log);
 +void Stop();
 +bool Running();
-+bool Watching();                 // a TV is showing it
++std::string Address();            // "192.168.1.45:8080", or empty: no network
 +
-+// The renderer, once per frame. -1: nobody waits for a picture.
-+int Begin();
-+// Its copy is on its way: `done` waits for it, `pixels` is 256 x 192 x 4.
++void Quality(int how);            // 0 by itself, 1 the best picture, 2 the smoothest
++void Show(int kind, int screen);  // what each kind sees
++bool TakeSwap(int kind);          // someone asked for the other screen
++int Shown();                      // bit 0: someone sees the top one, bit 1: the touch one
++int Viewers(int kind);
++bool Finger(int& x, int& y);      // once per frame of the game: a finger on the page
++
++// The renderer, once per frame: the place for the picture (-1: nobody waits for
++// one) and which screens to copy there, the top one first, each of `Bytes`.
++int Begin(int& screens);
 +void Submitted(int slot, const void* pixels, std::function<bool()> done);
 +}
 diff --git a/src/frontend/switch/SettingsDialog.cpp b/src/frontend/switch/SettingsDialog.cpp
-index 0d7ec39..dae0bb6 100644
+index 0d7ec39..ac6e893 100644
 --- a/src/frontend/switch/SettingsDialog.cpp
 +++ b/src/frontend/switch/SettingsDialog.cpp
-@@ -4,6 +4,7 @@
+@@ -4,6 +4,9 @@
  #include "KeyExplanations.h"
  #include "BackButton.h"
  #include "main.h"
 +#include "Prisma.h"
++#include "PrismaTv.h"
++#include "PrismaQr.h"
  
  #include <switch.h>
  
-@@ -58,7 +59,7 @@ void DoSlider(BoxGui::Frame& parent, BoxGui::Skewer& skewer, const char* name, i
+@@ -58,7 +61,7 @@ void DoSlider(BoxGui::Frame& parent, BoxGui::Skewer& skewer, const char* name, i
  
      settingSkewer.AlignLeft(15.f);
      BoxGui::Frame nameFrame{settingFrame, settingSkewer.Spit({settingFrame.Area.Size.X*0.8f, TextLineHeight})};
@@ -3851,7 +4590,7 @@ index 0d7ec39..dae0bb6 100644
  
      settingSkewer.AlignRight(20.f);
      BoxGui::Frame valueFrame{settingFrame, settingSkewer.Spit({30.f, TextLineHeight})};
-@@ -104,7 +105,7 @@ void DoCheckbox(BoxGui::Frame& parent, BoxGui::Skewer& skewer, const char* name,
+@@ -104,7 +107,7 @@ void DoCheckbox(BoxGui::Frame& parent, BoxGui::Skewer& skewer, const char* name,
  
      settingSkewer.AlignLeft(15.f);
      BoxGui::Frame nameFrame{settingFrame, settingSkewer.Spit({settingFrame.Area.Size.X*0.8f, TextLineHeight})};
@@ -3860,7 +4599,7 @@ index 0d7ec39..dae0bb6 100644
  
      settingSkewer.AlignRight(25.f);
      BoxGui::Frame checkMarkFrame{settingFrame, settingSkewer.Spit({TextLineHeight, TextLineHeight})};
-@@ -271,7 +272,7 @@ void SectionHeader(BoxGui::Frame& parent, BoxGui::Skewer& skewer, const char* na
+@@ -271,7 +274,7 @@ void SectionHeader(BoxGui::Frame& parent, BoxGui::Skewer& skewer, const char* na
      BoxGui::Frame nameFrame{parent, skewer.Spit({parent.Area.Size.X * 0.6f, height}, Gfx::align_Right), {5.f, 0.f}, {5.f, 15.f}};
  
      Gfx::DrawRectangle(nameFrame.Area.Position - Gfx::Vector2f{0.f, 15.f}, nameFrame.Area.Size + Gfx::Vector2f{0.f, 15.f*2.f}, WidgetColorBright, true);
@@ -3869,7 +4608,7 @@ index 0d7ec39..dae0bb6 100644
  }
  
  void DoTextField(BoxGui::Frame& parent, BoxGui::Skewer& skewer, const char* label, char* buffer, size_t bufferSize, bool first = false)
-@@ -725,11 +726,15 @@ void DoGui(BoxGui::Frame& parent)
+@@ -725,11 +728,15 @@ void DoGui(BoxGui::Frame& parent)
              bool limitFramerate = Config::LimitFramerate;
              DoCheckbox(settingsFrame, settingsSkewer, "Limit framerate", limitFramerate, true);
              Config::LimitFramerate = limitFramerate;
@@ -3886,17 +4625,7 @@ index 0d7ec39..dae0bb6 100644
              bool showPerformanceMetrics = Config::ShowPerformanceMetrics;
              DoCheckbox(settingsFrame, settingsSkewer, "Show performance metrics", showPerformanceMetrics);
              Config::ShowPerformanceMetrics = showPerformanceMetrics;
-@@ -737,6 +742,9 @@ void DoGui(BoxGui::Frame& parent)
-         {
-             SectionHeader(settingsFrame, settingsSkewer, "Screens");
- 
-+            bool tvScreen = Config::TvScreen;
-+            DoCheckbox(settingsFrame, settingsSkewer, "Top screen on the TV (Roku)", tvScreen);
-+            Config::TvScreen = tvScreen;
-             DoCombobox(settingsFrame, settingsSkewer, "Rotation", "0°\090°\000180°\000270°\0", Config::ScreenRotation, true);
-             DoCombobox(settingsFrame, settingsSkewer, "Sizing", "Even\0Emphasise top\0Emphasise bottom\0Auto\0Top only\0Bottom only\0", Config::ScreenSizing);
-             DoCombobox(settingsFrame, settingsSkewer, "Gap", "0\0001\08\00016\00032\00064\0090\000128\0", Config::ScreenGap);
-@@ -750,7 +758,6 @@ void DoGui(BoxGui::Frame& parent)
+@@ -750,10 +757,63 @@ void DoGui(BoxGui::Frame& parent)
              DoCheckbox(settingsFrame, settingsSkewer, "Integer scaling", integerScaling);
              Config::IntegerScaling = integerScaling;
              DoCombobox(settingsFrame, settingsSkewer, "Filtering", "Nearest\0Linear\0", Config::Filtering);
@@ -3904,7 +4633,64 @@ index 0d7ec39..dae0bb6 100644
          }
          Emulation::UpdateScreenLayout();
          break;
-@@ -853,12 +860,12 @@ void DoGui(BoxGui::Frame& parent)
++    case uiScreen_SecondScreen:
++        title = "Second screen";
++        {
++            bool tvScreen = Config::TvScreen;
++            DoCheckbox(settingsFrame, settingsSkewer, "Send a screen to a TV or a phone", tvScreen, true);
++            Config::TvScreen = tvScreen;
++            if (!tvScreen) break;
++            DoCombobox(settingsFrame, settingsSkewer, "Picture", "Automatic\0Best picture\0Smoothest\0", Config::TvQuality);
++
++            // The address, as a code for the camera and in letters.
++            const float dot = 6.f, side = dot * (Prisma::Qr::Size + 8);
++            BoxGui::Frame code{settingsFrame, settingsSkewer.Spit({settingsFrame.Area.Size.X, side + 2 * TextLineHeight}, Gfx::align_Right), {5.f, 5.f}, {5.f, 5.f}};
++            Gfx::DrawRectangle(code.Area.Position, code.Area.Size, WidgetColorBright, true);
++            const std::string address = Prisma::Tv::Address();
++            const Gfx::Vector2f from = code.Area.Position + Gfx::Vector2f{15.f, 15.f};
++            float textX = from.X;
++            if (!address.empty())
++            {
++                static std::string made;
++                static Prisma::Qr qr{""};
++                const std::string whole = "http://" + address;
++                if (made != whole) { made = whole; qr = Prisma::Qr(whole.c_str()); }
++                Gfx::DrawRectangle(from, {side, side}, Gfx::Color(1.f, 1.f, 1.f));
++                for (int y = 0; y < Prisma::Qr::Size; y++)
++                    for (int x = 0; x < Prisma::Qr::Size; x++)
++                    {
++                        int run = 0;
++                        while (x + run < Prisma::Qr::Size && qr.Dark[y][x + run]) run++;
++                        if (!run) continue;
++                        Gfx::DrawRectangle(from + Gfx::Vector2f{(x + 4) * dot, (y + 4) * dot}, {run * dot, dot}, Gfx::Color(0.f, 0.f, 0.f));
++                        x += run;
++                    }
++                textX += side + 25.f;
++            }
++            float y = from.Y + 10.f;
++            auto line = [&](const char* text, float size) {
++                Gfx::DrawText(Gfx::SystemFontStandard, {textX, y}, size, DarkColor, "%s", Prisma::T(text));
++                y += size * 1.7f;
++            };
++            const bool narrow = parent.Area.Size.X < 1000.f; // held upright
++            const float small = narrow ? 15.f : TextLineHeight;
++            line("On a phone, a tablet, a computer or a TV with a browser", small);
++            line(address.empty() ? "The console has no network now." : "Point the camera here, or write this address:", small);
++            if (!address.empty()) line(address.c_str(), narrow ? 28.f : 36.f);
++            line("On a Roku, open the Prisma DS channel.", small);
++            line("Both have to be on the same network as the console.", small);
++        }
++        {
++            SectionHeader(settingsFrame, settingsSkewer, "What each one shows");
++            DoCombobox(settingsFrame, settingsSkewer, "The TV", "Top screen\0Touch screen\0", Config::TvShows, true);
++            DoCombobox(settingsFrame, settingsSkewer, "The phone", "Top screen\0Touch screen\0", Config::PhoneShows);
++            DoCombobox(settingsFrame, settingsSkewer, "The phone (console in the dock)", "Top screen\0Touch screen\0", Prisma::PhoneInDock);
++        }
++        break;
+     case uiScreen_RetroAchievements:
+         title = "RetroAchievements List";
+         {    
+@@ -853,12 +913,12 @@ void DoGui(BoxGui::Frame& parent)
              }
  
              if (loadMapping) {
@@ -3920,7 +4706,7 @@ index 0d7ec39..dae0bb6 100644
              }    
  
 diff --git a/src/frontend/switch/StartMenu.cpp b/src/frontend/switch/StartMenu.cpp
-index 25c7056..cc42e38 100644
+index 25c7056..500d43c 100644
 --- a/src/frontend/switch/StartMenu.cpp
 +++ b/src/frontend/switch/StartMenu.cpp
 @@ -3,6 +3,7 @@
@@ -3952,7 +4738,26 @@ index 25c7056..cc42e38 100644
  
      for (u32 i = 0; i < LastPlayedROMs.size(); i++)
      {
-@@ -164,7 +170,13 @@ void DoGui(BoxGui::Frame& parent)
+@@ -131,7 +137,8 @@ void DoGui(BoxGui::Frame& parent)
+ 
+         BoxGui::Skewer sideBarSkewer{sideBarFrame, 0.f, BoxGui::direction_Vertical};
+ 
+-        const float spacing = UIRowHeight/2.f;
++        // With a game: one row more.
++        const float spacing = Emulation::State == Emulation::emuState_Paused ? (isConnected() ? 0.f : UIRowHeight/4.f) : UIRowHeight/2.f;
+         sideBarSkewer.AlignLeft(spacing);
+ 
+         if (Emulation::State == Emulation::emuState_Paused)
+@@ -159,12 +166,22 @@ void DoGui(BoxGui::Frame& parent)
+             {
+                 CurrentUiScreen = uiScreen_DisplaySettings;
+             }
++            if (SideBarEntry(sideBarFrame, sideBarSkewer, "Second screen"))
++            {
++                CurrentUiScreen = uiScreen_SecondScreen;
++            }
+             if (SideBarEntry(sideBarFrame, sideBarSkewer, "Input settings", true))
+             {
                  CurrentUiScreen = uiScreen_InputSettings;
              }
              sideBarSkewer.Advance(spacing);
@@ -3980,18 +4785,19 @@ index edc4e8c..7d00fe9 100644
  
  }
 diff --git a/src/frontend/switch/main.cpp b/src/frontend/switch/main.cpp
-index b8bdf82..62ec254 100644
+index b8bdf82..a86b4db 100644
 --- a/src/frontend/switch/main.cpp
 +++ b/src/frontend/switch/main.cpp
-@@ -38,6 +38,7 @@
+@@ -38,6 +38,8 @@
  #include "TriggerNotification.h"
  #include "RATracker.h"
  #include "InputConfig.h"
 +#include "Prisma.h"
++#include "PrismaTv.h"
  
  bool Done = false;
  int CurrentUiScreen = uiScreen_Start;
-@@ -375,8 +376,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
+@@ -375,8 +377,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
  
      if (State == emuState_Running)
      {
@@ -4001,7 +4807,7 @@ index b8bdf82..62ec254 100644
          PlatformKeysHeld |= keysDown;
          PlatformKeysHeld &= ~keysUp;
  
-@@ -460,6 +460,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
+@@ -460,6 +461,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
                  if (Config::TouchscreenMode < 2)
                  {
                      HidAnalogStickState rstick = padGetStickPos(&Pad, 1);
@@ -4009,7 +4815,7 @@ index b8bdf82..62ec254 100644
  
                      Gfx::Vector2f rstickVec = {(float)rstick.x / JOYSTICK_MAX, -(float)rstick.y / JOYSTICK_MAX};
  
-@@ -526,7 +527,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
+@@ -526,7 +528,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
                      u32 styleSet = padGetStyleSet(&Pad);
  
                      float xAngle, yAngle;
@@ -4018,7 +4824,22 @@ index b8bdf82..62ec254 100644
                      {
                          hidGetSixAxisSensorStates(ConsoleSixAxisHandle, &sixaxisValues, 1);
                          float up[3];
-@@ -860,6 +861,7 @@ void LoadROM(const char* file)
+@@ -697,6 +699,14 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
+                     TouchDown = touchPosition.count > 0 && inside;
+                 }
+             }
++            else
++                TouchDown = false;
++            if (int x, y; Prisma::Tv::Finger(x, y)) // on a phone
++            {
++                TouchDown = true;
++                TouchFinalPositionX = x;
++                TouchFinalPositionY = y;
++            }
+ 
+             if (feedMicNoise)
+                 Frontend::Mic_FeedNoise();
+@@ -860,6 +870,7 @@ void LoadROM(const char* file)
      Overclocking::ApplyOverclock(Config::SwitchOverclock);
  
      assert(State == emuState_Nothing);
@@ -4026,7 +4847,7 @@ index b8bdf82..62ec254 100644
      int res = Frontend::LoadROM(file, 0);
      if (res != Frontend::Load_OK)
      {
-@@ -876,6 +878,13 @@ void LoadROM(const char* file)
+@@ -876,6 +887,13 @@ void LoadROM(const char* file)
      
      // TODO: add a setting to toggle on/off
      Frontend::EnableCheats(true);
@@ -4040,7 +4861,7 @@ index b8bdf82..62ec254 100644
  }
  
  void LoadBIOS()
-@@ -960,9 +969,10 @@ void UpdateScreenLayout()
+@@ -960,12 +978,13 @@ void UpdateScreenLayout()
      const int screengap[] = {0, 1, 8, 16, 32, 64, 90, 128};
      const float aspectratios[] = {1, (16.f/9.f)/(4.f/3.f)};
      Frontend::SetupScreenLayout(screenWidth, screenHeight,
@@ -4048,12 +4869,16 @@ index b8bdf82..62ec254 100644
 +        (Config::GlobalRotation % 2) == 1 ? 1 : Config::ScreenLayout, // held upright: one above the other
          Config::ScreenRotation,
 -        Config::ScreenSizing == 3 ? AutoScreenSizing : Config::ScreenSizing,
-+        Prisma::OnTv ? 5 // the top one is on the TV
++        Prisma::Leaves ? Prisma::Leaves // the other one is on a TV or a phone
 +            : Config::ScreenSizing == 3 ? AutoScreenSizing : Config::ScreenSizing,
          screengap[Config::ScreenGap],
          Config::IntegerScaling,
-         Config::ScreenSwap,
-@@ -1044,6 +1054,7 @@ int main(int argc, const char* argv[])
+-        Config::ScreenSwap,
++        !Prisma::Leaves && Config::ScreenSwap,
+         aspectratios[Config::ScreenAspectTop], aspectratios[Config::ScreenAspectBot]);
+     float matrices[Frontend::MaxScreenTransforms][6];
+     ScreensVisible = Frontend::GetScreenTransforms(matrices[0], ScreenKinds);
+@@ -1044,6 +1063,7 @@ int main(int argc, const char* argv[])
              fclose(f);
      }
  
@@ -4061,7 +4886,7 @@ index b8bdf82..62ec254 100644
      ROMMetaDatabase::Init();
      Filebrowser::Init();
      StartMenu::Init();
-@@ -1058,7 +1069,7 @@ int main(int argc, const char* argv[])
+@@ -1058,7 +1078,7 @@ int main(int argc, const char* argv[])
      if (!pad_initialized) {
              padConfigureInput(1, HidNpadStyleSet_NpadStandard);
              padInitializeAny(&pad);
@@ -4070,7 +4895,7 @@ index b8bdf82..62ec254 100644
              pad_initialized = true;
          }
  
-@@ -1069,6 +1080,15 @@ int main(int argc, const char* argv[])
+@@ -1069,6 +1089,15 @@ int main(int argc, const char* argv[])
      {
          Gfx::StartFrame();
  
@@ -4086,7 +4911,7 @@ index b8bdf82..62ec254 100644
          int rotation = Config::GlobalRotation;
          int screenWidth = 1280, screenHeight = 720;
          if ((rotation % 2) == 1)
-@@ -1077,9 +1097,8 @@ int main(int argc, const char* argv[])
+@@ -1077,9 +1106,8 @@ int main(int argc, const char* argv[])
          Gfx::PushScissor(0, 0, screenWidth, screenHeight);
          BoxGui::Frame rootFrame{Gfx::Vector2f{(float)screenWidth, (float)screenHeight}};
  
@@ -4098,7 +4923,7 @@ index b8bdf82..62ec254 100644
  
          u64 logicalKeysDown = InputConfig::GetLogicalKeysDown(rawKeysDown);
          u64 logicalKeysUp = InputConfig::GetLogicalKeysDown(rawKeysUp);
-@@ -1092,7 +1111,7 @@ int main(int argc, const char* argv[])
+@@ -1092,7 +1120,7 @@ int main(int argc, const char* argv[])
          switch (CurrentUiScreen)
          {
          case uiScreen_Start:
@@ -4107,7 +4932,14 @@ index b8bdf82..62ec254 100644
                  StartMenu::DoGui(rootFrame);
              break;
          case uiScreen_BrowseROM:
-@@ -1106,10 +1125,10 @@ int main(int argc, const char* argv[])
+@@ -1100,16 +1128,17 @@ int main(int argc, const char* argv[])
+             break;
+         case uiScreen_EmulationSettings:
+         case uiScreen_DisplaySettings:
++        case uiScreen_SecondScreen:
+         case uiScreen_RetroAchievements:
+         case uiScreen_InputSettings:
+             SettingsDialog::DoGui(rootFrame);
              break;
          }
  
@@ -4120,7 +4952,7 @@ index b8bdf82..62ec254 100644
          }
  
          if (!BoxGui::HasModalDialog())
-@@ -1132,6 +1151,7 @@ int main(int argc, const char* argv[])
+@@ -1132,6 +1161,7 @@ int main(int argc, const char* argv[])
              ? Gfx::Color() : WallpaperColor, rotation);
      }
  
@@ -4128,3 +4960,15 @@ index b8bdf82..62ec254 100644
      Emulation::DeInit();
      Frontend::DeInit_ROM();
  
+diff --git a/src/frontend/switch/main.h b/src/frontend/switch/main.h
+index 31e3f5c..0664098 100644
+--- a/src/frontend/switch/main.h
++++ b/src/frontend/switch/main.h
+@@ -7,6 +7,7 @@ enum
+     uiScreen_BrowseROM,
+     uiScreen_EmulationSettings,
+     uiScreen_DisplaySettings,
++    uiScreen_SecondScreen,
+     uiScreen_InputSettings,
+     uiScreen_RetroAchievements,
+ };

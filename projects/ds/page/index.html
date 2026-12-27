@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Prisma DS</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="theme-color" content="#000000">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font:16px/1.4 system-ui,-apple-system,Roboto,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none;overscroll-behavior:none}
+#s{position:absolute;touch-action:none}
+#s.sharp{image-rendering:pixelated;image-rendering:crisp-edges;image-rendering:pixelated}
+#w{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;background:#0E0B1F}
+#w b{font-size:22px}#w span{color:#B9B2D9;margin-top:8px;max-width:28em}
+#b{position:absolute;display:flex;transition:opacity .3s}
+#b.off{opacity:0;pointer-events:none}
+button{font:600 15px/1 inherit;font-family:inherit;color:#fff;background:rgba(41,36,72,.92);border:1px solid rgba(255,255,255,.18);border-radius:22px;height:44px;padding:0 18px;margin:4px;touch-action:manipulation}
+button:active{background:#5B3FB8}
+#n{position:absolute;left:8px;top:8px;font:13px monospace;background:rgba(0,0,0,.65);padding:4px 8px;border-radius:6px;display:none;pointer-events:none}
+</style></head><body>
+<canvas id="s" width="256" height="192"></canvas><div id="n"></div>
+<div id="b"><button id="x"></button><button id="q"></button><button id="f"></button></div>
+<div id="w"><b id="t"></b><span id="d"></span></div>
+<script>
+(function(){
+var es=/^es/i.test(navigator.language||''),ua=navigator.userAgent;
+var T=es?{x:'Cambiar pantalla',q:['Suave','Píxeles'],f:'Pantalla completa',c:'Conectando...',l:'Buscando el juego...',h:'Abre un juego de Nintendo DS en Prisma HOME. Esta página se conecta sola.',p:'El juego está en pausa o la consola en HOME.',o:'Otro aparato tomó este lugar',r:'Toca aquí o pulsa OK para volver.'}
+:{x:'Other screen',q:['Smooth','Pixels'],f:'Full screen',c:'Connecting...',l:'Looking for the game...',h:'Open a Nintendo DS game in Prisma HOME. This page connects by itself.',p:'The game is paused or the console is at HOME.',o:'Another device took this place',r:'Tap here or press OK to go back.'};
+var tv=/Tizen|SMART-TV|SmartTV|Web0S|NetCast|AFT[A-Z]|BRAVIA|Android TV|GoogleTV|CrKey|HbbTV/i.test(ua);
+function $(i){return document.getElementById(i)}
+var s=$('s'),g=s.getContext('2d'),w=$('w'),b=$('b'),n=$('n'),sock=null,heard=0,screen=0,have=false,busy=false,next=null,sharp=false,numbers=false,count=0,rate=0,weight=0,hide=0,out=false,id=Math.random().toString(36).slice(2,10);
+try{sharp=localStorage.getItem('sharp')=='1'}catch(e){}
+$('x').textContent=T.x;$('f').textContent=T.f;
+function look(){s.className=sharp?'sharp':'';$('q').textContent=T.q[sharp?0:1]}
+look();
+function text(a,c){$('t').textContent=a;$('d').textContent=c;w.style.display=a?'flex':'none'}
+function say(m){if(sock&&sock.readyState==1)sock.send(m)}
+function place(){
+ var W=innerWidth,H=innerHeight,k=Math.min(W/256,H/192),up=H>W;
+ var cw=Math.round(256*k),ch=Math.round(192*k),top=Math.round((H-ch)/2);
+ s.style.width=cw+'px';s.style.height=ch+'px';s.style.left=Math.round(up||tv?(W-cw)/2:Math.max(0,Math.min((W-cw)/2,W-cw-176)))+'px';s.style.top=top+'px';
+ b.style.flexDirection=up?'row':'column';b.style.flexWrap='wrap';b.style.justifyContent='center';
+ if(up){b.style.left='0';b.style.right='0';b.style.top=Math.min(top+ch+16,H-60)+'px';b.style.bottom='auto'}
+ else{b.style.left='auto';b.style.right='6px';b.style.top='auto';b.style.bottom='10px'}
+ show()
+}
+// With the picture under them the buttons go away; beside it they can stay.
+function show(){
+ b.className='';clearTimeout(hide);
+ var r=s.getBoundingClientRect(),q=b.getBoundingClientRect(),over=q.left<r.right&&q.right>r.left&&q.top<r.bottom&&q.bottom>r.top;
+ if(over||tv)hide=setTimeout(function(){b.className='off'},3500)
+}
+function draw(p){
+ busy=true;
+ var type=p.kind==2?'image/png':'image/jpeg',blob=new Blob([p.data],{type:type});
+ function done(i){if(i)g.drawImage(i,0,0,256,192);have=true;count++;weight=p.data.byteLength;busy=false;if(next){var q=next;next=null;draw(q)}}
+ if(window.createImageBitmap)createImageBitmap(blob).then(function(i){done(i);if(i.close)i.close()},function(){done(null)});
+ else{var u=URL.createObjectURL(blob),i=new Image();i.onload=function(){done(i);URL.revokeObjectURL(u)};i.onerror=function(){done(null);URL.revokeObjectURL(u)};i.src=u}
+}
+function open(){
+ if(sock||document.hidden||out)return;
+ text(have?T.c:T.l,have?T.p:T.h);
+ var k=new WebSocket('ws://'+location.host+'/ws?'+id);sock=k;heard=Date.now();k.binaryType='arraybuffer';
+ k.onopen=function(){heard=Date.now();if(tv)k.send('T');k.send('P');k.send('NNNN')};
+ k.onmessage=function(e){
+  heard=Date.now();var v=new Uint8Array(e.data);if(v[0]!=80||v[1]!=68)return;
+  if(v[2]==0){k.send('K');return}
+  k.send('N');text('','');
+  if(v[3]!=screen){screen=v[3];up()}
+  var p={kind:v[2],data:e.data.slice(8)};if(busy)next=p;else draw(p)
+ };
+ k.onclose=k.onerror=function(e){if(sock==k){if(e&&e.code==4001){sock=null;finger=null;out=true;text(T.o,T.r);return}sock=null;finger=null;text(have?T.c:T.l,have?T.p:T.h);setTimeout(open,1000)}}
+}
+function shut(){var k=sock;sock=null;finger=null;if(k)k.close()}
+w.onclick=back;function back(){if(out){out=false;open()}}
+setInterval(function(){if(sock&&Date.now()-heard>4000){shut()}open();rate=count;count=0;if(numbers)n.textContent=rate+' fps  '+(weight/1024|0)+' KB'},1000);
+document.addEventListener('visibilitychange',function(){if(document.hidden)shut();else open()});
+// The finger: only on the touch screen.
+var finger=null,moved=null,last='';
+function at(e){var r=s.getBoundingClientRect();return Math.max(0,Math.min(255,Math.floor((e.clientX-r.left)*256/r.width)))+','+Math.max(0,Math.min(191,Math.floor((e.clientY-r.top)*192/r.height)))}
+function down(id,e){awake();if(screen!=1){show();return}if(finger!==null)return;finger=id;last=at(e);moved=null;say('D'+last)}
+function move(id,e){if(finger!==id)return;var a=at(e);if(a==last)return;last=a;if(moved===null)requestAnimationFrame(function(){if(finger!==null&&moved)say('M'+moved);moved=null});moved=a}
+function up(id){if(finger===null||(id!==undefined&&finger!==id))return;if(moved){say('M'+moved);moved=null}finger=null;say('U')}
+if(window.PointerEvent){
+ s.addEventListener('pointerdown',function(e){e.preventDefault();try{s.setPointerCapture(e.pointerId)}catch(x){}down(e.pointerId,e)});
+ s.addEventListener('pointermove',function(e){move(e.pointerId,e)});
+ s.addEventListener('pointerup',function(e){up(e.pointerId)});s.addEventListener('pointercancel',function(e){up(e.pointerId)})
+}else{
+ s.addEventListener('touchstart',function(e){e.preventDefault();var t=e.changedTouches[0];down(t.identifier,t)});
+ s.addEventListener('touchmove',function(e){e.preventDefault();for(var i=0;i<e.changedTouches.length;i++)move(e.changedTouches[i].identifier,e.changedTouches[i])});
+ s.addEventListener('touchend',function(e){for(var i=0;i<e.changedTouches.length;i++)up(e.changedTouches[i].identifier)});
+ s.addEventListener('mousedown',function(e){down(-1,e)});addEventListener('mousemove',function(e){move(-1,e)});addEventListener('mouseup',function(){up(-1)})
+}
+document.addEventListener('touchmove',function(e){e.preventDefault()},{passive:false});
+document.addEventListener('contextmenu',function(e){e.preventDefault()});
+document.body.addEventListener('pointerdown',function(e){if(e.target!=s)show()});
+if(tv)document.addEventListener('mousemove',show);
+$('x').onclick=function(){up();say('S');show()};
+$('q').onclick=function(){sharp=!sharp;try{localStorage.setItem('sharp',sharp?'1':'0')}catch(e){}look();show()};
+var full=document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen;
+if(!full||navigator.standalone)$('f').style.display='none';
+$('f').onclick=function(){awake();if(document.fullscreenElement||document.webkitFullscreenElement)(document.exitFullscreen||document.webkitExitFullscreen).call(document);else full.call(document.documentElement)};
+// A TV's remote: OK the other screen, up and down the look, right the numbers.
+document.addEventListener('keydown',function(e){
+ var k=e.keyCode;if(out&&k==13)back();else if(k==13||k==83)$('x').onclick();else if(k==38||k==40)$('q').onclick();else if(k==39||k==78){numbers=!numbers;n.style.display=numbers?'block':'none'}else if(k==70)$('f').onclick();else return;e.preventDefault()});
+// The phone's own screen must not go off while it only shows. The proper way is
+// not given to pages without https: a silent clip that never ends does it in most.
+var clip=null;
+function awake(){if(clip||tv)return;clip=document.createElement('video');clip.setAttribute('playsinline','');clip.loop=true;clip.src='data:video/mp4;base64,@CLIP@';clip.style.cssText='position:absolute;width:1px;height:1px;opacity:.01;pointer-events:none';document.body.appendChild(clip);var p=clip.play();if(p&&p.catch)p.catch(function(){clip.remove();clip=null})}
+addEventListener('resize',place);addEventListener('orientationchange',function(){setTimeout(place,300)});
+place();open()
+})();
+</script></body></html>

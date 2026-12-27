@@ -6,7 +6,7 @@
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"; S="$1/src/frontend/switch"; T="${2:-24}"; O="${O:-/tmp/ds_tv}"
 mkdir -p "$O"
-g++ -std=c++17 -O2 -Wall -I"$S" "$HERE/tv.cpp" "$S/PrismaTv.cpp" -lpthread -o "$O/tv"
+g++ -std=c++17 -O2 -Wall -I"$S" "$HERE/tv.cpp" "$S/PrismaTv.cpp" -lz -lpthread -o "$O/tv"
 bash "$HERE/../../projects/roku/pack.sh" "$O/prisma-ds-roku.zip"
 "$O/tv" "$T" > "$O/console.txt" & P=$!
 timeout "$((T + 2))" script -qec "brs-cli -a 80 $O/prisma-ds-roku.zip" "$O/roku.txt" </dev/null >/dev/null 2>&1 || true

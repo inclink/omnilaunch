@@ -1,8 +1,8 @@
 title=Prisma DS
-subtitle=La pantalla de arriba en la TV
+subtitle=Una pantalla del juego en la TV
 major_version=1
 minor_version=0
-build_version=3
+build_version=4
 mm_icon_focus_hd=pkg:/images/icon_hd.png
 mm_icon_focus_fhd=pkg:/images/icon_fhd.png
 splash_screen_hd=pkg:/images/splash_hd.png

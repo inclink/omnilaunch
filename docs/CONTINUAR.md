@@ -102,7 +102,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 114 — hecha** (Prisma HOME 3.6.2; pedido del dueño, 2026-12-27). Solo Prisma DS (un reinicio) y el canal de la Roku (`build_version` 3).
+- **Ronda 114 — hecha** (Prisma HOME 3.6.2, build 174, compiló bien; pedido del dueño, 2026-12-27). Solo Prisma DS (un reinicio) y el canal de la Roku (`build_version` 3).
   1. **La TV ya funciona** (3.6.1 y su canal): «va muy bien, no noto latencia». Kirby (60 fps) se veía de 20 a 45, con 37 KB y 5 a 6 ms por cuadro: la TV sobra, el límite era el viaje por la red.
   2. El canal pide 4 cuadros por adelantado (antes 2) y salta el que ya es viejo; la consola lleva hasta 3 a la vez y baja la calidad (90 a 60) cuando la red no alcanza, y la sube sola. En `ds/log.txt`, `quality` es la última.
      Prueba: `python3 tools/ds_test/network.py <tv> <ms de ida> <variación> <Mbit/s>` imita la red: con 8 10 25 pasó de 39 a 58 por segundo; con 12 12 14, de 30 a 54. **Por confirmar en su TV.**

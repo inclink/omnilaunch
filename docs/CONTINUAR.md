@@ -102,7 +102,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 113 — hecha** (Prisma HOME 3.6.1; reporte del dueño, 2026-12-27). Menú y Prisma DS (un reinicio).
+- **Ronda 113 — hecha** (Prisma HOME 3.6.1, build 173, compiló bien; reporte del dueño, 2026-12-27). Menú y Prisma DS (un reinicio).
   1. **Lo que confirmó su reporte de la 3.6:** HOME deja abierto el juego de DS, y al cerrarlo suspendido tarda 0.7 s y guarda el punto. Retomar un estado nuevo: sin confirmar (abrió desde el título porque la partida era más nueva).
   2. **La TV conectaba y se soltaba cada 3 s, 0 imágenes:** en una Roku real, si el `roStreamSocket` recibe su puerto de mensajes antes de `Connect()`, nunca dice que está listo (el simulador no lo reproduce). El canal ahora conecta primero y luego se lo da. Es la causa más probable. En la pantalla de espera sale abajo, chico, lo último que pasó: `S2` = pidió imágenes, `R<llegó>/<leído>`, `E<error>`.
   3. **Error de Atmosphère, sin resolver:** la consola entera se detuvo una vez con el juego de DS abierto (3.6, entre las 11:43 y las 11:50, cerca de la primera prueba con la TV). No quedó rastro en el reporte: ahora incluye `atmosphere/fatal_errors/report_*.bin` (como texto, sin la memoria del programa) y `ds/log-anterior.txt`. **Pedirle el reporte y leer `fatal_errors/`:** 000 marca y código de error, 008 programa, 010 a 108 registros, 110 pc, 118 base del módulo.

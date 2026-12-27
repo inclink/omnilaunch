@@ -102,7 +102,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 111 — hecha** (Prisma HOME 3.5.1; reporte del dueño, 2026-12-27). Solo Prisma DS (un reinicio). **Sin probar en su consola.**
+- **Ronda 111 — hecha** (Prisma HOME 3.5.1, build 170, compiló bien; reporte del dueño, 2026-12-27). Solo Prisma DS (un reinicio). **Sin probar en su consola.**
   1. **Juegos de DS de cabeza y táctil mal** (sus capturas de la 3.5): la deko3d que se fijó en `projects/ds/build.sh` (RSDuck 4a37258) traía al revés `Device::viewportFlipY`; su autor lo corrigió en devkitPro/deko3d 373bfd4 (2026-10-17). Todo se dibujaba volteado de arriba abajo: menú y fondos una vez, los personajes dos (por eso salían bien), y el dedo tocaba el lugar contrario. En vertical, lo mismo.
      `projects/ds/deko3d-upright.sh` cambia esa línea y detiene la compilación si no la encuentra. No quitarlo al mover `DEKO3D`.
   2. Prueba: `bash tools/ds_test/view.sh <melonDS con el parche> <deko3d>` (también dentro de `test.sh`): imagen, táctil y recorte en los cuatro giros, con el código real. Con la 3.5 fallaba en los cuatro.

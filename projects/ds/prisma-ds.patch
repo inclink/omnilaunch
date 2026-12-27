@@ -2665,10 +2665,10 @@ index 2d31df7..445761c 100644
  extern int TouchscreenClickMode;
 diff --git a/src/frontend/switch/Prisma.cpp b/src/frontend/switch/Prisma.cpp
 new file mode 100644
-index 0000000..1082476
+index 0000000..941f8bc
 --- /dev/null
 +++ b/src/frontend/switch/Prisma.cpp
-@@ -0,0 +1,460 @@
+@@ -0,0 +1,465 @@
 +// Prisma DS: what Prisma HOME adds to melonDS for Switch (GPL-3.0, as melonDS).
 +// - Opens the game HOME asks for, and continues it where it was left.
 +// - Brings the saves RetroArch had.
@@ -2848,6 +2848,9 @@ index 0000000..1082476
 +    remove("/config/OmniLaunch/ds/log-anterior.txt"); // the one before: it may tell why the console stopped
 +    rename("/config/OmniLaunch/ds/log.txt", "/config/OmniLaunch/ds/log-anterior.txt");
 +
++    remove("/config/OmniLaunch/ds/tv-anterior.txt");
++    rename("/config/OmniLaunch/ds/tv.txt", "/config/OmniLaunch/ds/tv-anterior.txt");
++
 +    u64 code = 0;
 +    char lang[9] = {};
 +    if (R_SUCCEEDED(setGetSystemLanguage(&code))) memcpy(lang, &code, 8);
@@ -3015,7 +3018,9 @@ index 0000000..1082476
 +
 +    if ((Config::TvScreen != 0) != Tv::Running())
 +    {
-+        if (Config::TvScreen) Tv::Start([](const std::string& line) { Log("%s", line.c_str()); });
++        if (Config::TvScreen) Tv::Start([](const std::string& lines) {
++            if (FILE* f = fopen("/config/OmniLaunch/ds/tv.txt", "a")) { fwrite(lines.data(), 1, lines.size(), f); fclose(f); }
++        });
 +        else Tv::Stop();
 +    }
 +    // In the dock the phone is the touch screen, which the TV does not have.
@@ -3160,10 +3165,10 @@ index 0000000..d635a4e
 +}
 diff --git a/src/frontend/switch/PrismaJpeg.h b/src/frontend/switch/PrismaJpeg.h
 new file mode 100644
-index 0000000..5495876
+index 0000000..bc2f09d
 --- /dev/null
 +++ b/src/frontend/switch/PrismaJpeg.h
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,251 @@
 +#pragma once
 +// Prisma DS: a small JPEG writer for the picture that goes to the TV (baseline,
 +// every pixel with its own colour: the DS draws with single pixels). No console
@@ -3171,6 +3176,9 @@ index 0000000..5495876
 +#include <cstdint>
 +#include <cstring>
 +#include <vector>
++#ifdef __ARM_NEON
++#include <arm_neon.h>
++#endif
 +
 +namespace Prisma
 +{
@@ -3208,26 +3216,39 @@ index 0000000..5495876
 +        out.clear();
 +        Header(width, height);
 +        Bits = 0; Count = 0;
++        const size_t head = out.size();
++        // Room for the heaviest there can be: no checks while it writes.
++        out.resize(head + (size_t)width * height * 6 + 1024);
++        To = out.data() + head;
 +        int last[3] = {0, 0, 0};
-+        float block[3][64];
++        Eight rows[3][8];
 +        for (int by = 0; by < height; by += 8)
 +            for (int bx = 0; bx < width; bx += 8)
 +            {
 +                for (int y = 0; y < 8; y++)
 +                {
 +                    const uint8_t* p = rgba + ((by + y) * width + bx) * 4;
-+                    for (int x = 0; x < 8; x++, p += 4)
-+                    {
-+                        const float r = p[0], g = p[1], b = p[2];
-+                        block[0][y * 8 + x] = 0.299f * r + 0.587f * g + 0.114f * b - 128.f;
-+                        block[1][y * 8 + x] = -0.168736f * r - 0.331264f * g + 0.5f * b;
-+                        block[2][y * 8 + x] = 0.5f * r - 0.418688f * g - 0.081312f * b;
-+                    }
++                    Eight r, g, b;
++#ifdef __ARM_NEON
++                    const uint8x8x4_t all = vld4_u8(p);
++                    auto wide = [](uint8x8_t v, Eight& to) {
++                        const uint16x8_t w = vmovl_u8(v);
++                        const float32x4x2_t f = {{vcvtq_f32_u32(vmovl_u16(vget_low_u16(w))), vcvtq_f32_u32(vmovl_u16(vget_high_u16(w)))}};
++                        memcpy(&to, &f, 32);
++                    };
++                    wide(all.val[0], r); wide(all.val[1], g); wide(all.val[2], b);
++#else
++                    for (int x = 0; x < 8; x++, p += 4) { r[x] = p[0]; g[x] = p[1]; b[x] = p[2]; }
++#endif
++                    rows[0][y] = 0.299f * r + 0.587f * g + 0.114f * b - 128.f;
++                    rows[1][y] = -0.168736f * r - 0.331264f * g + 0.5f * b;
++                    rows[2][y] = 0.5f * r - 0.418688f * g - 0.081312f * b;
 +                }
-+                for (int c = 0; c < 3; c++) Block(block[c], c ? 1 : 0, last[c]);
++                for (int c = 0; c < 3; c++) Block(rows[c], c ? 1 : 0, last[c]);
 +            }
 +        Put(0x7F, 7); // fill the last byte with ones
-+        out.push_back(0xFF); out.push_back(0xD9);
++        *To++ = 0xFF; *To++ = 0xD9;
++        out.resize(To - out.data());
 +    }
 +
 +private:
@@ -3242,6 +3263,9 @@ index 0000000..5495876
 +    static constexpr uint8_t Zigzag[64] = {
 +        0,1,8,16,9,2,3,10,17,24,32,25,18,11,4,5,12,19,26,33,40,48,41,34,27,20,13,6,7,14,21,28,
 +        35,42,49,56,57,50,43,36,29,22,15,23,30,37,44,51,58,59,52,45,38,31,39,46,53,60,61,54,47,55,62,63};
++    static constexpr uint8_t Turned[64] = {
++        0,8,1,2,9,16,24,17,10,3,4,11,18,25,32,40,33,26,19,12,5,6,13,20,27,34,41,48,56,49,42,35,
++        28,21,14,7,15,22,29,36,43,50,57,58,51,44,37,30,23,31,38,45,52,59,60,53,46,39,47,54,61,62,55,63}; // the same, rows as columns
 +    static constexpr uint8_t DcBits[2][16] = {{0,1,5,1,1,1,1,1,1,0,0,0,0,0,0,0}, {0,3,1,1,1,1,1,1,1,1,1,0,0,0,0,0}};
 +    static constexpr uint8_t DcValues[12] = {0,1,2,3,4,5,6,7,8,9,10,11};
 +    static constexpr uint8_t AcBits[2][16] = {{0,2,1,3,3,2,4,3,5,5,4,4,0,0,1,0x7d}, {0,2,1,2,4,4,3,4,7,5,4,4,0,1,2,0x77}};
@@ -3298,6 +3322,10 @@ index 0000000..5495876
 +        Byte(0); Byte(63); Byte(0);
 +    }
 +
++    typedef float Eight __attribute__((vector_size(32)));
++    typedef int32_t EightInts __attribute__((vector_size(32)));
++    uint8_t* To = nullptr;
++
 +    void Put(uint32_t bits, int length)
 +    {
 +        Bits = (Bits << length) | (bits & ((1u << length) - 1));
@@ -3305,8 +3333,8 @@ index 0000000..5495876
 +        while (Count >= 8)
 +        {
 +            const uint8_t b = (uint8_t)(Bits >> (Count - 8));
-+            Out->push_back(b);
-+            if (b == 0xFF) Out->push_back(0);
++            *To++ = b;
++            if (b == 0xFF) *To++ = 0;
 +            Count -= 8;
 +        }
 +    }
@@ -3317,59 +3345,87 @@ index 0000000..5495876
 +        return a ? 32 - __builtin_clz(a) : 0;
 +    }
 +
-+    // Arai, Agui, Nakajima: the scale of each result is in Divide.
-+    static void Line(float* d, int s)
++    // Arai, Agui, Nakajima, on the eight columns at once: the scale of each
++    // result is in Divide.
++    static void Columns(Eight* d)
 +    {
-+        const float t0 = d[0] + d[7 * s], t7 = d[0] - d[7 * s], t1 = d[s] + d[6 * s], t6 = d[s] - d[6 * s];
-+        const float t2 = d[2 * s] + d[5 * s], t5 = d[2 * s] - d[5 * s], t3 = d[3 * s] + d[4 * s], t4 = d[3 * s] - d[4 * s];
-+        const float a0 = t0 + t3, a3 = t0 - t3, a1 = t1 + t2, a2 = t1 - t2;
-+        d[0] = a0 + a1; d[4 * s] = a0 - a1;
-+        const float z1 = (a2 + a3) * 0.707106781f;
-+        d[2 * s] = a3 + z1; d[6 * s] = a3 - z1;
-+        const float b0 = t4 + t5, b1 = t5 + t6, b2 = t6 + t7;
-+        const float z5 = (b0 - b2) * 0.382683433f, z2 = 0.541196100f * b0 + z5, z4 = 1.306562965f * b2 + z5, z3 = b1 * 0.707106781f;
-+        const float z11 = t7 + z3, z13 = t7 - z3;
-+        d[5 * s] = z13 + z2; d[3 * s] = z13 - z2; d[s] = z11 + z4; d[7 * s] = z11 - z4;
++        const Eight t0 = d[0] + d[7], t7 = d[0] - d[7], t1 = d[1] + d[6], t6 = d[1] - d[6];
++        const Eight t2 = d[2] + d[5], t5 = d[2] - d[5], t3 = d[3] + d[4], t4 = d[3] - d[4];
++        const Eight a0 = t0 + t3, a3 = t0 - t3, a1 = t1 + t2, a2 = t1 - t2;
++        d[0] = a0 + a1; d[4] = a0 - a1;
++        const Eight z1 = (a2 + a3) * 0.707106781f;
++        d[2] = a3 + z1; d[6] = a3 - z1;
++        const Eight b0 = t4 + t5, b1 = t5 + t6, b2 = t6 + t7;
++        const Eight z5 = (b0 - b2) * 0.382683433f, z2 = 0.541196100f * b0 + z5, z4 = 1.306562965f * b2 + z5, z3 = b1 * 0.707106781f;
++        const Eight z11 = t7 + z3, z13 = t7 - z3;
++        d[5] = z13 + z2; d[3] = z13 - z2; d[1] = z11 + z4; d[7] = z11 - z4;
 +    }
 +
-+    void Block(float* d, int c, int& last)
++    static void Turn(Eight* d)
 +    {
-+        for (int i = 0; i < 8; i++) Line(d + i * 8, 1);
-+        for (int i = 0; i < 8; i++) Line(d + i, 8);
-+        int q[64];
-+        for (int i = 0; i < 64; i++)
++        Eight a[8], b[8];
++        for (int i = 0; i < 4; i++)
 +        {
-+            const float v = d[i] * Divide[c][i];
-+            q[i] = (int)(v < 0 ? v - 0.5f : v + 0.5f);
++            a[i * 2] = __builtin_shufflevector(d[i], d[i + 4], 0, 8, 1, 9, 2, 10, 3, 11);
++            a[i * 2 + 1] = __builtin_shufflevector(d[i], d[i + 4], 4, 12, 5, 13, 6, 14, 7, 15);
 +        }
++        for (int i = 0; i < 4; i++)
++        {
++            b[i * 2] = __builtin_shufflevector(a[i], a[i + 4], 0, 8, 1, 9, 2, 10, 3, 11);
++            b[i * 2 + 1] = __builtin_shufflevector(a[i], a[i + 4], 4, 12, 5, 13, 6, 14, 7, 15);
++        }
++        for (int i = 0; i < 4; i++)
++        {
++            d[i * 2] = __builtin_shufflevector(b[i], b[i + 4], 0, 8, 1, 9, 2, 10, 3, 11);
++            d[i * 2 + 1] = __builtin_shufflevector(b[i], b[i + 4], 4, 12, 5, 13, 6, 14, 7, 15);
++        }
++    }
++
++    void Block(Eight* d, int c, int& last)
++    {
++        Columns(d);
++        Turn(d);
++        Columns(d); // and so it stays turned: rows are columns below
++        alignas(32) int32_t q[64];
++        uint64_t some = 0;
++        for (int i = 0; i < 8; i++)
++        {
++            Eight by;
++            memcpy(&by, Divide[c] + i * 8, 32); // the same turned
++            const Eight v = d[i] * by, half = v < 0.f ? v - 0.5f : v + 0.5f;
++            const EightInts n = __builtin_convertvector(half, EightInts);
++            memcpy(q + i * 8, &n, 32);
++        }
++        for (int i = 0; i < 64; i++) some |= (uint64_t)(q[Turned[i]] != 0) << i;
 +        const int diff = q[0] - last;
 +        last = q[0];
 +        int size = Size(diff);
 +        Put(Dc[c][size].bits, Dc[c][size].length);
 +        if (size) Put(diff < 0 ? diff - 1 : diff, size);
-+        int run = 0;
-+        for (int i = 1; i < 64; i++)
++        some &= ~1ull;
++        int at = 0;
++        for (; some; some &= some - 1)
 +        {
-+            const int v = q[Zigzag[i]];
-+            if (!v) { run++; continue; }
++            const int i = __builtin_ctzll(some), v = q[Turned[i]];
++            int run = i - at - 1;
++            at = i;
 +            for (; run >= 16; run -= 16) Put(Ac[c][0xF0].bits, Ac[c][0xF0].length);
 +            size = Size(v);
 +            const Code code = Ac[c][run << 4 | size];
 +            Put(code.bits, code.length);
 +            Put(v < 0 ? v - 1 : v, size);
-+            run = 0;
 +        }
-+        if (run) Put(Ac[c][0].bits, Ac[c][0].length);
++        if (at < 63) Put(Ac[c][0].bits, Ac[c][0].length);
 +    }
 +};
 +
 +}
 diff --git a/src/frontend/switch/PrismaPage.h b/src/frontend/switch/PrismaPage.h
 new file mode 100644
-index 0000000..be8d409
+index 0000000..ffe2d5a
 --- /dev/null
 +++ b/src/frontend/switch/PrismaPage.h
-@@ -0,0 +1,117 @@
+@@ -0,0 +1,144 @@
 +#pragma once
 +// Made by projects/ds/page/pack.py of Prisma HOME from index.html: change it there.
 +namespace Prisma::Tv { static const char kPage[] =
@@ -3401,7 +3457,7 @@ index 0000000..be8d409
 +:{x:'Other screen',q:['Smooth','Pixels'],f:'Full screen',c:'Connecting...',l:'Looking for the game...',h:'Open a Nintendo DS game in Prisma HOME. This page connects by itself.',p:'The game is paused or the console is at HOME.',o:'Another device took this place',r:'Tap here or press OK to go back.'};
 +var tv=/Tizen|SMART-TV|SmartTV|Web0S|NetCast|AFT[A-Z]|BRAVIA|Android TV|GoogleTV|CrKey|HbbTV/i.test(ua);
 +function $(i){return document.getElementById(i)}
-+var s=$('s'),g=s.getContext('2d'),w=$('w'),b=$('b'),n=$('n'),sock=null,heard=0,screen=0,have=false,busy=false,next=null,sharp=false,numbers=false,count=0,rate=0,weight=0,hide=0,out=false,id=Math.random().toString(36).slice(2,10);
++var s=$('s'),g=s.getContext('2d'),w=$('w'),b=$('b'),n=$('n'),sock=null,heard=0,screen=0,have=false,busy=false,sharp=false,numbers=false,count=0,rate=0,weight=0,hide=0,out=false,id=Math.random().toString(36).slice(2,10);
 +try{sharp=localStorage.getItem('sharp')=='1'}catch(e){}
 +$('x').textContent=T.x;$('f').textContent=T.f;
 +function look(){s.className=sharp?'sharp':'';$('q').textContent=T.q[sharp?0:1]}
@@ -3423,35 +3479,63 @@ index 0000000..be8d409
 + var r=s.getBoundingClientRect(),q=b.getBoundingClientRect(),over=q.left<r.right&&q.right>r.left&&q.top<r.bottom&&q.bottom>r.top;
 + if(over||tv)hide=setTimeout(function(){b.className='off'},3500)
 +}
++// The pictures come in bunches: the Wi-Fi keeps some and then lets them all go.
++// Each has the number of its frame, so each has its moment: that of the ones that
++// came quickest, plus as little wait as covers the usual delays of these seconds.
++var line=[],seen=[],number=0,T1=1000/59.8261,lead=20,drawn=0,lastDraw=0,gap=0,lost=0,late=0,cost=0,came=0,spread=0;
++function clock(){return window.performance?performance.now():Date.now()}
++function arrive(p){
++ var t=clock();came++;
++ number+=(((p.n-number)%256)+256)%256;p.at=number;
++ var o=t-number*T1;if(seen.length&&Math.abs(o-seen[seen.length-1].o)>250)seen=[]; // it was paused, or another game
++ seen.push({t:t,o:o});while(seen.length>1&&t-seen[0].t>2500)seen.shift();
++ var q=seen.map(function(x){return x.o}).sort(function(a,b){return a-b}),base=q[0];
++ spread=q[Math.floor(q.length*.95)]-base;
++ var want=Math.max(6,Math.min(60,spread+4));lead+=want>lead?(want-lead)*.3:(want-lead)*.01;
++ p.base=base
++}
++function show1(){
++ requestAnimationFrame(show1);
++ var t=clock(),pick=null;
++ while(line.length&&(line[0].due<=t+4||line.length>8)){if(pick){lost++;if(pick.i.close)pick.i.close()}pick=line.shift()}
++ if(!pick)return;
++ if(t-pick.due>T1)late++;
++ g.drawImage(pick.i,0,0,256,192);if(pick.i.close)pick.i.close();have=true;drawn++;
++ if(lastDraw&&t-lastDraw<2000)gap=Math.max(gap,t-lastDraw);lastDraw=t
++}
++requestAnimationFrame(show1);
++var todo=[];
 +function draw(p){
-+ busy=true;
++ busy=true;var began=clock();
 + var type=p.kind==2?'image/png':'image/jpeg',blob=new Blob([p.data],{type:type});
-+ function done(i){if(i)g.drawImage(i,0,0,256,192);have=true;count++;weight=p.data.byteLength;busy=false;if(next){var q=next;next=null;draw(q)}}
-+ if(window.createImageBitmap)createImageBitmap(blob).then(function(i){done(i);if(i.close)i.close()},function(){done(null)});
++ function done(i){cost=Math.max(cost,clock()-began);if(i){p.i=i;p.due=p.base+p.at*T1+lead;line.push(p)}count++;weight=p.data.byteLength;busy=false;if(todo.length>4)lost+=todo.splice(0,todo.length-2).length;if(todo.length)draw(todo.shift())}
++ if(window.createImageBitmap)createImageBitmap(blob).then(done,function(){done(null)});
 + else{var u=URL.createObjectURL(blob),i=new Image();i.onload=function(){done(i);URL.revokeObjectURL(u)};i.onerror=function(){done(null);URL.revokeObjectURL(u)};i.src=u}
 +}
 +function open(){
 + if(sock||document.hidden||out)return;
 + text(have?T.c:T.l,have?T.p:T.h);
 + var k=new WebSocket('ws://'+location.host+'/ws?'+id);sock=k;heard=Date.now();k.binaryType='arraybuffer';
-+ k.onopen=function(){heard=Date.now();if(tv)k.send('T');k.send('P');k.send('NNNN')};
++ k.onopen=function(){heard=Date.now();if(tv)k.send('T');k.send('P');k.send('NNNNNN');k.send('R page '+ua.slice(-120))};
 + k.onmessage=function(e){
 +  heard=Date.now();var v=new Uint8Array(e.data);if(v[0]!=80||v[1]!=68)return;
 +  if(v[2]==0){k.send('K');return}
 +  k.send('N');text('','');
 +  if(v[3]!=screen){screen=v[3];up()}
-+  var p={kind:v[2],data:e.data.slice(8)};if(busy)next=p;else draw(p)
++  
++  var p={kind:v[2],n:v[7],data:e.data.slice(8)};arrive(p);if(busy)todo.push(p);else draw(p)
 + };
 + k.onclose=k.onerror=function(e){if(sock==k){if(e&&e.code==4001){sock=null;finger=null;out=true;text(T.o,T.r);return}sock=null;finger=null;text(have?T.c:T.l,have?T.p:T.h);setTimeout(open,1000)}}
 +}
 +function shut(){var k=sock;sock=null;finger=null;if(k)k.close()}
 +w.onclick=back;function back(){if(out){out=false;open()}}
-+setInterval(function(){if(sock&&Date.now()-heard>4000){shut()}open();rate=count;count=0;if(numbers)n.textContent=rate+' fps  '+(weight/1024|0)+' KB'},1000);
++setInterval(function(){if(sock&&Date.now()-heard>4000){shut()}open();rate=drawn;if(sock&&have)say('R '+drawn+' shown of '+came+', gap '+Math.round(gap)+' ms, wait '+Math.round(lead)+' ms, spread '+Math.round(spread)+', lost '+lost+', late '+late+', open '+Math.round(cost)+' ms');drawn=came=gap=lost=late=cost=0;count=0;if(numbers)n.textContent=rate+' fps  '+(weight/1024|0)+' KB  '+Math.round(lead)+' ms'},1000);
 +document.addEventListener('visibilitychange',function(){if(document.hidden)shut();else open()});
 +// The finger: only on the touch screen.
 +var finger=null,moved=null,last='';
 +function at(e){var r=s.getBoundingClientRect();return Math.max(0,Math.min(255,Math.floor((e.clientX-r.left)*256/r.width)))+','+Math.max(0,Math.min(191,Math.floor((e.clientY-r.top)*192/r.height)))}
-+function down(id,e){awake();if(screen!=1){show();return}if(finger!==null)return;finger=id;last=at(e);moved=null;say('D'+last)}
++function down(id,e){awake();if(screen!=1){show();r)PRISMA"
++R"PRISMA(eturn}if(finger!==null)return;finger=id;last=at(e);moved=null;say('D'+last)}
 +function move(id,e){if(finger!==id)return;var a=at(e);if(a==last)return;last=a;if(moved===null)requestAnimationFrame(function(){if(finger!==null&&moved)say('M'+moved);moved=null});moved=a}
 +function up(id){if(finger===null||(id!==undefined&&finger!==id))return;if(moved){say('M'+moved);moved=null}finger=null;say('U')}
 +if(window.PointerEvent){
@@ -3470,8 +3554,7 @@ index 0000000..be8d409
 +if(tv)document.addEventListener('mousemove',show);
 +$('x').onclick=function(){up();say('S');show()};
 +$('q').onclick=function(){sharp=!sharp;try{localStorage.setItem('sharp',sharp?'1':'0')}catch(e){}look();show()};
-+)PRISMA"
-+R"PRISMA(var full=document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen;
++var full=document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen;
 +if(!full||navigator.standalone)$('f').style.display='none';
 +$('f').onclick=function(){awake();if(document.fullscreenElement||document.webkitFullscreenElement)(document.exitFullscreen||document.webkitExitFullscreen).call(document);else full.call(document.documentElement)};
 +// A TV's remote: OK the other screen, up and down the look, right the numbers.
@@ -3747,10 +3830,10 @@ index 0000000..cd3e1dd
 +}
 diff --git a/src/frontend/switch/PrismaTv.cpp b/src/frontend/switch/PrismaTv.cpp
 new file mode 100644
-index 0000000..6410b5c
+index 0000000..51f2ed1
 --- /dev/null
 +++ b/src/frontend/switch/PrismaTv.cpp
-@@ -0,0 +1,766 @@
+@@ -0,0 +1,873 @@
 +#include "PrismaTv.h"
 +#include "PrismaJpeg.h"
 +#include "PrismaPng.h"
@@ -3767,6 +3850,7 @@ index 0000000..6410b5c
 +#include <string.h>
 +#include <strings.h>
 +#include <sys/socket.h>
++#include <time.h>
 +#include <unistd.h>
 +#include <algorithm>
 +#include <atomic>
@@ -3800,6 +3884,7 @@ index 0000000..6410b5c
 +    const uint8_t* pixels = nullptr;
 +    std::function<bool()> done;
 +    unsigned number = 0;
++    int frame = 0;                    // of the game
 +};
 +
 +// What the renderer looks at of each viewer.
@@ -3827,20 +3912,41 @@ index 0000000..6410b5c
 +    double bytes = 0, work = 0;
 +    int step = 0, how = -1, bad = 0, still = 0;
 +    double looked = 0, good = 0, patience = 4;
++    // this second, for the record
++    struct { int sent = 0, whole = 0, busy = 0; double bytes = 0, work = 0, longest = 0, gap = 0, last = 0; } now;
++    std::string words;                // what it said of itself
 +};
 +
-+std::function<void(const std::string&)> Say;
++// The record: ds/tv.txt.
++std::function<void(const std::string&)> Write;
++std::mutex PaperLock;
++std::string Paper;
++size_t Written = 0;
++
++void Say(const std::string& line)
++{
++    char at[16] = "";
++    const time_t t = time(nullptr);
++    struct tm now = {};
++    localtime_r(&t, &now);
++    strftime(at, sizeof(at), "%H:%M:%S ", &now);
++    std::lock_guard<std::mutex> lock(PaperLock);
++    if (Written > 1200 * 1024) return; // hours of it: enough
++    Paper += at + line + "\n";
++    Written += line.size() + 10;
++}
 +std::atomic<bool> Alive{false};
 +Slot Places[Slots];
 +Eye Seers[Eyes];
 +std::atomic<int> Screens[2] = {{0}, {0}};  // by kind
 +std::atomic<bool> Swaps[2] = {{false}, {false}};
++std::atomic<int> LongestFrame{0};     // of the game, in this second (microseconds)
 +std::atomic<int> Frames{0}, How{0}, PagePort{0};
 +unsigned Next = 0;
 +#ifdef __SWITCH__
-+::Thread Worker;
++::Thread Worker, Scribe;
 +#else
-+std::thread Worker;
++std::thread Worker, Scribe;
 +#endif
 +
 +struct Move { char what; int x, y; };
@@ -3935,7 +4041,7 @@ index 0000000..6410b5c
 +    l.out.insert(l.out.end(), (const uint8_t*)data, (const uint8_t*)data + size);
 +}
 +
-+void Packet(Link& l, int kind, const std::vector<uint8_t>* data)
++void Packet(Link& l, int kind, const std::vector<uint8_t>* data, int frame = 0)
 +{
 +    const uint32_t size = data ? data->size() : 0;
 +    if (l.web) // the head of a WebSocket message
@@ -3946,7 +4052,7 @@ index 0000000..6410b5c
 +        else { const uint8_t h[10] = {0x82, 127, 0, 0, 0, 0, (uint8_t)(all >> 24), (uint8_t)(all >> 16), (uint8_t)(all >> 8), (uint8_t)all}; Put(l, h, 10); }
 +    }
 +    const int screen = kind ? l.beforeScreen : Screens[Seers[l.eye].kind].load();
-+    const uint8_t head[8] = {'P', 'D', (uint8_t)kind, (uint8_t)screen, (uint8_t)size, (uint8_t)(size >> 8), (uint8_t)(size >> 16), (uint8_t)(size >> 24)};
++    const uint8_t head[8] = {'P', 'D', (uint8_t)kind, (uint8_t)screen, (uint8_t)size, (uint8_t)(size >> 8), (uint8_t)(size >> 16), (uint8_t)frame};
 +    Put(l, head, 8);
 +    if (data) Put(l, data->data(), size);
 +    Flush(l);
@@ -4030,7 +4136,7 @@ index 0000000..6410b5c
 +    switch (text[0])
 +    {
 +    case 'N':
-+        for (size_t i = 0; i < size && text[i] == 'N'; i++) if (e.wanted < 6) e.wanted++;
++        for (size_t i = 0; i < size && text[i] == 'N'; i++) if (e.wanted < 8) e.wanted++;
 +        if (!e.seen) Say(std::string(Kind(l)) + " " + l.name + ": asks for pictures");
 +        e.seen = true;
 +        break;
@@ -4050,6 +4156,10 @@ index 0000000..6410b5c
 +        }
 +        break;
 +    case 'U': Lift(l.eye); break;
++    case 'R':
++        l.words.clear();
++        for (size_t i = 1; i < size && i < 160; i++) l.words += text[i] >= 32 && text[i] < 127 ? text[i] : ' ';
++        break;
 +    }
 +}
 +
@@ -4176,7 +4286,21 @@ index 0000000..6410b5c
 +        l.heard = Clock();
 +        if (!l.web)
 +        {
-+            for (ssize_t i = 0; i < n; i++) if (strchr("NSP", text[i])) Word(l, text + i, 1);
++            l.in.append(text, n);
++            size_t at = 0;
++            while (at < l.in.size())
++            {
++                size_t size = 1;
++                if (l.in[at] == 'R')
++                {
++                    const size_t end = l.in.find('\n', at);
++                    if (end == std::string::npos && l.in.size() - at < 400) break; // the rest comes later
++                    size = end == std::string::npos ? l.in.size() - at : end - at;
++                }
++                if (strchr("NSPR", l.in[at])) Word(l, l.in.c_str() + at, size);
++                at += size;
++            }
++            l.in.erase(0, at);
 +            continue;
 +        }
 +        l.in.append(text, n);
@@ -4235,7 +4359,10 @@ index 0000000..6410b5c
 +    static Png whole;
 +    static Jpeg writers[] = {Jpeg(kLoss[0]), Jpeg(kLoss[1]), Jpeg(kLoss[2]), Jpeg(kLoss[3]), Jpeg(kLoss[4])};
 +    static int skip[2] = {0, 0};
++    const double asked = Clock();
 +    const bool ready = pick->done();
++    static double drew = 0;
++    drew = std::max(drew, Clock() - asked);
 +    const int screens = ready ? pick->screens : 0;
 +    const uint8_t* from = pick->pixels;
 +    for (int s = 0; s < 2; s++)
@@ -4245,7 +4372,11 @@ index 0000000..6410b5c
 +            memcpy(now[s].data(), from, Bytes); // this memory is slow to read: once
 +            from += Bytes;
 +        }
++    const int frame = pick->frame;
 +    pick->state = 0;
++    // Two viewers of the same screen get the same picture: the work of one.
++    int step[2] = {0, 0};
++    for (Link& l : Links) if (l.fd >= 0 && l.eye >= 0) { int& s = step[Screens[Seers[l.eye].kind]]; s = std::max(s, l.step); }
 +    int jpegStep[2] = {-1, -1}, pngMost[2] = {-1, -1};
 +    bool pngGood[2] = {false, false};
 +    for (Link& l : Links)
@@ -4254,40 +4385,60 @@ index 0000000..6410b5c
 +        Eye& e = Seers[l.eye];
 +        const int s = Screens[e.kind];
 +        if (!(screens >> s & 1) || e.wanted <= 0) continue;
-+        if (!l.out.empty()) { e.missed++; continue; } // the network still has the last ones
++        if (!l.out.empty()) { e.missed++; l.now.busy++; continue; } // the network still has the last ones
 +        if (l.beforeScreen == s && l.before == now[s]) continue;
 +        const double start = Clock();
-+        // Two viewers of the same screen share the work.
-+        if (l.png && pngMost[s] != kWhole[l.step] && (pngGood[s] || skip[s] == 0))
++        if (l.png && pngMost[s] < 0 && skip[s] == 0)
 +        {
-+            pngMost[s] = kWhole[l.step];
++            pngMost[s] = kWhole[step[s]];
 +            pngGood[s] = whole.Encode(now[s].data(), 256, 192, pngMost[s], png[s]);
-+            if (!pngGood[s]) skip[s] = 20; // too many colours: not worth trying each time
++            if (!pngGood[s]) skip[s] = 60; // too many colours: not worth trying each time
 +        }
 +        else if (skip[s] > 0) skip[s]--;
 +        const bool exact = l.png && pngGood[s];
-+        if (!exact && jpegStep[s] != l.step)
++        if (!exact && jpegStep[s] < 0)
 +        {
-+            jpegStep[s] = l.step;
-+            writers[l.step].Encode(now[s].data(), 256, 192, jpeg[s]);
++            jpegStep[s] = step[s];
++            writers[step[s]].Encode(now[s].data(), 256, 192, jpeg[s]);
 +        }
 +        const std::vector<uint8_t>& file = exact ? png[s] : jpeg[s];
 +        l.before = now[s];
 +        l.beforeScreen = s;
-+        l.work += Clock() - start;
++        const double end = Clock(), work = end - start;
++        l.work += work;
++        l.now.sent++;
++        l.now.whole += exact;
++        l.now.bytes += file.size();
++        l.now.work += work;
++        l.now.longest = std::max(l.now.longest, work);
++        if (l.now.last) l.now.gap = std::max(l.now.gap, end - l.now.last);
++        l.now.last = end;
 +        l.pictures++;
 +        l.whole += exact;
 +        l.bytes += file.size();
 +        e.wanted--;
-+        Packet(l, exact ? 2 : 1, &file);
++        Packet(l, exact ? 2 : 1, &file, frame);
 +    }
 +}
 +
 +// Once a second: how many frames found it not ready yet.
-+void Look(Link& l, int frames)
++void Look(Link& l, int frames, int longest)
 +{
 +    const double now = Clock();
 +    const int how = How, missed = Seers[l.eye].missed.exchange(0);
++    if (frames > 0 || !l.words.empty())
++    {
++        auto& n = l.now;
++        char line[400];
++        snprintf(line, sizeof(line), "%s %s %s | game %d fps, worst %.0f ms | sent %d (%d png), %.0f KB, loss %d, work %.1f worst %.1f ms, gap %.0f ms | not ready %d, busy %d | there: %s",
++                 Kind(l), l.name.c_str(), Screens[Seers[l.eye].kind] ? "touch" : "top", frames, longest / 1000.0, n.sent, n.whole, n.sent ? n.bytes / n.sent / 1024 : 0, kLoss[l.step],
++                 n.sent ? n.work / n.sent * 1000 : 0, n.longest * 1000, n.gap * 1000, missed, n.busy, l.words.empty() ? "says nothing" : l.words.c_str());
++        Say(line);
++        const double last = n.last;
++        n = {};
++        n.last = last;
++        l.words.clear();
++    }
 +    if (l.how != how)
 +    {
 +        l.how = how;
@@ -4369,7 +4520,8 @@ index 0000000..6410b5c
 +        {
 +            looked = now;
 +            const int frames = Frames.exchange(0);
-+            for (Link& l : Links) if (l.fd >= 0 && l.eye >= 0) Look(l, frames);
++            const int longest = LongestFrame.exchange(0);
++            for (Link& l : Links) if (l.fd >= 0 && l.eye >= 0) Look(l, frames, longest);
 +        }
 +        int sitting = 0;
 +        for (Link& l : Links)
@@ -4394,12 +4546,31 @@ index 0000000..6410b5c
 +    }
 +    PagePort = 0;
 +}
++
++void Out()
++{
++    std::string some;
++    {
++        std::lock_guard<std::mutex> lock(PaperLock);
++        some.swap(Paper);
++    }
++    if (!some.empty() && Write) Write(some);
 +}
 +
-+void Start(std::function<void(const std::string&)> log)
++void Record()
++{
++    for (int i = 0; Alive; i++)
++    {
++        usleep(100000);
++        if (i % 30 == 29) Out();
++    }
++}
++}
++
++void Start(std::function<void(const std::string&)> write)
 +{
 +    if (Alive) return;
-+    Say = std::move(log);
++    Write = std::move(write);
 +    for (Slot& s : Places) s.state = 0;
 +    Alive = true;
 +#ifdef __SWITCH__
@@ -4410,8 +4581,11 @@ index 0000000..6410b5c
 +        return;
 +    }
 +    threadStart(&Worker);
++    if (R_SUCCEEDED(threadCreate(&Scribe, [](void*) { Record(); }, nullptr, nullptr, 32 * 1024, 0x3B, 2))) threadStart(&Scribe);
++    else Scribe = {};
 +#else
 +    Worker = std::thread(Loop);
++    Scribe = std::thread(Record);
 +#endif
 +}
 +
@@ -4422,9 +4596,17 @@ index 0000000..6410b5c
 +#ifdef __SWITCH__
 +    threadWaitForExit(&Worker);
 +    threadClose(&Worker);
++    if (Scribe.handle)
++    {
++        threadWaitForExit(&Scribe);
++        threadClose(&Scribe);
++        Scribe = {};
++    }
 +#else
 +    Worker.join();
++    Scribe.join();
 +#endif
++    Out(); // the last lines
 +}
 +
 +bool Running() { return Alive; }
@@ -4488,6 +4670,13 @@ index 0000000..6410b5c
 +
 +int Begin(int& screens)
 +{
++    static int number = 0;
++    static double last = 0;
++    const double now = Clock();
++    const int took = (int)((now - last) * 1e6);
++    if (last && took < 2000000 && took > LongestFrame) LongestFrame = took; // longer: it was at HOME, or paused
++    last = now;
++    number++;
 +    Frames++;
 +    screens = 0;
 +    for (Eye& e : Seers)
@@ -4502,6 +4691,7 @@ index 0000000..6410b5c
 +        {
 +            Places[i].state = 1;
 +            Places[i].screens = screens;
++            Places[i].frame = number;
 +            return i;
 +        }
 +    for (Eye& e : Seers) if (e.seen && e.wanted > 0) e.missed++; // still busy with the last ones
@@ -4519,10 +4709,10 @@ index 0000000..6410b5c
 +}
 diff --git a/src/frontend/switch/PrismaTv.h b/src/frontend/switch/PrismaTv.h
 new file mode 100644
-index 0000000..6983bfe
+index 0000000..2ee90ff
 --- /dev/null
 +++ b/src/frontend/switch/PrismaTv.h
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,50 @@
 +#pragma once
 +// Prisma DS: one of the two screens on a TV, a phone, a tablet or a computer, over
 +// the home network. A Roku runs Prisma's channel (projects/roku); anything else
@@ -4533,10 +4723,14 @@ index 0000000..6983bfe
 +// UDP 8792  the console says "PRISMA-DS1" to everyone while there is room
 +// TCP 8790  a Roku. TCP 8080 (or 8794): the page, and /ws, the same talk in a WebSocket
 +//   console -> viewer: 'P' 'D' kind screen, length (4 bytes, low first), then the data
++//       the length's highest byte is the picture's number: one more each frame of
++//       the game. With it the viewer shows them at an even pace, however they come
 +//       kind 1 a JPEG of 256 x 192, 2 a PNG, 0 nothing (still here)
 +//       screen 0 the top one, 1 the touch one
 +//   viewer -> console: 'N' ready for one more picture, 'K' still here, 'S' the
 +//       other screen, 'P' it understands PNG, 'T' it is a TV, and with the page
++//       'R' and some words, once a second: how it goes there (for the record);
++//       a Roku ends them with a new line
 +//       'D'/'M' x,y a finger goes down or moves (256 x 192), 'U' it leaves
 +// A viewer asks for a few ahead; when the network does not keep up, each picture
 +// weighs less until it does.
@@ -4550,7 +4744,9 @@ index 0000000..6983bfe
 +constexpr int PortPictures = 8790, PortAsk = 8791, PortTell = 8792, PortPage = 8080, PortPageToo = 8794;
 +enum { Kind_Tv, Kind_Phone };     // a phone, a tablet or a computer
 +
-+void Start(std::function<void(const std::string&)> log);
++// `write` gets some lines of the record every few seconds, on a thread of its own:
++// the card can take its time.
++void Start(std::function<void(const std::string&)> write);
 +void Stop();
 +bool Running();
 +std::string Address();            // "192.168.1.45:8080", or empty: no network

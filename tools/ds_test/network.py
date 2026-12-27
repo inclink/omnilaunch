@@ -3,6 +3,7 @@
 and how old they are, by how many it asks for ahead. For tools/ds_test/tv.cpp.
    python3 network.py <the tv program> [one way ms] [jitter ms] [Mbit/s]"""
 import socket, subprocess, sys, threading, time, random, collections
+HELLO = b'P' if '-png' in sys.argv else b''; sys.argv = [a for a in sys.argv if a != '-png']
 prog = sys.argv[1]; way, jitter, mbit = (float(x) for x in (sys.argv[2:5] + ['8', '10', '25'][len(sys.argv) - 2:]))
 def recv(s, n):
     b = b''
@@ -31,7 +32,7 @@ def run(ahead, seconds=9):
             except OSError: return
     threading.Thread(target=sender, daemon=True).start()
     delay = lambda: (way + rnd.random() ** 3 * jitter * 3) / 1000
-    later(time.time() + delay(), b'N' * ahead)
+    later(time.time() + delay(), HELLO + b'N' * ahead)
     begin = time.time(); shown = []; sizes = []; free = begin
     came = collections.deque(); got = threading.Condition()
     def reader():

@@ -1,14 +1,12 @@
 {
-  "id": 115,
-  "version": "3.7",
+  "id": 116,
+  "version": "3.7.1",
   "es": [
-    [0, "wifi", "Una pantalla de DS en tu celular o en otra TV", "Desde el menú del juego (ZL + ZR), abre Segunda pantalla y apunta la cámara al código. También en tablet, PC y TV con navegador."],
-    [0, "pad", "El celular como pantalla táctil", "Con la consola en el dock, tocas en el celular. En portátil eliges si muestra la de arriba o la táctil."],
-    [1, "wifi", "Imagen más limpia en la TV", "Casi sin ruido y con la misma fluidez. Puedes elegir entre automática, mejor imagen o más fluida. Necesitas el canal nuevo en la Roku."]
+    [1, "wifi", "Segunda pantalla sin tironcitos", "La TV y el celular muestran la imagen a paso parejo aunque el Wi-Fi la entregue a ratos. Necesitas el canal nuevo en la Roku."],
+    [1, "power", "Registro de la segunda pantalla", "El reporte de Prisma ya dice, segundo a segundo, cómo le va a la TV y al celular."]
   ],
   "en": [
-    [0, "wifi", "A DS screen on your phone or another TV", "From the game's menu (ZL + ZR), open Second screen and point the camera at the code. Tablets, computers and TVs with a browser too."],
-    [0, "pad", "The phone as the touch screen", "With the console in the dock you touch on the phone. Out of it you choose whether it shows the top one or the touch one."],
-    [1, "wifi", "A cleaner picture on the TV", "Almost no noise and just as smooth. Choose automatic, best picture or smoothest. It needs the new channel on the Roku."]
+    [1, "wifi", "Second screen without hitches", "The TV and the phone show the picture at an even pace even when the Wi-Fi delivers it in bunches. It needs the new channel on the Roku."],
+    [1, "power", "A record of the second screen", "Prisma's report now tells, second by second, how the TV and the phone are doing."]
   ]
 }

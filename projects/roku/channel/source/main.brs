@@ -37,6 +37,11 @@ sub Main()
     while true
         wait_ms = 100
         if app.tcp <> invalid then wait_ms = 5
+        if app.line.Count() > 0 ' until the moment of the next one
+            wait_ms = int(app.line[0].due - app.clock.TotalMilliseconds()) - 3
+            if wait_ms > 5 then wait_ms = 5
+            if wait_ms < 1 then wait_ms = 1
+        end if
         message = wait(wait_ms, app.port)
         while message <> invalid
             if type(message) = "roUniversalControlEvent"
@@ -64,6 +69,9 @@ sub Main()
                 Forget(app)
             end if
         end if
+
+        if app.line.Count() > 0 then ShowNext(app)
+        if app.tcp <> invalid and now - app.second >= 1000 then EachSecond(app, now)
 
         if app.picture <> invalid
             if app.dirty
@@ -93,6 +101,20 @@ sub Forget(app as object)
     app.skipped = 0
     app.exact = false
     app.picture = invalid
+    ' The even pace (see the page, projects/ds/page): each picture has its moment,
+    ' that of the ones that came quickest plus what covers the usual delays.
+    app.line = []
+    app.number = 0
+    app.lead = 20.0
+    app.quick = [] ' of each half second: the least and the most a picture took
+    app.half = -1
+    app.last_o = 0.0
+    app.last_shown = 0
+    app.gap = 0
+    app.came = 0
+    app.lost = 0
+    app.late = 0
+    app.worst = 0
     app.dirty = true
     app.heard = 0
     app.file = 0
@@ -151,8 +173,10 @@ sub Listen(app as object)
     app.tcp = tcp
     app.linked = true
     app.heard = app.clock.TotalMilliseconds()
-    sent = tcp.SendStr("PNNNN") ' P: PNG too. N, a few ahead: the network does not deliver them evenly
+    sent = tcp.SendStr("PNNNNNN") ' P: PNG too. N, a few ahead: the network does not deliver them evenly
     app.note = app.note + "   S" + sent.ToStr()
+    info = CreateObject("roDeviceInfo")
+    Tell(app, "roku " + info.GetModel() + " " + info.GetConnectionType())
 end sub
 
 ' Takes what has arrived. A complete picture is drawn at once.
@@ -184,13 +208,14 @@ sub Read(app as object, now as integer)
                 length = app.need - 8
                 app.have = 0
                 app.need = 8
-                ' If the next one is already here whole, this one is old.
-                if app.tcp.GetCountRcvBuf() < length * 1.5 or app.skipped > 1
+                ' With four more here already, this one is old.
+                if app.tcp.GetCountRcvBuf() < length * 4 or app.skipped > 1
                     app.skipped = 0
                     Show(app, length)
                     return ' the remote control, too, gets its turn
                 end if
                 app.skipped = app.skipped + 1
+                app.lost = app.lost + 1
             end if
         end if
     end while
@@ -199,7 +224,7 @@ end sub
 sub Show(app as object, length as integer)
     start = app.clock.TotalMilliseconds()
     ' A Roku only opens pictures from a file; tmp: is memory.
-    app.file = (app.file + 1) mod 3
+    app.file = (app.file + 1) mod 6
     ending = ".jpg"
     if app.data[2] = 2 then ending = ".png" ' without any loss
     app.exact = app.data[2] = 2
@@ -207,18 +232,78 @@ sub Show(app as object, length as integer)
     if not app.data.WriteFile(name, 8, length) then return
     bitmap = CreateObject("roBitmap", name)
     if bitmap = invalid then return
-    app.picture = bitmap
-    DrawPicture(app)
-    app.dirty = false
     now = app.clock.TotalMilliseconds()
     app.effort = now - start
+    if app.effort > app.worst then app.worst = app.effort
     app.weight = length
-    app.count = app.count + 1
-    if now - app.second >= 1000
-        app.rate = int(app.count * 1000 / (now - app.second) + 0.5)
-        app.count = 0
-        app.second = now
+    app.came = app.came + 1
+
+    jump = app.data[7] - (app.number mod 256)
+    if jump < 0 then jump = jump + 256
+    app.number = app.number + jump
+    o = start - app.number * 16.7151
+    if Abs(o - app.last_o) > 250 then app.quick = [] ' it was paused, or another game
+    app.last_o = o
+    half = int(start / 500)
+    if app.quick.Count() = 0 or half <> app.half
+        app.half = half
+        app.quick.Push({least: o, most: o})
+        if app.quick.Count() > 5 then app.quick.Shift()
     end if
+    q = app.quick[app.quick.Count() - 1]
+    if o < q.least then q.least = o
+    if o > q.most then q.most = o
+    base = o
+    most = o
+    for each q in app.quick
+        if q.least < base then base = q.least
+        if q.most > most then most = q.most
+    end for
+    want = most - base + 4
+    if want < 8 then want = 8
+    if want > 55 then want = 55
+    if want > app.lead then app.lead = app.lead + (want - app.lead) * 0.3 else app.lead = app.lead + (want - app.lead) * 0.01
+    app.line.Push({picture: bitmap, due: base + app.number * 16.7151 + app.lead})
+    ShowNext(app)
+end sub
+
+' The one whose moment has come, if any.
+sub ShowNext(app as object)
+    now = app.clock.TotalMilliseconds()
+    pick = invalid
+    while app.line.Count() > 0
+        if app.line[0].due > now + 4 and app.line.Count() < 6 then exit while
+        if pick <> invalid then app.lost = app.lost + 1
+        pick = app.line.Shift()
+    end while
+    if pick = invalid then return
+    if now - pick.due > 17 then app.late = app.late + 1
+    app.picture = pick.picture
+    DrawPicture(app)
+    app.dirty = false
+    app.count = app.count + 1
+    if app.last_shown > 0 and now - app.last_shown < 2000 and now - app.last_shown > app.gap then app.gap = now - app.last_shown
+    app.last_shown = now
+end sub
+
+' Once a second: how it goes, for the numbers on the screen and the console's record.
+sub EachSecond(app as object, now as integer)
+    if app.picture <> invalid
+        app.rate = app.count
+        Tell(app, app.count.ToStr() + " shown of " + app.came.ToStr() + ", gap " + app.gap.ToStr() + " ms, wait " + int(app.lead).ToStr() + " ms, lost " + app.lost.ToStr() + ", late " + app.late.ToStr() + ", open " + app.worst.ToStr() + " ms")
+    end if
+    app.second = now
+    app.count = 0
+    app.came = 0
+    app.gap = 0
+    app.lost = 0
+    app.late = 0
+    app.worst = 0
+end sub
+
+' In small letters: an older console would take some capitals for orders.
+sub Tell(app as object, text as string)
+    if app.tcp <> invalid then app.tcp.SendStr("R" + LCase(text) + Chr(10))
 end sub
 
 sub DrawPicture(app as object)
@@ -237,9 +322,9 @@ sub DrawPicture(app as object)
     app.screen.Clear(&h000000FF)
     app.screen.DrawScaledObject(int((1280 - 256 * across) / 2), int((720 - 192 * down) / 2), across, down, region)
     if app.numbers
-        text = app.rate.ToStr() + " fps   " + int(app.weight / 1024).ToStr() + " KB   " + app.effort.ToStr() + " ms"
+        text = app.rate.ToStr() + " fps   " + int(app.weight / 1024).ToStr() + " KB   " + app.effort.ToStr() + " ms   +" + int(app.lead).ToStr()
         if app.exact then text = text + "   PNG"
-        app.screen.DrawRect(24, 24, 440, 48, &h000000B0)
+        app.screen.DrawRect(24, 24, 520, 48, &h000000B0)
         app.screen.DrawText(text, 40, 34, &hFFFFFFFF, app.small)
     end if
     app.screen.SwapBuffers()

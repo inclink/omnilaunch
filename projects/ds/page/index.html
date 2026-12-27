@@ -26,7 +26,7 @@ var T=es?{x:'Cambiar pantalla',q:['Suave','Píxeles'],f:'Pantalla completa',c:'C
 :{x:'Other screen',q:['Smooth','Pixels'],f:'Full screen',c:'Connecting...',l:'Looking for the game...',h:'Open a Nintendo DS game in Prisma HOME. This page connects by itself.',p:'The game is paused or the console is at HOME.',o:'Another device took this place',r:'Tap here or press OK to go back.'};
 var tv=/Tizen|SMART-TV|SmartTV|Web0S|NetCast|AFT[A-Z]|BRAVIA|Android TV|GoogleTV|CrKey|HbbTV/i.test(ua);
 function $(i){return document.getElementById(i)}
-var s=$('s'),g=s.getContext('2d'),w=$('w'),b=$('b'),n=$('n'),sock=null,heard=0,screen=0,have=false,busy=false,next=null,sharp=false,numbers=false,count=0,rate=0,weight=0,hide=0,out=false,id=Math.random().toString(36).slice(2,10);
+var s=$('s'),g=s.getContext('2d'),w=$('w'),b=$('b'),n=$('n'),sock=null,heard=0,screen=0,have=false,busy=false,sharp=false,numbers=false,count=0,rate=0,weight=0,hide=0,out=false,id=Math.random().toString(36).slice(2,10);
 try{sharp=localStorage.getItem('sharp')=='1'}catch(e){}
 $('x').textContent=T.x;$('f').textContent=T.f;
 function look(){s.className=sharp?'sharp':'';$('q').textContent=T.q[sharp?0:1]}
@@ -48,30 +48,57 @@ function show(){
  var r=s.getBoundingClientRect(),q=b.getBoundingClientRect(),over=q.left<r.right&&q.right>r.left&&q.top<r.bottom&&q.bottom>r.top;
  if(over||tv)hide=setTimeout(function(){b.className='off'},3500)
 }
+// The pictures come in bunches: the Wi-Fi keeps some and then lets them all go.
+// Each has the number of its frame, so each has its moment: that of the ones that
+// came quickest, plus as little wait as covers the usual delays of these seconds.
+var line=[],seen=[],number=0,T1=1000/59.8261,lead=20,drawn=0,lastDraw=0,gap=0,lost=0,late=0,cost=0,came=0,spread=0;
+function clock(){return window.performance?performance.now():Date.now()}
+function arrive(p){
+ var t=clock();came++;
+ number+=(((p.n-number)%256)+256)%256;p.at=number;
+ var o=t-number*T1;if(seen.length&&Math.abs(o-seen[seen.length-1].o)>250)seen=[]; // it was paused, or another game
+ seen.push({t:t,o:o});while(seen.length>1&&t-seen[0].t>2500)seen.shift();
+ var q=seen.map(function(x){return x.o}).sort(function(a,b){return a-b}),base=q[0];
+ spread=q[Math.floor(q.length*.95)]-base;
+ var want=Math.max(6,Math.min(60,spread+4));lead+=want>lead?(want-lead)*.3:(want-lead)*.01;
+ p.base=base
+}
+function show1(){
+ requestAnimationFrame(show1);
+ var t=clock(),pick=null;
+ while(line.length&&(line[0].due<=t+4||line.length>8)){if(pick){lost++;if(pick.i.close)pick.i.close()}pick=line.shift()}
+ if(!pick)return;
+ if(t-pick.due>T1)late++;
+ g.drawImage(pick.i,0,0,256,192);if(pick.i.close)pick.i.close();have=true;drawn++;
+ if(lastDraw&&t-lastDraw<2000)gap=Math.max(gap,t-lastDraw);lastDraw=t
+}
+requestAnimationFrame(show1);
+var todo=[];
 function draw(p){
- busy=true;
+ busy=true;var began=clock();
  var type=p.kind==2?'image/png':'image/jpeg',blob=new Blob([p.data],{type:type});
- function done(i){if(i)g.drawImage(i,0,0,256,192);have=true;count++;weight=p.data.byteLength;busy=false;if(next){var q=next;next=null;draw(q)}}
- if(window.createImageBitmap)createImageBitmap(blob).then(function(i){done(i);if(i.close)i.close()},function(){done(null)});
+ function done(i){cost=Math.max(cost,clock()-began);if(i){p.i=i;p.due=p.base+p.at*T1+lead;line.push(p)}count++;weight=p.data.byteLength;busy=false;if(todo.length>4)lost+=todo.splice(0,todo.length-2).length;if(todo.length)draw(todo.shift())}
+ if(window.createImageBitmap)createImageBitmap(blob).then(done,function(){done(null)});
  else{var u=URL.createObjectURL(blob),i=new Image();i.onload=function(){done(i);URL.revokeObjectURL(u)};i.onerror=function(){done(null);URL.revokeObjectURL(u)};i.src=u}
 }
 function open(){
  if(sock||document.hidden||out)return;
  text(have?T.c:T.l,have?T.p:T.h);
  var k=new WebSocket('ws://'+location.host+'/ws?'+id);sock=k;heard=Date.now();k.binaryType='arraybuffer';
- k.onopen=function(){heard=Date.now();if(tv)k.send('T');k.send('P');k.send('NNNN')};
+ k.onopen=function(){heard=Date.now();if(tv)k.send('T');k.send('P');k.send('NNNNNN');k.send('R page '+ua.slice(-120))};
  k.onmessage=function(e){
   heard=Date.now();var v=new Uint8Array(e.data);if(v[0]!=80||v[1]!=68)return;
   if(v[2]==0){k.send('K');return}
   k.send('N');text('','');
   if(v[3]!=screen){screen=v[3];up()}
-  var p={kind:v[2],data:e.data.slice(8)};if(busy)next=p;else draw(p)
+  
+  var p={kind:v[2],n:v[7],data:e.data.slice(8)};arrive(p);if(busy)todo.push(p);else draw(p)
  };
  k.onclose=k.onerror=function(e){if(sock==k){if(e&&e.code==4001){sock=null;finger=null;out=true;text(T.o,T.r);return}sock=null;finger=null;text(have?T.c:T.l,have?T.p:T.h);setTimeout(open,1000)}}
 }
 function shut(){var k=sock;sock=null;finger=null;if(k)k.close()}
 w.onclick=back;function back(){if(out){out=false;open()}}
-setInterval(function(){if(sock&&Date.now()-heard>4000){shut()}open();rate=count;count=0;if(numbers)n.textContent=rate+' fps  '+(weight/1024|0)+' KB'},1000);
+setInterval(function(){if(sock&&Date.now()-heard>4000){shut()}open();rate=drawn;if(sock&&have)say('R '+drawn+' shown of '+came+', gap '+Math.round(gap)+' ms, wait '+Math.round(lead)+' ms, spread '+Math.round(spread)+', lost '+lost+', late '+late+', open '+Math.round(cost)+' ms');drawn=came=gap=lost=late=cost=0;count=0;if(numbers)n.textContent=rate+' fps  '+(weight/1024|0)+' KB  '+Math.round(lead)+' ms'},1000);
 document.addEventListener('visibilitychange',function(){if(document.hidden)shut();else open()});
 // The finger: only on the touch screen.
 var finger=null,moved=null,last='';

@@ -16,7 +16,7 @@ int main(int c, char** v)
     std::mutex m;
     std::vector<unsigned char> memory[Prisma::Tv::Slots];
     for (auto& one : memory) one.resize(2 * Prisma::Tv::Bytes);
-    auto start = [&]() { Prisma::Tv::Start([&](const std::string& s) { std::lock_guard<std::mutex> l(m); printf("%s\n", s.c_str()); fflush(stdout); }); };
+    auto start = [&]() { Prisma::Tv::Start([&](const std::string& s) { std::lock_guard<std::mutex> l(m); printf("%s", s.c_str()); fflush(stdout); }); };
     start();
     const int frames = atoi(v[1]) * 60;
     int given = 0; bool watched = false;

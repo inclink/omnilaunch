@@ -226,7 +226,7 @@ Output make(const Input& in) {
     }
     for (const char* n : {"overlay-reporte.log", "overlay.log", "overlay-anterior.log", "perf.log", "loader.log", "notifier.log",
                           "cart_install/log.txt", "share/log.txt", "share/start_error.txt", "usb_module/state.txt",
-                          "update/log.txt", "retroarch/retroarch.log", "ds/log.txt", "ds/log-anterior.txt"})
+                          "update/log.txt", "retroarch/retroarch.log", "ds/log.txt", "ds/log-anterior.txt", "ds/tv.txt", "ds/tv-anterior.txt"})
         one(config + n, n);
     one(in.root + "usbloadernx/logs/usbloadernx.log", "usbloadernx.log");
 

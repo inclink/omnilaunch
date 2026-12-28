@@ -102,10 +102,20 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
+- **Ronda 120 — aprobable, después de la 119** (idea del dueño, 2026-12-27): **juegos de PS Vita desde el HOME.** Usa **Vista** (github.com/aks796/Vista, GPL-2.0 o posterior). Lo que quiere: Prisma detecta los juegos en la carpeta de Vita y muestra su ícono con «Instalar»; al pulsarlo, Vista hace su proceso; al terminar, **ese mismo ícono inicia el juego** y se borra el archivo original.
+  - **Leído en el código de Vista (0363c61, 2026-12-20); nada probado en consola:**
+    - Instalar uno solo: escribir su ruta en `sdmc:/switch/vista/install_target.txt` (se lee una vez) y arrancar el núcleo con `--install` (acepta `--return <nro>`). Sin esa marca instala todo `switch/vista/install`. Muestra su propia pantalla: no trabaja de fondo.
+    - Abrir un juego: `-r <TITLEID>`. Los accesos leen `switch/vista/forwarders/<id de programa>.cfg` (NRO y argumentos).
+    - Vista solo arranca desde su ícono instalado o en el lugar de un juego: `vista.nro` instala su núcleo de 32 bits y reinicia el programa. El cargador de Prisma no basta. **Primera duda por resolver:** cómo pasarle `--install` desde Prisma (¿un `.cfg` temporal para el ícono de Vista?).
+    - `--install` no crea el acceso del HOME: eso es otra acción (`switch_forwarder.cpp`, GPL-2.0; pide sigpatches). Opciones: que Prisma muestre la tarjeta y abra con `-r` (sin instalar títulos), portar ese código, o proponerlo al autor.
+    - Al final Vista pregunta si borra los originales (los de su carpeta `install`). **Acordar con él:** borrar solo si se comprueba que el juego quedó en `switch/vista/vita/ux0/app/<TITLEID>`.
+  - Formatos: `.pkg` con su `work.bin`; copia NoNpDrm o FAGDec (carpeta o ZIP); `.vci`; `.vpk`, `.zip`, `.7z` de homebrew. Las de Vitamin no abren. Sin `work.bin`, un `.pkg` no sirve: decirlo antes de instalar. Hace falta espacio para el original y la copia a la vez.
+  - Requisitos: Switch 1, Atmosphère 1.9.1 a 1.12.2 y **Xenosphere** (una versión ampliada de Atmosphère, la que toque). Para el paquete que comparte: detectarlo y explicarlo; no instalarlo sin decirlo. Al actualizar Atmosphère hay que volver a poner Xenosphere.
+  - LocalSend (`RomPlace`) debería llevar `.vpk`, `.pkg` y ZIP de Vita a esa carpeta.
 - **Ronda 119 — SIGUIENTE** (pedido del dueño, 2026-12-27): rehacer la bienvenida de la 3.9. La probó: **«no me gustó»**. Le salió un instalador (una ventana con lista de pasos y casillas), no un tour. Lo que pidió:
   1. **Un tour al estilo Nintendo**, como al configurar una Switch nueva: pantalla completa, una idea a la vez, paso a paso, explicando las funciones de Prisma. No reciclar la ventana de la 3.9.
   2. **El final:** al terminar, el HOME se arma solo: entran los íconos de los juegos, los del menú, la barra, etc., animados.
-  3. **PS Vita:** no se contempló. Hoy su pestaña muestra accesos instalados de Vista / Vita3K y archivos `.nro` en `roms/Psvita/`. Un `.vpk` suelto no se reconoce, ni al llegar por LocalSend (`RomPlace` no lo conoce). Ver con él qué usa y con qué abren sus juegos, y cubrirlo en el tour, la revisión y LocalSend.
+  3. **PS Vita:** no se contempló. Hoy su pestaña muestra accesos instalados de Vista / Vita3K y archivos `.nro` en `roms/Psvita/`. Un `.vpk` suelto no se reconoce, ni al llegar por LocalSend (`RomPlace` no lo conoce). Usa **Vista**: ver la Ronda 120. Aquí, explicarlo y cubrirlo en el tour, la revisión y LocalSend.
   4. **ROMs:** explicar cómo se ponen: carpeta de cada consola (`roms/...`, `RetroSystems::systems()`), extensiones y LocalSend, que ya las acomoda. También 3DS (`threeDsFolders`), PS2 y GameCube, que no tienen carpeta de ROMs aquí.
   5. **Discos duros externos:** explicar compatibilidad y pasos (exFAT o FAT32, límite de 4 GB por archivo en FAT32, módulo USB y su reinicio, copiar y mover juegos, expulsar). Sacar los datos de `CardsUsbModule.cpp`, `CardsUsbGames.cpp` y `CardsStorage.cpp`, no de memoria.
   6. **Prisma TV:** explicar qué es y cómo se le ponen canales. Leer `projects/tv` antes de escribirlo.

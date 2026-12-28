@@ -102,16 +102,21 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 120 — SIGUIENTE** (idea del dueño, 2026-12-27): **juegos de PS Vita desde el HOME.** Usa **Vista** (github.com/aks796/Vista, GPL-2.0 o posterior). Lo que quiere: Prisma detecta los juegos en la carpeta de Vita y muestra su ícono con «Instalar»; al pulsarlo, Vista hace su proceso; al terminar, **ese mismo ícono inicia el juego** y se borra el archivo original.
-  - **Leído en el código de Vista (0363c61, 2026-12-20); nada probado en consola:**
-    - Instalar uno solo: escribir su ruta en `sdmc:/switch/vista/install_target.txt` (se lee una vez) y arrancar el núcleo con `--install` (acepta `--return <nro>`). Sin esa marca instala todo `switch/vista/install`. Muestra su propia pantalla: no trabaja de fondo.
-    - Abrir un juego: `-r <TITLEID>`. Los accesos leen `switch/vista/forwarders/<id de programa>.cfg` (NRO y argumentos).
-    - Vista solo arranca desde su ícono instalado o en el lugar de un juego: `vista.nro` instala su núcleo de 32 bits y reinicia el programa. El cargador de Prisma no basta. **Primera duda por resolver:** cómo pasarle `--install` desde Prisma (¿un `.cfg` temporal para el ícono de Vista?).
-    - `--install` no crea el acceso del HOME: eso es otra acción (`switch_forwarder.cpp`, GPL-2.0; pide sigpatches). Opciones: que Prisma muestre la tarjeta y abra con `-r` (sin instalar títulos), portar ese código, o proponerlo al autor.
-    - Al final Vista pregunta si borra los originales (los de su carpeta `install`). **Acordar con él:** borrar solo si se comprueba que el juego quedó en `switch/vista/vita/ux0/app/<TITLEID>`.
-  - Formatos: `.pkg` con su `work.bin`; copia NoNpDrm o FAGDec (carpeta o ZIP); `.vci`; `.vpk`, `.zip`, `.7z` de homebrew. Las de Vitamin no abren. Sin `work.bin`, un `.pkg` no sirve: decirlo antes de instalar. Hace falta espacio para el original y la copia a la vez.
-  - Requisitos: Switch 1, Atmosphère 1.9.1 a 1.12.2 y **Xenosphere** (una versión ampliada de Atmosphère, la que toque). Para el paquete que comparte: detectarlo y explicarlo; no instalarlo sin decirlo. Al actualizar Atmosphère hay que volver a poner Xenosphere.
-  - LocalSend (`RomPlace`) debería llevar `.vpk`, `.pkg` y ZIP de Vita a esa carpeta.
+- **Ronda 122 — hecha** (Prisma HOME 4.2, build 183, compiló bien; pedido del dueño, 2026-12-28; incluye la 120, PS Vita). Cambian menú, overlay, Prisma DS y Prisma TV. **Sin probar en su consola.** Le gustaron la Guía y el tour; mandará correcciones del tour en otra ronda.
+  1. **PS Vita** (`core/VitaGames`, `cards/CardsVita.cpp`; prueba `tools/vita_test`): tarjetas de lo instalado (`vista/vita/ux0/app/<ID>`, con `eboot.bin`) y de lo que espera en `vista/install` (dos niveles de carpetas).
+     - Vista arranca desde su propio ícono instalado (`0x055043A4E7895000`, o uno de sphaira llamado «Vista»). `aim()` escribe `vista/forwarders/<ícono>.cfg` con `-r <ID>`; `.prisma_game` dice cuál quedó. Con Vista cerrado, `restoreVista()` lo regresa a su menú.
+     - **Instalar no es automático:** la versión publicada (RC13) no acepta `--install` desde su ícono. Se deja `home_library.txt` y Vista abre en su Biblioteca; ahí se pulsa Instalar. El código posterior (2026-12-20, sin publicar) sí recibe argumentos del `.cfg`: revisar cuando salga, con cuidado de que no instale dos veces.
+     - El original no se borra solo: Vista lo pregunta al terminar. Si quedó, menú + › Eliminar el archivo original (comprueba antes que el juego esté instalado).
+     - Falta: actualizaciones y DLC sin tarjeta propia; `.7z` y `.vci` sin ícono; Xenosphere no se detecta (lo dice Vista).
+  2. **Pestaña al volver (PS2, N64):** dos causas, leídas en el código. Al arrancar no se sabía de las pestañas que solo tienen juegos movidos; y desde la 4.1 los programas ya están en la fila antes que los juegos, y el primero se tomaba por el elegido (`m_listSeen`).
+  3. **Olas:** su estado se guarda con la imagen de salida (`wave_state.bin`) y esperan mientras ella se ve; un cuadro lento ya no se compensa. **Fondo al encender:** oscuro hasta saber cuál va.
+  4. **Panel:** Wi-Fi de 30 px; Suspender pide confirmar (4 s, B o moverse lo cancela).
+  5. **5 GHz:** la consola no permite elegir banda. `wifi::otherBand` busca la otra red del router por su nombre; con el mismo nombre en las dos, solo lo explica.
+  6. **DS:** el sonido se calla si el programa estuvo detenido, y vuelve a los 0.3 s si sigue (`Awake` en `main.cpp` del parche).
+  7. **Prisma TV:** abre con `last_channel.json` antes de leer la lista (`openLast`, `adopt`); la sesión de Pluto en su propio hilo (antes detenía la pantalla); una pausa que no pidió el dueño se quita sola; reintenta siempre; baja de calidad con red débil. − menú, + pausa. En la PC abre y reproduce en 0.2 s con canales locales; Pluto no se pudo probar (sin acceso).
+     Para probarla en la PC: aplicar el parche, quitar `brls::isSteamDeck()`, `cmake -DPLATFORM_DESKTOP=ON -DUSE_SDL2=ON -DM3U8_URL=<lista local>` y abrirla en Xvfb con `ao=null` en `config/tsvitch/mpv.conf`.
+  - **Pendiente chico:** el reporte no lleva el registro de Prisma TV (`config/PrismaTV/log.txt`, quitarle las direcciones: llevan la sesión) ni los de Vista (`vista.log`, `boot.log`). Agregarlos en `core/Report.cpp`.
+  - **Por confirmar en su consola:** todo; sobre todo Vista desde la tarjeta, la pestaña de PS2 y N64, y Prisma TV con Pluto. Si la TV se cierra, pedir el reporte.
 - **Ronda 121 — hecha** (Prisma HOME 4.1, build 182, compiló bien; pedido del dueño, 2026-12-27). Cambian menú, overlay y share: reiniciar, y quizá una segunda vez para el panel. Para enviar entre consolas, **las dos en 4.1**. **Sin probar en su consola.**
   1. **Guía** (`CardsGuide.cpp`, `romfs/notes/guia.json`): `SystemTile::Guide` en la pestaña Sistema y fila en Ajustes › Sistema. Once temas y «Repetir el tour» (`repeatTour`, sobre su consola real, no es la prueba). Página con `rows`: una tabla. `openGuide("tema", página)` abre directo.
   2. **Tarjetas de primera vez** (`CardsFirstTime.cpp`): `cards.tips`, un bit por tarjeta; -1 = no se muestran (quien ya usaba Prisma). El tour lo pone en 0 al terminar. `tipNow()` mira qué hay enfrente: no hay llamadas repartidas por el menú.
@@ -375,6 +380,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsSystemUpdate.cpp`: actualizador. `CardsUsbModule.cpp`: instalar el módulo USB.
 - `CardsOverlay.cpp`: colocar y actualizar el overlay propio (siempre activo).
 - `CardsTour.cpp`, `CardsTourScenes.cpp`, `CardsTourSystem.cpp`: el tour. `CardsGuide.cpp`: la Guía; su texto, en `romfs/notes/guia.json`. `CardsFirstTime.cpp`: las tarjetas de primera vez. `CardsDrawings.cpp`: los dibujos animados que usan los tres.
+- `CardsVita.cpp`: juegos de PS Vita (abrir e instalar con Vista); la lógica en `core/VitaGames`.
 - `CardsArtSources.cpp`: de dónde sale el arte y cómo se guarda; `CardsArt.cpp`: cargarlo; `CardsLocalImages.cpp`: imágenes de la SD.
 - `CardsLibrary.cpp`: biblioteca (entrada, salida y cambio de orden).
 - `CardsHomeSettingsExtra.cpp`: sub-hojas de Ajustes (imagen de fondo, música de fondo, hora).

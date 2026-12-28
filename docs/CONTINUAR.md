@@ -102,6 +102,17 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
+- **Ronda 119 — SIGUIENTE** (pedido del dueño, 2026-12-27): rehacer la bienvenida de la 3.9. La probó: **«no me gustó»**. Le salió un instalador (una ventana con lista de pasos y casillas), no un tour. Lo que pidió:
+  1. **Un tour al estilo Nintendo**, como al configurar una Switch nueva: pantalla completa, una idea a la vez, paso a paso, explicando las funciones de Prisma. No reciclar la ventana de la 3.9.
+  2. **El final:** al terminar, el HOME se arma solo: entran los íconos de los juegos, los del menú, la barra, etc., animados.
+  3. **PS Vita:** no se contempló. Hoy su pestaña muestra accesos instalados de Vista / Vita3K y archivos `.nro` en `roms/Psvita/`. Un `.vpk` suelto no se reconoce, ni al llegar por LocalSend (`RomPlace` no lo conoce). Ver con él qué usa y con qué abren sus juegos, y cubrirlo en el tour, la revisión y LocalSend.
+  4. **ROMs:** explicar cómo se ponen: carpeta de cada consola (`roms/...`, `RetroSystems::systems()`), extensiones y LocalSend, que ya las acomoda. También 3DS (`threeDsFolders`), PS2 y GameCube, que no tienen carpeta de ROMs aquí.
+  5. **Discos duros externos:** explicar compatibilidad y pasos (exFAT o FAT32, límite de 4 GB por archivo en FAT32, módulo USB y su reinicio, copiar y mover juegos, expulsar). Sacar los datos de `CardsUsbModule.cpp`, `CardsUsbGames.cpp` y `CardsStorage.cpp`, no de memoria.
+  6. **Prisma TV:** explicar qué es y cómo se le ponen canales. Leer `projects/tv` antes de escribirlo.
+  7. **«Etc.»:** él siente que quedaron muchas cosas fuera. **Antes de programar, hacer la lista completa de funciones del menú** (Prisma DS y su segunda pantalla en TV o celular, música, galería, cartuchos, mi otra Switch, jugar en línea, fondos, controles, panel, actualizaciones…) y **enseñarle el guion del tour** (pantallas en orden, qué dice y qué se mueve en cada una) para que lo apruebe.
+  - **Se puede aprovechar:** lo que está debajo (`CardsTourSystem.cpp`, `core/SharePack`, ajustes aparte de la prueba en `Config.cpp`, `tools/tour_test`). Lo que se rehace es la pantalla (`CardsTour.cpp`).
+  - TikTok quedó como opción sin marcar; él preguntó por ella y no decidió si se quita.
+  - **No ha dicho** si las descargas funcionaron ni si creó el paquete: preguntarle. Que no comparta el paquete hasta que esta ronda le guste.
 - **Ronda 118 — hecha** (Prisma HOME 3.9, build 180, compiló bien; pedido del dueño, 2026-12-27). Solo menú (un reinicio). Para compartir Prisma HOME con otra persona. **Sin probar en su consola** (él la prueba antes de compartir). La 3.8 la dio por buena («muy bien»), sin detalles.
   1. **Bienvenida** (`cards/CardsTour.cpp`, su trabajo en `CardsTourSystem.cpp`): sale en una consola sin ajustes de Prisma (`!tutorialDone && whatsNewSeen == 0`). Pasos: hola, internet (abre la ventana de Wi-Fi del menú), revisión de la consola (paquete completo, espacio, llaves), emuladores y programas por descargar, panel de Prisma, listo. Recuerda el paso (`cards.tourStep`). HOME no la cierra.
      - Emuladores: el primero de cada consola en `RetroSystems`, de `buildbot.libretro.com/nightly/nintendo/switch/libnx/latest/<núcleo>_libretro_libnx.nro.zip` (unos 11 MB cada uno). Navegador y TikTok, de donde siempre. **Por confirmar en la consola:** esas descargas (desde aquí el sitio está bloqueado) y que un núcleo abra sin haber tenido RetroArch.

@@ -26,7 +26,7 @@ constexpr float kRowH = 58.f, kGap = 12.f, kMainH = 76.f, kTallH = 78.f, kDelete
 constexpr float kTileGap = 12.f, kTileW = (684.f - 3.f * kTileGap) / 4.f, kTileH = kTileW + 38.f;
 } // namespace
 
-float CardsHomeActivity::layoutCardOptions(std::vector<nxui::Rect>& out) const {
+float CardsHomeActivity::layoutCardOptions(std::vector<nxui::Rect>& out) {
     out.assign(m_cardOptItems.size(), nxui::Rect());
     std::vector<std::size_t> here; // the ones of this tab
     for (std::size_t i = 0; i < m_cardOptItems.size(); ++i)
@@ -50,7 +50,14 @@ float CardsHomeActivity::layoutCardOptions(std::vector<nxui::Rect>& out) const {
         }
         // Two on a line (2.6): one alone on it was far too wide for its words.
         const float w = (kList.width - kGap) * 0.5f;
-        const bool two = next && !next->picture && next->group != 9;
+        // One whose words do not fit in half a line takes all of it (4.3).
+        const auto wide = [&](const CardOptionItem& i) { return !i.primary && i.about.empty() && m_chrome.labelFont().measure(i.label).x > w - 66.f; };
+        if (wide(it)) {
+            out[here[k++]] = {0.f, y, kList.width, kRowH};
+            y += kRowH + kGap;
+            continue;
+        }
+        const bool two = next && !next->picture && next->group != 9 && !wide(*next);
         const auto tall = [](const CardOptionItem& i) { return i.primary ? kMainH : i.about.empty() ? kRowH : kTallH; };
         const float h = two ? std::max(tall(it), tall(*next)) : tall(it);
         const bool main = it.primary || (two && next->primary);

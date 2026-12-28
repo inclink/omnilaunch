@@ -228,8 +228,10 @@ void CardsHomeActivity::drawGuideCovers(nxui::Renderer& ren, float a) {
         if (tour) m_chrome.icon(ren, "prisma", cx, r.y + 64.f, 68.f, CardsChrome::kWhite.withAlpha(ink));
         else drawings::draw({ren, m_chrome, on ? kRest + (m_time - std::max(s.at, s.focusAt)) : kRest, ink},
                             drawings::sceneOf(s.topics[static_cast<std::size_t>(i)].scene), cx, r.y + 64.f, 0.50f);
-        const std::string name = m_chrome.fit(lf, tour ? t.tr("cards.guide_tour", "Repeat the tour") : s.topics[static_cast<std::size_t>(i)].title, r.width - 24.f);
-        m_chrome.textMid(ren, lf, name, cx - lf.measure(name).x * 0.5f, r.bottom() - 25.f, CardsChrome::kWhite.withAlpha(ink));
+        const std::string whole = tour ? t.tr("cards.guide_tour", "Repeat the tour") : s.topics[static_cast<std::size_t>(i)].title;
+        auto& nf = lf.measure(whole).x > r.width - 24.f ? m_chrome.smallFont() : lf;
+        const std::string name = m_chrome.fit(nf, whole, r.width - 16.f);
+        m_chrome.textMid(ren, nf, name, cx - nf.measure(name).x * 0.5f, r.bottom() - 25.f, CardsChrome::kWhite.withAlpha(ink));
     }
 }
 

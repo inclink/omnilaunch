@@ -89,7 +89,7 @@ struct CardsChrome { void setNewPerFrame(int) {} int newLeft() const { return 5;
     static int currentGlass() { return 1; }
     std::string fit(nxui::Font& f, const std::string& s2, float w) { if (f.measure(s2).x > w) std::printf("!! cut: %s\n", s2.c_str()); return s2; }
     std::vector<std::string> wrap(nxui::Font& f, const std::string&, float, int);
-    static bool consoleIsOled() { return false; } const nxui::Texture* picture(const char*) { return nullptr; }
+    static bool consoleIsOled() { return false; } const nxui::Texture* picture(const char* n) { static std::map<std::string, nxui::Texture> all; auto& t = all[n]; if (!t.s) t.s = cairo_image_surface_create_from_png(("romfs/icons/cards/" + std::string(n) + ".png").c_str()); return cairo_surface_status(t.s) ? nullptr : &t; }
     void iconWide(nxui::Renderer&, const char*, float, float, float, const nxui::Color&);
     void icon(nxui::Renderer& r, const char* n, float x, float y, float s2, const nxui::Color& c) { iconWide(r, n, x, y, s2, c); }
 };

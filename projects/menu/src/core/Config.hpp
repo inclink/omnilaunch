@@ -143,7 +143,6 @@ struct AppConfig {
         bool tutorialDone = false;
         int tourStep = 0;           // 3.9: where the welcome was left
         bool tourBuild = false;     // 4.0: the HOME is still to come together (the welcome ended in a restart)
-        int tourCores = 0;          // 4.0: starts left to finish the emulators' download that the welcome began
         int tips = -1;              // 4.1: the cards of the first time already seen, a bit each (CardsFirstTime.cpp); -1: none is shown
         int whatsNewSeen = 0;       // 3.2: the last notes shown on starting ("id" of romfs/notes/novedades.json)
         int musicScreen = 1; // OmniLaunch-Mod: music idle screen: 0 off, 1 wave over game art, 2 wave on black

@@ -275,7 +275,7 @@ private:
     void ejectUsb();
     void pollEjectUsb();
     float m_ejectAskedAt = -1.f, m_ejectPolledAt = 0.f;
-    void askCartInstall(std::uint64_t titleId, const std::string& title, bool fromUsb = false);
+    void askCartInstall(std::uint64_t titleId, const std::string& title, bool fromUsb = false, bool warned = false);
     // Prisma HOME updates from the mod's GitHub releases (OmniLaunch-Mod,
     // CardsSystemUpdate.cpp).
     enum class SysUpdateState { Idle, Checking, Checked, Downloading, Ready, Failed };
@@ -624,13 +624,11 @@ private:
     void toggleReceive();
     // The welcome, on a console that never had Prisma HOME (4.0, CardsTour.cpp).
     struct Tour {
-        enum Step { Hello, Internet, Trouble, Try, Games, Classics, More, Panel, Ready };
+        enum Step { Hello, Internet, Trouble, Try, Games, Classics, Native, Ports, More, Panel, Ready };
         struct Fact { std::string icon, title, text; bool good = true; };
-        struct Item { std::string name, icon, url, dest; int mb = 0; bool have = false, bad = false; };
-        bool open = false, checked = false, rehearsal = false, wifiSeen = false, again = false, restart = false, restartWait = false;
-        bool busy = false, failed = false; // the downloads
-        int step = 0, before = 0, dir = 1, focus = 0, count = 0, done = 0, current = -1; // focus: 0 the main button
-        float in = 0.f, at = 0.f, leftAt = -10.f, fraction = 0.f, panelFrom = 0.f; // panelFrom: when the panels began to be shown
+        bool open = false, checked = false, rehearsal = false, wifiSeen = false, again = false, restart = false;
+        int step = 0, before = 0, dir = 1, focus = 0; // focus: 0 the main button
+        float in = 0.f, at = 0.f, leftAt = -10.f, panelFrom = 0.f; // panelFrom: when the panels began to be shown
         std::vector<int> path; // the steps that this console needs
         // Trying the example HOME.
         int lesson = 0, moves = 0, pick = 0, tab = 0;
@@ -641,7 +639,6 @@ private:
         float buildFrom = 0.f, buildAt = -1.f;
         int buildCards = 1, landed = 0;
         std::vector<Fact> facts; // what is wrong
-        std::vector<Item> items;
     };
     static constexpr float kTourHello = 5.6f; // what its beginning lasts
     static constexpr float kTourPanelEach = 3.6f; // each of Prisma's panels (the notices, twice)
@@ -652,7 +649,6 @@ private:
     bool tourNeeded() const;
     bool tourCovers() const;
     bool tourOnline() const;
-    int tourMegabytes() const;
     std::pair<std::string, std::string> tourButtons() const;
     std::pair<nxui::Rect, nxui::Rect> tourButtonRects() const;
     void pumpTour();
@@ -676,6 +672,8 @@ private:
     void drawTourMenu(nxui::Renderer& ren, const std::string& game, int kind, float k, float a);
     void drawTourGames(nxui::Renderer& ren, float age, float a);
     void drawTourClassics(nxui::Renderer& ren, float age, float a);
+    void drawTourNative(nxui::Renderer& ren, float age, float a);
+    void drawTourPorts(nxui::Renderer& ren, float age, float a);
     void drawTourMore(nxui::Renderer& ren, float age, float a);
     void drawTourPanel(nxui::Renderer& ren, float age, float a);
     void drawTourButtons(nxui::Renderer& ren, float a);
@@ -689,24 +687,17 @@ private:
     bool buildCard(int i, nxui::Rect& r, float& ink) const;
     void drawBuildShine(nxui::Renderer& ren);
     // Its work, and the package for somebody else (CardsTourSystem.cpp).
-    struct TourJob;
     struct PackJob;
-    std::shared_ptr<TourJob> m_tourJob;
     std::shared_ptr<PackJob> m_packJob;
     bool tourRehearsal() const;
     std::vector<Tour::Fact> tourFacts();
-    std::vector<Tour::Item> tourItems();
-    void startTourDownloads();
-    void resumeTourDownloads();
-    bool m_tourResumed = false;
-    void cancelTourDownloads();
-    void stopTourWork();
-    void pollTour();
+    void showCheck(); ///< all of them, from Settings
     void tourNotices(bool fromTop);
     void askRehearsal();
     void startRehearsal();
     void endRehearsal();
     void startPack();
+    void stopPack();
     void pollPack();
     void addShareRows(CardsSheet::Section& s);
     // What's new, once per version (3.2, CardsWhatsNew.cpp).
@@ -1551,6 +1542,10 @@ private:
     std::uint64_t m_fetchCardId = 0;
     std::shared_ptr<std::atomic<bool>> m_achievementsCancel;
     void startAppFetch(const CardEntry& card);
+    bool beginFetch(std::uint64_t cardId, const std::string& name, const std::string& url, const std::string& dest);
+    std::string m_fetchCore, m_fetchSystem; ///< what is being downloaded is this emulator
+    void offerEmulator(std::uint64_t rom, const std::string& system, const std::string& core);
+    bool emulatorArrived(bool ok, std::uint64_t rom);
     void pollBrowserDownload();
     void stopBrowserDownload(); ///< cancel and wait (onDestroy, quiesce)
     bool m_dotsOpen = false;
@@ -1585,7 +1580,7 @@ private:
     std::vector<int> m_cardOptTabs;  // the ones it has
     std::vector<nxui::Rect> m_cardOptTabRects;
     /// Where each item goes, from the top of the list; the height of all.
-    float layoutCardOptions(std::vector<nxui::Rect>& out) const;
+    float layoutCardOptions(std::vector<nxui::Rect>& out);
     float m_cardOptListIn = 1.f;     // the soft entrance of a tab
     float m_cardOptScroll = 0.f; // px
     void addReceiveOptions(std::vector<CardOptionItem>& items);

@@ -197,7 +197,7 @@ void CardsHomeActivity::openCardOptions() {
             cancelTransfer();
         }, true);
     } else if (canOfferSend(card)) {
-        add(i18n.tr("cards.send_go", "Send"), "wifi", [this, titleId]() {
+        add(i18n.tr("cards.send_go", "Send"), "send", [this, titleId]() {
             m_cardOptReturn.valid = false;
             closeCardOptions();
             askSendToOther(titleId);
@@ -301,7 +301,7 @@ void CardsHomeActivity::openCardOptions() {
         const bool keep = homebrewStaysOpen(path); // its own choice, else its tab
         add(i18n.tr("cards.hb_keep_open", "On HOME") + ": " +
                 (keep ? i18n.tr("cards.hb_keep", "keep open") : i18n.tr("cards.hb_close", "close")),
-            "home", [this, path, keep]() {
+            "windows", [this, path, keep]() {
                 auto& rules = m_core.config().homebrewOpenRules;
                 rules.erase(std::remove_if(rules.begin(), rules.end(),
                                            [&path](const std::string& r) { return r.size() > 1 && r.substr(1) == path; }),

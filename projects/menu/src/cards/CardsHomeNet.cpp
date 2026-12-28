@@ -1,6 +1,8 @@
 // CardsHomeActivity, media app downloads, connection check and speed test.
 
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/RetroSystems.hpp"
+#include "widgets/OverlayDialog.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
 #include "widgets/ProgressDialog.hpp"
@@ -19,6 +21,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <utility>
 #include <switch.h>
 
 namespace cards {
@@ -29,7 +32,7 @@ namespace cards {
 // the screen meanwhile.
 void CardsHomeActivity::stopBrowserDownload() {
     m_fetch.stop();
-    stopTourWork();
+    stopPack();
 }
 
 void CardsHomeActivity::startAppFetch(const CardEntry& card) {
@@ -43,9 +46,15 @@ void CardsHomeActivity::startAppFetch(const CardEntry& card) {
         showToast(i18n.tr("cards.net_offline", "No internet connection"));
         return;
     }
-    if (!m_fetch.start(m_core.net(), m_core.threadPool(), card.downloadUrl, card.homebrewPath, card.app.title))
-        return;
-    m_fetchCardId = card.app.titleId;
+    beginFetch(card.app.titleId, card.app.title, card.downloadUrl, card.homebrewPath);
+}
+
+bool CardsHomeActivity::beginFetch(std::uint64_t cardId, const std::string& name, const std::string& url, const std::string& dest) {
+    auto& i18n = nxui::I18n::instance();
+    if (!m_fetch.start(m_core.net(), m_core.threadPool(), url, dest, name))
+        return false;
+    m_fetchCardId = cardId;
+    m_fetchCore.clear();
     if (!m_fetchProgress) {
         m_fetchProgress = std::make_shared<ProgressDialog>();
         m_fetchProgress->setFont(&m_font);
@@ -55,7 +64,7 @@ void CardsHomeActivity::startAppFetch(const CardEntry& card) {
     }
     std::string title = i18n.tr("cards.fetch_title", "Getting {app}");
     if (const auto at = title.find("{app}"); at != std::string::npos)
-        title.replace(at, 5, card.app.title);
+        title.replace(at, 5, name);
     m_fetchProgress->show(title, i18n.tr("cards.fetch_connecting", "Connecting to GitHub..."), -1.f);
     m_fetchProgress->setCancelAction(i18n.tr("button.cancel", "Cancel"), [this]() {
         m_fetch.cancel();
@@ -63,7 +72,88 @@ void CardsHomeActivity::startAppFetch(const CardEntry& card) {
             m_fetchProgress->markCancelling(nxui::I18n::instance().tr("cards.fetch_cancelling", "Cancelling..."));
     });
     focusManager().setFocus(m_fetchProgress.get());
-    DebugLog::log("[cards] fetch %s -> %s", card.downloadUrl.c_str(), card.homebrewPath.c_str());
+    DebugLog::log("[cards] fetch %s -> %s", url.c_str(), dest.c_str());
+    return true;
+}
+
+// The emulator a ROM needs, the first time it needs it (4.3). `rom`: the card
+// that opens once it is here; 0: whoever asked says it again (an online room).
+void CardsHomeActivity::offerEmulator(std::uint64_t rom, const std::string& system, const std::string& core) {
+    if (!m_userSelect)
+        return;
+    auto& t = nxui::I18n::instance();
+    const retro::Wanted want = retro::wantedCore(core);
+    const auto later = [this, rom, system, core]() { offerEmulator(rom, system, core); };
+    const auto say = [&](const std::string& body, const std::string& go, std::function<void()> what) {
+        m_audio.playSfx(Sfx::ModalShow);
+        std::vector<OverlayDialog::ButtonDef> buttons;
+        buttons.push_back({go.empty() ? t.tr("button.ok", "OK") : t.tr("cards.tour_not_now", "Not now"), []() {}, true});
+        if (!go.empty()) buttons.push_back({go, std::move(what), true});
+        const int last = static_cast<int>(buttons.size()) - 1;
+        m_userSelect->show(t.tr("cards.emu_title", "This game needs its emulator"), body, std::move(buttons), last, {});
+        focusManager().setFocus(m_userSelect.get());
+    };
+    if (m_fetch.running()) {
+        showToast(t.tr("cards.downloading_app", "Downloading app..."), "download");
+        return;
+    }
+    if (!m_core.net().online()) {
+        say(t.tr("cards.emu_offline", "Connect to the internet to download it. It is only needed once."), t.tr("cards.tour_go_net", "Connect to the internet"),
+            [this]() { openWifi(false); });
+        return;
+    }
+    // The archive, what is in it and some air.
+    struct statvfs st{};
+    const double freeMb = statvfs("sdmc:/", &st) == 0 ? static_cast<double>(st.f_bavail) * static_cast<double>(st.f_frsize) / 1e6 : 1e9;
+    if (freeMb < 3.0 * std::max(want.mb, 20) + 50.0) {
+        say(t.tr("cards.emu_space", "There is not enough space on the micro SD card to download it. Make room and try again."), {}, {});
+        return;
+    }
+    std::string body = system + (want.mb > 0 ? "  \xC2\xB7  ~" + std::to_string(want.mb) + " MB" : std::string()) + "\n\n" +
+                       (rom ? t.tr("cards.emu_body", "It is downloaded only once. The game opens when it is ready.")
+                            : t.tr("cards.emu_body_room", "It is downloaded only once. Then, join the room again."));
+    say(body, rom ? t.tr("cards.emu_go", "Download and play") : t.tr("cards.tour_download", "Download"), [this, rom, system, want, later]() {
+        if (!m_core.net().online()) { later(); return; }
+        if (beginFetch(rom, system, want.url, want.path)) {
+            m_fetchCore = want.file;
+            m_fetchSystem = system;
+        } else {
+            showToast(nxui::I18n::instance().tr("cards.download_failed", "Download failed."), "warning");
+        }
+    });
+}
+
+// It came, or not. True: that was an emulator.
+bool CardsHomeActivity::emulatorArrived(bool ok, std::uint64_t rom) {
+    if (m_fetchCore.empty())
+        return false;
+    auto& t = nxui::I18n::instance();
+    const std::string core = std::exchange(m_fetchCore, {}), system = std::exchange(m_fetchSystem, {});
+    const bool busy = overlayActive(true) || m_sheet.isOpen() || m_musicSheet.isOpen() || m_newsSheet.isOpen() || m_dotsOpen || m_powerOpen ||
+                      m_cardOptOpen || m_moving || m_launching || m_leaving || m_lock.isLocked();
+    if (!ok) {
+        if (busy || !m_userSelect) {
+            showToast(t.tr("cards.emu_failed", "The emulator could not be downloaded"), "warning");
+            return true;
+        }
+        m_audio.playSfx(Sfx::ToggleOff);
+        m_userSelect->show(t.tr("cards.emu_failed", "The emulator could not be downloaded"),
+                           t.tr("cards.emu_failed_body", "Check the internet connection and try again. Your game was not changed."),
+                           {{t.tr("cards.tour_not_now", "Not now"), []() {}, true},
+                            {t.tr("cards.tour_retry", "Try again"), [this, rom, system, core]() { offerEmulator(rom, system, core); }, true}},
+                           1, {});
+        focusManager().setFocus(m_userSelect.get());
+        return true;
+    }
+    const int index = rom ? m_catalog.indexOf(rom) : -1;
+    if (!busy && index >= 0 && index == m_selected) {
+        launchTitle(m_catalog.at(index));
+        return true;
+    }
+    m_catalog.refreshPageFiles(m_core.threadPool(), m_core.config());
+    m_audio.playSfx(Sfx::ConfirmPositive);
+    showToast(t.tr("cards.emu_ready", "Emulator ready"), "download");
+    return true;
 }
 
 void CardsHomeActivity::pollBrowserDownload() {
@@ -97,9 +187,12 @@ void CardsHomeActivity::pollBrowserDownload() {
     const std::uint64_t id = m_fetchCardId;
     m_fetchCardId = 0;
     if (state == home::AppFetch::Cancelled) {
+        m_fetchCore.clear();
         showToast(i18n.tr("cards.fetch_cancelled", "Download cancelled."));
         return;
     }
+    if (emulatorArrived(state == home::AppFetch::Done, id))
+        return;
     if (state != home::AppFetch::Done) {
         showToast(i18n.tr("cards.download_failed", "Download failed."));
         return;

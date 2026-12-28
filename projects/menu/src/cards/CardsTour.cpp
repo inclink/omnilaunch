@@ -2,7 +2,7 @@
 // console that never had Prisma HOME. At the end the HOME comes together by
 // itself (the "build": its parts come to their place, one after another).
 // Here is what happens; how it looks is in CardsTourScenes.cpp and what it does
-// to the console (the downloads) in CardsTourSystem.cpp.
+// to the console (the check, the package) in CardsTourSystem.cpp.
 // Each step is remembered: turned off halfway, it goes on where it was.
 // Settings › System can open it as on somebody else's console (a rehearsal).
 #include "cards/CardsHomeActivity.hpp"
@@ -40,23 +40,16 @@ bool CardsHomeActivity::tourBuilding() const { return m_tour.buildWait || m_tour
 
 void CardsHomeActivity::pumpTour() {
     auto& s = m_tour;
-    pollTour();
     if (tourBuilding()) {
         pumpBuild();
         return;
     }
     if (s.open) {
         pumpLesson();
-        if (s.restartWait && !s.busy) {
-            s.restartWait = false;
-            leaveTour(true);
-        }
         return;
     }
-    if (s.checked) {
-        resumeTourDownloads();
+    if (s.checked)
         return;
-    }
     auto& p = m_core.config().cards;
     if (!tourNeeded()) {
         s.checked = true;
@@ -93,12 +86,13 @@ void CardsHomeActivity::planTour() {
     if (!tourOnline()) s.path.push_back(Tour::Internet);
     s.facts.clear();
     for (auto& f : tourFacts())
-        if (!f.good && f.icon != "gamecard") s.facts.push_back(std::move(f));
+        if (!f.good && f.icon != "gamecard" && s.facts.size() < 4) s.facts.push_back(std::move(f));
     if (!s.facts.empty()) s.path.push_back(Tour::Trouble);
     s.path.push_back(Tour::Try);
     s.path.push_back(Tour::Games);
-    if (s.items.empty()) s.items = tourItems();
-    if (std::any_of(s.items.begin(), s.items.end(), [](const auto& i) { return !i.have; })) s.path.push_back(Tour::Classics);
+    s.path.push_back(Tour::Classics);
+    s.path.push_back(Tour::Native);
+    s.path.push_back(Tour::Ports);
     s.path.push_back(Tour::More);
     s.path.push_back(Tour::Panel);
     s.path.push_back(Tour::Ready);
@@ -165,13 +159,6 @@ bool CardsHomeActivity::tourOnline() const {
     return m_status.wifiBars >= 0 && (!m_tour.rehearsal || m_tour.wifiSeen);
 }
 
-int CardsHomeActivity::tourMegabytes() const {
-    int mb = 0;
-    for (const auto& i : m_tour.items)
-        if (!i.have) mb += i.mb;
-    return mb;
-}
-
 // The words of both buttons, for what they do now. Empty: there is none.
 std::pair<std::string, std::string> CardsHomeActivity::tourButtons() const {
     auto& t = nxui::I18n::instance();
@@ -185,13 +172,7 @@ std::pair<std::string, std::string> CardsHomeActivity::tourButtons() const {
                             : std::pair{t.tr("cards.tour_choose_net", "Choose a network"), t.tr("cards.tour_later", "Later")};
     case Tour::Try: // it is there once done, or after a while
         return {s.lesson >= 3 || age > 9.f ? next : std::string(), {}};
-    case Tour::Classics:
-        if (s.busy) return {next, t.tr("button.cancel", "Cancel")};
-        if (tourMegabytes() == 0) return {next, {}};
-        if (!tourOnline()) return {t.tr("cards.tour_go_net", "Connect first"), t.tr("cards.tour_not_now", "Not now")};
-        return {s.failed ? t.tr("cards.tour_retry", "Try again") : t.tr("cards.tour_download", "Download"), t.tr("cards.tour_not_now", "Not now")};
     case Tour::Ready:
-        if (s.restartWait) return {{}, t.tr("cards.tour_no_restart", "Without restarting")};
         if (s.rehearsal) return {t.tr("cards.tour_begin", "Begin"), t.tr("cards.tour_mine", "Back to my Prisma")};
         if (s.restart) return {t.tr("cards.tour_restart", "Restart and begin"), t.tr("cards.tour_no_restart", "Without restarting")};
         return {t.tr("cards.tour_begin", "Begin"), {}};
@@ -211,20 +192,12 @@ void CardsHomeActivity::pressTour(bool main) {
         s.wifiSeen = true;
         openWifi(false);
         return;
-    case Tour::Classics:
-        if (s.busy && !main) { m_core.config().cards.tourCores = 0; saveConfig("tour cores"); cancelTourDownloads(); return; }
-        if (s.busy || !main || tourMegabytes() == 0) break;
-        if (!tourOnline()) { s.wifiSeen = true; openWifi(false); return; }
-        startTourDownloads();
-        return;
     case Tour::Ready:
         if (s.rehearsal && !main) { leaveTour(false); endRehearsal(); return; }
         if (main && s.restart && !s.rehearsal) {
-            if (s.busy) { s.restartWait = true; s.focus = 1; } // the emulators first
-            else leaveTour(true);
+            leaveTour(true);
             return;
         }
-        s.restartWait = false;
         leaveTour(false);
         return;
     default: break;
@@ -362,7 +335,7 @@ void CardsHomeActivity::tourNotices(bool fromTop) {
 }
 
 void CardsHomeActivity::backTour() {
-    if (m_tour.step == Tour::Hello || m_tour.restartWait) return;
+    if (m_tour.step == Tour::Hello) return;
     m_audio.playSfx(Sfx::ModalHide);
     nextTour(-1);
 }
@@ -373,19 +346,18 @@ void CardsHomeActivity::skipTour() {
     goTour(Tour::Ready, 1);
 }
 
-// Not a rehearsal: it is this console's own, and what it lacks can be downloaded.
+// Not a rehearsal: it is this console's own.
 void CardsHomeActivity::repeatTour() {
     auto& s = m_tour;
-    if (s.busy || tourBuilding()) return;
+    if (tourBuilding()) return;
     m_guide.open = false;
     m_guide.in = 0.f;
     m_sheet.close();
     if (m_musicSheet.isOpen()) m_musicSheet.beginClose();
     s.path.clear();
-    s.items.clear();
     s.again = s.checked = s.open = true;
     s.rehearsal = tourRehearsal();
-    s.failed = s.restart = false;
+    s.restart = false;
     s.in = 0.f;
     m_waitRelease = true;
     ensureClockFont();

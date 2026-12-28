@@ -1,28 +1,22 @@
 {
-  "id": 122,
-  "version": "4.2",
+  "id": 123,
+  "version": "4.3",
   "es": [
-    [0, "pad", "Juegos de PS Vita", "Los juegos de la carpeta de Vista aparecen en su pestaña con su ícono. Instalar abre Vista en su lista; una vez instalado, el mismo ícono inicia el juego."],
-    [0, "wifi", "Cambio de banda Wi-Fi", "Los detalles de la red permiten pasar a la red de 5 GHz del router cuando tiene su propio nombre."],
-    [1, "news", "Prisma TV", "Abre directamente en el último canal, sin pasar por la lista. Se recupera sola de los cortes y ajusta la calidad si la conexión es débil."],
-    [1, "pad", "Controles de Prisma TV", "La cruceta cambia el canal y el volumen; los sticks ya no. El botón - abre canales y ajustes, y + pausa."],
-    [1, "moon", "Suspender con confirmación", "En el panel HOME, la primera pulsación oscurece la pantalla y la segunda suspende la consola."],
-    [1, "wifi", "Panel HOME", "El ícono de Wi-Fi tiene el tamaño de los demás."],
-    [2, "home", "Regreso de un juego", "Las pestañas de PlayStation 2, Nintendo 64 y las demás se conservan al volver, con el juego seleccionado."],
-    [2, "sun", "Fondo al encender", "Ya no aparecen las olas antes de la imagen del último juego."],
-    [2, "sun", "Olas de PS3", "Continúan desde donde estaban al volver de un juego, sin acelerarse."],
-    [2, "speaker", "Nintendo DS", "Cerrar un juego suspendido ya no deja oír su sonido."]
+    [0, "download", "Emuladores al instante", "Al abrir por primera vez un juego que necesite un emulador, se puede descargar en ese momento. El juego se abre al terminar."],
+    [0, "gear", "Revisar la consola", "En Ajustes › Sistema. Indica si falta algo, como espacio, archivos o sys-patch, y cómo resolverlo."],
+    [0, "guide", "Tour renovado", "Textos más claros y dos pantallas nuevas: juegos nativos de PS Vita y 3DS, y ports de otras consolas. Se puede repetir desde la Guía."],
+    [1, "grid", "Íconos nuevos", "Sistema, Multimedia, Ajustes y el menú de opciones tienen íconos nuevos con los colores de Prisma."],
+    [1, "pad", "Consolas clásicas", "Los juegos sin portada muestran la imagen de su consola."],
+    [1, "warning", "Avisos antes de instalar", "Antes de instalar un cartucho se avisa si faltan las claves o los parches de firma."],
+    [1, "drive", "Almacenamiento externo", "Mismo nombre en todo el menú, y la tarjeta de formato avisa que se borrará el contenido."]
   ],
   "en": [
-    [0, "pad", "PS Vita games", "The games in Vista's folder appear in their tab with their icon. Install opens Vista on its list; once installed, the same icon starts the game."],
-    [0, "wifi", "Wi-Fi band", "The network details allow switching to the router's 5 GHz network when it has its own name."],
-    [1, "news", "Prisma TV", "Opens straight into the last channel, without going through the list. It recovers from cuts by itself and adjusts the quality on a weak connection."],
-    [1, "pad", "Prisma TV controls", "The directional buttons change the channel and the volume; the sticks no longer do. The - button opens channels and settings, and + pauses."],
-    [1, "moon", "Sleep with confirmation", "In the HOME panel, the first press darkens the screen and the second one puts the console to sleep."],
-    [1, "wifi", "HOME panel", "The Wi-Fi icon has the size of the others."],
-    [2, "home", "Coming back from a game", "The PlayStation 2, Nintendo 64 and other tabs are kept, with the game selected."],
-    [2, "sun", "Background at start-up", "The waves no longer show before the picture of the last game."],
-    [2, "sun", "PS3 waves", "They go on from where they were after a game, without speeding up."],
-    [2, "speaker", "Nintendo DS", "Closing a suspended game no longer lets its sound be heard."]
+    [0, "download", "Emulators on the spot", "The first time you open a game that needs an emulator, it can be downloaded right then. The game opens when it is ready."],
+    [0, "gear", "Check the console", "In Settings › System. Says whether something is missing, such as space, files or sys-patch, and how to solve it."],
+    [0, "guide", "Renewed tour", "Clearer texts and two new screens: native PS Vita and 3DS games, and ports from other consoles. It can be repeated from the Guide."],
+    [1, "grid", "New icons", "System, Media, Settings and the options menu have new icons in Prisma's colours."],
+    [1, "pad", "Classic consoles", "Games without a cover show the picture of their console."],
+    [1, "warning", "Notices before installing", "Before installing a game card, it says if the keys or the signature patches are missing."],
+    [1, "drive", "External storage", "The same name in the whole menu, and the format card warns that the contents will be erased."]
   ]
 }

@@ -308,6 +308,7 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
             {"console", "cards.set_sleep_tv", "Sleep on TV"}}},
         {"about", 8, "cards.set_about", "About", {
             {"console", "cards.guide", "Guide"},
+            {"console", "cards.check", "Check the console"},
             {"about", "*", ""},
             {"console", "cards.report", "Save report"}}}};
     // Where a row the table does not name goes: a page of its own kind.
@@ -367,7 +368,7 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
     all["pads"].category = 6;
     all["buttons"] = remapSection();
     all["buttons"].category = 6;
-    CardsSheet::Section updates{i18n.tr("cards.set_updates", "Updates"), {}, "arrows", nxui::Color(0.5f, 0.5f, 0.5f)};
+    CardsSheet::Section updates{i18n.tr("cards.set_updates", "Updates"), {}, "update", nxui::Color(0.5f, 0.5f, 0.5f)};
     updates.panel.draw = [this](nxui::Renderer& r, const nxui::Rect& area, float a, bool focus) { drawUpdates(r, area, a, focus); };
     updates.panel.input = [this](nxui::Input& in) { return handleUpdatesInput(in); };
     updates.category = 9;
@@ -437,15 +438,15 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
 std::vector<CardsSheet::Category> CardsHomeActivity::settingsPlaces() {
     auto& t = nxui::I18n::instance();
     return {{t.tr("cards.set_home", "Home"), "home"},
-            {t.tr("cards.set_look", "Appearance"), "sun"},
-            {t.tr("cards.set_display", "Screen"), "moon"},
+            {t.tr("cards.set_look", "Appearance"), "palette"},
+            {t.tr("cards.set_display", "Screen"), "monitor"},
             {t.tr("cards.set_sound", "Sound"), "speaker"},
             {t.tr("cards.set_notices", "Notifications"), "bell"},
             {t.tr("cards.set_connections", "Connections"), "wifi"},
             {t.tr("cards.tile_controllers", "Controllers"), "pad"},
-            {t.tr("cards.grp_storage", "Storage"), "usb"},
+            {t.tr("cards.grp_storage", "Storage"), "drive"},
             {t.tr("cards.set_system", "System"), "gear"},
-            {t.tr("cards.set_updates", "Updates"), "arrows"}};
+            {t.tr("cards.set_updates", "Updates"), "update"}};
 }
 
 // Above the sections (Ronda 73): the user of the icon at the top of HOME

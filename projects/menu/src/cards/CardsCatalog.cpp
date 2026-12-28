@@ -470,10 +470,10 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             {pg::SystemTile::Controllers, "cards.tile_controllers", "Controllers", "controller.png"},
             {pg::SystemTile::MiiEditor, "cards.tile_mii", "Mii Maker", "mii_editor.png"},
             {pg::SystemTile::Internet, "cards.tile_internet", "Internet", "network.png"},
-            {pg::SystemTile::Users, "cards.tile_users", "Users", "switch_logo_white.png"},
-            {pg::SystemTile::Activity, "cards.tile_activity", "Activity", "cards/gauge.png"},
-            {pg::SystemTile::Receive, "cards.tile_receive", "Receive files", "cards/download.png"},
-            {pg::SystemTile::Guide, "cards.guide", "Guide", "cards/guide.png"},
+            {pg::SystemTile::Users, "cards.tile_users", "Users", "users.png"},
+            {pg::SystemTile::Activity, "cards.tile_activity", "Activity", "activity.png"},
+            {pg::SystemTile::Receive, "cards.tile_receive", "Receive files", "receive.png"},
+            {pg::SystemTile::Guide, "cards.guide", "Guide", "guide.png"},
         };
         if (config.cards.pageHidden(pg::Prefs::kMedia)) // its own tab is not shown
             tileCard(pg::SystemTile::Album, i18n.tr("cards.tile_album", "Album"), "album.png");
@@ -531,7 +531,7 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             return pg::isForwarderId(a.titleId) && !config.cards.isMedia(a.titleId) && !isPsVitaTitle(a);
         });
         // Updates for the homebrew above (was in the "..." menu).
-        tileCard(pg::SystemTile::Updates, i18n.tr("cards.menu_updates", "Updates"), "cards/arrows.png");
+        tileCard(pg::SystemTile::Updates, i18n.tr("cards.menu_updates", "Updates"), "updates.png");
     } else {
         const bool media = page == pg::Prefs::kMedia;
         if (media) {
@@ -560,7 +560,7 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
                 c.homebrewPath = m_files.browserDest;
                 c.downloadUrl = home::kBrowserUrl;
                 c.author = i18n.tr("cards.download_from_github", "Download from GitHub");
-                c.iconFile = m_assetsRoot + "/icons/cards/download.png";
+                c.iconFile = m_assetsRoot + "/icons/cards/browser.png";
             }
         }
     }

@@ -243,16 +243,9 @@ void CardsHomeActivity::launchRom(const CardEntry& card, const online::Start* on
         return;
     const std::string core = online ? online->core : retro::coreFor(*sys, card.romPath);
     auto& t = nxui::I18n::instance();
-    if (core.empty()) {
-        if (!m_userSelect)
-            return;
-        std::string want = std::string(sys->cores.empty() ? "" : sys->cores.front()) + "_libretro_libnx.nro";
-        m_audio.playSfx(Sfx::ModalShow);
-        m_userSelect->show(t.tr("cards.retro_no_core_title", "Emulator not installed"),
-                           t.tr("cards.retro_no_core_body",
-                                "Copy RetroArch to the micro SD card, with this core in /retroarch/cores/:") + "\n" + want,
-                           {{t.tr("button.ok", "OK"), []() {}, true}}, 0, {});
-        focusManager().setFocus(m_userSelect.get());
+    if (core.empty()) { // the first game of its kind: the emulator is offered
+        const retro::Wanted want = retro::wantedCore(*sys, card.romPath);
+        if (!want.file.empty()) offerEmulator(card.app.titleId, retro::pageName(card.romPage), want.file);
         return;
     }
 #ifdef SWITCHU_MENU

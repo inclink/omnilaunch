@@ -34,7 +34,7 @@ static CardsSheet::Row row(const char* t, int kind = 0) {
 int main(int argc, char** argv) {
     const std::string out = argc > 1 ? argv[1] : "/tmp/settings_test";
     std::vector<CardsSheet::Section> secs;
-    const char* icons[] = {"home", "grid", "sun", "moon", "lock", "music", "speaker", "tag", "wifi", "pad", "gear", "arrows", "dots"};
+    const char* icons[] = {"home", "grid", "palette", "monitor", "lock", "music", "speaker", "tag", "wifi", "pad", "gear", "update", "dots"};
     const char* names[] = {"Inicio", "Biblioteca", "Apariencia", "Pantalla", "Pantalla de bloqueo", "Música", "Sonido y avisos", "Imágenes",
                            "Internet", "Mandos y Bluetooth", "Sistema", "Actualizaciones", "Acerca de"};
     for (int i = 0; i < 13; ++i) secs.push_back({names[i], {}, icons[i], {0.5f, 0.5f, 0.5f, 1}});
@@ -166,8 +166,8 @@ int main(int argc, char** argv) {
     // 2.3: the places always on the left, each with all it has in one list.
     {
         auto& t = nxui::I18n::instance(); auto tr = [&](const char* k) { return t.tr(std::string("cards.") + k); };
-        const std::vector<CardsSheet::Category> places = {{tr("set_home"), "home"}, {tr("set_look"), "sun"}, {tr("set_display"), "moon"}, {tr("set_sound"), "speaker"}, {tr("set_notices"), "bell"},
-            {tr("set_connections"), "wifi"}, {tr("tile_controllers"), "pad"}, {tr("grp_storage"), "usb"}, {tr("set_system"), "gear"}, {tr("set_updates"), "arrows"}};
+        const std::vector<CardsSheet::Category> places = {{tr("set_home"), "home"}, {tr("set_look"), "palette"}, {tr("set_display"), "monitor"}, {tr("set_sound"), "speaker"}, {tr("set_notices"), "bell"},
+            {tr("set_connections"), "wifi"}, {tr("tile_controllers"), "pad"}, {tr("grp_storage"), "drive"}, {tr("set_system"), "gear"}, {tr("set_updates"), "update"}};
         std::vector<CardsSheet::Section> all; static int got = 0;
         const auto place = [&](const char* key, int cat, std::vector<CardsSheet::Row> rows) { CardsSheet::Section s{key, std::move(rows), "dots", {1, 1, 1, 1}}; s.key = key; s.category = cat; all.push_back(std::move(s)); };
         const auto T = [&](const char* k) { return title(tr(k).c_str()); };

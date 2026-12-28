@@ -58,9 +58,19 @@
      ]
     },
     {
+     "scene": "classic",
+     "title": "Emuladores",
+     "text": "La primera vez que abras un juego que necesite un emulador, Prisma ofrece descargarlo. Requiere internet y solo se hace una vez por consola. PS2 y GameCube usan su propio emulador, en su pestaña."
+    },
+    {
      "scene": "folder",
-     "title": "PS2, GameCube y 3DS",
-     "text": "Los juegos de PS2 y GameCube se abren desde su emulador, en la pestaña de cada consola. Los de 3DS son archivos .nro en roms/Nintendo 3DS."
+     "title": "Nintendo 3DS",
+     "text": "La app 3ds-nx convierte tus juegos en una PC y crea un archivo .nro por cada uno. Cópialos en roms/Nintendo 3DS y aparecerán en su propia pestaña."
+    },
+    {
+     "scene": "folder",
+     "title": "Ports nativos",
+     "text": "Son juegos de otras consolas adaptados a la Switch. Presiona + sobre uno y selecciona Mover a pestaña para guardarlo con su consola.\nSi va lento, activa Boost en el panel HOME."
     }
    ]
   },
@@ -111,22 +121,22 @@
   {
    "id": "drive",
    "scene": "drive",
-   "title": "Disco externo",
+   "title": "Almacenamiento externo",
    "pages": [
     {
      "scene": "drive",
-     "title": "Jugar desde un disco",
+     "title": "Jugar desde una unidad USB",
      "text": "Conecta una unidad USB en formato exFAT. FAT32 no admite archivos de más de 4 GB.\nRequiere Atmosphère 1.12.2 con Xenosphere y firmware 21 o 22. No es compatible con emuMMC."
     },
     {
      "scene": "folder",
-     "title": "Agregar juegos al disco",
-     "text": "Desde una computadora, copia los archivos NSP o XCI en la carpeta usbloadernx/games.\nDesde la consola, presiona + sobre un juego y selecciona Mover a disco externo."
+     "title": "Agregar juegos",
+     "text": "Desde una computadora, copia los archivos NSP o XCI en la carpeta usbloadernx/games.\nDesde la consola, presiona + sobre un juego y selecciona Mover a almacenamiento externo."
     },
     {
      "scene": "drive",
      "title": "Desconectar con seguridad",
-     "text": "Selecciona Expulsar disco externo en Ajustes › Almacenamiento antes de desconectarlo. Así se evita dañar los datos."
+     "text": "Selecciona Expulsar almacenamiento externo en Ajustes › Almacenamiento antes de desconectar la unidad. Así se evita dañar los datos."
     }
    ]
   },
@@ -205,6 +215,11 @@
      "scene": "phone",
      "title": "Agregar juegos",
      "text": "Envía los archivos .vpk o .pkg con LocalSend, junto con su licencia. Llegan a la carpeta desde donde Vista los instala."
+    },
+    {
+     "scene": "vita",
+     "title": "Antes de empezar",
+     "text": "Vista es una app aparte. Necesita su ícono en el menú y la versión de Xenosphere que corresponde a tu Atmosphère. La guía de su autor está en aks796.github.io/vista"
     }
    ]
   },
@@ -346,9 +361,19 @@
      ]
     },
     {
+     "scene": "classic",
+     "title": "Emulators",
+     "text": "The first time you open a game that needs an emulator, Prisma offers to download it. It needs internet and happens once for each console. PS2 and GameCube use their own emulator, in their tab."
+    },
+    {
      "scene": "folder",
-     "title": "PS2, GameCube and 3DS",
-     "text": "PS2 and GameCube games open from their emulator, in the tab of each console. 3DS games are .nro files in roms/Nintendo 3DS."
+     "title": "Nintendo 3DS",
+     "text": "The 3ds-nx app converts your games on a PC and makes a .nro file for each one. Copy them to roms/Nintendo 3DS and they appear in their own tab."
+    },
+    {
+     "scene": "folder",
+     "title": "Native ports",
+     "text": "They are games of other consoles adapted to the Switch. Press + on one and select Move to tab to keep it with its console.\nIf it runs slowly, turn on Boost in the HOME panel."
     }
    ]
   },
@@ -399,7 +424,7 @@
   {
    "id": "drive",
    "scene": "drive",
-   "title": "External drive",
+   "title": "External storage",
    "pages": [
     {
      "scene": "drive",
@@ -493,6 +518,11 @@
      "scene": "phone",
      "title": "Add games",
      "text": "Send .vpk or .pkg files with LocalSend, together with their licence. They go to the folder Vista installs from."
+    },
+    {
+     "scene": "vita",
+     "title": "Before you begin",
+     "text": "Vista is a separate app. It needs its icon on the menu and the Xenosphere version made for your Atmosphère. Its author's guide is at aks796.github.io/vista"
     }
    ]
   },

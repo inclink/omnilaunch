@@ -38,6 +38,15 @@ std::vector<Rom> scan(const System& sys);
 std::string coreFor(const System& sys);
 /// The core for one ROM: its folder can ask for one (roms/mame -> MAME 2003-Plus).
 std::string coreFor(const System& sys, const std::string& romPath);
+/// The emulator a ROM would be opened with if it were on the card (4.3): it is
+/// offered the first time that one needs it. `file` is the core's name ("snes9x"),
+/// `mb` about what it weighs (0: not known).
+struct Wanted {
+    std::string file, path, url;
+    int mb = 0;
+};
+Wanted wantedCore(const System& sys, const std::string& romPath);
+Wanted wantedCore(const std::string& file);
 /// Prisma DS (3.5, projects/ds): melonDS with its JIT, for Nintendo DS. It
 /// travels with Prisma HOME; the two of RetroArch have no JIT and are slow.
 inline constexpr const char* kPrismaDs = "sdmc:/switch/OmniLaunch/bin/prisma-ds.nro";

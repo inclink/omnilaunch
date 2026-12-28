@@ -24,11 +24,6 @@ const nxui::Color kGood{0.36f, 0.86f, 0.58f, 1.f}, kCare{1.f, 0.72f, 0.30f, 1.f}
 const nxui::Rect kAll{0.f, 0.f, 1280.f, 720.f};
 constexpr float kMid = 640.f, kBtnY = 588.f, kBtnH = 56.f, kFootY = 684.f;
 
-/// A picture inside a room, whatever its shape.
-float fitTall(CardsChrome& chrome, const char* name, float w, float h) {
-    const nxui::Texture* pic = chrome.picture(name);
-    return pic && pic->width() > 0 ? std::min(h, w * static_cast<float>(pic->height()) / static_cast<float>(pic->width())) : h;
-}
 } // namespace
 
 std::pair<nxui::Rect, nxui::Rect> CardsHomeActivity::tourButtonRects() const {
@@ -94,7 +89,7 @@ void CardsHomeActivity::drawTour(nxui::Renderer& ren) {
         ren.drawText(glyph, {x, kFootY - g.y * 0.5f}, &m_fontIcons, ink);
         m_chrome.textMid(ren, sf, word, x + g.x + 8.f, kFootY, ink);
     };
-    if (s.step != Tour::Hello && !s.restartWait) hint(nxui::Button::B, t.tr("cards.tour_back", "Back"), false);
+    if (s.step != Tour::Hello) hint(nxui::Button::B, t.tr("cards.tour_back", "Back"), false);
     if (s.step != Tour::Ready) hint(nxui::Button::X, t.tr("cards.tour_skip", "Skip the tour"), true);
     const int n = static_cast<int>(s.path.size()) - 1; // the last is the end, not a step
     if (n > 1 && s.step != Tour::Ready) {
@@ -170,18 +165,20 @@ void CardsHomeActivity::drawTourStep(nxui::Renderer& ren, int step, float age, f
     }
     case Tour::Trouble: {
         head(t.tr("cards.tour_trouble", "One thing before going on"), t.tr("cards.tour_trouble_d", "You can go on, but it is better to fix it first."));
-        const float room = 150.f, top = 356.f - room * 0.5f * static_cast<float>(s.facts.size());
+        const float room = std::min(150.f, 400.f / static_cast<float>(std::max<std::size_t>(1, s.facts.size()))); // four at most
+        const float top = 366.f - room * 0.5f * static_cast<float>(s.facts.size());
         for (std::size_t i = 0; i < s.facts.size(); ++i) {
             const auto& f = s.facts[i];
-            const nxui::Rect r{250.f, top + room * static_cast<float>(i), 780.f, room - 18.f};
+            const nxui::Rect r{220.f, top + room * static_cast<float>(i), 840.f, room - (room < 120.f ? 10.f : 18.f)};
             ren.drawRoundedRect(r, {0.f, 0.f, 0.f, 0.26f}, 26.f);
-            ren.drawCircle({r.x + 72.f, r.y + r.height * 0.5f}, 40.f, kCare.withAlpha(0.26f), 48);
-            m_chrome.icon(ren, f.icon.c_str(), r.x + 72.f, r.y + r.height * 0.5f, 44.f, CardsChrome::kWhite);
-            m_chrome.textMid(ren, lf, m_chrome.fit(lf, f.title, r.width - 170.f), r.x + 140.f, r.y + 36.f, CardsChrome::kWhite);
-            float y = r.y + 68.f;
+            const float line = room < 120.f ? 21.f : 25.f, first = r.y + r.height * 0.5f - (room < 120.f ? 23.f : 30.f);
+            ren.drawCircle({r.x + 72.f, r.y + r.height * 0.5f}, std::min(40.f, r.height * 0.36f), kCare.withAlpha(0.26f), 48);
+            m_chrome.icon(ren, f.icon.c_str(), r.x + 72.f, r.y + r.height * 0.5f, std::min(44.f, r.height * 0.40f), CardsChrome::kWhite);
+            m_chrome.textMid(ren, lf, m_chrome.fit(lf, f.title, r.width - 170.f), r.x + 140.f, first, CardsChrome::kWhite);
+            float y = first + line + 6.f;
             for (const auto& l : m_chrome.wrap(m_chrome.smallFont(), f.text, r.width - 170.f, 2)) {
                 m_chrome.textMid(ren, m_chrome.smallFont(), l, r.x + 140.f, y, CardsChrome::kWhite.withAlpha(0.8f));
-                y += 25.f;
+                y += line;
             }
         }
         break;
@@ -203,20 +200,19 @@ void CardsHomeActivity::drawTourStep(nxui::Renderer& ren, int step, float age, f
         head(t.tr("cards.tour_games", "Add games"), t.tr("cards.tour_games_d", "Choose the way that suits you best."));
         drawTourGames(ren, age, 1.f);
         break;
-    case Tour::Classics: {
-        const bool all = tourMegabytes() == 0;
-        std::string under = s.busy ? std::to_string(std::min(s.done + 1, s.count)) + " / " +
-                                         std::to_string(s.count) + ". " + t.tr("cards.tour_of_d", "You can go on: it does not stop.")
-                            : all      ? t.tr("cards.tour_all_have", "They are all here.")
-                            : s.failed ? t.tr("cards.tour_some_bad", "Some could not be downloaded.")
-                                       : t.tr("cards.tour_classics_d", "With their emulators, your classic games open with nothing to set up.") +
-                                             " (~" + std::to_string(tourMegabytes()) + " MB)";
-        head(all      ? t.tr("cards.tour_classics_ok", "Classic consoles, ready")
-             : s.busy ? t.tr("cards.tour_of", "Downloading the emulators")
-                      : t.tr("cards.tour_classics", "Shall I download the emulators?"), under);
+    case Tour::Classics:
+        head(t.tr("cards.tour_classics", "Emulators when you need them"),
+             t.tr("cards.tour_classics_d", "The first time you open a game that needs one, its emulator can be installed."));
         drawTourClassics(ren, age, 1.f);
         break;
-    }
+    case Tour::Native:
+        head(t.tr("cards.tour_native", "Native games from other consoles"), t.tr("cards.tour_native_d", "They run directly on your console, without an emulator."));
+        drawTourNative(ren, age, 1.f);
+        break;
+    case Tour::Ports:
+        head(t.tr("cards.tour_ports", "Your native ports, in order"), t.tr("cards.tour_ports_d", "Games of other consoles adapted to the Switch, gathered in your HOME."));
+        drawTourPorts(ren, age, 1.f);
+        break;
     case Tour::More:
         head(t.tr("cards.tour_more", "And there is more"), t.tr("cards.tour_more_d", "All of it is in the tabs of your HOME."));
         drawTourMore(ren, age, 1.f);
@@ -232,12 +228,9 @@ void CardsHomeActivity::drawTourStep(nxui::Renderer& ren, int step, float age, f
                            CardsChrome::accent(0.16f - 0.045f * static_cast<float>(i)), 64);
         m_chrome.icon(ren, "prisma", kMid, 250.f, 104.f * k, CardsChrome::kWhite);
         centred(big, t.tr("cards.tour_ready", "Everything is ready"), 402.f, ramp(age, 0.2f, 0.4f));
-        const std::string under = s.restartWait ? t.tr("cards.tour_wait", "It restarts as soon as the emulators are downloaded") + " (" +
-                                                      std::to_string(std::min(s.done + 1, s.count)) + " / " + std::to_string(s.count) + ")"
-                                  : s.rehearsal ? t.tr("cards.tour_ready_trial", "Begin shows how it ends. To come back to yours: Settings, System, or restart the console.")
-                                  : s.busy      ? t.tr("cards.tour_ready_busy", "The emulators go on downloading meanwhile.")
-                                  : s.restart   ? t.tr("cards.tour_ready_restart", "Restarting turns on the Prisma panels.")
-                                                : t.tr("cards.tour_ready_d", "Enjoy it.");
+        const std::string under = s.rehearsal ? t.tr("cards.tour_ready_trial", "Begin shows how it ends. To come back to yours: Settings, System, or restart the console.")
+                                  : s.restart ? t.tr("cards.tour_ready_restart", "Restart the console to turn on Prisma's panels.")
+                                              : t.tr("cards.tour_ready_d", "Explore it, make it yours and enjoy it.");
         float y = 450.f;
         for (const auto& l : m_chrome.wrap(lf, under, 860.f, 2)) { centred(lf, l, y, 0.8f * ramp(age, 0.35f, 0.4f)); y += 30.f; }
         break;
@@ -402,10 +395,9 @@ void CardsHomeActivity::drawTourMenu(nxui::Renderer& ren, const std::string& gam
     };
     const float x1 = x0 + half + 10.f, y0 = m.y + 72.f;
     row(x0, y0, wide, 52.f, "play", t.tr("cards.play", "Play"), true, false);
-    row(x0, y0 + 64.f, half, 44.f, "wifi", t.tr("cards.send_go", "Send"), false, false);
+    row(x0, y0 + 64.f, half, 44.f, "send", t.tr("cards.send_go", "Send"), false, false);
     row(x1, y0 + 64.f, half, 44.f, "copy", t.tr("cards.pick_opt", "Send several"), false, false);
-    row(x0, y0 + 118.f, half, 44.f, "usb", t.tr("cards.usb_move_opt", "Move to the external storage"), false, false);
-    row(x1, y0 + 118.f, half, 44.f, "home", t.tr("cards.hb_keep_open", "Background"), false, false);
+    row(x0, y0 + 118.f, wide, 44.f, "usb", t.tr("cards.usb_move_opt", "Move to the external storage"), false, false);
     ren.drawRect({x0, y0 + 180.f, wide, 1.f}, {1.f, 1.f, 1.f, 0.10f * ink});
     row(x0, y0 + 198.f, half, 44.f, "trash", t.tr("cards.hb_delete", "Delete"), false, true);
 }
@@ -421,7 +413,7 @@ void CardsHomeActivity::drawTourGames(nxui::Renderer& ren, float age, float a) {
         {Scene::Phone, "cards.tour_way2", "Phone or PC", "cards.tour_way2_d", "Send files with LocalSend over the same Wi-Fi. Prisma stores each game in its place."},
         {Scene::Consoles, "cards.tour_way4", "Another Switch", "cards.tour_way4_d", "Share games and ROMs with a nearby console that has Prisma HOME."},
         {Scene::Drive, "cards.tour_way3", "External drive", "cards.tour_way3_d", "Play from a USB drive, exFAT recommended."}};
-    constexpr float kW = 270.f, kGap = 20.f, kTop = 186.f, kTall = 356.f;
+    constexpr float kW = 292.f, kGap = 12.f, kTop = 186.f, kTall = 356.f;
     const float x0 = kMid - (kW * 4.f + kGap * 3.f) * 0.5f;
     for (int i = 0; i < 4; ++i) {
         const Way& way = kWays[i];
@@ -431,7 +423,7 @@ void CardsHomeActivity::drawTourGames(nxui::Renderer& ren, float age, float a) {
         const float cx = r.x + kW * 0.5f;
         drawings::plate(ren, r, 26.f, false, ink);
         drawings::draw({ren, m_chrome, age + 0.9f * static_cast<float>(i), ink}, way.scene, cx, r.y + 104.f, 0.68f);
-        const std::string title = m_chrome.fit(lf, t.tr(way.title, way.title0), kW - 32.f);
+        const std::string title = m_chrome.fit(lf, t.tr(way.title, way.title0), kW - 10.f);
         m_chrome.textMid(ren, lf, title, cx - lf.measure(title).x * 0.5f, r.y + 216.f, CardsChrome::kWhite.withAlpha(ink));
         float y = r.y + 250.f;
         for (const auto& l : m_chrome.wrap(sf, t.tr(way.text, way.text0), kW - 40.f, 4)) {
@@ -441,39 +433,88 @@ void CardsHomeActivity::drawTourGames(nxui::Renderer& ren, float age, float a) {
     }
 }
 
-// Each console fills with light as its emulator arrives.
+// The consoles whose emulator is offered when a game needs it (offerEmulator).
 void CardsHomeActivity::drawTourClassics(nxui::Renderer& ren, float age, float a) {
-    const auto& s = m_tour;
+    static constexpr struct { const char *picture, *key, *name; } kAll[] = {
+        {"snes", "cards.sys_snes", "SNES"}, {"gameboy_advance", "cards.sys_gba", "Game Boy Advance"}, {"nintendo_64", "cards.sys_n64", "Nintendo 64"},
+        {"nintendo_ds", "cards.sys_nds", "Nintendo DS"}, {"psx", "cards.sys_ps1", "PlayStation"}, {"psp", "cards.sys_psp", "PSP"},
+        {"genesis", "cards.sys_sega", "Sega"}, {"arcade", "cards.sys_arcade", "Arcade"}, {"neogeo", nullptr, "Neo Geo"}};
+    auto& t = nxui::I18n::instance();
     auto& sf = m_chrome.smallFont();
-    const int n = static_cast<int>(s.items.size());
-    constexpr float kW = 196.f, kH = 150.f, kGapX = 22.f, kGapY = 20.f;
-    const int row = std::max(1, (n + 1) / 2);
-    for (int i = 0; i < n; ++i) {
-        const auto& item = s.items[static_cast<std::size_t>(i)];
-        const int line = i / row, inLine = std::min(row, n - line * row);
+    constexpr int kN = 9, kRow = 5;
+    constexpr float kW = 186.f, kH = 166.f, kGapX = 20.f, kGapY = 18.f, kPic = 100.f;
+    for (int i = 0; i < kN; ++i) {
+        const int line = i / kRow, inLine = std::min(kRow, kN - line * kRow);
         const float in = pop(age, 0.05f * static_cast<float>(i));
         if (in <= 0.f) continue;
-        const float x = kMid - (kW + kGapX) * static_cast<float>(inLine) * 0.5f + kGapX * 0.5f + (kW + kGapX) * static_cast<float>(i % row);
-        const nxui::Rect r{x, 206.f + (kH + kGapY) * static_cast<float>(line) + 14.f * (1.f - in), kW, kH};
-        const bool now = s.busy && s.current == i;
-        const float part = item.have ? 1.f : now ? std::clamp(s.fraction, 0.f, 1.f) : 0.f, k = std::min(1.f, in) * a;
-        ren.drawRoundedRect(r, {1.f, 1.f, 1.f, 0.10f * k}, 24.f);
-        if (part > 0.f) { // from below, as a glass
-            const float tall = r.height * part;
-            ren.pushClipRect({r.x, r.bottom() - tall, r.width, tall});
-            ren.drawRoundedRect(r, CardsChrome::accent((item.have ? 0.55f : 0.80f) * k), 24.f);
-            ren.popClipRect();
-        }
-        if (now) ren.drawRoundedRectOutline(r, CardsChrome::kWhite.withAlpha((0.45f + 0.35f * std::sin(m_time * 4.f)) * k), 24.f, 2.f);
-        const float ink = (item.have || now ? 1.f : 0.60f) * k;
-        // Two of them are dark: on a light card of their own.
-        if (item.icon.find("nintendo_64") != std::string::npos || item.icon.find("gameboy") != std::string::npos)
-            ren.drawRoundedRect({r.x + 18.f, r.y + 38.f, r.width - 36.f, 42.f}, {0.96f, 0.97f, 1.f, 0.92f * ink}, 12.f);
-        m_chrome.iconWide(ren, item.icon.c_str(), r.x + r.width * 0.5f, r.y + 59.f, fitTall(m_chrome, item.icon.c_str(), 140.f, 82.f), CardsChrome::kWhite.withAlpha(ink));
-        const std::string name = m_chrome.fit(sf, item.name, r.width - 20.f);
-        m_chrome.textMid(ren, sf, name, r.x + (r.width - sf.measure(name).x) * 0.5f, r.bottom() - 25.f, (item.bad ? kCare : CardsChrome::kWhite).withAlpha(std::max(0.8f * k, ink)));
-        if (item.have) tick(ren, r.right() - 16.f, r.y + 16.f, 14.f, 1.f, k);
+        const float k = std::min(1.f, in) * a, sway = 2.5f * std::sin(m_time * 1.3f + 0.9f * static_cast<float>(i));
+        const float x = kMid - ((kW + kGapX) * static_cast<float>(inLine) - kGapX) * 0.5f + (kW + kGapX) * static_cast<float>(i % kRow);
+        const nxui::Rect r{x, 196.f + (kH + kGapY) * static_cast<float>(line) + 14.f * (1.f - in), kW, kH};
+        drawings::plate(ren, r, 24.f, false, k);
+        const nxui::Rect pic{r.x + (kW - kPic) * 0.5f, r.y + 16.f + sway, kPic, kPic};
+        if (const nxui::Texture* tex = m_chrome.picture((std::string("tour/emu_") + kAll[i].picture).c_str()))
+            CardsChrome::drawCover(ren, tex, pic, 20.f, CardsChrome::kWhite.withAlpha(k));
+        ren.drawRoundedRectOutline(pic, {1.f, 1.f, 1.f, 0.16f * k}, 20.f, 1.2f);
+        const std::string name = m_chrome.fit(sf, kAll[i].key ? t.tr(kAll[i].key, kAll[i].name) : std::string(kAll[i].name), r.width - 14.f);
+        m_chrome.textMid(ren, sf, name, r.x + (r.width - sf.measure(name).x) * 0.5f, r.bottom() - 24.f, CardsChrome::kWhite.withAlpha(k));
     }
+}
+
+namespace {
+/// A console that comes up from under the screen and stays afloat, very quietly.
+void afloat(nxui::Renderer& ren, CardsChrome& chrome, const char* name, float cx, float cy, float tall, float age, float late, float time, float a) {
+    const float up = ramp(age, late, 1.1f), ink = ramp(age, late, 0.5f) * a;
+    if (ink <= 0.f) return;
+    const float y = cy + (1.f - up) * (760.f - cy) + up * 6.f * std::sin(time * 1.15f + late * 7.f);
+    for (int i = 0; i < 3; ++i) // a soft light behind it
+        ren.drawCircle({cx, y}, tall * (0.34f + 0.13f * static_cast<float>(i)), CardsChrome::accent(0.055f * up * ink), 56);
+    chrome.iconWide(ren, name, cx, y, tall, CardsChrome::kWhite.withAlpha(ink));
+}
+
+/// A plate with a sign, a title and up to three lines.
+void note(nxui::Renderer& ren, CardsChrome& chrome, const nxui::Rect& r, const char* sign, const std::string& title, const std::string& text, float k) {
+    if (k <= 0.f) return;
+    auto& lf = chrome.labelFont();
+    auto& sf = chrome.smallFont();
+    drawings::plate(ren, r, 22.f, false, k);
+    const float left = sign ? 66.f : 24.f, room = r.width - left - 22.f;
+    if (sign) chrome.icon(ren, sign, r.x + 36.f, r.y + 34.f, 30.f, CardsChrome::accent(k));
+    chrome.textMid(ren, lf, chrome.fit(lf, title, room), r.x + left, r.y + 34.f, CardsChrome::kWhite.withAlpha(k));
+    float y = r.y + 65.f;
+    for (const auto& l : chrome.wrap(sf, text, room, 3)) {
+        chrome.textMid(ren, sf, l, r.x + left, y, CardsChrome::kWhite.withAlpha(0.80f * k));
+        y += 24.f;
+    }
+}
+} // namespace
+
+void CardsHomeActivity::drawTourNative(nxui::Renderer& ren, float age, float a) {
+    auto& t = nxui::I18n::instance();
+    constexpr float kW = 480.f, kH = 140.f, kLeft = 370.f, kRight = 910.f, kTop = 428.f;
+    afloat(ren, m_chrome, "tour/vita", kLeft, 292.f, 214.f, age, 0.10f, m_time, a);
+    afloat(ren, m_chrome, "tour/3ds", kRight, 292.f, 226.f, age, 0.28f, m_time, a);
+    note(ren, m_chrome, {kLeft - kW * 0.5f, kTop, kW, kH}, nullptr, t.tr("cards.page_ps_vita", "PS Vita"),
+         t.tr("cards.tour_native_vita", "They are installed and opened with the Vista app, and appear in their own tab. The Guide explains how to begin."), ramp(age, 0.75f, 0.4f) * a);
+    note(ren, m_chrome, {kRight - kW * 0.5f, kTop, kW, kH}, nullptr, "Nintendo 3DS",
+         t.tr("cards.tour_native_3ds", "The 3ds-nx app prepares your games on a PC. Then, send them to the console and they appear in their own tab."), ramp(age, 0.90f, 0.4f) * a);
+}
+
+void CardsHomeActivity::drawTourPorts(nxui::Renderer& ren, float age, float a) {
+    static constexpr struct { const char *picture, *name; float tall; } kAll[] = {
+        {"tour/gamecube", "GameCube", 120.f}, {"tour/ps2", "PlayStation 2", 122.f}, {"tour/wii", "Wii", 176.f}, {"tour/wiiu", "Wii U", 112.f}, {"tour/xbox360", "Xbox 360", 176.f}};
+    auto& t = nxui::I18n::instance();
+    auto& sf = m_chrome.smallFont();
+    constexpr float kEach = 230.f;
+    for (int i = 0; i < 5; ++i) {
+        const float x = kMid + kEach * static_cast<float>(i - 2), late = 0.10f + 0.12f * static_cast<float>(i);
+        afloat(ren, m_chrome, kAll[i].picture, x, 270.f, kAll[i].tall, age, late, m_time, a);
+        m_chrome.textMid(ren, sf, kAll[i].name, x - sf.measure(kAll[i].name).x * 0.5f, 392.f, CardsChrome::kWhite.withAlpha(0.85f * ramp(age, late + 0.7f, 0.4f) * a));
+    }
+    constexpr float kW = 540.f, kH = 138.f, kTop = 428.f;
+    note(ren, m_chrome, {kMid - 12.f - kW, kTop, kW, kH}, "grid", t.tr("cards.tour_ports_tabs", "Each one in its tab"),
+         t.tr("cards.tour_ports_tabs_d", "Press + on a port and select Move to tab to keep it with its console."), ramp(age, 0.95f, 0.4f) * a);
+    note(ren, m_chrome, {kMid + 12.f, kTop, kW, kH}, "gauge", t.tr("cards.tour_ports_boost", "Boost mode"),
+         t.tr("cards.tour_ports_boost_d", "If a port runs slowly, turn on Boost in the HOME panel to give the console more power."), ramp(age, 1.10f, 0.4f) * a);
 }
 
 void CardsHomeActivity::drawTourMore(nxui::Renderer& ren, float age, float a) {

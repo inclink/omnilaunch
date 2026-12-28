@@ -5,9 +5,9 @@
 namespace cards { struct TourChrome : CardsChrome { const nxui::Texture* picture(const char* n) { static std::map<std::string, nxui::Texture> all; auto& t = all[n]; if (!t.s) t.s = cairo_image_surface_create_from_png(("romfs/icons/cards/" + std::string(n) + ".png").c_str()); return &t; } static void drawBlueBackground(nxui::Renderer&, float, bool) {} };
 #define CardsChrome TourChrome
 struct CardsHomeActivity {
-    float m_time = 2, m_inputDt = 1 / 60.f; struct Chrome : CardsChrome {  } m_chrome; nxui::Font m_fontIcons{22}; int saved = 0, sfx = 0, wifi = 0, reboots = 0, ended = 0, downloads = 0; bool haveAll = false, locked = false, trial = false, wifiShown = false;
+    float m_time = 2, m_inputDt = 1 / 60.f; struct Chrome : CardsChrome {  } m_chrome; nxui::Font m_fontIcons{22}; int saved = 0, sfx = 0, wifi = 0, reboots = 0, ended = 0; bool locked = false, trial = false, wifiShown = false;
     struct App { nxui::Input in; nxui::Input& input() { return in; } } m_app; App& app() { return m_app; }
-    struct Cfg { struct { int tips = -1, whatsNewSeen = 0, tourStep = 0, tourCores = 0; bool tutorialDone = false, tourBuild = false, bgMotion = true, noticesTop = false; } cards; }; struct Launcher { int* n; void reboot() { ++*n; } };
+    struct Cfg { struct { int tips = -1, whatsNewSeen = 0, tourStep = 0; bool tutorialDone = false, tourBuild = false, bgMotion = true, noticesTop = false; } cards; }; struct Launcher { int* n; void reboot() { ++*n; } };
     struct { Cfg c; Launcher l; Cfg& config() { return c; } const Cfg& config() const { return c; } Launcher& launcher() { return l; } } m_core{{}, {&reboots}}; struct { CardsHomeActivity* o; void playSfx(Sfx) { ++o->sfx; } } m_audio{this};
     struct { CardsHomeActivity* o; bool isLocked() const { return o->locked; } } m_lock{this}; struct { bool isOpen() const { return false; } void close() {} void beginClose() {} } m_sheet, m_musicSheet, m_newsSheet; struct { bool open = false; float in = 0; } m_guide;
     struct { int wifiBars = -1; } m_status; struct { bool checked = false; int id = 117; } m_whatsNew; bool loadWhatsNew(const std::string&) { return true; }

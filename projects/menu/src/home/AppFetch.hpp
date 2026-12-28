@@ -42,8 +42,9 @@ public:
     AppFetch& operator=(const AppFetch&) = delete;
 
     /// Starts the download of `url` to `dest` (through `dest`.part, checked to
-    /// be an NRO before it replaces anything). False when one is running or
-    /// the pool refuses work.
+    /// be an NRO before it replaces anything). A `url` that ends in .zip brings
+    /// the NRO inside (4.3, the emulators). False when one is running or the
+    /// pool refuses work.
     bool start(net::NetService& net, nxui::ThreadPool& pool, const std::string& url,
                const std::string& dest, const std::string& name);
     /// Asks the worker to stop; poll() reports Cancelled.

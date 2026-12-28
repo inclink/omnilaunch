@@ -2,13 +2,14 @@
 #include "cards/CardsPalette.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <iterator>
 #include <utility>
 
 namespace cards::drawings {
 
 namespace {
-const nxui::Color kInk{0.10f, 0.11f, 0.15f, 1.f}, kScreen{0.30f, 0.45f, 0.80f, 1.f}, kGood{0.36f, 0.86f, 0.58f, 1.f};
+const nxui::Color kInk{0.10f, 0.11f, 0.15f, 1.f}, kGood{0.36f, 0.86f, 0.58f, 1.f}, kEdge{0.60f, 0.68f, 1.f, 1.f};
 constexpr float kPi = 3.14159265f;
 
 nxui::Color white(float a) { return {1.f, 1.f, 1.f, a}; }
@@ -43,13 +44,8 @@ struct Room {
 /// 0 to 1 of a part of something that goes round every `every` seconds.
 float turn(float time, float every, float from, float lasts) { return ramp(std::fmod(time, every), from, lasts); }
 
-void phone(const Room& r, float px, float py, float tall) {
-    const float w = tall * 0.52f;
-    r.rounded(px - w * 0.5f, py - tall * 0.5f, w, tall, tall * 0.09f, kInk);
-    r.rounded(px - w * 0.5f + 4.f, py - tall * 0.5f + 4.f, w - 8.f, tall - 8.f, tall * 0.065f, kScreen);
-    r.rounded(px - tall * 0.07f, py - tall * 0.5f + 7.f, tall * 0.14f, 3.f, 1.5f, kInk);
-    r.outline(px - w * 0.5f, py - tall * 0.5f, w, tall, tall * 0.09f, white(0.45f));
-}
+/// The picture has some air above and below: `tall` is the phone itself.
+void phone(const Room& r, float px, float py, float tall) { r.picture("tour/phone", px, py, tall * 200.f / 184.f); }
 
 /// Things that go from one place to the other in an arc, one after another.
 void flight(const Room& r, float x0, float x1, float y, float high, float every, bool files) {
@@ -57,8 +53,9 @@ void flight(const Room& r, float x0, float x1, float y, float high, float every,
         const float p = std::fmod(r.pen.time / every + static_cast<float>(i) / 3.f, 1.f);
         const float ink = std::sin(p * kPi), px = mix(x0, x1, p), py = y - high * ink, a = std::min(1.f, ink * 2.4f);
         if (files) {
-            r.rounded(px - 10.f, py - 12.f, 20.f, 24.f, 4.f, white(0.95f * a));
-            for (int l = 0; l < 3; ++l) r.rounded(px - 6.f, py - 5.f + 5.f * static_cast<float>(l), l == 2 ? 7.f : 12.f, 2.f, 1.f, {0.36f, 0.42f, 0.56f, a});
+            r.rounded(px - 10.f, py - 12.f, 20.f, 24.f, 5.f, {0.15f, 0.20f, 0.36f, a});
+            r.outline(px - 10.f, py - 12.f, 20.f, 24.f, 5.f, kEdge.withAlpha(a));
+            for (int l = 0; l < 3; ++l) r.rounded(px - 5.f, py - 5.f + 5.f * static_cast<float>(l), l == 2 ? 6.f : 10.f, 2.f, 1.f, kEdge.withAlpha(a));
         } else {
             r.game(px, py, 30.f, i * 3, a);
         }
@@ -66,10 +63,8 @@ void flight(const Room& r, float x0, float x1, float y, float high, float every,
 }
 
 void drive(const Room& r, float px, float py, bool on) {
-    r.rounded(px - 27.f, py - 42.f, 54.f, 84.f, 10.f, {0.18f, 0.21f, 0.30f, 1.f});
-    r.outline(px - 27.f, py - 42.f, 54.f, 84.f, 10.f, white(0.5f));
-    r.sign("usb", px, py - 8.f, 30.f, white(1.f));
-    r.circle(px, py + 28.f, 3.5f, kGood.withAlpha(on ? 1.f : 0.35f));
+    r.picture("tour/drive", px, py, 84.f * 200.f / 172.f);
+    if (on) r.circle(px, py + 28.f, 5.f, kGood.withAlpha(0.35f + 0.30f * std::sin(r.pen.time * 4.f)));
 }
 
 void sceneCart(const Room& r) {
@@ -82,7 +77,7 @@ void sceneCart(const Room& r) {
 
 void scenePhone(const Room& r) {
     phone(r, -112.f, 4.f, 144.f);
-    r.sign("download", -112.f, 6.f, 40.f, white(0.95f));
+    r.sign("download", -112.f, 6.f, 36.f, kEdge);
     r.picture("console", 76.f, 26.f, 80.f);
     flight(r, -86.f, 56.f, -14.f, 60.f, 2.7f, true);
 }
@@ -174,7 +169,7 @@ void sceneDs(const Room& r) {
 }
 
 void sceneClassic(const Room& r) {
-    r.picture("../consoles/snes", 0.f, -62.f, 40.f);
+    r.picture("tour/snes_small", 0.f, -58.f, 62.f);
     for (const float side : {-1.f, 1.f}) {
         r.rounded(side * 104.f - 58.f, -14.f, 116.f, 92.f, 18.f, palette::row(0.95f));
         r.sign("pad", side * 104.f, 32.f + 3.f * std::sin(r.pen.time * 3.f + side), 62.f, side < 0.f ? CardsChrome::accent(1.f) : nxui::Color{0.95f, 0.52f, 0.46f, 1.f});
@@ -186,30 +181,15 @@ void sceneClassic(const Room& r) {
 }
 
 void sceneFolder(const Room& r) {
-    const nxui::Color back{0.86f, 0.62f, 0.24f, 1.f}, front{0.98f, 0.76f, 0.36f, 1.f};
-    r.rounded(-96.f, -40.f, 82.f, 40.f, 10.f, back);
-    r.rounded(-96.f, -26.f, 192.f, 112.f, 12.f, back);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i) { // the games fall in, behind its front
         const float p = std::fmod(r.pen.time / 2.7f + static_cast<float>(i) / 3.f, 1.f), a = std::min(1.f, p * 6.f);
         if (p < 0.75f) r.game(-52.f + 52.f * static_cast<float>(i), mix(-92.f, 12.f, p / 0.75f * p / 0.75f), 40.f, i * 3 + 1, a);
     }
-    r.rounded(-96.f, 2.f, 192.f, 84.f, 12.f, front);
-    r.rounded(-96.f, 2.f, 192.f, 30.f, 12.f, white(0.14f));
+    r.picture("tour/folder", 0.f, 22.f, 216.f);
 }
 
 void sceneVita(const Room& r) {
-    r.rounded(-150.f, -66.f, 300.f, 132.f, 60.f, kInk);
-    r.outline(-150.f, -66.f, 300.f, 132.f, 60.f, white(0.4f));
-    const nxui::Rect in = r.box(-92.f, -52.f, 184.f, 104.f);
-    r.pen.ren.drawGradientRect(in, {0.16f, 0.32f, 0.66f, r.pen.alpha}, {0.34f, 0.62f, 0.90f, r.pen.alpha});
-    r.picture("../consoles/psvita", 0.f, -24.f, 32.f);
-    for (int i = 0; i < 4; ++i) {
-        const float up = std::max(0.f, std::sin(r.pen.time * 2.f - static_cast<float>(i) * 0.7f));
-        r.game(-57.f + 38.f * static_cast<float>(i), 22.f - 4.f * up, 29.f, i * 3 + 2);
-    }
-    r.line(-121.f, -10.f, -121.f, 10.f, white(0.8f), 7.f);
-    r.line(-131.f, 0.f, -111.f, 0.f, white(0.8f), 7.f);
-    for (const auto& [px, py] : {std::pair{121.f, -10.f}, std::pair{121.f, 10.f}, std::pair{111.f, 0.f}, std::pair{131.f, 0.f}}) r.circle(px, py, 4.f, white(0.8f));
+    r.picture("tour/vita_small", 0.f, 4.f * std::sin(r.pen.time * 1.6f), 156.f);
 }
 
 void sceneLook(const Room& r) {
@@ -262,15 +242,13 @@ void plate(nxui::Renderer& ren, const nxui::Rect& r, float radius, bool lit, flo
 }
 
 void tile(Pen pen, const nxui::Rect& r, int kind, float a) {
-    static const nxui::Color kTones[] = {{0.95f, 0.42f, 0.38f, 1.f}, {0.27f, 0.62f, 0.96f, 1.f}, {0.40f, 0.76f, 0.46f, 1.f}, {0.96f, 0.68f, 0.26f, 1.f},
-                                         {0.62f, 0.47f, 0.94f, 1.f}, {0.22f, 0.74f, 0.76f, 1.f}, {0.93f, 0.46f, 0.70f, 1.f}, {0.50f, 0.56f, 0.70f, 1.f}};
-    static const char* const kSigns[] = {"pad", "bolt", "heart_fill", "sun", "moon", "music", "play", "gear"};
-    const std::size_t k = static_cast<std::size_t>(kind) % std::size(kTones);
+    static constexpr int kCovers = 8;
+    char name[24]; // the small one: textures have no mipmaps
+    std::snprintf(name, sizeof(name), "tour/%s_%d", r.width < 44.f ? "mini" : "game", kind % kCovers);
     const float round = r.width * 0.16f;
     pen.ren.drawRoundedRect({r.x, r.y + r.height * 0.04f, r.width, r.height * 1.02f}, {0.f, 0.f, 0.f, 0.28f * a}, round);
-    pen.ren.drawRoundedRect(r, kTones[k].withAlpha(a), round);
-    pen.ren.drawRoundedRect({r.x, r.y, r.width, r.height * 0.52f}, white(0.10f * a), round);
-    pen.chrome.icon(pen.ren, kSigns[k], r.x + r.width * 0.5f, r.y + r.height * 0.5f, r.width * 0.46f, white(0.94f * a));
+    if (const nxui::Texture* cover = pen.chrome.picture(name)) CardsChrome::drawCover(pen.ren, cover, r, round, white(a));
+    pen.ren.drawRoundedRectOutline(r, white(0.18f * a), round, 1.f);
 }
 
 void tick(nxui::Renderer& ren, float x, float y, float r, float k, float a) {

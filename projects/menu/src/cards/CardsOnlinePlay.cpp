@@ -354,16 +354,11 @@ void CardsHomeActivity::askJoin(const online::Room& r, const online::Friend* who
     // The same emulator as the room's, even if this ROM opens with another.
     const std::string core = std::string("sdmc:/retroarch/cores/") + wanted->file + "_libretro_libnx.nro";
     std::error_code ec;
-    m_audio.playSfx(Sfx::ModalShow);
     if (!std::filesystem::is_regular_file(core, ec)) {
-        m_userSelect->show(t.tr("cards.retro_no_core_title", "Emulator not installed"),
-                           t.tr("cards.retro_no_core_body",
-                                "Copy RetroArch to the micro SD card, with this core in /retroarch/cores/:") +
-                               "\n" + wanted->file + "_libretro_libnx.nro",
-                           {{t.tr("button.ok", "OK"), []() {}, true}}, 0, {});
-        focusManager().setFocus(m_userSelect.get());
+        offerEmulator(0, wanted->name, wanted->file);
         return;
     }
+    m_audio.playSfx(Sfx::ModalShow);
     const auto start = online::join(core, online::roomName(settingsProfile().name, myFriendCode()), r);
     const std::string name = who ? who->name : online::plainName(r.host);
     std::string body;

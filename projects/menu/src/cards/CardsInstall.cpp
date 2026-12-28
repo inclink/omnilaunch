@@ -6,6 +6,7 @@
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsMotion.hpp"
 #include "core/DebugLog.hpp"
+#include "core/SystemCheck.hpp"
 #include "home/HomeCore.hpp"
 #include "widgets/OverlayDialog.hpp"
 #include <nxui/core/I18n.hpp>
@@ -36,7 +37,7 @@ std::string gigabytes(long long bytes) {
 }
 } // namespace
 
-void CardsHomeActivity::askCartInstall(std::uint64_t titleId, const std::string& title, bool fromUsb) {
+void CardsHomeActivity::askCartInstall(std::uint64_t titleId, const std::string& title, bool fromUsb, bool warned) {
     auto& i18n = nxui::I18n::instance();
     if (usbBusy()) {
         showToast(i18n.tr("cards.install_busy", "An installation is already in progress"));
@@ -48,6 +49,19 @@ void CardsHomeActivity::askCartInstall(std::uint64_t titleId, const std::string&
         return;
     }
 #endif
+    // What it needs, before it starts and not after (4.3).
+    if (const bool keys = syscheck::hasKeys(); m_userSelect && (!keys || (!warned && !syscheck::patched(syscheck::patches())))) {
+        std::vector<OverlayDialog::ButtonDef> buttons{{keys ? i18n.tr("button.cancel", "Cancel") : i18n.tr("button.ok", "OK"), []() {}, true}};
+        if (keys)
+            buttons.push_back({i18n.tr("cards.check_go_on", "Continue"), [this, titleId, title, fromUsb]() { askCartInstall(titleId, title, fromUsb, true); }, true});
+        m_audio.playSfx(Sfx::ModalShow);
+        m_userSelect->show(keys ? i18n.tr("cards.check_cart_title", "The game may not open") : i18n.tr("cards.check_keys_title", "The console's keys are missing"),
+                           keys ? i18n.tr("cards.check_cart_body", "Signature patches (sys-patch) were not found. The game can be installed, but it will not open without them.")
+                                : i18n.tr("cards.install_no_keys", "prod.keys is missing from the switch folder of the micro SD card. Lockpick_RCM creates it."),
+                           std::move(buttons), 0, {});
+        focusManager().setFocus(m_userSelect.get());
+        return;
+    }
     m_installDlgChoices.clear();
     auto storageChoice = [&](int storage) {
         InstallChoice c;

@@ -2,6 +2,7 @@
 
 #include "core/DebugLog.hpp"
 #include "net/NetService.hpp"
+#include "themeshop/ZipReader.hpp"
 #include <nxui/core/ThreadPool.hpp>
 #include <switchu/sd_commit.hpp>
 
@@ -26,6 +27,27 @@ bool isOtherBrowser(const char* path) {
     data.resize(std::fread(data.data(), 1, data.size(), f));
     std::fclose(f);
     return data.find("to choose url") != std::string::npos;
+}
+
+// The archive at `part` becomes the one program it brings.
+bool takeFromZip(const std::string& part) {
+    namespace fs = std::filesystem;
+    const std::string folder = part + ".files";
+    std::error_code ec;
+    fs::remove_all(folder, ec);
+    fs::create_directories(folder, ec);
+    themeshop::ZipExtractPolicy policy;
+    policy.allowExecutablePayload = true;
+    const auto un = themeshop::extractZipFile(part, folder, {}, policy);
+    std::string nro;
+    if (un.success)
+        for (fs::recursive_directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+            if (it->path().extension() == ".nro") nro = it->path().string();
+    std::remove(part.c_str());
+    const bool ok = !nro.empty() && std::rename(nro.c_str(), part.c_str()) == 0;
+    if (!ok) DebugLog::log("[fetch] archive: %s", un.success ? "no program in it" : un.error.c_str());
+    fs::remove_all(folder, ec);
+    return ok;
 }
 } // namespace
 
@@ -73,8 +95,14 @@ bool AppFetch::start(net::NetService& net, nxui::ThreadPool& pool, const std::st
                 if (total)
                     shared->total.store(total);
             };
-            const auto res = service->download(dl);
+            auto res = service->download(dl);
+            if (!res.ok() && !shared->stop.load()) // a network that has just come up fails once
+                res = service->download(dl);
             bool ok = res.ok();
+            if (ok && url.size() > 4 && url.compare(url.size() - 4, 4, ".zip") == 0) {
+                shared->installing.store(true);
+                ok = takeFromZip(part);
+            }
             if (ok) {
                 shared->installing.store(true);
                 // Only a real .nro replaces the installed file.

@@ -12,3 +12,7 @@ gamecard.png: romfs/icons/gamecard.png of OmniLaunch, cropped, lightened and red
 pads/ (pro, nes, snes, n64, genesis): drawn for OmniLaunch-Mod by tools/make_pad_art.py, GPL-3.0. No console pictures and no logos.
 heart.png, heart_fill.png, heart_small.png: drawn for OmniLaunch-Mod by tools/make_heart_icons.py, GPL-3.0.
 gauge.png, prisma.png, bell_off.png, guide.png: drawn for OmniLaunch-Mod by tools/make_quick_icons.py (bell_off.png from bell.png), GPL-3.0.
+
+palette.png, monitor.png, drive.png, update.png, send.png, windows.png, warning.png, browser.png, tour/phone.png, tour/drive.png, tour/folder.png, tour/game_*.png and tour/mini_*.png (Prisma HOME 4.3), and of romfs/icons/ users, activity, receive, guide, updates, tv, album, music_player, controller, mii_editor and network: drawn for OmniLaunch-Mod by tools/make_prisma_icons.py, GPL-3.0.
+
+tour/ (vita*, 3ds, gamecube, ps2, wii, wiiu, xbox360, snes_small, emu_*) and romfs/icons/consoles/ (snes, genesis, nintendo_ds, gamecube, psvita, arcade, psp, ps2, psx, nintendo_64, gameboy_advance): made by tools/make_console_art.py from pictures given by the owner of OmniLaunch-Mod, reduced. They only show which console is meant: the consoles, their names and logos are products and trademarks of Nintendo, Sony Interactive Entertainment, Microsoft, Sega, SNK and MAMEdev, who neither made nor endorse this program.

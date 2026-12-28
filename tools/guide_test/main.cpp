@@ -7,7 +7,7 @@
 #define PADS_FONT "DejaVu Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL // the menu's own
 #include "../pads_test/draw.hpp"
 #undef CardsChrome
-void cards::CardsChrome::drawCover(nxui::Renderer&, const nxui::Texture*, const nxui::Rect&, float, const nxui::Color&) {}
+void cards::CardsChrome::drawCover(nxui::Renderer& r, const nxui::Texture* t, const nxui::Rect& d, float rad, const nxui::Color& k) { r.drawTextureRounded(t, d, rad, k); }
 #define CardsChrome GuideChrome
 using namespace cards; using B = nxui::Button; using A = GuideActivity; static int bad = 0;
 #define CHECK(x) do { if (!(x)) { ++bad; std::printf("!! line %d: %s\n", __LINE__, #x); } } while (0)

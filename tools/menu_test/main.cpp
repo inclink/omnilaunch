@@ -21,7 +21,7 @@ int main(int, char** v) {
     const auto add = [&](CardsHomeActivity& a, const char* label, const char* icon, int group, bool danger = false, bool primary = false) -> Item& { Item i; i.label = label; i.icon = icon; i.group = group; i.danger = danger; i.primary = primary; i.run = [&a, l = std::string(label)] { a.ran.push_back(l); }; a.m_cardOptItems.push_back(i); return a.m_cardOptItems.back(); };
     h.fill = [&](CardsHomeActivity& a) {
         add(a, running ? "Continuar" : "Jugar", "play", 0, false, true).half = running; if (running) add(a, "Cerrar programa", "power", 0, true).half = true;
-        add(a, "Enviar", "wifi", 0).half = true; add(a, "Enviar varios", "copy", 0).half = true; add(a, "Mover a disco externo", "usb", 0);
+        add(a, "Enviar", "send", 0).half = true; add(a, "Enviar varios", "copy", 0).half = true; add(a, "Mover a almacenamiento externo", "usb", 0);
         { auto& i = add(a, keep ? "Segundo plano: Sí" : "Segundo plano: No", "home", 3); i.stays = true; i.run = [&] { keep = !keep; }; }
         add(a, "Mover", "arrows", 1).about = "Cambia su lugar en la fila"; { auto& i = add(a, "Mover a pestaña", "dots", 1); i.opens = true; i.about = "Pásalo a otra pestaña del HOME"; } add(a, "Renombrar", "tag", 1).about = "Cambia el nombre que se muestra";
         int k = 0; for (const char* n : {"Ícono", "Portada", "Fondo", "Logo"}) add(a, n, "copy", 2).picture = ++k;
@@ -34,7 +34,7 @@ int main(int, char** v) {
     const auto tap = [&](float x, float y) { nxui::Input in; in.x = x; in.y = y; in.pressed = in.touching = true; h.handleCardOptionsInput(in); in.pressed = in.touching = false; in.up = true; h.handleCardOptionsInput(in); };
     h.openCardOptions(); run(30); shot("menu0-actions"); CHECK(on() == "Continuar");
     press(B::DRight); CHECK(on() == "Cerrar programa"); press(B::DDown); CHECK(on() == "Enviar varios"); press(B::DLeft); CHECK(on() == "Enviar"); press(B::DUp); CHECK(on() == "Continuar");
-    press(B::DUp); CHECK(on() == "Borrar"); run(20); shot("menu1-delete"); press(B::DUp); press(B::DRight); CHECK(on().rfind("Segundo plano", 0) == 0); press(B::A); CHECK(keep && h.m_cardOptOpen && on() == "Segundo plano: Sí");
+    press(B::DUp); CHECK(on() == "Borrar"); run(20); shot("menu1-delete"); press(B::DUp); CHECK(on().rfind("Segundo plano", 0) == 0); press(B::A); CHECK(keep && h.m_cardOptOpen && on() == "Segundo plano: Sí");
     press(B::R); CHECK(h.m_cardOptTab == 1 && on() == "Mover"); run(4); shot("menu2-moving"); run(30); shot("menu3-organise"); press(B::DRight); CHECK(on() == "Mover a pestaña"); press(B::DRight); CHECK(h.m_cardOptTab == 2 && on() == "Ícono");
     press(B::DRight); press(B::DRight); CHECK(on() == "Fondo"); run(30); shot("menu4-pictures"); press(B::DDown); CHECK(on() == "Actualizar imágenes" || on() == "Ajustar fondo"); press(B::DUp); CHECK(on() == "Portada" || on() == "Fondo");
     press(B::R); CHECK(h.m_cardOptTab == 3 && on() == "-"); run(30); shot("menu5-info"); press(B::A); CHECK(h.m_cardOptOpen); press(B::DLeft); CHECK(h.m_cardOptTab == 2); press(B::L); press(B::L); CHECK(h.m_cardOptTab == 0); press(B::L); CHECK(h.m_cardOptTab == 0);

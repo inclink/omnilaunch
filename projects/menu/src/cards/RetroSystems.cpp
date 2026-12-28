@@ -226,6 +226,24 @@ std::string coreFor(const System& sys, const std::string& romPath) {
     return coreFor(sys);
 }
 
+Wanted wantedCore(const std::string& file) {
+    // What each one weighed on 2026-12-27, in MB, to say it before downloading.
+    static constexpr struct { const char* file; int mb; } kWeight[] = {
+        {"snes9x", 11}, {"mgba", 11}, {"mupen64plus_next", 12}, {"pcsx_rearmed", 11}, {"ppsspp", 17}, {"genesis_plus_gx", 11}, {"fbneo", 26}};
+    Wanted w;
+    w.file = file;
+    w.path = "sdmc:/retroarch/cores/" + file + "_libretro_libnx.nro";
+    w.url = "https://buildbot.libretro.com/nightly/nintendo/switch/libnx/latest/" + file + "_libretro_libnx.nro.zip";
+    for (const auto& k : kWeight)
+        if (file == k.file) w.mb = k.mb;
+    return w;
+}
+
+Wanted wantedCore(const System& sys, const std::string& romPath) {
+    if (sys.page == 10 && lower(romPath).find("/roms/mame/") != std::string::npos) return wantedCore("mame2003_plus");
+    return sys.cores.empty() ? Wanted{} : wantedCore(sys.cores.front());
+}
+
 bool isPrismaDs(const std::string& nroPath) { return lower(nroPath) == lower(kPrismaDs); }
 
 bool isEmulator(const std::string& nroPath) {

@@ -102,6 +102,21 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
+- **Ronda 124 — siguiente, ya aprobada: Xenosphere y Vista desde Prisma.** Ofrecer la descarga al agregar el primer juego de PS Vita, no en el tour. Xenosphere reemplaza `atmosphere/package3` y debe ser la de la misma versión de Atmosphère: usar el método de `CardsUsbModule.cpp` (respaldo, un arranque de prueba, confirmar), y agregarle emuMMC para otras personas.
+  - **En la consola del dueño no reemplazarlo:** su `package3` puede llevar ya Xenosphere y el módulo USB. La 1.12.3 estaba sin probar en consola real (2026-12-24). Atmosphère y Hekate se revisan, no se descargan a ciegas.
+  - **sys-patch y sigpatches: Prisma no los descarga ni los incluye.** Solo detecta si están y dice qué no funciona sin ellos. Ya se le explicó.
+  - **Preguntarle:** mandó imágenes de NES y Game Boy, que no tienen pestaña ni emulador en Prisma; ¿las agregamos?
+- **Ronda 123 — hecha** (Prisma HOME 4.3, build 184, compiló bien; pedido del dueño, 2026-12-28). Solo menú (un reinicio). **Sin probar en su consola.**
+  1. **Regla nueva del dueño: que la app no se atore sin avisar antes.** Antes de cada acción, revisar lo que necesita y decir qué falta y cómo resolverlo.
+  2. **Emuladores al abrir una ROM** (`offerEmulator`, `emulatorArrived` en `CardsHomeNet.cpp`; `retro::wantedCore`): avisa sin internet o sin espacio, descarga con avance y abre el juego. `AppFetch` acepta `.zip`. El tour ya no descarga nada (quitados `TourJob` y `cards.tourCores`); el navegador se baja desde su tarjeta.
+     Log: `[fetch] …`. **Por confirmar:** `mame2003_plus` y `desmume` (para `.7z` de DS) en el sitio de libretro.
+  3. **Revisión** (`core/SystemCheck`, prueba `tools/check_test`): Atmosphère contra firmware (tabla `kReleased`: **agregar cada versión nueva**), paquete, espacio, sys-patch (`420000000000000B` con `boot2.flag`) y claves. Sale en el tour solo si algo falta, y en Ajustes › Sistema › Revisar la consola. Instalar un cartucho avisa antes si faltan claves o parches.
+  4. **Tour:** textos revisados con ChatGPT y corregidos con el código; pasos nuevos `Native` (PS Vita y 3DS; la app de 3DS es **3ds-nx**, crea un `.nro` que va en `roms/Nintendo 3DS`) y `Ports` (GameCube, PS2, Wii, Wii U, Xbox 360, con Mover a pestaña y Boost). La Guía tiene páginas nuevas en ROMs y PS Vita.
+  5. **Íconos** (`tools/make_prisma_icons.py`, dibujo propio): vidrio azul marino con el símbolo de violeta a azul. **No le gustan** el 3D, los emojis, los colores de caramelo ni los tonos sucios (mezclados con negro). En Ajustes y el menú +, línea blanca con puntas redondas.
+     **Consolas y logos** (`tools/make_console_art.py <su carpeta Imagenes> romfs/icons`): de su ZIP. `consoles/*.png` son cuadradas de 256 y salen en las ROMs sin portada; `cards/tour/` lleva las chicas aparte (las texturas no tienen mipmaps).
+  6. Se dice **«almacenamiento externo»**, nunca «disco» (salvo «Disco de luz»). En el menú +, una opción larga ocupa toda la fila (`layoutCardOptions`).
+  - Pruebas: `tour_test`, `guide_test`, `menu_test`, `check_test`. Los avisos `!! cut` dicen qué texto no cabe.
+  - **Por confirmar en su consola:** la descarga de un emulador desde una ROM (y que abra solo), Revisar la consola, el tour completo con Probar la bienvenida y su fluidez, y los íconos nuevos.
 - **Ronda 122 — hecha** (Prisma HOME 4.2, build 183, compiló bien; pedido del dueño, 2026-12-28; incluye la 120, PS Vita). Cambian menú, overlay, Prisma DS y Prisma TV. **Sin probar en su consola.** Le gustaron la Guía y el tour; mandará correcciones del tour en otra ronda.
   1. **PS Vita** (`core/VitaGames`, `cards/CardsVita.cpp`; prueba `tools/vita_test`): tarjetas de lo instalado (`vista/vita/ux0/app/<ID>`, con `eboot.bin`) y de lo que espera en `vista/install` (dos niveles de carpetas).
      - Vista arranca desde su propio ícono instalado (`0x055043A4E7895000`, o uno de sphaira llamado «Vista»). `aim()` escribe `vista/forwarders/<ícono>.cfg` con `-r <ID>`; `.prisma_game` dice cuál quedó. Con Vista cerrado, `restoreVista()` lo regresa a su menú.

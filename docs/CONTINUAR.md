@@ -123,7 +123,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
      - Prisma TV: canales de Pluto TV México, sin configurar. Lista propia: B (guía de canales) › + › «M3U8 URL», en inglés; reemplaza a los de Pluto. **Probarla en su consola antes de escribirla en la Guía.**
      - 3DS: archivos `.nro` en `roms/Nintendo 3DS`. PS2 y GameCube: el emulador, y los juegos se abren dentro.
   - **Que no comparta el paquete hasta la 4.1.** El que ya creó lleva la bienvenida anterior: hay que crear otro.
-- **Ronda 119 — hecha** (Prisma HOME 4.0; pedido del dueño, 2026-12-27). Solo menú (un reinicio). **Sin probar en su consola.** Confirmó que en la 3.9 las descargas de emuladores funcionaron y que creó el paquete.
+- **Ronda 119 — hecha** (Prisma HOME 4.0, build 181, compiló bien; pedido del dueño, 2026-12-27). Solo menú (un reinicio). **Sin probar en su consola.** Confirmó que en la 3.9 las descargas de emuladores funcionaron y que creó el paquete.
   Las 23 pantallas del primer guion le parecieron demasiadas: de ahí el tour corto, y las tarjetas y la Guía de la 121.
   1. **Tour** (`CardsTour.cpp`: qué pasa; `CardsTourScenes.cpp`: cómo se ve; `CardsTourSystem.cpp`: descargas y panel): pantalla completa sobre el fondo del HOME. Hola, Internet, Así se usa (un HOME de ejemplo que responde a los botones: `pumpLesson`), Pon tus juegos, Emuladores, Y hay más, Panel, Todo listo. `planTour()` quita lo que esa consola no necesita y agrega «Algo antes de seguir» si faltan archivos o espacio.
      Mientras el tour cubre (`tourCovers()`), `onRender` no dibuja el HOME.

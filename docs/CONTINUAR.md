@@ -20,10 +20,10 @@ En «Acerca de» se llama **Prisma HOME**. El fork es `inclink/omnilaunch`.
   - El cierre de homebrew al pulsar HOME.
 - **menu** (`projects/menu`): applet de biblioteca `0x010000000000100D`, es decir, el lugar del Álbum del sistema.
   - Todo el diseño «Cards» está en `projects/menu/src/cards/`.
-- **share** (`projects/share`): módulo de sistema `0100000000001E01` de «Mi otra Switch». Lo enciende el daemon solo cuando el menú lo pide.
+- **share** (`projects/share`): módulo de sistema `0100000000001E01`, el envío entre consolas (Recibir en una, menú + › Enviar en la otra; sin registrarlas desde la 4.1). Lo enciende el daemon solo cuando el menú lo pide.
 - **Prisma TV**: basada en TsVitch, se arma con `projects/tv/prisma-tv.patch`. Desde la 3.5 viaja en el ZIP de Prisma HOME.
 - **Prisma DS**: melonDS con JIT para los juegos de DS, se arma con `projects/ds/prisma-ds.patch` (Ronda 110).
-- **overlay** (`projects/overlay`): applet de overlay `010000000000100C`, lo que se dibuja encima de los juegos (volumen, menú de apagado). Solo si el dueño lo activa (Ronda 80).
+- **overlay** (`projects/overlay`): applet de overlay `010000000000100C`, lo que se dibuja encima de los juegos (volumen, menú de apagado). Siempre activo desde la 4.1: el menú lo coloca solo (`ensureOverlay`), salvo que otro programa ocupe su lugar.
 
 ## Reglas del dueño (obligatorias)
 
@@ -102,7 +102,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 120 — aprobable, después de la 121** (idea del dueño, 2026-12-27): **juegos de PS Vita desde el HOME.** Usa **Vista** (github.com/aks796/Vista, GPL-2.0 o posterior). Lo que quiere: Prisma detecta los juegos en la carpeta de Vita y muestra su ícono con «Instalar»; al pulsarlo, Vista hace su proceso; al terminar, **ese mismo ícono inicia el juego** y se borra el archivo original.
+- **Ronda 120 — SIGUIENTE** (idea del dueño, 2026-12-27): **juegos de PS Vita desde el HOME.** Usa **Vista** (github.com/aks796/Vista, GPL-2.0 o posterior). Lo que quiere: Prisma detecta los juegos en la carpeta de Vita y muestra su ícono con «Instalar»; al pulsarlo, Vista hace su proceso; al terminar, **ese mismo ícono inicia el juego** y se borra el archivo original.
   - **Leído en el código de Vista (0363c61, 2026-12-20); nada probado en consola:**
     - Instalar uno solo: escribir su ruta en `sdmc:/switch/vista/install_target.txt` (se lee una vez) y arrancar el núcleo con `--install` (acepta `--return <nro>`). Sin esa marca instala todo `switch/vista/install`. Muestra su propia pantalla: no trabaja de fondo.
     - Abrir un juego: `-r <TITLEID>`. Los accesos leen `switch/vista/forwarders/<id de programa>.cfg` (NRO y argumentos).
@@ -112,17 +112,19 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
   - Formatos: `.pkg` con su `work.bin`; copia NoNpDrm o FAGDec (carpeta o ZIP); `.vci`; `.vpk`, `.zip`, `.7z` de homebrew. Las de Vitamin no abren. Sin `work.bin`, un `.pkg` no sirve: decirlo antes de instalar. Hace falta espacio para el original y la copia a la vez.
   - Requisitos: Switch 1, Atmosphère 1.9.1 a 1.12.2 y **Xenosphere** (una versión ampliada de Atmosphère, la que toque). Para el paquete que comparte: detectarlo y explicarlo; no instalarlo sin decirlo. Al actualizar Atmosphère hay que volver a poner Xenosphere.
   - LocalSend (`RomPlace`) debería llevar `.vpk`, `.pkg` y ZIP de Vita a esa carpeta.
-- **Ronda 121 — SIGUIENTE** (aprobada por el dueño, 2026-12-27; será la 4.1): **tarjetas de primera vez y Guía.** Es la segunda mitad del guion de la bienvenida: https://claude.ai/artifact/Bc4UctJrD2nYgAti2DLouF (Partes 2 y 3).
-  1. **Tarjetas:** la primera vez que se usa algo sube una tarjeta chica con un dibujo, una o dos frases, «Entendido» y «Ver más» (abre ese tema de la Guía). Una sola vez, nunca dentro de un juego ni dos juntas. Quien ya usaba Prisma no las ve; sí en «Probar la bienvenida».
-     Casos: cartucho, disco externo (si está listo o qué falta), Recibir, primer juego de DS, TV en vivo, Música, Galería, pestaña de una consola clásica.
-  2. **Guía:** ícono en la pestaña Sistema y en Ajustes › Sistema; temas como portadas, de una a tres páginas animadas; desde ahí se repite el tour. Temas: ROMs (carpetas y extensiones), discos externos, LocalSend, Prisma TV, Nintendo DS, PS Vita, cartuchos, jugar con otros, a tu gusto.
-     Entonces, que «Y hay más» del tour mencione la Guía. Se pueden reutilizar las escenas de `CardsTourScenes.cpp`.
-  3. **Datos ya comprobados en el código (no repetir la búsqueda):**
-     - Módulo USB: solo con Atmosphère 1.12.2 + Xenosphere (paquetes exactos), firmware 21 o 22, sin emuMMC y con `atmosphere/package3` en Hekate. Quien reciba el paquete puede no tenerlo.
-     - Disco: exFAT o FAT32; NSP y XCI (NSZ y XCZ solo por bloques) en `usbloadernx/games`, hasta dos carpetas adentro (página de USB Loader NX).
-     - Prisma TV: canales de Pluto TV México, sin configurar. Lista propia: B (guía de canales) › + › «M3U8 URL», en inglés; reemplaza a los de Pluto. **Probarla en su consola antes de escribirla en la Guía.**
-     - 3DS: archivos `.nro` en `roms/Nintendo 3DS`. PS2 y GameCube: el emulador, y los juegos se abren dentro.
-  - **Que no comparta el paquete hasta la 4.1.** El que ya creó lleva la bienvenida anterior: hay que crear otro.
+- **Ronda 121 — hecha** (Prisma HOME 4.1, build 182, compiló bien; pedido del dueño, 2026-12-27). Cambian menú, overlay y share: reiniciar, y quizá una segunda vez para el panel. Para enviar entre consolas, **las dos en 4.1**. **Sin probar en su consola.**
+  1. **Guía** (`CardsGuide.cpp`, `romfs/notes/guia.json`): `SystemTile::Guide` en la pestaña Sistema y fila en Ajustes › Sistema. Once temas y «Repetir el tour» (`repeatTour`, sobre su consola real, no es la prueba). Página con `rows`: una tabla. `openGuide("tema", página)` abre directo.
+  2. **Tarjetas de primera vez** (`CardsFirstTime.cpp`): `cards.tips`, un bit por tarjeta; -1 = no se muestran (quien ya usaba Prisma). El tour lo pone en 0 al terminar. `tipNow()` mira qué hay enfrente: no hay llamadas repartidas por el menú.
+  3. **Tour:** menú + y HOME de ejemplo fieles a los reales, cuatro formas de agregar juegos (con Otra Switch), paneles de Prisma con muestra y posición de las notificaciones (izquierda y derecha la cambian). El panel ya no se pregunta; «Reiniciar y empezar» sale solo si el overlay aún no corre (`overlayRunning`).
+  4. **Panel:** Wi-Fi con nombre y banda (`NetWatch`, solo con el panel abierto). `cards.noticesTop`: todas las notificaciones desde la isla de arriba; también lo lee el overlay (Ajustes › Notificaciones).
+  5. **Quitado** «Mi otra Switch» (registrar con código), en el menú y en `share`.
+  6. **Fila:** los programas se guardan en `config/OmniLaunch/program_list.json`, para que los ports movidos estén desde el primer cuadro. Mover a otra pestaña los pone al frente (`noteOpened`).
+  7. **Manchas rosas:** causa **más probable**, un buffer del brillo de las olas con basura o valores fuera de rango. Ahora se limpia y es de 0 a 1 (`kGlareGain`). **Onda de música congelada:** `spectrum()` da silencio si el mezclador se detiene más de 400 ms; deja `[audio] the wave stops/goes on` en el registro. La imagen de ese error que ofreció no llegó.
+  - Los textos del tour, la Guía y Ajustes: tono de app profesional (sustantivos e infinitivos, sin preguntas ni frases coloquiales). Es regla para todo texto nuevo.
+  - La letra de la consola es **DejaVu Sans**: las pruebas con dibujo deben definir `PADS_FONT` con ella (es más ancha).
+  - Pruebas: `tools/guide_test`, `tools/tour_test`, `tools/overlay_test`, `tools/share_test.sh`, `tools/share_e2e`.
+  - **Por confirmar en su consola:** que no vuelva lo rosa; la onda de música; ports en la fila y su orden al volver; Wi-Fi y banda en el panel; notificaciones desde la isla; enviar un juego sin registrar; Guía y tarjetas (con «Probar la bienvenida»). Si todo va bien, crear **un paquete nuevo** para compartir.
+  - Prisma TV: la lista M3U propia (B › + › «M3U8 URL») no está en la Guía hasta que él la pruebe.
 - **Ronda 119 — hecha** (Prisma HOME 4.0, build 181, compiló bien; pedido del dueño, 2026-12-27). Solo menú (un reinicio). **Sin probar en su consola.** Confirmó que en la 3.9 las descargas de emuladores funcionaron y que creó el paquete.
   Las 23 pantallas del primer guion le parecieron demasiadas: de ahí el tour corto, y las tarjetas y la Guía de la 121.
   1. **Tour** (`CardsTour.cpp`: qué pasa; `CardsTourScenes.cpp`: cómo se ve; `CardsTourSystem.cpp`: descargas y panel): pantalla completa sobre el fondo del HOME. Hola, Internet, Así se usa (un HOME de ejemplo que responde a los botones: `pumpLesson`), Pon tus juegos, Emuladores, Y hay más, Panel, Todo listo. `planTour()` quita lo que esa consola no necesita y agrega «Algo antes de seguir» si faltan archivos o espacio.
@@ -367,11 +369,12 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsSettingsUpdates.cpp`: Ajustes › Actualizaciones (Prisma HOME y homebrew).
 - `CardsHomeLaunch.cpp`: también el sonido de inicio por pestaña (`playStartSound`, `watchStartSound`).
 - `CardsReceive.cpp`: Recibir (LocalSend, sin pantalla) y la luz del botón HOME.
-- `CardsSendGame.cpp`: enviar a otra Switch y recibir de ella (menú +); `CardsSendPanel.cpp`: su ventana y sus tarjetas. `CardsOtherSwitch.cpp`: emparejarlas.
+- `CardsSendGame.cpp`: enviar a otra Switch y recibir de ella (menú +); `CardsSendPanel.cpp`: su ventana y sus tarjetas.
 - `CardsShare.cpp`: Galería (álbumes, filtro por juego, borrar) y enviar capturas o canciones. `CardsGallery.cpp`: su cuadrícula, táctil y dibujo. `CardsViewer.cpp`: una foto o video a pantalla completa.
 - `CardsReport.cpp`: guardar reporte; `core/Report`: qué lleva y qué detecta.
 - `CardsSystemUpdate.cpp`: actualizador. `CardsUsbModule.cpp`: instalar el módulo USB.
-- `CardsOverlay.cpp`: activar, quitar y actualizar el overlay propio (Ajustes › Sistema › Menús de Prisma).
+- `CardsOverlay.cpp`: colocar y actualizar el overlay propio (siempre activo).
+- `CardsTour.cpp`, `CardsTourScenes.cpp`, `CardsTourSystem.cpp`: el tour. `CardsGuide.cpp`: la Guía; su texto, en `romfs/notes/guia.json`. `CardsFirstTime.cpp`: las tarjetas de primera vez. `CardsDrawings.cpp`: los dibujos animados que usan los tres.
 - `CardsArtSources.cpp`: de dónde sale el arte y cómo se guarda; `CardsArt.cpp`: cargarlo; `CardsLocalImages.cpp`: imágenes de la SD.
 - `CardsLibrary.cpp`: biblioteca (entrada, salida y cambio de orden).
 - `CardsHomeSettingsExtra.cpp`: sub-hojas de Ajustes (imagen de fondo, música de fondo, hora).

@@ -10,14 +10,20 @@
 
 namespace romplace {
 
+/// 4.0: a PS Vita game (.vpk, .pkg) or its licence (work.bin, .rif): not a ROM
+/// that opens by itself, Vista installs it. By what is inside as well.
+bool forVista(const std::string& path);
+inline constexpr const char* kVistaInstall = "sdmc:/switch/vista/install";
+inline constexpr int kVitaPage = 20;
+
 /// The page (retro::System) of a ROM, or -1. For a .cue, the .bin it names is
 /// looked at in the same folder.
 int pageOf(const std::string& path);
 
 struct Moved { std::string from, to; int page; };
 /// Moves the ROMs among those files, together those that are one game (.cue and
-/// its .bin, .m3u and its discs). `root`: sdmc:/roms.
-std::vector<Moved> place(const std::vector<std::string>& files, const std::string& root = "sdmc:/roms");
+/// its .bin, .m3u and its discs). `root`: sdmc:/roms. Those of PS Vita go to `vista`.
+std::vector<Moved> place(const std::vector<std::string>& files, const std::string& root = "sdmc:/roms", const std::string& vista = kVistaInstall);
 
 /// Once: the ROMs that earlier versions left in the received files' folder.
 int sweepOnce(const std::string& folder, const std::string& mark, const std::string& root = "sdmc:/roms");

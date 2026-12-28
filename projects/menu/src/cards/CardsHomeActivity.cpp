@@ -854,7 +854,8 @@ void CardsHomeActivity::onUpdate(float dt) {
     switchu::menu::frame_probe::mark("cards-catalog");
     const auto pageFocus = (m_selected >= 0 && m_selected < m_catalog.count())
         ? m_catalog.at(m_selected).app.titleId : 0;
-    if (!m_moving && !overlayActive() && !m_sheet.isOpen() && !m_musicSheet.isOpen() && !m_newsSheet.isOpen() &&
+    // Under the welcome as well: the HOME that comes after it is whole.
+    if (!m_moving && (!overlayActive() || m_tour.open || m_tour.buildWait) && !m_sheet.isOpen() && !m_musicSheet.isOpen() && !m_newsSheet.isOpen() &&
         m_catalog.pollPageFiles(m_core.threadPool(), m_core.config())) {
         resumeLibrary(m_deferredPageFocus ? m_deferredPageFocus : pageFocus);
         const int deferred = m_deferredPageFocus ? m_catalog.indexOf(m_deferredPageFocus) : -1;

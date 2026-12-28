@@ -102,7 +102,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 120 — aprobable, después de la 119** (idea del dueño, 2026-12-27): **juegos de PS Vita desde el HOME.** Usa **Vista** (github.com/aks796/Vista, GPL-2.0 o posterior). Lo que quiere: Prisma detecta los juegos en la carpeta de Vita y muestra su ícono con «Instalar»; al pulsarlo, Vista hace su proceso; al terminar, **ese mismo ícono inicia el juego** y se borra el archivo original.
+- **Ronda 120 — aprobable, después de la 121** (idea del dueño, 2026-12-27): **juegos de PS Vita desde el HOME.** Usa **Vista** (github.com/aks796/Vista, GPL-2.0 o posterior). Lo que quiere: Prisma detecta los juegos en la carpeta de Vita y muestra su ícono con «Instalar»; al pulsarlo, Vista hace su proceso; al terminar, **ese mismo ícono inicia el juego** y se borra el archivo original.
   - **Leído en el código de Vista (0363c61, 2026-12-20); nada probado en consola:**
     - Instalar uno solo: escribir su ruta en `sdmc:/switch/vista/install_target.txt` (se lee una vez) y arrancar el núcleo con `--install` (acepta `--return <nro>`). Sin esa marca instala todo `switch/vista/install`. Muestra su propia pantalla: no trabaja de fondo.
     - Abrir un juego: `-r <TITLEID>`. Los accesos leen `switch/vista/forwarders/<id de programa>.cfg` (NRO y argumentos).
@@ -112,17 +112,27 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
   - Formatos: `.pkg` con su `work.bin`; copia NoNpDrm o FAGDec (carpeta o ZIP); `.vci`; `.vpk`, `.zip`, `.7z` de homebrew. Las de Vitamin no abren. Sin `work.bin`, un `.pkg` no sirve: decirlo antes de instalar. Hace falta espacio para el original y la copia a la vez.
   - Requisitos: Switch 1, Atmosphère 1.9.1 a 1.12.2 y **Xenosphere** (una versión ampliada de Atmosphère, la que toque). Para el paquete que comparte: detectarlo y explicarlo; no instalarlo sin decirlo. Al actualizar Atmosphère hay que volver a poner Xenosphere.
   - LocalSend (`RomPlace`) debería llevar `.vpk`, `.pkg` y ZIP de Vita a esa carpeta.
-- **Ronda 119 — SIGUIENTE** (pedido del dueño, 2026-12-27): rehacer la bienvenida de la 3.9. La probó: **«no me gustó»**. Le salió un instalador (una ventana con lista de pasos y casillas), no un tour. Lo que pidió:
-  1. **Un tour al estilo Nintendo**, como al configurar una Switch nueva: pantalla completa, una idea a la vez, paso a paso, explicando las funciones de Prisma. No reciclar la ventana de la 3.9.
-  2. **El final:** al terminar, el HOME se arma solo: entran los íconos de los juegos, los del menú, la barra, etc., animados.
-  3. **PS Vita:** no se contempló. Hoy su pestaña muestra accesos instalados de Vista / Vita3K y archivos `.nro` en `roms/Psvita/`. Un `.vpk` suelto no se reconoce, ni al llegar por LocalSend (`RomPlace` no lo conoce). Usa **Vista**: ver la Ronda 120. Aquí, explicarlo y cubrirlo en el tour, la revisión y LocalSend.
-  4. **ROMs:** explicar cómo se ponen: carpeta de cada consola (`roms/...`, `RetroSystems::systems()`), extensiones y LocalSend, que ya las acomoda. También 3DS (`threeDsFolders`), PS2 y GameCube, que no tienen carpeta de ROMs aquí.
-  5. **Discos duros externos:** explicar compatibilidad y pasos (exFAT o FAT32, límite de 4 GB por archivo en FAT32, módulo USB y su reinicio, copiar y mover juegos, expulsar). Sacar los datos de `CardsUsbModule.cpp`, `CardsUsbGames.cpp` y `CardsStorage.cpp`, no de memoria.
-  6. **Prisma TV:** explicar qué es y cómo se le ponen canales. Leer `projects/tv` antes de escribirlo.
-  7. **«Etc.»:** él siente que quedaron muchas cosas fuera. **Antes de programar, hacer la lista completa de funciones del menú** (Prisma DS y su segunda pantalla en TV o celular, música, galería, cartuchos, mi otra Switch, jugar en línea, fondos, controles, panel, actualizaciones…) y **enseñarle el guion del tour** (pantallas en orden, qué dice y qué se mueve en cada una) para que lo apruebe.
-  - **Se puede aprovechar:** lo que está debajo (`CardsTourSystem.cpp`, `core/SharePack`, ajustes aparte de la prueba en `Config.cpp`, `tools/tour_test`). Lo que se rehace es la pantalla (`CardsTour.cpp`).
-  - TikTok quedó como opción sin marcar; él preguntó por ella y no decidió si se quita.
-  - **No ha dicho** si las descargas funcionaron ni si creó el paquete: preguntarle. Que no comparta el paquete hasta que esta ronda le guste.
+- **Ronda 121 — SIGUIENTE** (aprobada por el dueño, 2026-12-27; será la 4.1): **tarjetas de primera vez y Guía.** Es la segunda mitad del guion de la bienvenida: https://claude.ai/artifact/Bc4UctJrD2nYgAti2DLouF (Partes 2 y 3).
+  1. **Tarjetas:** la primera vez que se usa algo sube una tarjeta chica con un dibujo, una o dos frases, «Entendido» y «Ver más» (abre ese tema de la Guía). Una sola vez, nunca dentro de un juego ni dos juntas. Quien ya usaba Prisma no las ve; sí en «Probar la bienvenida».
+     Casos: cartucho, disco externo (si está listo o qué falta), Recibir, primer juego de DS, TV en vivo, Música, Galería, pestaña de una consola clásica.
+  2. **Guía:** ícono en la pestaña Sistema y en Ajustes › Sistema; temas como portadas, de una a tres páginas animadas; desde ahí se repite el tour. Temas: ROMs (carpetas y extensiones), discos externos, LocalSend, Prisma TV, Nintendo DS, PS Vita, cartuchos, jugar con otros, a tu gusto.
+     Entonces, que «Y hay más» del tour mencione la Guía. Se pueden reutilizar las escenas de `CardsTourScenes.cpp`.
+  3. **Datos ya comprobados en el código (no repetir la búsqueda):**
+     - Módulo USB: solo con Atmosphère 1.12.2 + Xenosphere (paquetes exactos), firmware 21 o 22, sin emuMMC y con `atmosphere/package3` en Hekate. Quien reciba el paquete puede no tenerlo.
+     - Disco: exFAT o FAT32; NSP y XCI (NSZ y XCZ solo por bloques) en `usbloadernx/games`, hasta dos carpetas adentro (página de USB Loader NX).
+     - Prisma TV: canales de Pluto TV México, sin configurar. Lista propia: B (guía de canales) › + › «M3U8 URL», en inglés; reemplaza a los de Pluto. **Probarla en su consola antes de escribirla en la Guía.**
+     - 3DS: archivos `.nro` en `roms/Nintendo 3DS`. PS2 y GameCube: el emulador, y los juegos se abren dentro.
+  - **Que no comparta el paquete hasta la 4.1.** El que ya creó lleva la bienvenida anterior: hay que crear otro.
+- **Ronda 119 — hecha** (Prisma HOME 4.0; pedido del dueño, 2026-12-27). Solo menú (un reinicio). **Sin probar en su consola.** Confirmó que en la 3.9 las descargas de emuladores funcionaron y que creó el paquete.
+  Las 23 pantallas del primer guion le parecieron demasiadas: de ahí el tour corto, y las tarjetas y la Guía de la 121.
+  1. **Tour** (`CardsTour.cpp`: qué pasa; `CardsTourScenes.cpp`: cómo se ve; `CardsTourSystem.cpp`: descargas y panel): pantalla completa sobre el fondo del HOME. Hola, Internet, Así se usa (un HOME de ejemplo que responde a los botones: `pumpLesson`), Pon tus juegos, Emuladores, Y hay más, Panel, Todo listo. `planTour()` quita lo que esa consola no necesita y agrega «Algo antes de seguir» si faltan archivos o espacio.
+     Mientras el tour cubre (`tourCovers()`), `onRender` no dibuja el HOME.
+  2. **El HOME se arma solo** (`pumpBuild`, `buildK`, `buildCard`): espera la lista y sus íconos (4 s como mucho). Si se activó el panel, se arma después de reiniciar (`cards.tourBuild`). Cualquier botón lo termina.
+     `Renderer::setShift(x, y)` es nuevo: mueve todo lo que se dibuje después, con sus recortes. Se devuelve a 0 en cada cuadro.
+  3. **Emuladores de fondo:** siguen al avanzar y al terminar el tour. Si se cierra el menú (un juego, apagar), continúan en otro arranque, hasta tres (`cards.tourCores`). Con reinicio pendiente, primero terminan. TikTok ya no está.
+  4. **PS Vita por LocalSend** (`romplace::forVista`): `.vpk`, `.pkg` de Vita (id `PCS…`) y su licencia (`work.bin` o `.rif`, 512 bytes) van a `switch/vista/install`. Los que ya estaban en Descargas no se mueven. No instala: eso es la 120.
+  5. Pruebas: `tools/tour_test` (tour completo), `tools/home_test` (`0-build.png`: el HOME armándose), `tools/rom_place_test`.
+  - **Por confirmar en su consola:** Ajustes › Sistema › Probar la bienvenida; que vaya fluida, sobre todo el armado; el sonido de cada ícono; y que las descargas sigan de fondo.
 - **Ronda 118 — hecha** (Prisma HOME 3.9, build 180, compiló bien; pedido del dueño, 2026-12-27). Solo menú (un reinicio). Para compartir Prisma HOME con otra persona. **Sin probar en su consola** (él la prueba antes de compartir). La 3.8 la dio por buena («muy bien»), sin detalles.
   1. **Bienvenida** (`cards/CardsTour.cpp`, su trabajo en `CardsTourSystem.cpp`): sale en una consola sin ajustes de Prisma (`!tutorialDone && whatsNewSeen == 0`). Pasos: hola, internet (abre la ventana de Wi-Fi del menú), revisión de la consola (paquete completo, espacio, llaves), emuladores y programas por descargar, panel de Prisma, listo. Recuerda el paso (`cards.tourStep`). HOME no la cierra.
      - Emuladores: el primero de cada consola en `RetroSystems`, de `buildbot.libretro.com/nightly/nintendo/switch/libnx/latest/<núcleo>_libretro_libnx.nro.zip` (unos 11 MB cada uno). Navegador y TikTok, de donde siempre. **Por confirmar en la consola:** esas descargas (desde aquí el sitio está bloqueado) y que un núcleo abra sin haber tenido RetroArch.
@@ -344,7 +354,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsHomeShared.hpp`: lo poco que usan varios de esos archivos.
 - `CardsSheet.cpp`: render de Ajustes (categorías, dos columnas, táctil, `Row::onMove`, `setSlider`).
 - `CardsChrome.cpp`: barra superior, islas, batería, Wi-Fi, `drawFramedArt`, `drawConsoleIcon`, `drawMicroSdIcon` y el camino de una copia (`drawCopyRoute`).
-- `CardsMusicSheet.cpp`: la app de Música (listas, estado, portadas); `CardsMusicInput.cpp`: sus controles y táctil; `CardsMusicDraw.cpp`: su dibujo; `CardsMusicLayout.hpp`: dónde va cada cosa; `CardsScenes.hpp`: sus fondos animados (`CardsSynthwave.cpp`, `CardsNeonWaves.cpp`, `CardsRecord.cpp`). `Ps3Wave.cpp`, `Ps3Flakes.cpp` y `Ps3Background.cpp`: las olas de la PS3 del menú y sus brillitos. `CardsWhatsNew.cpp`: las novedades al iniciar. `CardsGalleryWindows.cpp`: eliminar y enviar en la Galería. `SongLibrary.cpp`: etiquetas y portadas de las canciones, y su copia en la SD.
+- `CardsMusicSheet.cpp`: la app de Música (listas, estado, portadas); `CardsMusicInput.cpp`: sus controles y táctil; `CardsMusicDraw.cpp`: su dibujo; `CardsMusicLayout.hpp`: dónde va cada cosa; `CardsScenes.hpp`: sus fondos animados (`CardsSynthwave.cpp`, `CardsNeonWaves.cpp`, `CardsRecord.cpp`). `Ps3Wave.cpp`, `Ps3Flakes.cpp` y `Ps3Background.cpp`: las olas de la PS3 del menú y sus brillitos. `CardsWhatsNew.cpp`: las novedades al iniciar. `CardsTour.cpp`, `CardsTourScenes.cpp` y `CardsTourSystem.cpp`: la bienvenida. `CardsGalleryWindows.cpp`: eliminar y enviar en la Galería. `SongLibrary.cpp`: etiquetas y portadas de las canciones, y su copia en la SD.
 - `CardsMiniPlayer.cpp`: mini reproductor (L+R) y `drawMusicScreen`.
 - `CardsInstall.cpp`: instalar cartuchos (diálogo y progreso).
 - `CardsPads.cpp`: Mandos (buscar, orden, batería y opciones de cada uno). `CardsRemap.cpp` y `core/PadRemap`: qué hace cada botón.

@@ -448,7 +448,7 @@ void CardsHomeActivity::drawHintChips(nxui::Renderer& ren, const std::string& /*
     const std::string zr = ui::glyph::button(nxui::Button::ZR);
     const float gh = m_fontIcons.measure(zl).y * gs;
     float x = layout::kTabsX;
-    ren.drawText(zl, {x, y - gh * 0.5f}, &m_fontIcons, CardsChrome::kWhite.withAlpha(0.8f), gs);
+    ren.drawText(zl, {x, y - gh * 0.5f}, &m_fontIcons, CardsChrome::kWhite.withAlpha(0.8f * buildK(BuildPart::Tab, 0)), gs);
     x += m_fontIcons.measure(zl).x * gs + 14.f;
     const auto shown = pages::shown(m_core.config().cards);
     std::vector<std::string> labels;
@@ -483,13 +483,14 @@ void CardsHomeActivity::drawHintChips(nxui::Renderer& ren, const std::string& /*
     for (std::size_t k = 0; k < shown.size(); ++k) {
         const float over = std::min(m_tabX + m_tabW, at + widths[k]) - std::max(m_tabX, at);
         const float lit = std::clamp(over / std::max(1.f, widths[k]), 0.f, 1.f);
-        m_chrome.textMid(ren, lf, labels[k], tx0 + at, y, CardsChrome::kWhite.withAlpha(0.50f + 0.50f * lit));
+        const float in = buildK(BuildPart::Tab, static_cast<int>(k) + 1); // 4.0: from left to right, once
+        m_chrome.textMid(ren, lf, labels[k], tx0 + at - 26.f * (1.f - in), y, CardsChrome::kWhite.withAlpha((0.50f + 0.50f * lit) * in));
         at += widths[k] + 26.f;
     }
-    ren.drawRoundedRect({tx0 + m_tabX, y + 16.f, m_tabW, 3.f}, CardsChrome::kWhite, 1.5f);
+    ren.drawRoundedRect({tx0 + m_tabX, y + 16.f, m_tabW, 3.f}, CardsChrome::kWhite.withAlpha(buildK(BuildPart::Focus)), 1.5f);
     ren.popClipRect();
     x += visible + 14.f;
-    ren.drawText(zr, {x, y - gh * 0.5f}, &m_fontIcons, CardsChrome::kWhite.withAlpha(0.8f), gs);
+    ren.drawText(zr, {x, y - gh * 0.5f}, &m_fontIcons, CardsChrome::kWhite.withAlpha(0.8f * buildK(BuildPart::Tab, static_cast<int>(shown.size()) + 1)), gs);
     // The status islands (top right) stop short of the tabs.
     m_chrome.setIslandsLeftLimit(x + zrW + 28.f);
 }
@@ -610,7 +611,14 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
         drawOverSheet(ren); // Settings, or the Music app, covers all of it
         return;
     }
+    if (tourCovers()) { // the welcome, or the moment before the HOME comes together
+        drawTourGround(ren);
+        drawOverSheet(ren);
+        return;
+    }
     drawHomeBackground(ren);
+    if (const float left = 1.f - buildK(BuildPart::Ground); left > 0.f) // the welcome's shade goes
+        ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.02f, 0.03f, 0.06f, 0.30f * left});
     if (m_framing) {
         // Only the picture and the controls while it is being placed.
         drawFramingHint(ren);
@@ -625,8 +633,11 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     }
     const float homeA = homeShown();
     if (homeA > 0.f) {
-        ren.setOpacity(homeA);
+        const float k = buildK(BuildPart::Bar);
+        ren.setOpacity(homeA * k);
+        ren.setShift(0.f, -60.f * (1.f - k));
         m_chrome.drawTopBar(ren, m_status, static_cast<TopButton>(m_topIndex), m_topZone, m_time);
+        ren.setShift(0.f, 0.f);
         ren.setOpacity(1.f);
     }
     auto& tr = nxui::I18n::instance();
@@ -743,8 +754,14 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
             // Neighbours trail the focused card a little.
             r.y += unlockRise * (1.f + 0.12f * std::min(4.f, std::abs(static_cast<float>(i - m_selected))));
             libraryReturnRect(r);
+            float ink = 1.f;
+            if (!buildCard(i, r, ink))
+                continue;
+            const float was = ren.opacity();
+            ren.setOpacity(was * ink);
             drawCard(ren, i, r, chosen);
             listName(i, r, chosen);
+            ren.setOpacity(was);
         }
     }
     if (m_libraryOpen) {
@@ -760,9 +777,13 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
                 if (m_moving)
                     r.y += 10.f; // the carried card drops below the row (C-IN-5)
                 libraryReturnRect(r);
-                if (here) {
-                    drawCard(ren, m_selected, r, chosen);
+                float ink = 1.f;
+                if (here && buildCard(m_selected, r, ink)) {
+                    const float was = ren.opacity();
+                    ren.setOpacity(was * ink);
+                    drawCard(ren, m_selected, r, chosen * buildK(BuildPart::Focus));
                     listName(m_selected, r, chosen);
+                    ren.setOpacity(was);
                 }
                 if (m_moving)
                     ren.drawRoundedRectOutline({r.x - 6.f, r.y - 6.f, r.width + 12.f, r.height + 12.f},
@@ -778,9 +799,15 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
         ren.setOpacity(homeA);
         if (!m_moving)
             drawHintChips(ren, pageLabel);
-        if (!m_libraryOpen)
+        if (!m_libraryOpen) {
+            const float k = buildK(BuildPart::Info);
+            ren.setOpacity(homeA * k);
+            ren.setShift(0.f, 44.f * (1.f - k));
             drawPanel(ren);
+            ren.setShift(0.f, 0.f);
+        }
         ren.setOpacity(1.f);
+        drawBuildShine(ren);
     }
     if (m_launching && m_leaveCapturePending)
         m_leaveKeep = ren.keepFrame(); // the HOME for the way back, under the black

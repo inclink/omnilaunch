@@ -135,6 +135,18 @@ bool isFile(const std::string& p) {
 }
 } // namespace
 
+bool forVista(const std::string& path) {
+    const std::string ext = endingOf(path);
+    if (ext == ".vpk") { File f(path); return f.at(0, 4) == "PK\x03\x04"; }
+    if (ext == ".pkg") { // those of the PlayStation 3 and the PSP begin the same: the id of the game tells
+        File f(path);
+        return f.at(0, 4) == "\x7FPKG" && f.at(0x37, 3) == "PCS";
+    }
+    // A licence is always this long. LocalSend may have numbered it.
+    if (ext == ".rif" || (ext == ".bin" && lower(fs::path(path).stem().string()).rfind("work", 0) == 0)) { File f(path); return f.size == 512; }
+    return false;
+}
+
 int pageOf(const std::string& path) {
     const std::string ext = endingOf(path);
     if (const auto it = cartridges().find(ext); it != cartridges().end()) return it->second;
@@ -175,7 +187,7 @@ int pageOf(const std::string& path) {
     return -1;
 }
 
-std::vector<Moved> place(const std::vector<std::string>& files, const std::string& root) {
+std::vector<Moved> place(const std::vector<std::string>& files, const std::string& root, const std::string& vista) {
     // Games of several files first: their parts are not looked at alone.
     std::vector<std::pair<int, std::vector<std::string>>> games;
     std::set<std::string> taken;
@@ -198,6 +210,11 @@ std::vector<Moved> place(const std::vector<std::string>& files, const std::strin
         }
     for (const auto& f : files) {
         const std::string e = endingOf(f);
+        if (!taken.count(f) && isFile(f) && forVista(f)) {
+            taken.insert(f);
+            games.push_back({kVitaPage, {f}});
+            continue;
+        }
         if (taken.count(f) || e == ".cue" || e == ".m3u" || !isFile(f)) continue;
         const int page = pageOf(f);
         // The track of a disc without its .cue: its page would not list it.
@@ -209,12 +226,16 @@ std::vector<Moved> place(const std::vector<std::string>& files, const std::strin
     std::vector<Moved> out;
     for (const auto& [page, game] : games) {
         const retro::System* sys = retro::byPage(page);
-        if (!sys || sys->dirs.empty()) continue;
         std::error_code ec;
         std::string dir;
-        for (const char* d : sys->dirs) // the one the owner uses already
-            if (dir.empty() && fs::is_directory(root + "/" + d, ec)) dir = root + "/" + d;
-        if (dir.empty()) dir = root + "/" + sys->dirs.front();
+        if (page == kVitaPage) {
+            dir = vista;
+        } else {
+            if (!sys || sys->dirs.empty()) continue;
+            for (const char* d : sys->dirs) // the one the owner uses already
+                if (dir.empty() && fs::is_directory(root + "/" + d, ec)) dir = root + "/" + d;
+            if (dir.empty()) dir = root + "/" + sys->dirs.front();
+        }
         const auto free = [&](const std::string& in) {
             return std::none_of(game.begin(), game.end(), [&](const std::string& f) {
                 std::error_code e2;

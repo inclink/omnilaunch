@@ -211,7 +211,8 @@ void CardsHomeActivity::pollReceive() {
             if (!f.done) continue;
             music |= f.dest.rfind(std::string(prisma::kMusic) + "/", 0) == 0;
             homebrew |= f.dest.size() > 4 && f.dest.compare(f.dest.size() - 4, 4, ".nro") == 0;
-            const int page = f.dest.rfind("sdmc:/roms/", 0) == 0 ? retro::pageOfRomPath(f.dest) : -1;
+            const int page = f.dest.rfind("sdmc:/roms/", 0) == 0 ? retro::pageOfRomPath(f.dest)
+                             : f.dest.rfind(std::string(romplace::kVistaInstall) + "/", 0) == 0 ? romplace::kVitaPage : -1;
             if (page >= 0 && std::find(systems.begin(), systems.end(), page) == systems.end()) systems.push_back(page);
         }
         // New songs show up in the player, new homebrew on its page, at once.

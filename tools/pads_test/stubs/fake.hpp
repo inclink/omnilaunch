@@ -33,7 +33,7 @@ struct I18n {
 struct Texture { cairo_surface_t* s = nullptr; int width() const { return cairo_image_surface_get_width(s); } int height() const { return cairo_image_surface_get_height(s); } bool valid() const { return s != nullptr; } template <class... A> bool loadFromPixels(A...) { return false; } };
 struct Font { float size; Vec2 measure(const std::string& s); };
 struct Renderer {
-    cairo_t* c = nullptr; float op = 1.f; void setOpacity(float a) { op = a; } float opacity() const { return op; }
+    cairo_t* c = nullptr; float op = 1.f; void setOpacity(float a) { op = a; } float opacity() const { return op; } void setShift(float x, float y) { cairo_matrix_t m; cairo_matrix_init_translate(&m, x, y); cairo_set_matrix(c, &m); }
     void rr(const Rect& r, float rad) { rad = std::min({rad, r.width / 2, r.height / 2}); cairo_new_sub_path(c);
         cairo_arc(c, r.right() - rad, r.y + rad, rad, -M_PI / 2, 0); cairo_arc(c, r.right() - rad, r.bottom() - rad, rad, 0, M_PI / 2);
         cairo_arc(c, r.x + rad, r.bottom() - rad, rad, M_PI / 2, M_PI); cairo_arc(c, r.x + rad, r.y + rad, rad, M_PI, 1.5 * M_PI); cairo_close_path(c); }

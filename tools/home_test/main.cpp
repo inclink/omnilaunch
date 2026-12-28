@@ -16,9 +16,9 @@ int main(int, char** v) {
     const auto draw = [&](nxui::Renderer& r) { // as CardsHomeActivity::onRender
         r.drawGradientRect({0, 0, 1280, 720}, {.13f, .27f, .50f, 1}, {.05f, .09f, .20f, 1}); const float a = h.homeShown();
         h.drawRowGhosts(r); if (!h.m_libraryOpen) { r.setOpacity(a * std::clamp(h.m_pageIn / .55f, 0.f, 1.f)); for (int k = h.m_catalog.count(); k-- > 0;) { const int i = k; nxui::Rect b; float c = 0; if (!layout::cardRect(i, h.m_scroll, b, c)) continue; b.x += h.pageSlideX(); h.libraryReturnRect(b); if (h.m_catalog.at(i).app.titleId == pages::libraryId()) h.drawLibraryTile(r, b, "Biblioteca"); else {
-                float wake = 1; const float here = h.cardPresence(h.m_catalog.at(i).app, &wake); const float was = r.op; r.op = was * (.4f + .6f * here); h.drawCard(r, i, b, c); r.op = was; float up = 0, ink = 0; if (h.cardFlight(h.m_catalog.at(i).app, &up, &ink)) { r.op = was * ink; b.y -= b.height * up; h.drawCard(r, i, b, 1); r.op = was; } } } }
+                float wake = 1; const float here = h.cardPresence(h.m_catalog.at(i).app, &wake); float fall = 1; if (!h.buildCard(i, b, fall)) continue; const float was = r.op; r.op = was * fall * (.4f + .6f * here); h.drawCard(r, i, b, c * h.buildK(CardsHomeActivity::BuildPart::Focus)); r.op = was; float up = 0, ink = 0; if (h.cardFlight(h.m_catalog.at(i).app, &up, &ink)) { r.op = was * ink; b.y -= b.height * up; h.drawCard(r, i, b, 1); r.op = was; } } } }
         else h.drawLibrary(r);
-        r.setOpacity(1); if (a > 0) { r.setOpacity(a); h.drawHintChips(r, ""); if (!h.m_libraryOpen) h.drawPanel(r); r.setOpacity(1); } h.drawEject(r); CHECK(r.op == 1.f); };
+        r.setOpacity(1); if (a > 0) { r.setOpacity(a); h.drawHintChips(r, ""); if (!h.m_libraryOpen) { const float k = h.buildK(CardsHomeActivity::BuildPart::Info); r.setOpacity(a * k); r.setShift(0, 44 * (1 - k)); h.drawPanel(r); r.setShift(0, 0); } r.setOpacity(1); h.drawBuildShine(r); } h.drawEject(r); CHECK(r.op == 1.f); };
     const auto tick = [&] { h.m_time += 1 / 60.f; h.m_calm += 1 / 60.f; if (h.m_pageIn < 1) h.m_pageIn = std::min(1.f, h.m_pageIn + 1 / 30.f); h.updateLibraryOut(); };
     // `n` pictures, one every `every` frames, in one sheet.
     const auto strip = [&](const std::string& name, int n, int every) { const int W = 640, H = 360, across = 3; auto* big = cairo_image_surface_create(CAIRO_FORMAT_RGB24, W * across, H * ((n + across - 1) / across)); auto* bc = cairo_create(big);
@@ -27,6 +27,7 @@ int main(int, char** v) {
     const auto press = [&](B b) { h.in.down = static_cast<std::uint64_t>(b); h.handleLibraryInput(); h.in.down = 0; };
     // A program left open: the red Close, which goes softly.
     strip("0-home", 1, 30); CHECK(h.m_closeK == 0.f && h.m_closeHit.width == 0.f);
+    h.m_selected = 0; h.m_scroll = 0; h.m_tour.buildAt = h.m_time; strip("0-build", 12, 20); h.m_tour.buildAt = -1; // the end of the welcome
     h.m_selected = 2; h.m_scroll = 2; h.running = 3; h.m_panelZone = true; h.m_panelIndex = 4; strip("1-open", 3, 12); CHECK(h.m_closeK > .9f && h.m_closeHit.width > 80.f && h.canCloseChosen()); h.m_panelZone = false; h.running = 0; strip("2-closing", 3, 6); CHECK(!h.canCloseChosen() && h.m_closeHit.width == 0.f); for (int i = 0; i < 40; ++i) strip("x", 1, 1); CHECK(h.m_closeK == 0.f);
     layout::g_view = layout::View::List; h.running = 3; strip("3-open-list", 1, 40); CHECK(h.m_closeHit.right() < layout::kListX - 20.f); layout::g_view = layout::View::Icons; h.running = 0; strip("x", 1, 40);
     // Tabs.

@@ -350,6 +350,7 @@ void Renderer::pushFsUniforms(const FsUniforms& fs) {
 
 void Renderer::beginFrame() {
     m_opacity = 1.f;
+    m_shiftX = m_shiftY = 0.f;
     int slot = m_gpu.slot();
     m_vtxBase  = static_cast<Vertex2D*>(m_gpu.vtxCpuAddr(slot));
     m_vtxCount = 0;
@@ -1197,7 +1198,7 @@ void Renderer::addVertex(float x, float y, float u, float v, const Color& c) {
     }
     auto& vtx  = m_vtxBase[m_vtxCount++];
     if (m_vtxCount > m_peakVtxCount) m_peakVtxCount = m_vtxCount;
-    vtx.x = x; vtx.y = y;
+    vtx.x = x + m_shiftX; vtx.y = y + m_shiftY;
     vtx.u = u; vtx.v = v;
     vtx.sx = x - m_shapeCentre.x; vtx.sy = y - m_shapeCentre.y;
     vtx.hx = m_shapeHalf.x;       vtx.hy = m_shapeHalf.y;
@@ -1702,6 +1703,8 @@ std::string Renderer::formatDrawJournal() const {
 void Renderer::pushClipRect(const Rect& r) {
     flush();
     Rect clip = r;
+    clip.x += m_shiftX;
+    clip.y += m_shiftY;
     if (!m_clipStack.empty()) {
         auto& prev = m_clipStack.back();
         float x0 = std::max(clip.x, prev.x);

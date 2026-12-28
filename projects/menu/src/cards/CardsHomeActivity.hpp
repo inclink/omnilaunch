@@ -623,29 +623,68 @@ private:
     std::string lastPlayedText(std::uint64_t at) const;
     void showToast(const std::string& text, const char* icon = nullptr);
     void toggleReceive();
-    // The welcome, on a console that never had Prisma HOME (3.9, CardsTour.cpp).
+    // The welcome, on a console that never had Prisma HOME (4.0, CardsTour.cpp).
     struct Tour {
-        enum Step { Hello, Internet, Console, Extras, Panel, Ready };
+        enum Step { Hello, Internet, Trouble, Try, Games, Classics, More, Panel, Ready };
         struct Fact { std::string icon, title, text; bool good = true; };
-        struct Item { std::string name, icon, url, dest; int mb = 0; bool have = false, want = false, bad = false; };
-        bool open = false, checked = false, rehearsal = false, wifiSeen = false, panelOn = false, restart = false;
+        struct Item { std::string name, icon, url, dest; int mb = 0; bool have = false, bad = false; };
+        bool open = false, checked = false, rehearsal = false, wifiSeen = false, panelOn = false, restart = false, restartWait = false;
         bool busy = false, failed = false; // the downloads
-        int step = 0, focus = 0, count = 0, done = 0, current = -1;
-        float in = 0.f, at = 0.f, fraction = 0.f;
-        std::vector<Fact> facts;
+        int step = 0, before = 0, dir = 1, focus = 0, count = 0, done = 0, current = -1; // focus: 0 the main button
+        float in = 0.f, at = 0.f, leftAt = -10.f, fraction = 0.f;
+        std::vector<int> path; // the steps that this console needs
+        // Trying the example HOME.
+        int lesson = 0, moves = 0, pick = 0, tab = 0;
+        bool options = false;
+        float lessonAt = -10.f, lessonDone = -1.f, pickAt = 0.f, tabAt = 0.f, optionsIn = 0.f, tabChanged = -10.f;
+        // The HOME coming together.
+        bool buildWait = false;
+        float buildFrom = 0.f, buildAt = -1.f;
+        int buildCards = 1, landed = 0;
+        std::vector<Fact> facts; // what is wrong
         std::vector<Item> items;
     };
+    static constexpr float kTourHello = 5.6f; // what its beginning lasts
+    static constexpr int kTourTiles = 6, kTourTabs = 4;
+    static inline const nxui::Rect kTourWindow{230.f, 178.f, 820.f, 370.f}; // the example HOME
     Tour m_tour;
     bool tourNeeded() const;
+    bool tourCovers() const;
     bool tourOnline() const;
     int tourMegabytes() const;
     std::pair<std::string, std::string> tourButtons() const;
+    std::pair<nxui::Rect, nxui::Rect> tourButtonRects() const;
     void pumpTour();
-    void goTour(int step);
-    void endTour();
+    void planTour();
+    void goTour(int step, int dir);
+    void nextTour(int dir);
+    void backTour();
+    void skipTour();
+    void leaveTour(bool restart);
     void pressTour(bool main);
+    void pumpLesson();
+    void lessonMove(int by);
+    void lessonTab(int by);
     void handleTourInput(nxui::Input& in);
     void drawTour(nxui::Renderer& ren);
+    void drawTourGround(nxui::Renderer& ren);
+    void drawTourStep(nxui::Renderer& ren, int step, float age, float a);
+    void drawTourHello(nxui::Renderer& ren, float age, float a);
+    void drawTourTry(nxui::Renderer& ren, float age, float a);
+    void drawTourGames(nxui::Renderer& ren, float age, float a);
+    void drawTourClassics(nxui::Renderer& ren, float age, float a);
+    void drawTourMore(nxui::Renderer& ren, float age, float a);
+    void drawTourPanel(nxui::Renderer& ren, float age, float a);
+    void drawTourButtons(nxui::Renderer& ren, float a);
+    /// The HOME coming together after it.
+    enum class BuildPart { Ground, Bar, Tab, Focus, Info, Shine };
+    bool tourBuilding() const;
+    void pumpBuild();
+    void endBuild();
+    float buildFocusAt() const;
+    float buildK(BuildPart part, int which = 0) const;
+    bool buildCard(int i, nxui::Rect& r, float& ink) const;
+    void drawBuildShine(nxui::Renderer& ren);
     // Its work, and the package for somebody else (CardsTourSystem.cpp).
     struct TourJob;
     struct PackJob;
@@ -655,6 +694,8 @@ private:
     std::vector<Tour::Fact> tourFacts();
     std::vector<Tour::Item> tourItems();
     void startTourDownloads();
+    void resumeTourDownloads();
+    bool m_tourResumed = false;
     void cancelTourDownloads();
     void stopTourWork();
     void pollTour();

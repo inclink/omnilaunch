@@ -1,13 +1,12 @@
-// The welcome (3.9): on a console that never had Prisma HOME it says hello, helps
-// with the Wi-Fi, looks at what the console has, downloads what is not in the
-// package (the emulators, the browser) and offers the Prisma panel. Each step is
-// remembered: turned off halfway, it goes on where it was.
-// Settings › System can open it as on somebody else's console (a rehearsal, see
-// CardsTourSystem.cpp, where the downloads and the package are as well).
+// The welcome (4.0): a short tour on the whole screen, one idea at a time, on a
+// console that never had Prisma HOME. At the end the HOME comes together by
+// itself (the "build": its parts come to their place, one after another).
+// Here is what happens; how it looks is in CardsTourScenes.cpp and what it does
+// to the console (downloads, the panel) in CardsTourSystem.cpp.
+// Each step is remembered: turned off halfway, it goes on where it was.
+// Settings › System can open it as on somebody else's console (a rehearsal).
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsHomeShared.hpp"
-#include "cards/CardsMotion.hpp"
-#include "core/ButtonGlyph.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
 #include "home/HomeFrontend.hpp"
@@ -20,17 +19,10 @@
 namespace cards {
 
 namespace {
-const nxui::Rect kCard{116.f, 44.f, 1048.f, 632.f};
-constexpr float kSide = 288.f;
-const nxui::Rect kBody{kCard.x + kSide + 34.f, kCard.y + 34.f, kCard.width - kSide - 68.f, kCard.height - 130.f};
-const nxui::Rect kMain{kCard.right() - 34.f - 280.f, kCard.bottom() - 76.f, 280.f, 50.f};
-const nxui::Rect kOther{kMain.x - 16.f - 250.f, kMain.y, 250.f, 50.f};
-constexpr float kLine = 25.f, kItemW = 314.f, kItemH = 58.f, kItemStep = 64.f, kItemsTop = 104.f;
-const nxui::Color kGood{0.36f, 0.86f, 0.58f, 1.f}, kCare{1.f, 0.72f, 0.30f, 1.f};
-
-nxui::Rect itemRect(int i) {
-    return {kBody.x + static_cast<float>(i % 2) * (kItemW + 18.f), kBody.y + kItemsTop + static_cast<float>(i / 2) * kItemStep, kItemW, kItemH};
-}
+// The build, in seconds from its beginning.
+constexpr float kBarAt = 0.35f, kTabsAt = 0.70f, kTabStep = 0.07f, kCardsAt = 1.20f, kCardStep = 0.11f, kCardFall = 0.36f;
+constexpr int kCardsMost = 9;
+float smooth(float t) { t = std::clamp(t, 0.f, 1.f); return t * t * (3.f - 2.f * t); }
 } // namespace
 
 // Needed: this console never finished it nor had Prisma HOME before it existed.
@@ -39,20 +31,45 @@ bool CardsHomeActivity::tourNeeded() const {
     return !p.tutorialDone && p.whatsNewSeen == 0;
 }
 
+// The HOME is not seen: the tour is on it, or about to be, or it has not begun
+// to come together.
+bool CardsHomeActivity::tourCovers() const {
+    return m_tour.open || m_tour.buildWait || (!m_tour.checked && (tourNeeded() || m_core.config().cards.tourBuild));
+}
+bool CardsHomeActivity::tourBuilding() const { return m_tour.buildWait || m_tour.buildAt >= 0.f; }
+
 void CardsHomeActivity::pumpTour() {
     auto& s = m_tour;
-    if (s.open) {
-        pollTour();
+    pollTour();
+    if (tourBuilding()) {
+        pumpBuild();
         return;
     }
-    if (s.checked || m_time < 1.2f)
+    if (s.open) {
+        pumpLesson();
+        if (s.restartWait && !s.busy) {
+            s.restartWait = false;
+            leaveTour(true);
+        }
         return;
+    }
+    if (s.checked) {
+        resumeTourDownloads();
+        return;
+    }
+    auto& p = m_core.config().cards;
     if (!tourNeeded()) {
         s.checked = true;
+        if (p.tourBuild) { // it ended in a restart: the HOME comes together now
+            p.tourBuild = false;
+            saveConfig("tour build");
+            s.buildWait = true;
+            s.buildFrom = m_time;
+        }
         return;
     }
-    if (leaveSplashActive() || m_lock.isLocked() || overlayActive() || m_launching || m_leaving || m_sheet.isOpen() || m_musicSheet.isOpen() ||
-        m_newsSheet.isOpen() || m_powerOpen || m_dotsOpen || m_cardOptOpen || m_moving || m_switchFade >= 0.f)
+    if (m_time < 0.3f || leaveSplashActive() || m_lock.isLocked() || overlayActive() || m_launching || m_leaving || m_sheet.isOpen() ||
+        m_musicSheet.isOpen() || m_newsSheet.isOpen() || m_powerOpen || m_dotsOpen || m_cardOptOpen || m_moving || m_switchFade >= 0.f)
         return;
     s.checked = true;
     s.rehearsal = tourRehearsal();
@@ -60,39 +77,83 @@ void CardsHomeActivity::pumpTour() {
     s.in = 0.f;
     m_popupBackdropValid = false;
     m_waitRelease = true;
-    goTour(std::clamp(m_core.config().cards.tourStep, 0, static_cast<int>(Tour::Ready)));
-    m_audio.playSfx(Sfx::ModalShow);
+    ensureClockFont();
+    const int step = std::clamp(p.tourStep, 0, static_cast<int>(Tour::Ready));
+    if (step != Tour::Hello) planTour();
+    goTour(step, 1);
+    if (step == Tour::Hello) s.at = m_time; // from the black
     DebugLog::log("[tour] open at %d%s", s.step, s.rehearsal ? " (rehearsal)" : "");
 }
 
-void CardsHomeActivity::goTour(int step) {
+// Which steps this console needs. Known on leaving the first one: by then the
+// network has said whether it is there.
+void CardsHomeActivity::planTour() {
     auto& s = m_tour;
-    s.step = std::clamp(step, 0, static_cast<int>(Tour::Ready));
+    s.path = {Tour::Hello};
+    if (!tourOnline()) s.path.push_back(Tour::Internet);
+    s.facts.clear();
+    for (auto& f : tourFacts())
+        if (!f.good && f.icon != "gamecard") s.facts.push_back(std::move(f));
+    if (!s.facts.empty()) s.path.push_back(Tour::Trouble);
+    s.path.push_back(Tour::Try);
+    s.path.push_back(Tour::Games);
+    if (s.items.empty()) s.items = tourItems();
+    if (std::any_of(s.items.begin(), s.items.end(), [](const auto& i) { return !i.have; })) s.path.push_back(Tour::Classics);
+    s.path.push_back(Tour::More);
+    if (!overlayOn() || s.rehearsal) s.path.push_back(Tour::Panel);
+    s.path.push_back(Tour::Ready);
+}
+
+void CardsHomeActivity::goTour(int step, int dir) {
+    auto& s = m_tour;
+    if (!s.path.empty() && std::find(s.path.begin(), s.path.end(), step) == s.path.end()) { // one this console does not need
+        const auto next = std::find_if(s.path.begin(), s.path.end(), [step](int p) { return p > step; });
+        step = next == s.path.end() ? static_cast<int>(Tour::Ready) : *next;
+    }
+    s.before = s.step;
+    s.leftAt = m_time;
+    s.dir = dir;
+    s.step = step;
     s.at = m_time;
     s.focus = 0;
-    if (s.step == Tour::Console) s.facts = tourFacts();
-    if (s.step == Tour::Extras) {
-        if (s.items.empty()) s.items = tourItems();
-        s.focus = static_cast<int>(s.items.size()); // on the button
-    }
-    if (m_core.config().cards.tourStep != s.step) {
-        m_core.config().cards.tourStep = s.step;
+    if (step == Tour::Hello) s.at = m_time - kTourHello; // its beginning is not played again
+    if (step == Tour::Try) { s.lesson = 0; s.moves = 0; s.lessonDone = -1.f; s.options = false; s.pick = 0; s.tab = 0; }
+    if (m_core.config().cards.tourStep != step) {
+        m_core.config().cards.tourStep = step;
         saveConfig("tour step");
     }
 }
 
-void CardsHomeActivity::endTour() {
+void CardsHomeActivity::nextTour(int dir) {
+    auto& s = m_tour;
+    if (s.step == Tour::Hello || s.path.empty()) planTour();
+    const auto at = std::find(s.path.begin(), s.path.end(), s.step);
+    const int i = at == s.path.end() ? 0 : static_cast<int>(at - s.path.begin()), n = i + dir;
+    if (n < 0 || n >= static_cast<int>(s.path.size())) return;
+    goTour(s.path[static_cast<std::size_t>(n)], dir);
+}
+
+// Over: the HOME comes together, now or after the restart.
+void CardsHomeActivity::leaveTour(bool restart) {
     auto& p = m_core.config().cards;
-    m_tour.open = false;
+    auto& s = m_tour;
+    s.open = false;
     m_waitRelease = true;
     p.tutorialDone = true;
     p.tourStep = 0;
+    p.tourBuild = restart;
     // What came with this version is not news here.
     if (loadWhatsNew(std::string(kAssets) + "/notes/novedades.json")) p.whatsNewSeen = std::max(p.whatsNewSeen, m_whatsNew.id);
     m_whatsNew.checked = true;
     saveConfig("tour done");
-    m_audio.playSfx(Sfx::ModalHide);
-    DebugLog::log("[tour] done");
+    DebugLog::log("[tour] done%s", restart ? ", restarting" : "");
+    if (restart) {
+        s.open = true; // what is seen while it turns off
+        startPowerOut(true, [this]() { m_core.launcher().reboot(); });
+        return;
+    }
+    s.buildWait = true;
+    s.buildFrom = m_time;
 }
 
 // The network as the tour sees it. In a rehearsal the first time there is none:
@@ -104,30 +165,34 @@ bool CardsHomeActivity::tourOnline() const {
 int CardsHomeActivity::tourMegabytes() const {
     int mb = 0;
     for (const auto& i : m_tour.items)
-        if (i.want && !i.have) mb += i.mb;
+        if (!i.have) mb += i.mb;
     return mb;
 }
 
-// The words of both buttons, for what they do now. An empty second: there is none.
+// The words of both buttons, for what they do now. Empty: there is none.
 std::pair<std::string, std::string> CardsHomeActivity::tourButtons() const {
     auto& t = nxui::I18n::instance();
     const auto& s = m_tour;
+    const float age = m_time - s.at;
     const std::string next = t.tr("cards.tour_next", "Next");
     switch (s.step) {
-    case Tour::Hello: return {t.tr("cards.tour_start", "Start"), t.tr("cards.tour_skip", "Skip it all")};
+    case Tour::Hello: return {age >= kTourHello ? t.tr("cards.tour_start", "Start") : std::string(), {}};
     case Tour::Internet:
-        return tourOnline() ? std::pair{next, t.tr("cards.tour_other_net", "Change network")}
+        return tourOnline() ? std::pair{next, std::string()}
                             : std::pair{t.tr("cards.tour_choose_net", "Choose a network"), t.tr("cards.tour_later", "Later")};
-    case Tour::Extras:
-        if (s.busy) return {t.tr("button.cancel", "Cancel"), {}};
+    case Tour::Try: // it is there once done, or after a while
+        return {s.lesson >= 3 || age > 9.f ? next : std::string(), {}};
+    case Tour::Classics:
+        if (s.busy) return {next, t.tr("button.cancel", "Cancel")};
         if (tourMegabytes() == 0) return {next, {}};
-        if (!tourOnline()) return {t.tr("cards.tour_go_net", "Connect first"), t.tr("cards.tour_later", "Later")};
-        return {s.failed ? t.tr("cards.tour_retry", "Try again") : t.tr("cards.tour_download", "Download"), t.tr("cards.tour_later", "Later")};
+        if (!tourOnline()) return {t.tr("cards.tour_go_net", "Connect first"), t.tr("cards.tour_not_now", "Not now")};
+        return {s.failed ? t.tr("cards.tour_retry", "Try again") : t.tr("cards.tour_download", "Download"), t.tr("cards.tour_not_now", "Not now")};
     case Tour::Panel:
         if (s.panelOn) return {next, {}};
         return {t.tr("cards.ovl_go", "Turn on"), t.tr("cards.tour_not_now", "Not now")};
     case Tour::Ready:
-        if (s.rehearsal) return {t.tr("cards.tour_mine", "Back to my Prisma"), t.tr("cards.tour_stay", "Keep looking")};
+        if (s.restartWait) return {{}, t.tr("cards.tour_no_restart", "Without restarting")};
+        if (s.rehearsal) return {t.tr("cards.tour_begin", "Begin"), t.tr("cards.tour_mine", "Back to my Prisma")};
         if (s.restart) return {t.tr("cards.tour_restart", "Restart and begin"), t.tr("cards.tour_no_restart", "Without restarting")};
         return {t.tr("cards.tour_begin", "Begin"), {}};
     default: return {next, {}};
@@ -136,38 +201,82 @@ std::pair<std::string, std::string> CardsHomeActivity::tourButtons() const {
 
 void CardsHomeActivity::pressTour(bool main) {
     auto& s = m_tour;
-    if (!main && tourButtons().second.empty())
+    const auto words = tourButtons();
+    if ((main ? words.first : words.second).empty())
         return;
     m_audio.playSfx(Sfx::Activate);
     switch (s.step) {
-    case Tour::Hello:
-        if (main) goTour(s.step + 1);
-        else goTour(Tour::Ready);
-        return;
     case Tour::Internet:
-        if (main == tourOnline()) { goTour(s.step + 1); return; }
+        if (!main || tourOnline()) break;
         s.wifiSeen = true;
         openWifi(false);
         return;
-    case Tour::Extras:
-        if (s.busy) { cancelTourDownloads(); return; }
-        if (!main || tourMegabytes() == 0) { goTour(s.step + 1); return; }
-        if (!tourOnline()) { goTour(Tour::Internet); return; }
+    case Tour::Classics:
+        if (s.busy && !main) { m_core.config().cards.tourCores = 0; saveConfig("tour cores"); cancelTourDownloads(); return; }
+        if (s.busy || !main || tourMegabytes() == 0) break;
+        if (!tourOnline()) { s.wifiSeen = true; openWifi(false); return; }
         startTourDownloads();
         return;
     case Tour::Panel:
         if (main && !s.panelOn && !turnTourPanelOn()) return; // it says why
-        goTour(s.step + 1);
+        break;
+    case Tour::Ready:
+        if (s.rehearsal && !main) { leaveTour(false); endRehearsal(); return; }
+        if (main && s.restart && !s.rehearsal) {
+            if (s.busy) { s.restartWait = true; s.focus = 1; } // the emulators first
+            else leaveTour(true);
+            return;
+        }
+        s.restartWait = false;
+        leaveTour(false);
         return;
-    case Tour::Ready: {
-        const bool mine = main && s.rehearsal, restart = main && s.restart && !s.rehearsal;
-        endTour();
-        if (mine) endRehearsal();
-        else if (restart) startPowerOut(true, [this]() { m_core.launcher().reboot(); });
-        return;
+    default: break;
     }
-    default: goTour(s.step + 1);
+    nextTour(1);
+}
+
+// ── "This is how it goes": the example HOME answers for real ────────────────
+void CardsHomeActivity::pumpLesson() {
+    auto& s = m_tour;
+    if (s.step != Tour::Try) return;
+    const auto to = [](float& v, float want) { v += (want - v) * 0.20f; };
+    to(s.pickAt, static_cast<float>(s.pick));
+    to(s.tabAt, static_cast<float>(s.tab));
+    to(s.optionsIn, s.options ? 1.f : 0.f);
+    if (s.lesson >= 3) return;
+    const bool did = s.lesson == 0 ? s.moves >= 2 : s.lesson == 1 ? s.moves >= 1 : s.options;
+    if (did && s.lessonDone < 0.f) {
+        s.lessonDone = m_time;
+        m_audio.playSfx(Sfx::ConfirmPositive);
     }
+    if (s.lessonDone >= 0.f && m_time - s.lessonDone > (s.lesson == 2 ? 1.3f : 0.9f)) {
+        ++s.lesson;
+        s.moves = 0;
+        s.lessonDone = -1.f;
+        s.lessonAt = m_time;
+        if (s.lesson < 3) s.options = false;
+    }
+}
+
+void CardsHomeActivity::lessonMove(int by) {
+    auto& s = m_tour;
+    if (s.options) return;
+    const int to = std::clamp(s.pick + by, 0, kTourTiles - 1);
+    if (to == s.pick) return;
+    s.pick = to;
+    if (s.lesson == 0) ++s.moves;
+    m_audio.playSfx(Sfx::Navigate);
+}
+
+void CardsHomeActivity::lessonTab(int by) {
+    auto& s = m_tour;
+    s.options = false;
+    s.tab = (s.tab + by + kTourTabs) % kTourTabs;
+    s.tabChanged = m_time;
+    s.pick = 0;
+    s.pickAt = 0.f;
+    if (s.lesson == 1) ++s.moves;
+    m_audio.playSfx(Sfx::PageChange);
 }
 
 void CardsHomeActivity::handleTourInput(nxui::Input& in) {
@@ -178,230 +287,153 @@ void CardsHomeActivity::handleTourInput(nxui::Input& in) {
             m_waitRelease = false;
         return;
     }
-    if (m_time - s.at < 0.3f)
+    if (tourBuilding()) { // any button: all in its place
+        if (s.buildAt >= 0.f && (in.isDown(B::A) || in.isDown(B::B) || in.isDown(B::X) || in.isDown(B::Y) || in.isDown(B::Plus) || in.isDown(B::DLeft) ||
+                                 in.isDown(B::DRight) || in.isDown(B::LStickL) || in.isDown(B::LStickR) || in.touchUp())) {
+            endBuild();
+            m_waitRelease = true;
+        }
         return;
-    const int n = s.step == Tour::Extras ? static_cast<int>(s.items.size()) : 0;
-    const auto toggle = [&](int i) {
-        auto& item = s.items[static_cast<std::size_t>(i)];
-        if (item.have || s.busy) return;
-        item.want = !item.want;
-        s.failed = false;
-        m_audio.playSfx(item.want ? Sfx::Activate : Sfx::ToggleOff);
-    };
+    }
+    if (!s.open) // about to come: what is under it is not seen
+        return;
+    const float age = m_time - s.at;
+    if (s.step == Tour::Hello && age < kTourHello) { // straight to its words
+        if (age > 0.4f && (in.isDown(B::A) || in.isDown(B::Plus) || in.touchUp())) s.at = m_time - kTourHello;
+        return;
+    }
+    if (age < 0.3f)
+        return;
+    const bool trying = s.step == Tour::Try;
+    const auto words = tourButtons();
+    const auto rects = tourButtonRects();
     if (in.touchUp()) {
         const float x = in.touchX(), y = in.touchY();
-        for (int i = 0; i < n; ++i)
-            if (itemRect(i).contains(x, y)) { s.focus = i; toggle(i); return; }
-        if (kMain.expanded(8.f).contains(x, y)) pressTour(true);
-        else if (kOther.expanded(8.f).contains(x, y)) pressTour(false);
+        if (!words.first.empty() && rects.first.expanded(8.f).contains(x, y)) { pressTour(true); return; }
+        if (!words.second.empty() && rects.second.expanded(8.f).contains(x, y)) { pressTour(false); return; }
+        if (s.step != Tour::Ready && x > 1040.f && y > 660.f) { skipTour(); return; }
+        if (x < 240.f && y > 660.f) { backTour(); return; }
+        if (trying) {
+            const nxui::Rect w = kTourWindow;
+            if (const float dx = x - in.touchStartX(); std::abs(dx) > 40.f) lessonMove(dx < 0.f ? 1 : -1);
+            else if (!w.contains(x, y)) return;
+            else if (s.options) { s.options = false; m_audio.playSfx(Sfx::ModalHide); }
+            else if (y < w.y + 74.f) lessonTab(1);
+            else if (y > w.y + 250.f) { s.options = true; m_audio.playSfx(Sfx::ModalShow); }
+            else lessonMove(x > w.x + 210.f ? 1 : -1);
+        }
         return;
     }
     if (in.isTouching())
         return;
-    if (in.isDown(B::A)) {
-        if (s.focus < n) toggle(s.focus);
-        else pressTour(true);
+    if (trying) {
+        if (in.isDown(B::ZL) || in.isDown(B::ZR)) { lessonTab(in.isDown(B::ZR) ? 1 : -1); return; }
+        if (in.isDown(B::Plus)) {
+            s.options = !s.options;
+            m_audio.playSfx(s.options ? Sfx::ModalShow : Sfx::ModalHide);
+            return;
+        }
+        if (s.options && in.isDown(B::B)) { s.options = false; m_audio.playSfx(Sfx::ModalHide); return; }
+    }
+    if (in.isDown(B::A)) { pressTour(words.second.empty() || (s.focus == 0 && !words.first.empty())); return; }
+    if (in.isDown(B::B)) { backTour(); return; }
+    if (in.isDown(B::X) && s.step != Tour::Ready) { skipTour(); return; }
+    const bool left = in.isStep(B::DLeft) || in.isStep(B::LStickL), right = in.isStep(B::DRight) || in.isStep(B::LStickR);
+    if (trying) {
+        if (left || right) lessonMove(right ? 1 : -1);
         return;
     }
-    if (in.isDown(B::Plus)) { pressTour(true); return; }
-    if (in.isDown(B::X)) { pressTour(false); return; }
-    if (in.isDown(B::B)) {
-        if (s.busy) { pressTour(true); return; }
-        if (s.step > 0) { m_audio.playSfx(Sfx::ModalHide); goTour(s.step - 1); }
-        return;
-    }
-    if (n > 0) {
-        const bool up = in.isStep(B::DUp) || in.isStep(B::LStickU), down = in.isStep(B::DDown) || in.isStep(B::LStickD);
-        const bool side = in.isStep(B::DLeft) || in.isStep(B::DRight) || in.isStep(B::LStickL) || in.isStep(B::LStickR);
-        int f = s.focus;
-        if (up) f = f >= n ? n - 1 : f - 2 >= 0 ? f - 2 : f;
-        if (down) f = f >= n ? n : f + 2 < n ? f + 2 : n;
-        if (side && f < n) f = (f ^ 1) < n ? f ^ 1 : f;
-        if (f != s.focus) { s.focus = f; m_audio.playSfx(Sfx::Navigate); }
-    }
+    // The main one is at the right.
+    if ((left || right) && !words.second.empty() && !words.first.empty())
+        if (const int f = right ? 0 : 1; f != s.focus) { s.focus = f; m_audio.playSfx(Sfx::Navigate); }
 }
 
-void CardsHomeActivity::drawTour(nxui::Renderer& ren) {
+void CardsHomeActivity::backTour() {
+    if (m_tour.step == Tour::Hello || m_tour.restartWait) return;
+    m_audio.playSfx(Sfx::ModalHide);
+    nextTour(-1);
+}
+
+void CardsHomeActivity::skipTour() {
+    m_audio.playSfx(Sfx::Activate);
+    if (m_tour.path.empty()) planTour();
+    goTour(Tour::Ready, 1);
+}
+
+// ── The HOME comes together ─────────────────────────────────────────────────
+void CardsHomeActivity::pumpBuild() {
     auto& s = m_tour;
-    const float a = motion::step(s.in, s.open && !wifiOpen());
-    if (a <= 0.f)
+    if (s.buildAt < 0.f) {
+        if (m_lock.isLocked() || leaveSplashActive()) { s.buildFrom = m_time; return; }
+        // Its icons first, but not forever.
+        const float waited = m_time - s.buildFrom;
+        if (waited < 0.5f || (waited < 4.f && (m_catalog.loading() || m_catalog.count() == 0 || !rowReady()))) return;
+        s.buildWait = false;
+        bool games = false;
+        for (int i = 0; i < m_catalog.count(); ++i) games |= !m_catalog.at(i).system;
+        if (!games) { // none yet: the console's own icons
+            m_pageQuiet = true;
+            goToPage(AppConfig::CardsPrefs::kNintendo, 1);
+            m_pageQuiet = false;
+            m_pageIn = 1.f;
+            m_rowGhosts.clear();
+        }
+        m_selected = 0;
+        m_scroll = 0.f;
+        m_topZone = m_panelZone = false;
+        s.buildCards = std::clamp(m_catalog.count(), 1, kCardsMost);
+        s.landed = 0;
+        s.buildAt = m_time;
+        DebugLog::log("[tour] the HOME comes together: %d of %d after %.1f s", s.buildCards, m_catalog.count(), waited);
+        m_audio.playSfx(Sfx::ModalShow);
         return;
-    auto& t = nxui::I18n::instance();
-    auto& tf = m_chrome.titleFont();
-    auto& lf = m_chrome.labelFont();
-    auto& sf = m_chrome.smallFont();
-    const float dy = motion::rise(s.in, 26.f), age = m_time - s.at, breathe = 0.5f + 0.5f * std::sin(m_time * 1.4f);
-    const auto white = [a](float k) { return CardsChrome::kWhite.withAlpha(k * a); };
-    nxui::Rect card = kCard;
-    card.y += dy;
-    drawGlassCard(ren, card, 32.f, a);
+    }
+    const float t = m_time - s.buildAt;
+    if (s.landed < s.buildCards && t >= kCardsAt + kCardStep * static_cast<float>(s.landed) + kCardFall) {
+        ++s.landed;
+        m_audio.playSfx(s.landed == s.buildCards ? Sfx::ConfirmPositive : Sfx::Navigate);
+    }
+    if (t >= buildFocusAt() + 1.7f) endBuild();
+}
 
-    // On the left, where it goes.
-    const nxui::Rect side{card.x + 10.f, card.y + 10.f, kSide - 10.f, card.height - 20.f};
-    ren.drawRoundedRect(side, CardsChrome::accent(0.16f * a), 24.f);
-    const float cx = side.x + side.width * 0.5f;
-    for (int i = 0; i < 3; ++i)
-        ren.drawCircle({cx, card.y + 96.f}, 46.f + 13.f * static_cast<float>(i) + 4.f * breathe, CardsChrome::accent((0.13f - 0.035f * static_cast<float>(i)) * a), 48);
-    m_chrome.icon(ren, "prisma", cx, card.y + 96.f, 66.f, white(1.f));
-    m_chrome.textMid(ren, lf, "Prisma HOME", cx - lf.measure("Prisma HOME").x * 0.5f, card.y + 186.f, white(1.f));
-    static const char* const kSteps[][3] = {{"cards.tour_s_hello", "Welcome", "heart_fill"}, {"cards.tour_s_net", "Internet", "wifi"},
-                                            {"cards.tour_s_console", "Your console", "gear"}, {"cards.tour_s_extras", "Emulators and more", "download"},
-                                            {"cards.tour_s_panel", "Prisma panel", "grid"}, {"cards.tour_s_ready", "All set", "play"}};
-    for (int i = 0; i <= Tour::Ready; ++i) {
-        const float y = card.y + 246.f + 52.f * static_cast<float>(i);
-        const bool now = i == s.step, past = i < s.step;
-        if (now) ren.drawRoundedRect({side.x + 14.f, y - 21.f, side.width - 28.f, 42.f}, CardsChrome::accent(0.42f * a), 21.f);
-        m_chrome.icon(ren, kSteps[i][2], side.x + 40.f, y, 20.f, past ? kGood.withAlpha(a) : white(now ? 1.f : 0.45f));
-        m_chrome.textMid(ren, sf, m_chrome.fit(sf, t.tr(kSteps[i][0], kSteps[i][1]), side.width - 86.f), side.x + 64.f, y, white(now ? 1.f : past ? 0.8f : 0.5f));
-    }
-    if (s.rehearsal) {
-        const std::string word = t.tr("cards.tour_rehearsal", "Just a trial");
-        const float w = sf.measure(word).x + 32.f;
-        ren.drawRoundedRect({cx - w * 0.5f, card.bottom() - 52.f, w, 30.f}, kCare.withAlpha(0.26f * a), 15.f);
-        m_chrome.textMid(ren, sf, word, cx - w * 0.5f + 16.f, card.bottom() - 37.f, white(1.f));
-    }
+float CardsHomeActivity::buildFocusAt() const { return kCardsAt + kCardStep * static_cast<float>(m_tour.buildCards - 1) + kCardFall + 0.05f; }
 
-    // On the right, the step; it comes in from the side.
-    const float k = std::clamp(age / 0.3f, 0.f, 1.f), in = k * k * (3.f - 2.f * k) * a, x = kBody.x + 26.f * (1.f - k) * (1.f - k);
-    const auto ink = [in](float v) { return CardsChrome::kWhite.withAlpha(v * in); };
-    float y = kBody.y + dy + 14.f;
-    const auto title = [&](const std::string& text) { m_chrome.textMid(ren, tf, m_chrome.fit(tf, text, kBody.width), x, y, ink(1.f)); y += 40.f; };
-    const auto words = [&](const std::string& text, int lines) {
-        for (const auto& l : m_chrome.wrap(sf, text, kBody.width, lines)) { m_chrome.textMid(ren, sf, l, x, y, ink(0.72f)); y += kLine; }
-    };
-    const auto row = [&](const char* icon, const nxui::Color& c, const std::string& head, const std::string& text) {
-        ren.drawCircle({x + 24.f, y + 22.f}, 23.f, c.withAlpha(0.20f * in), 36);
-        m_chrome.icon(ren, icon, x + 24.f, y + 22.f, 23.f, ink(1.f));
-        m_chrome.textMid(ren, lf, m_chrome.fit(lf, head, kBody.width - 66.f), x + 62.f, y + 10.f, ink(1.f));
-        float ty = y + 36.f;
-        for (const auto& l : m_chrome.wrap(sf, text, kBody.width - 66.f, 2)) { m_chrome.textMid(ren, sf, l, x + 62.f, ty, ink(0.68f)); ty += 23.f; }
-        y = std::max(y + 66.f, ty + 6.f);
-    };
-    const nxui::Color blue = CardsChrome::accent(1.f);
-    switch (s.step) {
-    case Tour::Hello:
-        title(t.tr("cards.tour_hello", "Welcome to Prisma HOME"));
-        words(t.tr("cards.tour_hello_d", "A new HOME for your console. In a couple of minutes it is ready to use."), 3);
-        y += 22.f;
-        row("pad", blue, t.tr("cards.tour_h1", "All your games together"), t.tr("cards.tour_h1_d", "Those of Switch, the classic ones and your homebrew, each in its tab."));
-        row("music", blue, t.tr("cards.tour_h2", "Music, TV and gallery"), t.tr("cards.tour_h2_d", "With your own songs and pictures."));
-        row("wifi", blue, t.tr("cards.tour_h3", "Files without cables"), t.tr("cards.tour_h3_d", "Send games and pictures from your phone or PC with LocalSend."));
-        break;
-    case Tour::Internet: {
-        const bool on = tourOnline(), looking = m_status.wifiBars == -2;
-        title(on ? t.tr("cards.tour_net_on", "You are connected") : t.tr("cards.tour_net", "Connect to the Internet"));
-        words(on ? t.tr("cards.tour_net_on_d", "Prisma can now bring covers, updates and whatever is missing.")
-                 : t.tr("cards.tour_net_d", "It is needed to download the emulators, the covers and the updates. You can also do it later, in Settings."), 3);
-        const nxui::Vec2 mid{x + kBody.width * 0.5f, kBody.y + dy + 290.f};
-        const nxui::Color c = on ? kGood : blue;
-        for (int i = 0; i < 3; ++i) {
-            const float p = std::fmod(m_time * 0.4f + static_cast<float>(i) / 3.f, 1.f);
-            ren.drawCircle(mid, 56.f + 64.f * p, c.withAlpha((on ? 0.05f : 0.16f) * (1.f - p) * in), 56);
-        }
-        ren.drawCircle(mid, 60.f, c.withAlpha(0.24f * in), 56);
-        m_chrome.icon(ren, on ? "wifi" : "wifi_off", mid.x, mid.y, 62.f, ink(1.f));
-        if (looking && !on) {
-            const std::string w = t.tr("cards.tour_looking", "Looking at the connection...");
-            m_chrome.textMid(ren, sf, w, mid.x - sf.measure(w).x * 0.5f, mid.y + 120.f, ink(0.6f));
-        }
-        break;
-    }
-    case Tour::Console:
-        title(t.tr("cards.tour_console", "This is your console"));
-        words(t.tr("cards.tour_console_d", "Prisma looked at what it needs. What is in orange is not required, or can wait."), 2);
-        y += 14.f;
-        for (const auto& f : s.facts)
-            row(f.icon.c_str(), f.good ? kGood : kCare, f.title, f.text);
-        break;
-    case Tour::Extras: {
-        title(t.tr("cards.tour_extras", "What do you want to use?"));
-        words(t.tr("cards.tour_extras_d", "Choose what to download. The games are yours to add. Nintendo DS and Live TV are already included."), 2);
-        for (int i = 0; i < static_cast<int>(s.items.size()); ++i) {
-            const auto& item = s.items[static_cast<std::size_t>(i)];
-            nxui::Rect r = itemRect(i);
-            r.x += x - kBody.x;
-            r.y += dy;
-            const bool focused = s.focus == i && !s.busy, on = item.have || item.want;
-            ren.drawRoundedRect(r, on ? CardsChrome::accent((item.have ? 0.16f : 0.30f) * in) : ink(0.07f), 16.f);
-            if (focused) ren.drawRoundedRectOutline(r.expanded(3.f), ink(0.6f + 0.35f * breathe), 19.f, 2.5f);
-            // Those of the consoles have each its shape: inside the same room.
-            float tall = 28.f;
-            if (const nxui::Texture* pic = m_chrome.picture(item.icon.c_str()); pic && pic->width() > 0)
-                tall = std::min(30.f, 44.f * static_cast<float>(pic->height()) / static_cast<float>(pic->width()));
-            m_chrome.iconWide(ren, item.icon.c_str(), r.x + 32.f, r.y + r.height * 0.5f, tall, ink(on ? 1.f : 0.55f));
-            m_chrome.textMid(ren, sf, m_chrome.fit(sf, item.name, r.width - 120.f), r.x + 64.f, r.y + 20.f, ink(on ? 1.f : 0.7f));
-            const bool now = s.busy && i == s.current;
-            const std::string under = item.have  ? t.tr("cards.tour_have", "Ready")
-                                      : now      ? t.tr("cards.fetch_downloading", "Downloading...")
-                                      : item.bad ? t.tr("cards.tour_bad", "It could not be downloaded")
-                                                 : "~" + std::to_string(item.mb) + " MB";
-            m_chrome.textMid(ren, sf, m_chrome.fit(sf, under, r.width - 120.f), r.x + 64.f, r.y + 41.f, (item.bad && !now ? kCare : item.have ? kGood : CardsChrome::kWhite).withAlpha(0.75f * in));
-            const nxui::Vec2 dot{r.right() - 30.f, r.y + r.height * 0.5f};
-            if (item.have) {
-                ren.drawCircle(dot, 13.f, kGood.withAlpha(0.26f * in), 32);
-                ren.drawLine({dot.x - 6.f, dot.y}, {dot.x - 1.5f, dot.y + 5.f}, kGood.withAlpha(in), 3.f);
-                ren.drawLine({dot.x - 1.5f, dot.y + 5.f}, {dot.x + 6.5f, dot.y - 5.f}, kGood.withAlpha(in), 3.f);
-            } else {
-                ren.drawCircle(dot, 13.f, ink(0.22f), 32);
-                ren.drawCircle(dot, item.want ? 9.f : 10.5f, item.want ? CardsChrome::kWhite.withAlpha(in) : nxui::Color{0.08f, 0.09f, 0.14f, 0.8f * in}, 32);
-            }
-            if (now) {
-                const nxui::Rect bar{r.x + 14.f, r.bottom() - 6.f, r.width - 28.f, 4.f};
-                ren.drawRoundedRect(bar, ink(0.16f), 2.f);
-                ren.drawRoundedRect({bar.x, bar.y, std::max(4.f, bar.width * std::clamp(s.fraction, 0.f, 1.f)), 4.f}, ink(0.95f), 2.f);
-            }
-        }
-        const int mb = tourMegabytes();
-        std::string foot = s.busy && s.count > 0 ? t.tr("cards.tour_of", "Downloading") + " " + std::to_string(std::min(s.done + 1, s.count)) + " / " + std::to_string(s.count)
-                           : mb > 0              ? t.tr("cards.tour_total", "To download") + ": ~" + std::to_string(mb) + " MB"
-                                                 : t.tr("cards.tour_nothing", "Nothing left to download");
-        m_chrome.textMid(ren, sf, foot, x, kBody.bottom() + dy - 12.f, ink(0.8f));
-        break;
-    }
-    case Tour::Panel:
-        title(t.tr("cards.tour_panel", "The Prisma panel"));
-        words(s.panelOn ? t.tr("cards.tour_panel_on", "It is already on.")
-                        : t.tr("cards.tour_panel_d", "It replaces Nintendo's volume bar, power menu and quick panel, also inside games. It needs a restart, at the end."), 4);
-        y += 20.f;
-        row("speaker", blue, t.tr("cards.tour_p1", "Quick panel"), t.tr("cards.tour_p1_d", "With the HOME button, without leaving the game."));
-        row("power", blue, t.tr("cards.tour_p2", "Volume and power"), t.tr("cards.tour_p2_d", "The volume bar and the menu to restart or turn off."));
-        row("gear", blue, t.tr("cards.tour_p3", "You can change your mind"), t.tr("cards.tour_p3_d", "It is in Settings, System, Prisma menus."));
-        break;
-    default:
-        title(t.tr("cards.tour_ready", "Everything is ready"));
-        words(s.rehearsal ? t.tr("cards.tour_ready_trial", "This is how it ends for them. Go back to your own, or keep looking: restarting the console also brings yours back.")
-                          : t.tr("cards.tour_ready_d", "These are the buttons you will use the most."), 3);
-        y += 18.f;
-        row("arrows", blue, "ZL / ZR", t.tr("cards.tour_k1", "Change tab: games, homebrew, consoles, media."));
-        row("dots", blue, "+", t.tr("cards.tour_k2", "Options of the chosen game: cover, name, move it."));
-        row("music", blue, "L + R", t.tr("cards.tour_k3", "The music player, from anywhere."));
-        row("gear", blue, t.tr("sidebar.settings", "Settings"), t.tr("cards.tour_k4", "Up, among the icons at the top."));
-        break;
-    }
+void CardsHomeActivity::endBuild() {
+    m_tour.buildAt = -1.f;
+    m_unlockEnterAt = -10.f;
+}
 
-    // Both buttons.
-    const auto pair = tourButtons();
-    const auto button = [&](const nxui::Rect& at, const std::string& word, nxui::Button glyphOf, bool main) {
-        nxui::Rect r = at;
-        r.y += dy;
-        const bool focused = main && (s.step != Tour::Extras || s.focus >= static_cast<int>(s.items.size()) || s.busy);
-        ren.drawRoundedRect(r, main ? CardsChrome::accent((focused ? 0.92f : 0.5f) * a) : white(0.12f), r.height * 0.5f);
-        if (focused) ren.drawRoundedRectOutline(r.expanded(4.f), white(0.55f + 0.35f * breathe), r.height * 0.5f + 4.f, 2.5f);
-        const std::string glyph = ui::glyph::button(glyphOf), text = m_chrome.fit(lf, word, r.width - 70.f);
-        const nxui::Vec2 gm = m_fontIcons.measure(glyph);
-        const float gx = r.x + (r.width - gm.x - 10.f - lf.measure(text).x) * 0.5f, gy = r.y + r.height * 0.5f;
-        ren.drawText(glyph, {gx, gy - gm.y * 0.5f}, &m_fontIcons, white(1.f));
-        m_chrome.textMid(ren, lf, text, gx + gm.x + 10.f, gy, white(1.f));
-    };
-    button(kMain, pair.first, s.step == Tour::Extras && s.focus < static_cast<int>(s.items.size()) ? nxui::Button::Plus : nxui::Button::A, true);
-    if (!pair.second.empty()) button(kOther, pair.second, nxui::Button::X, false);
-    if (s.step > 0 && !s.busy) {
-        const std::string glyph = ui::glyph::button(nxui::Button::B);
-        const nxui::Vec2 gm = m_fontIcons.measure(glyph);
-        const float gy = kMain.y + dy + kMain.height * 0.5f;
-        ren.drawText(glyph, {kBody.x, gy - gm.y * 0.5f}, &m_fontIcons, white(0.7f));
-        m_chrome.textMid(ren, sf, t.tr("cards.tour_back", "Back"), kBody.x + gm.x + 8.f, gy, white(0.7f));
+// How much of a part is there, 0 to 1. Always 1 with nothing being built.
+float CardsHomeActivity::buildK(BuildPart part, int which) const {
+    if (m_tour.buildAt < 0.f) return 1.f;
+    const float t = m_time - m_tour.buildAt;
+    switch (part) {
+    case BuildPart::Ground: return smooth(t / 0.9f);
+    case BuildPart::Bar: return smooth((t - kBarAt) / 0.5f);
+    case BuildPart::Tab: return smooth((t - kTabsAt - kTabStep * static_cast<float>(std::min(which, 9))) / 0.35f);
+    case BuildPart::Focus: return smooth((t - buildFocusAt()) / 0.35f);
+    case BuildPart::Info: return smooth((t - buildFocusAt() - 0.15f) / 0.5f);
+    case BuildPart::Shine: return std::clamp((t - buildFocusAt() - 0.5f) / 0.9f, 0.f, 1.f);
     }
+    return 1.f;
+}
+
+// Card `i` of the row falling to its place. False: not yet.
+bool CardsHomeActivity::buildCard(int i, nxui::Rect& r, float& ink) const {
+    ink = 1.f;
+    if (m_tour.buildAt < 0.f) return true;
+    const float t = m_time - m_tour.buildAt - kCardsAt - kCardStep * static_cast<float>(std::min(i, kCardsMost));
+    if (t <= 0.f) return false;
+    const float k = std::min(1.f, t / kCardFall);
+    ink = std::min(1.f, k * 3.f);
+    r.y -= 170.f * (1.f - k * k); // faster and faster
+    if (const float after = (t - kCardFall) / 0.20f; after > 0.f && after < 1.f) r.y += 7.f * std::sin(after * 3.14159f);
+    if (i == m_selected) { // as the others until its turn
+        const float small = layout::extra() * (1.f - buildK(BuildPart::Focus)), k2 = 1.f - small / std::max(1.f, r.width);
+        r.width *= k2;
+        r.height *= k2;
+    }
+    return true;
 }
 
 } // namespace cards

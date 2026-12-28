@@ -1,4 +1,4 @@
-// The welcome's work (3.9; its screen is CardsTour.cpp), and giving Prisma HOME
+// The welcome's work (3.9; its screens are CardsTour.cpp and CardsTourScenes.cpp), and giving Prisma HOME
 // to somebody else, from Settings › System:
 // - The package: the published ZIP and how this console looks (core/SharePack).
 // - The rehearsal: the welcome as on a console that never had Prisma. The menu
@@ -21,6 +21,7 @@
 #include <nxui/core/ThreadPool.hpp>
 #include <switchu/sd_commit.hpp>
 #include <sys/statvfs.h>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -154,16 +155,11 @@ std::vector<CardsHomeActivity::Tour::Item> CardsHomeActivity::tourItems() {
         if (icon.size() > 4) icon.resize(icon.size() - 4); // without .png
         Tour::Item item{retro::pageName(k.page), "../" + icon, std::string(kCores) + file + ".zip", "sdmc:/retroarch/cores/" + file, k.mb};
         item.have = !trial && !retro::coreFor(*sys).empty();
-        item.want = !item.have;
         out.push_back(std::move(item));
     }
     Tour::Item web{t.tr("cards.tour_i_web", "Web browser"), "browser", home::kBrowserUrl, home::browserDownloadPath(), 14};
     web.have = !trial && !home::installedBrowserPath().empty();
-    web.want = !web.have;
     out.push_back(std::move(web));
-    Tour::Item tok{"TikTok", "play", pages::kTikTokUrl, pages::kTikTokNro, 14};
-    tok.have = !trial && isFile(pages::kTikTokNro);
-    out.push_back(std::move(tok)); // only if asked for
     return out;
 }
 
@@ -171,12 +167,17 @@ void CardsHomeActivity::startTourDownloads() {
     auto& s = m_tour;
     if (m_tourJob || !m_core.threadPool().acceptingTasks())
         return;
+    // Closing the menu (a game, turning off) stops it: the next times it goes on.
+    if (s.open && !s.rehearsal) {
+        m_core.config().cards.tourCores = 3;
+        saveConfig("tour cores");
+    }
     auto job = std::make_shared<TourJob>();
     job->trial = s.rehearsal;
     for (int i = 0; i < static_cast<int>(s.items.size()); ++i) {
         auto& item = s.items[static_cast<std::size_t>(i)];
         item.bad = false;
-        if (!item.want || item.have) continue;
+        if (item.have) continue;
         job->list.push_back({i, item.url, job->trial ? std::string(kTrial) + "/" + fs::path(item.dest).filename().string() : item.dest});
     }
     job->good.assign(job->list.size(), 0);
@@ -239,6 +240,23 @@ void CardsHomeActivity::startTourDownloads() {
     s.done = 0;
 }
 
+// What the welcome began to download and could not finish, at another start.
+void CardsHomeActivity::resumeTourDownloads() {
+    auto& left = m_core.config().cards.tourCores;
+    if (left <= 0 || m_tourResumed || m_tourJob || m_time < 12.f || m_launching || m_leaving || tourRehearsal() || !m_core.net().online())
+        return;
+    m_tourResumed = true;
+    --left;
+    m_tour.items = tourItems();
+    if (std::all_of(m_tour.items.begin(), m_tour.items.end(), [](const auto& i) { return i.have; })) {
+        left = 0;
+    } else {
+        DebugLog::log("[tour] the downloads go on (%d more time(s) if it fails)", left);
+        startTourDownloads();
+    }
+    saveConfig("tour cores");
+}
+
 void CardsHomeActivity::cancelTourDownloads() {
     if (m_tourJob) m_tourJob->stop.store(true);
 }
@@ -276,7 +294,16 @@ void CardsHomeActivity::pollTour() {
     s.busy = false;
     s.current = -1;
     s.failed = !all && !stopped;
-    s.focus = static_cast<int>(s.items.size());
+    if (all && !s.rehearsal && m_core.config().cards.tourCores != 0) {
+        m_core.config().cards.tourCores = 0;
+        saveConfig("tour cores");
+    }
+    if (!s.open && !stopped) { // it was over already: said once, on the HOME
+        auto& t = nxui::I18n::instance();
+        showToast(all ? t.tr("cards.tour_cores_ok", "The emulators are ready") : t.tr("cards.tour_cores_bad", "Some emulators could not be downloaded"), "download");
+        if (any && !s.rehearsal) m_catalog.refreshPageFiles(m_core.threadPool(), m_core.config());
+        return;
+    }
     if (any && !s.rehearsal) m_catalog.refreshPageFiles(m_core.threadPool(), m_core.config());
     m_audio.playSfx(all ? Sfx::ConfirmPositive : Sfx::ToggleOff);
 }

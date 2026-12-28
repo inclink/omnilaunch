@@ -34,4 +34,7 @@ for n in '12':
     f(f'FF{n}.cue', f'FILE "FF{n}.bin" BINARY\n'.encode(), f'ps1/FF/FF{n}.cue'); f(f'FF{n}.bin', one, f'ps1/FF/FF{n}.bin')
 f('CD2.cue', b'FILE "CD2.bin" BINARY\n'); f('CD2.bin', iso(b'PLAYSTATION', True, b'BOOT2 = cdrom0'))
 f('song.m3u', b'song.mp3\n'); f('notes.txt', b'x'); f('empty.zip', b''); f('empty.chd', b''); f('empty.pbp', b'')
+pk = lambda t: b'\x7fPKG' + b'\0' * 0x2c + b'UP0000-' + t + b'00001_00' + b'\0' * 64
+f('Gravity.pkg', pk(b'PCSA'), '../vista/Gravity.pkg'); f('Patapon.pkg', pk(b'NPUG')); f('Mac.pkg', b'xar!')
+f('work.bin', b'\0' * 512, '../vista/work.bin'); f('workout.bin', b'\0' * 900); f('Same.vpk', b'PK\3\4x', '../vista/Same (2).vpk'); f('no.vpk', b'x')
 open(o + '/want.txt', 'w').write(''.join(f'{a}|{b}\n' for a, b in want.items()))

@@ -1,14 +1,16 @@
 {
-  "id": 118,
-  "version": "3.9",
+  "id": 119,
+  "version": "4.0",
   "es": [
-    [0, "heart_fill", "Bienvenida para consolas nuevas", "Quien instale Prisma HOME por primera vez tiene una guía: Wi-Fi, revisión de la consola, emuladores por descargar y el panel."],
-    [0, "download", "Paquete para compartir", "En Ajustes, Sistema, creas un paquete con el menú completo y tu diseño, sin nada personal. También lo puedes mandar por LocalSend."],
-    [0, "play", "Pruébala antes de compartir", "Ajustes, Sistema, Probar la bienvenida: ves tu menú como en una consola nueva, sin tocar el tuyo."]
+    [0, "heart_fill", "Una bienvenida nueva", "Un tour corto a pantalla completa para quien estrena Prisma HOME: una idea a la vez, con animaciones, y se practica con los botones."],
+    [0, "home", "El inicio se arma solo", "Al terminar el tour, las pestañas y los juegos entran uno por uno hasta quedar en su lugar."],
+    [0, "download", "Juegos de PS Vita por LocalSend", "Los archivos .vpk y .pkg de PS Vita, y su licencia, llegan directo a la carpeta de donde los instala Vista."],
+    [1, "play", "Emuladores en segundo plano", "En la bienvenida se descargan mientras sigues, y si se interrumpen continúan al volver a encender."]
   ],
   "en": [
-    [0, "heart_fill", "A welcome for new consoles", "Whoever installs Prisma HOME for the first time gets a guide: Wi-Fi, a look at the console, emulators to download and the panel."],
-    [0, "download", "A package to share", "In Settings, System, you make a package with the whole menu and your look, and nothing personal. You can also send it with LocalSend."],
-    [0, "play", "Try it before sharing", "Settings, System, Try the welcome: you see your menu as on a new console, without touching yours."]
+    [0, "heart_fill", "A new welcome", "A short full-screen tour for those new to Prisma HOME: one idea at a time, animated, and you try it with the buttons."],
+    [0, "home", "HOME comes together by itself", "When the tour ends, the tabs and the games come in one by one to their place."],
+    [0, "download", "PS Vita games with LocalSend", "The .vpk and .pkg files of PS Vita, and their licence, go straight to the folder Vista installs from."],
+    [1, "play", "Emulators in the background", "The welcome downloads them while you go on, and if interrupted they continue the next time."]
   ]
 }

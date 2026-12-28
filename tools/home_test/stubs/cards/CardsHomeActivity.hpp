@@ -50,5 +50,6 @@ struct CardsHomeActivity {
     void saveReturnState(); void loadReturnState(); void showLibraryCard(int); int findCard(std::uint64_t); void resumeLibrary(std::uint64_t); void openLibrary(bool); void closeLibrary(); bool libraryCellRect(int, nxui::Rect&) const; void handleLibraryInput(); void drawLibrary(nxui::Renderer&);
     void drawPanel(nxui::Renderer&); void drawHintChips(nxui::Renderer&, const std::string&); void leaveLibrary(); void updateLibraryOut(); float cardPresence(const AppEntry&, float*);
 #include "state.inc"
+    enum class BuildPart { Ground, Bar, Tab, Focus, Info, Shine }; struct { float buildAt = -1; int buildCards = 9; } m_tour; float buildFocusAt() const; float buildK(BuildPart, int = 0) const; bool buildCard(int, nxui::Rect&, float&) const; void drawBuildShine(nxui::Renderer&);
 };
 }

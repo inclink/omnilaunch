@@ -117,7 +117,7 @@ void CardsHomeActivity::routeInput(float dt) {
         handleWifiInput(app().input());
     } else if (screenOpen()) {
         handleScreenInput(app().input());
-    } else if (m_tour.open) {
+    } else if (tourCovers() || tourBuilding()) {
         handleTourInput(app().input());
     } else if (m_whatsNew.open) {
         handleWhatsNewInput(app().input());

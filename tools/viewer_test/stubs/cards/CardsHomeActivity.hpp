@@ -20,10 +20,10 @@ struct Input { std::uint64_t down = 0, holding = 0; float x2 = 0, y2 = 0; bool t
     float x = 0, y = 0, rx = 0, ry = 0, lx = 0, ly = 0; bool pressed = false, touching = false, up = false;
     bool isDown(Button b) const { return down & std::uint64_t(b); } bool isHeld(Button b) const { return holding & std::uint64_t(b); }
     float leftStickX() const { return lx; } float leftStickY() const { return ly; } float rightStickX() const { return rx; } float rightStickY() const { return ry; }
-    bool touchDown() const { return pressed; } bool isTouching() const { return touching; } bool touchUp() const { return up; } float touchX() const { return x; } float touchY() const { return y; } };
+    bool touchDown() const { return pressed; } bool isTouching() const { return touching; } bool touchUp() const { return up; } float touchX() const { return x; } float touchY() const { return y; } float startX = 0; float touchStartX() const { return startX; } };
 }
 #include "../video/VideoPlayer.hpp"
-struct AppConfig { float playerVolume = 1.f; struct { int galleryCols = 4; } cards; };
+struct AppConfig { float playerVolume = 1.f; struct CardsPrefs { static constexpr int kNintendo = 2; int galleryCols = 4; } cards; };
 #include "cards/TouchScroll.hpp"
 #include <set>
 namespace cards {

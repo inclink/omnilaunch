@@ -15,7 +15,8 @@ int main(int, char** argv) {
     fs::create_directories(roms + "/sfc"); // the owner's own name for SNES
     fs::create_directories(roms + "/nds");
     std::ofstream(roms + "/nds/Same.nds") << "mine";
-    const auto moved = romplace::place(files, roms);
+    fs::create_directories(roms + "/../vista"); std::ofstream(roms + "/../vista/Same.vpk") << "mine";
+    const auto moved = romplace::place(files, roms, roms + "/../vista");
     std::map<std::string, std::string> want; // name -> place, "" stays
     std::ifstream list(std::string(argv[1]) + "/want.txt");
     for (std::string l; std::getline(list, l);) want[l.substr(0, l.find('|'))] = l.substr(l.find('|') + 1);

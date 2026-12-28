@@ -746,9 +746,7 @@ void CardsHomeActivity::openMoveToTabSheet(std::uint64_t titleId) {
     std::vector<int> targets = {AppConfig::CardsPrefs::kGames, AppConfig::CardsPrefs::kHomebrew,
                                 AppConfig::CardsPrefs::kMedia, AppConfig::CardsPrefs::kPsVita,
                                 AppConfig::CardsPrefs::k3ds};
-    for (int p = 10; p <= 19; ++p)
-        if (retro::byPage(p))
-            targets.push_back(p);
+    for (const auto& s : retro::systems()) targets.push_back(s.page);
     std::vector<Row> rows;
     int focusRow = 0;
     for (int target : targets) {

@@ -36,4 +36,5 @@ cmake -B build -DENABLE_OGLRENDERER=OFF -DBUILD_QT_SDL=OFF -DCMAKE_BUILD_TYPE=Re
 make -C build -j"$(nproc)"
 mkdir -p "$HERE/out"
 cp "$(find build -name '*.nro' | head -n 1)" "$HERE/out/prisma-ds.nro"
+cp "$(find build -name melonDS.elf | head -n 1)" "$HERE/out/prisma-ds.elf" # its names, for symbolize.yml
 ls -la "$HERE/out"

@@ -41,12 +41,16 @@ vec3 hsv2rgb(vec3 hsv) {
 }
 float rise(float k) { float e = exp(2.0 * clamp(k, -10.0, 10.0)); return 0.5 + 0.5 * (e - 1.0) / (e + 1.0); }
 float lit(float c, float a, float b) { return rise(a * (c - 600.0)) * rise(b * (1800.0 - c)); }
+// The console's exp() goes wrong where the result is almost nothing (between 2^-126
+// and 2^-149): the glow blew up and the backdrop went white and pink for some
+// minutes of the day, when the clock was at that distance of its middle.
+float fall(float x) { return exp(clamp(x, -40.0, 0.0)); }
 // A clock's two glows: a broad one low in the middle, and a small one that goes round as the clock does.
 float glow(float c, vec2 uv) {
     float a = (c - 600.0) * 3.14159265 / 1200.0, dx = uv.x - 0.5 - 0.4 * cos(a);
-    float broad = 4.0 * (uv.y - 0.05) * (uv.y - 0.05) + dx * dx / (1.0 + exp(-0.008 * (c - 1200.0) * (c - 1200.0)));
+    float broad = 4.0 * (uv.y - 0.05) * (uv.y - 0.05) + dx * dx / (1.0 + fall(-0.008 * (c - 1200.0) * (c - 1200.0)));
     float ex = uv.x - 0.5 + 0.8 * cos(a), ey = uv.y - 0.99 * sin(a);
-    return 0.2 * exp(-4.0 * broad) + 0.19 * exp(-8.0 * (1.25 * ey * ey + ex * ex));
+    return clamp(0.2 * fall(-4.0 * broad) + 0.19 * fall(-8.0 * (1.25 * ey * ey + ex * ex)), 0.0, 0.39);
 }
 
 vec3 months(vec2 uv) {

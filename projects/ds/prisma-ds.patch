@@ -2529,7 +2529,7 @@ index fd86c48..306080d 100644
  make_directory(${CMAKE_BINARY_DIR}/romfs/shaders)
  configure_file(${CMAKE_SOURCE_DIR}/icon/melon_128x128.png ${CMAKE_BINARY_DIR}/romfs/melon_128x128.png COPYONLY)
 diff --git a/src/frontend/switch/Gfx.cpp b/src/frontend/switch/Gfx.cpp
-index 56be571..9ed55d3 100644
+index 56be571..79ed672 100644
 --- a/src/frontend/switch/Gfx.cpp
 +++ b/src/frontend/switch/Gfx.cpp
 @@ -2,6 +2,7 @@
@@ -2540,7 +2540,19 @@ index 56be571..9ed55d3 100644
  
  #include <deko3d.hpp>
  
-@@ -1020,6 +1021,7 @@ void DrawRectangle(u32 texIdx,
+@@ -883,7 +884,10 @@ void IssueDrawCall(u32 texture, u32 count)
+     u32 dirty = 0;
+     DkScissor& curScissor = ScissorStack[ScissorStack.size() - 1];
+     bool lastWasFence = false;
+-    if (DrawCalls.size() > 0)
++    // Prisma DS: a frame of the game begins with a fence, and what comes after one
++    // has to say all it needs. Without it the shaders were only there if something
++    // else had been drawn before the game: if not, the GPU stopped.
++    if (DrawCalls.size() > 0 && !DrawCalls[DrawCalls.size() - 1].Fence)
+     {
+         DrawCall& prevDrawCall = DrawCalls[DrawCalls.size() - 1];
+         if (prevDrawCall.TextureIdx != texture)
+@@ -1020,6 +1024,7 @@ void DrawRectangle(u32 texIdx,
  
  Vector2f MeasureText(u32 fontIdx, float size, const char* text)
  {
@@ -2548,7 +2560,7 @@ index 56be571..9ed55d3 100644
      float scale = FontGetScale(fontIdx, size);
      float lineGap = FontGetLineGap(fontIdx, scale);
      u32 lines = 1;
-@@ -1050,6 +1052,7 @@ Vector2f MeasureText(u32 fontIdx, float size, const char* text)
+@@ -1050,6 +1055,7 @@ Vector2f MeasureText(u32 fontIdx, float size, const char* text)
  
  Vector2f DrawText(u32 fontIdx, Vector2f position, float size, Color color, int horizontalAlign, int verticalAlign, const char* text)
  {
@@ -2696,10 +2708,10 @@ index 2d31df7..14d412a 100644
  extern int TouchscreenClickMode;
 diff --git a/src/frontend/switch/Prisma.cpp b/src/frontend/switch/Prisma.cpp
 new file mode 100644
-index 0000000..d004ba4
+index 0000000..f2754af
 --- /dev/null
 +++ b/src/frontend/switch/Prisma.cpp
-@@ -0,0 +1,573 @@
+@@ -0,0 +1,574 @@
 +// Prisma DS: what Prisma HOME adds to melonDS for Switch (GPL-3.0, as melonDS).
 +// - Opens the game HOME asks for, and continues it where it was left.
 +// - Brings the saves RetroArch had.
@@ -3140,6 +3152,7 @@ index 0000000..d004ba4
 +    if (Emulation::State == Emulation::emuState_Running)
 +    {
 +        Played++;
++        if (Played == 3 || Played == 120) Log("%d frames on the screen", Played); // tells whether it opened
 +        if (AskIn > 0 && !BoxGui::HasModalDialog() && --AskIn == 0) Question();
 +        else if (ResumeIn > 0 && --ResumeIn == 0) Resume();
 +        else if (FramesAfter >= 0 && ++FramesAfter == 120)
@@ -4981,6 +4994,18 @@ index 0000000..54c7ad2
 +int Begin(int& screens);
 +void Submitted(int slot, const void* pixels, std::function<bool()> done);
 +}
+diff --git a/src/frontend/switch/RetroAchievements.cpp b/src/frontend/switch/RetroAchievements.cpp
+index b7721de..3eacdef 100644
+--- a/src/frontend/switch/RetroAchievements.cpp
++++ b/src/frontend/switch/RetroAchievements.cpp
+@@ -608,6 +608,7 @@ static void load_game_callback(int result, const char* error_message, rc_client_
+ 
+ void load_game_from_file(const char* path)
+ {
++  if (!g_client) return; // Prisma DS: without an account there is nothing to say
+   rc_client_begin_identify_and_load_game(g_client, RC_CONSOLE_NINTENDO_DS, path, NULL, 0, load_game_callback, NULL);
+ }
+ 
 diff --git a/src/frontend/switch/SettingsDialog.cpp b/src/frontend/switch/SettingsDialog.cpp
 index 0d7ec39..8085db2 100644
 --- a/src/frontend/switch/SettingsDialog.cpp

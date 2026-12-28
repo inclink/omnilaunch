@@ -21,6 +21,16 @@
        "sfc, smc, zip"
       ],
       [
+       "NES",
+       "roms/nes",
+       "nes, fds, unf, zip"
+      ],
+      [
+       "Game Boy",
+       "roms/gb",
+       "gb, gbc, zip"
+      ],
+      [
        "Game Boy Advance",
        "roms/gba",
        "gba, zip"
@@ -322,6 +332,16 @@
        "SNES",
        "roms/snes",
        "sfc, smc, zip"
+      ],
+      [
+       "NES",
+       "roms/nes",
+       "nes, fds, unf, zip"
+      ],
+      [
+       "Game Boy",
+       "roms/gb",
+       "gb, gbc, zip"
       ],
       [
        "Game Boy Advance",

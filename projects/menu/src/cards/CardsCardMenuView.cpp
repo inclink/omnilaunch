@@ -261,7 +261,7 @@ void CardsHomeActivity::drawCardOptions(nxui::Renderer& ren) {
     ren.drawRoundedRect({art.x - 3.f, art.y + 8.f, art.width + 6.f, art.height + 6.f}, {0.f, 0.f, 0.f, 0.34f * a}, rad + 3.f);
     const auto tile = [&](const nxui::Rect& r, float round) {
         const bool has = entry && entry->icon && entry->icon->valid();
-        if (has && (!entry->system || entry->customIcon) && !entry->needsDownload) {
+        if (has && (!entry->system || entry->customIcon)) {
             ren.drawTextureRounded(entry->icon.get(), r, round, white(1.f));
             return;
         }

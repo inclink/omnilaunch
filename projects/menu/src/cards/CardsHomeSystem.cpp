@@ -216,10 +216,8 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
         }
         if (tourCovers() || tourBuilding())
             break; // it goes on: there is a button to leave it
-        if (m_tip.open) {
-            closeTip(false);
-            break;
-        }
+        if (m_tip.open)
+            break; // it stays until one of its buttons
         if (m_guide.open) {
             closeGuide();
             m_sheet.close();

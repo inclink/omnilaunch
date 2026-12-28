@@ -39,6 +39,11 @@ jobs:
           name: program-${{ matrix.name }}
           if-no-files-found: error
           path: ${{ matrix.file }}
+      - if: matrix.name == 'ds'
+        uses: actions/upload-artifact@v5
+        with:
+          name: prisma-ds-symbols
+          path: projects/ds/out/prisma-ds.elf
 
   build-switch:
     needs: programs

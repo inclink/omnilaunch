@@ -82,6 +82,8 @@ alone(NATIVE, "Vita.webp", "vita_small", 210, 120)
 alone(EMU, "Super Nintendo.png", "snes_small", 90, 64)
 
 square(trim(load(EMU, "Super Nintendo.png")), NAVY, "snes")
+square(trim(load(EMU, "Nintendo NEs.png")), NAVY, "nes", 0.86)
+square(trim(load(EMU, "GameBoy.png")), NAVY, "game_boy", 0.84)
 square(trim(load(EMU, "Sega-Genesis.png")), NAVY, "genesis", 0.88)
 square(trim(load(EMU, "Nintendo DS.png")), ((74, 92, 140), (44, 58, 98)), "nintendo_ds")
 square(trim(load(PORTS, "GameCube.png")), NAVY, "gamecube", 0.88)

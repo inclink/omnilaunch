@@ -37,9 +37,10 @@ constexpr Tip kTips[] = {
     {drawings::Scene::Classic, "cards.tip_classic", "Play with friends", "cards.tip_classic_d", "Press + on a game to create a room online or on the same Wi-Fi.", "online"}};
 constexpr int kNds = 19;                          // its page (RetroSystems.cpp)
 constexpr float kSettle = 0.9f, kApart = 12.f;    // seconds: how long it has to stay, and between two cards
-const nxui::Rect kCard{300.f, 462.f, 680.f, 226.f};
-const nxui::Rect kGo{kCard.right() - 26.f - 170.f, kCard.bottom() - 66.f, 170.f, 44.f};
-const nxui::Rect kMore{kGo.x - 14.f - 160.f, kGo.y, 160.f, 44.f};
+// In the middle of the screen, and only one of its two buttons takes it away (4.4).
+const nxui::Rect kCard{220.f, 210.f, 840.f, 300.f};
+const nxui::Rect kGo{kCard.right() - 34.f - 206.f, kCard.bottom() - 84.f, 206.f, 52.f};
+const nxui::Rect kMore{kGo.x - 16.f - 196.f, kGo.y, 196.f, 52.f};
 } // namespace
 
 // What is in front of the person now that has a card not seen yet; -1, nothing.
@@ -153,10 +154,9 @@ void CardsHomeActivity::handleTipInput(nxui::Input& in) {
     if (in.touchUp()) {
         const float x = in.touchX(), y = in.touchY();
         if (kMore.expanded(6.f).contains(x, y)) closeTip(true);
-        else if (kGo.expanded(6.f).contains(x, y) || !kCard.contains(x, y)) closeTip(false);
+        else if (kGo.expanded(6.f).contains(x, y)) closeTip(false);
         return;
     }
-    if (in.isDown(B::B)) { closeTip(false); return; }
     if (in.isDown(B::A)) { closeTip(s.focus == 1); return; }
     const bool left = in.isStep(B::DLeft) || in.isStep(B::LStickL), right = in.isStep(B::DRight) || in.isStep(B::LStickR);
     if (const int to = left ? 1 : right ? 0 : s.focus; to != s.focus) {
@@ -171,29 +171,30 @@ void CardsHomeActivity::drawTip(nxui::Renderer& ren) {
     if (a <= 0.f)
         return;
     auto& t = nxui::I18n::instance();
+    auto& bf = m_chrome.titleFont();
     auto& lf = m_chrome.labelFont();
-    auto& sf = m_chrome.smallFont();
     const Tip& tip = kTips[s.shown];
     const auto white = [a](float k) { return CardsChrome::kWhite.withAlpha(k * a); };
+    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, 0.45f * a}); // the menu waits behind it
     nxui::Rect card = kCard;
     card.y += motion::rise(s.in, 60.f);
-    drawGlassCard(ren, card, 30.f, a);
-    drawings::draw({ren, m_chrome, m_time - s.at, a}, tip.scene, card.x + 128.f, card.y + card.height * 0.5f, 0.58f);
-    const float x = card.x + 256.f, room = card.right() - 26.f - x;
+    drawGlassCard(ren, card, 34.f, a);
+    drawings::draw({ren, m_chrome, m_time - s.at, a}, tip.scene, card.x + 166.f, card.y + card.height * 0.5f, 0.78f);
+    const float x = card.x + 332.f, room = card.right() - 34.f - x;
     const std::string title = s.bad ? t.tr("cards.tip_drive_bad", "External drive not compatible") : t.tr(tip.title, tip.title0);
-    m_chrome.textMid(ren, lf, m_chrome.fit(lf, title, room), x, card.y + 42.f, white(1.f));
-    float y = card.y + 78.f;
-    for (const auto& l : m_chrome.wrap(sf, s.bad ? t.tr("cards.tip_drive_bad_d", "Format it as exFAT in Settings › Storage.") : t.tr(tip.text, tip.text0), room, 3)) {
-        m_chrome.textMid(ren, sf, l, x, y, white(0.80f));
-        y += 25.f;
+    m_chrome.textMid(ren, bf, m_chrome.fit(bf, title, room), x, card.y + 58.f, white(1.f));
+    float y = card.y + 104.f;
+    for (const auto& l : m_chrome.wrap(lf, s.bad ? t.tr("cards.tip_drive_bad_d", "Format it as exFAT in Settings › Storage.") : t.tr(tip.text, tip.text0), room, 3)) {
+        m_chrome.textMid(ren, lf, l, x, y, white(0.78f));
+        y += 32.f;
     }
     const float glow = 0.5f + 0.5f * std::sin(m_time * 3.f), dy = card.y - kCard.y;
     const auto button = [&](nxui::Rect r, const std::string& word, bool focus) {
         r.y += dy;
         ren.drawRoundedRect(r, white(focus ? 0.96f : 0.14f), r.height * 0.5f);
         if (focus) ren.drawRoundedRectOutline(r.expanded(4.f), white(0.35f + 0.35f * glow), r.height * 0.5f + 4.f, 2.f);
-        const std::string text = m_chrome.fit(sf, word, r.width - 28.f);
-        m_chrome.textMid(ren, sf, text, r.x + (r.width - sf.measure(text).x) * 0.5f, r.y + r.height * 0.5f, focus ? nxui::Color{0.09f, 0.11f, 0.17f, a} : white(1.f));
+        const std::string text = m_chrome.fit(lf, word, r.width - 28.f);
+        m_chrome.textMid(ren, lf, text, r.x + (r.width - lf.measure(text).x) * 0.5f, r.y + r.height * 0.5f, focus ? nxui::Color{0.09f, 0.11f, 0.17f, a} : white(1.f));
     };
     button(kMore, t.tr("cards.card_more", "Learn more"), s.focus == 1);
     button(kGo, t.tr("cards.card_ok", "Got it"), s.focus == 0);

@@ -16,7 +16,7 @@ namespace romplace {
 namespace fs = std::filesystem;
 
 namespace {
-enum { Arcade = 10, Snes = 11, Gba = 12, N64 = 13, Ps1 = 14, Psp = 15, Sega = 18, Nds = 19 };
+enum { Arcade = 10, Snes = 11, Gba = 12, N64 = 13, Ps1 = 14, Psp = 15, Sega = 18, Nds = 19, Nes = 22, Gb = 23 };
 
 std::string lower(std::string s) {
     for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -72,6 +72,7 @@ int disc(File& f) {
 
 const std::map<std::string, int>& cartridges() { // endings of one system only
     static const std::map<std::string, int> m = {{".nds", Nds}, {".sfc", Snes}, {".smc", Snes}, {".gba", Gba}, {".z64", N64},
+                                                 {".nes", Nes}, {".fds", Nes}, {".unf", Nes}, {".unif", Nes}, {".gb", Gb}, {".gbc", Gb},
                                                  {".n64", N64}, {".v64", N64}, {".gen", Sega}, {".smd", Sega}, {".sms", Sega}, {".gg", Sega}};
     return m;
 }

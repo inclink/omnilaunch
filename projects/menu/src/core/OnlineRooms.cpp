@@ -14,6 +14,7 @@ namespace {
 constexpr Core kCores[] = {
     {"fbneo", "FinalBurn Neo"},
     {"snes9x", "Snes9x"},
+    {"fceumm", "FCEUmm"},
     {"snes9x2010", "Snes9x 2010"},
     {"pcsx_rearmed", "PCSX-ReARMed"},
     {"genesis_plus_gx", "Genesis Plus GX"},

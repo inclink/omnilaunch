@@ -17,6 +17,7 @@ def chd(tag, version=5):
 gen = b'\0' * 0x100 + b'SEGA GENESIS    ' + b'\0' * 100
 f('Kirby (USA).nds', b'x', 'nds/Kirby (USA).nds'); f('Same.nds', b'x', 'nds/Same (2).nds')
 f('Mario.SFC', b'x', 'sfc/Mario.SFC'); f('Advance.gba', b'x', 'gba/Advance.gba'); f('Sixty.z64', b'x', 'n64/Sixty.z64')
+f('Zelda.nes', b'x', 'nes/Zelda.nes'); f('Tetris.GB', b'x', 'gb/Tetris.GB'); f('Crystal.gbc', b'x', 'gb/Crystal.gbc'); z('Mega.zip', ['Mega.nes'], 'nes/Mega.zip'); z('Red.zip', ['Red.gb', 'x.txt'], 'gb/Red.zip')
 z('Zipped DS.zip', ['Zipped.nds', 'readme.txt'], 'nds/Zipped DS.zip'); z('Zipped SNES.zip', ['a.smc'], 'sfc/Zipped SNES.zip')
 z('pack.zip', ['a.nds', 'b.gba']); z('photos.zip', ['a.jpg']); f('broken.zip', b'PK\3\4zzz')
 z('mslug.zip', ['201-p1.p1'], 'arcade/mslug.zip')

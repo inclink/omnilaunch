@@ -282,23 +282,26 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
         if (fade < 1.f && underlay)
             ren.drawRoundedRect(card, {0.20f, 0.23f, 0.31f, 0.88f * solid}, layout::kCardRadius);
         ren.drawTextureRounded(entry.icon.get(), card, layout::kCardRadius, CardsChrome::kWhite.withAlpha(fade * solid));
+    } else if (hasIcon && entry.needsDownload) {
+        // Not here yet (the browser): the same tile, asleep. The panel says how to get it.
+        ren.drawRoundedRect(card, {0.13f, 0.15f, 0.21f, 0.92f * solid}, layout::kCardRadius);
+        ren.drawTextureRounded(entry.icon.get(), card, layout::kCardRadius, CardsChrome::kWhite.withAlpha(0.62f * solid));
     } else {
         ren.drawRoundedRect(card, {0.20f, 0.23f, 0.31f, 0.88f * solid}, layout::kCardRadius);
         ren.drawRoundedRectOutline(card, {1.f, 1.f, 1.f, 0.12f}, layout::kCardRadius, 1.f);
         if (hasIcon) {
-            const float side = card.width * (entry.needsDownload ? 0.46f : 0.58f);
-            const float top = entry.needsDownload ? card.y + card.height * 0.14f : card.y + (card.height - side) * 0.5f;
-            const nxui::Rect art{card.x + (card.width - side) * 0.5f, top, side, side};
-            ren.drawTextureRounded(entry.icon.get(), art, 12.f, CardsChrome::kWhite);
+            const float side = card.width * 0.58f;
+            ren.drawTextureRounded(entry.icon.get(), {card.x + (card.width - side) * 0.5f, card.y + (card.height - side) * 0.5f, side, side},
+                                   12.f, CardsChrome::kWhite);
         }
         if (!hasIcon && !entry.system && !entry.needsDownload)
             (void)iconFade(id, false); // waiting for its icon
-        if (!hasIcon || entry.needsDownload) {
+        if (!hasIcon) {
             auto& f = m_chrome.smallFont();
             const std::string name = m_chrome.fit(f, entry.app.title, card.width - 16.f);
             const float w = f.measure(name).x;
             m_chrome.textMid(ren, f, name, card.x + (card.width - w) * 0.5f,
-                             hasIcon ? card.bottom() - 18.f : card.y + card.height * 0.5f, CardsChrome::kWhite);
+                             card.y + card.height * 0.5f, CardsChrome::kWhite);
         }
     }
     if (float up = 0.f, ink = 0.f; hasIcon && cardFlight(entry.app, &up, &ink)) {

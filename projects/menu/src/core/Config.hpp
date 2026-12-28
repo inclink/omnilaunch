@@ -133,6 +133,7 @@ struct AppConfig {
         static constexpr int kMedia = 3;
         static constexpr int kPsVita = 20;
         static constexpr int k3ds = 21;
+        static constexpr int kNes = 22, kGameBoy = 23; // of the retro ones (RetroSystems), named to have their place
         std::vector<int> pageOrder = {kGames, kHomebrew, kNintendo, kMedia, kPsVita, k3ds};
         std::vector<int> hiddenPages;
         std::vector<std::uint64_t> gamesOrder;  // "My order" on Games

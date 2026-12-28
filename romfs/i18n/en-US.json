@@ -637,6 +637,8 @@
     "set_rumble_desc": "The controller vibrates when a notice arrives",
     "sys_arcade": "Arcade",
     "sys_snes": "SNES",
+    "sys_nes": "NES",
+    "sys_gb": "Game Boy",
     "sys_gba": "GBA",
     "sys_n64": "N64",
     "sys_ps1": "PS1",

@@ -431,8 +431,11 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
     auto tileCard = [&](pg::SystemTile tile, const std::string& title, const std::string& icon) {
         CardEntry& c = fileCard(pg::systemId(tile), title);
         c.system = true;
-        if (!icon.empty())
-            c.iconFile = iconpack::resolve(icon, m_assetsRoot + "/icons/" + icon);
+        if (!icon.empty()) {
+            const std::string ours = m_assetsRoot + "/icons/" + icon;
+            c.iconFile = iconpack::resolve(icon, ours);
+            c.customIcon = c.iconFile == ours; // ours are whole tiles; a pack's are drawings, with air around
+        }
     };
     [[maybe_unused]] auto homebrewCard = [&](const HomebrewApp& hb) {
         CardEntry& c = fileCard(pg::homebrewId(hb.path),

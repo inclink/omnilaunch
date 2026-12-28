@@ -42,6 +42,11 @@ const std::vector<System>& systems() {
          {"fbneo", "mame2003_plus", "mame2003", "fbalpha2012"}, {}},
         {11, "cards.sys_snes", "SNES", "consoles/snes.png", {"snes", "sfc"}, {".sfc", ".smc", ".zip"},
          {"snes9x", "snes9x2010", "bsnes"}, {}},
+        {22, "cards.sys_nes", "NES", "consoles/nes.png", {"nes", "famicom", "fc"}, {".nes", ".fds", ".unf", ".unif", ".zip"},
+         {"fceumm", "nestopia", "quicknes", "mesen"}, {}},
+        // Game Boy and Game Boy Color: one tab, one emulator.
+        {23, "cards.sys_gb", "Game Boy", "consoles/game_boy.png", {"gb", "gbc", "gameboy", "game boy", "gameboy color", "game boy color"},
+         {".gb", ".gbc", ".zip"}, {"gambatte", "sameboy", "gearboy", "mgba"}, {}},
         {12, "cards.sys_gba", "Game Boy Advance", "consoles/gameboy_advance.png", {"gba"}, {".gba", ".zip"},
          {"mgba", "gpsp", "vba_next"}, {"mgba"}},
         {13, "cards.sys_n64", "Nintendo 64", "consoles/nintendo_64.png", {"n64"}, {".z64", ".n64", ".v64", ".zip"},
@@ -229,7 +234,8 @@ std::string coreFor(const System& sys, const std::string& romPath) {
 Wanted wantedCore(const std::string& file) {
     // What each one weighed on 2026-12-27, in MB, to say it before downloading.
     static constexpr struct { const char* file; int mb; } kWeight[] = {
-        {"snes9x", 11}, {"mgba", 11}, {"mupen64plus_next", 12}, {"pcsx_rearmed", 11}, {"ppsspp", 17}, {"genesis_plus_gx", 11}, {"fbneo", 26}};
+        {"snes9x", 11}, {"mgba", 11}, {"mupen64plus_next", 12}, {"pcsx_rearmed", 11}, {"ppsspp", 17}, {"genesis_plus_gx", 11}, {"fbneo", 26},
+        {"fceumm", 11}, {"gambatte", 11}, {"mame2003_plus", 19}, {"desmume", 11}}; // 2026-12-28
     Wanted w;
     w.file = file;
     w.path = "sdmc:/retroarch/cores/" + file + "_libretro_libnx.nro";
@@ -530,6 +536,11 @@ std::vector<ThumbName> thumbnailMatches(const std::string& romPath, const std::s
             else folders = {"Sega_-_Mega_Drive_-_Genesis"};
             break;
         case 19: folders = {"Nintendo_-_Nintendo_DS"}; break;
+        case 22: folders = {"Nintendo_-_Nintendo_Entertainment_System"}; break;
+        case 23: // a game of one is often in the other's
+            if (ext == ".gbc") folders = {"Nintendo_-_Game_Boy_Color", "Nintendo_-_Game_Boy"};
+            else folders = {"Nintendo_-_Game_Boy", "Nintendo_-_Game_Boy_Color"};
+            break;
         default: return {};
         }
         // "Super_Mario_World" -> "Super Mario World"; a "_" inside spaces stands

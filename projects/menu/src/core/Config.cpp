@@ -819,7 +819,7 @@ void AppConfig::CardsPrefs::normalize() {
     // Optional console pages follow the built-in tabs; their cards are scanned
     // by CardsCatalog and the empty tabs stay hidden.
     static constexpr int kListed[] = {kGames, kHomebrew, kNintendo, kMedia,
-                                      10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+                                      10, kNes, 11, kGameBoy, 12, 13, 14, 15, 16, 17, 18, 19,
                                       kPsVita, k3ds};
     auto listed = [](int p) {
         for (int k : kListed)
@@ -830,9 +830,13 @@ void AppConfig::CardsPrefs::normalize() {
     for (int p : pageOrder)
         if (listed(p) && std::find(order.begin(), order.end(), p) == order.end())
             order.push_back(p);
-    for (int k : kListed)
-        if (std::find(order.begin(), order.end(), k) == order.end())
-            order.push_back(k);
+    // One that is new goes after the one it follows here, wherever its owner has that.
+    auto last = order.end();
+    for (int k : kListed) {
+        auto at = std::find(order.begin(), order.end(), k);
+        if (at == order.end()) at = order.insert(last == order.end() ? order.end() : last + 1, k);
+        last = at;
+    }
     // Games is always the first page (OmniLaunch-Mod).
     order.erase(std::remove(order.begin(), order.end(), static_cast<int>(kGames)), order.end());
     order.insert(order.begin(), kGames);

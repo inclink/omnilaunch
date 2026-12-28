@@ -436,13 +436,13 @@ void CardsHomeActivity::drawTourGames(nxui::Renderer& ren, float age, float a) {
 // The consoles whose emulator is offered when a game needs it (offerEmulator).
 void CardsHomeActivity::drawTourClassics(nxui::Renderer& ren, float age, float a) {
     static constexpr struct { const char *picture, *key, *name; } kAll[] = {
-        {"snes", "cards.sys_snes", "SNES"}, {"gameboy_advance", "cards.sys_gba", "Game Boy Advance"}, {"nintendo_64", "cards.sys_n64", "Nintendo 64"},
+        {"nes", "cards.sys_nes", "NES"}, {"snes", "cards.sys_snes", "SNES"}, {"game_boy", "cards.sys_gb", "Game Boy"}, {"gameboy_advance", "cards.sys_gba", "Game Boy Advance"}, {"nintendo_64", "cards.sys_n64", "Nintendo 64"},
         {"nintendo_ds", "cards.sys_nds", "Nintendo DS"}, {"psx", "cards.sys_ps1", "PlayStation"}, {"psp", "cards.sys_psp", "PSP"},
         {"genesis", "cards.sys_sega", "Sega"}, {"arcade", "cards.sys_arcade", "Arcade"}, {"neogeo", nullptr, "Neo Geo"}};
     auto& t = nxui::I18n::instance();
     auto& sf = m_chrome.smallFont();
-    constexpr int kN = 9, kRow = 5;
-    constexpr float kW = 186.f, kH = 166.f, kGapX = 20.f, kGapY = 18.f, kPic = 100.f;
+    constexpr int kN = 11, kRow = 6;
+    constexpr float kW = 180.f, kH = 166.f, kGapX = 16.f, kGapY = 18.f, kPic = 100.f;
     for (int i = 0; i < kN; ++i) {
         const int line = i / kRow, inLine = std::min(kRow, kN - line * kRow);
         const float in = pop(age, 0.05f * static_cast<float>(i));

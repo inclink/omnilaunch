@@ -34,8 +34,9 @@ KINDS = ["Named_Boxarts", "Named_Titles", "Named_Snaps", "Named_Logos"]
 ARCADE = [("M", "MAME"), ("F", "FBNeo_-_Arcade_Games")]
 REPOS = ["Nintendo_-_Super_Nintendo_Entertainment_System", "Nintendo_-_Game_Boy_Advance", "Nintendo_-_Nintendo_64",
          "Sony_-_PlayStation", "Sony_-_PlayStation_Portable", "Sega_-_Mega_Drive_-_Genesis",
-         "Sega_-_Master_System_-_Mark_III", "Sega_-_Game_Gear", "Nintendo_-_Nintendo_DS"]
-ODD = re.compile(r"[(\[](beta|proto|demo|sample|kiosk|hack|pirate|b\]|aftermarket|virtual console|test program)", re.I)
+         "Sega_-_Master_System_-_Mark_III", "Sega_-_Game_Gear", "Nintendo_-_Nintendo_DS",
+         "Nintendo_-_Nintendo_Entertainment_System", "Nintendo_-_Game_Boy", "Nintendo_-_Game_Boy_Color"]
+ODD = re.compile(r"[(\[](beta|proto|demo|sample|kiosk|hack|pirate|b\]|aftermarket|virtual console|test program|unl\)|(h|p|t)\d*[ \]]|(b|o)\d*\]|tr [a-z])", re.I)
 
 
 def names_of(lists, repo, kind):

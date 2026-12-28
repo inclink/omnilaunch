@@ -41,7 +41,7 @@ struct CardEntry {
     // opened through AppletLauncher, no play data (HomeNX E1).
     bool system = false;
     std::string iconFile;
-    bool customIcon = false; // OmniLaunch-Mod: the owner's picture, drawn edge to edge
+    bool customIcon = false; // OmniLaunch-Mod: a whole picture, drawn edge to edge
     // Homebrew NRO (Part F): path to .nro on SD card.
     bool isHomebrew = false;
     bool needsDownload = false;

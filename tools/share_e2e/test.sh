@@ -1,7 +1,7 @@
 #!/bin/bash
 # The whole module twice on this PC, each in a network of its own (needs root):
-# sends without pairing (Receive on), chooses between several, pairs them with
-# a code and sends a game and a ROM with the link cut, a game in front, a refusal
+# sends to one with Receive on, chooses between several, and sends a game and a
+# ROM with the link cut, a game in front, a refusal
 # and a cancellation. Only ncm is not the console's (Games.hpp here).
 set -e
 cd "$(dirname "$0")/../.."
@@ -34,7 +34,8 @@ R=sdmc:/config/OmniLaunch
 mkdir -p "$W/a/sdmc:/roms/gb"
 rom() { head -c 200000 /dev/urandom > "$W/a/sdmc:/roms/gb/$1.gb"; job "files\nname $1\nfile roms/gb/$1.gb\n"; }
 same() { cmp "$W/a/sdmc:/roms/gb/$2.gb" "$W/$1/sdmc:/roms/gb/$2.gb"; }
-echo "-- without pairing"
+again() { cmd $1 quit; for i in $(seq 1 40); do [ -e "$W/$1/$D/status.txt" ] || break; sleep 0.2; done; rm -f "$W/$1/$D/pair.bin"; run $1 $2 $3 $4; wait_for $1 state ready; } # starts again, knowing nobody
+echo "-- with nothing set up"
 TO= ; head -c 9 /dev/zero > "$W/a/sdmc:/roms/gb/nadie.gb"; raw "files\nname nadie\nfile roms/gb/nadie.gb\n"; wait_for a phase choosing; sleep 2; ! grep -q ^near= "$W/a/$D/status.txt"; cmd a cancel; wait_for a error cancel; echo "nobody receives: nobody listed"
 touch "$W/b/$R/receiving.txt"; sleep 2
 s=$(val a serial); rom uno; wait_for b phase asking; [ "$(val b known)" = 0 ]; [ "$(val b with)" = Sala ]; wait_for a with Cuarto
@@ -43,15 +44,14 @@ cmd b reject; wait_for a error rejected; [ ! -e "$W/a/$D/pair.bin" ]; [ ! -e "$W
 rom dos; wait_for b phase asking; [ "$(val b known)" = 0 ]; cmd b "accept 0"; wait_for a serial $((s+2)); [ -z "$(val a error)" ]; same b dos
 [ "$(val a peer)" = Cuarto ]; wait_for b peer Sala; echo "sent, and known from now on"
 rom tres; wait_for b phase asking; [ "$(val b known)" = 1 ]; cmd b "accept 0"; wait_for a serial $((s+3)); [ -z "$(val a error)" ]; same b tres; echo "known the second time"
-rm "$W/b/$D/pair.bin"; cmd b forget; wait_for b peer ''
+again b $NB Cuarto 10.9.0.2; sleep 2
 rom cuatro; wait_for b phase asking; [ "$(val b known)" = 0 ]; cmd b "accept 0"; wait_for a serial $((s+4)); [ -z "$(val a error)" ]; same b cuatro; echo "the other one forgot: asked again"
 run c $NC Estudio 10.9.0.3; wait_for c state ready; touch "$W/c/$R/receiving.txt"; sleep 3
 TO=Estudio; rom cinco; TO=
 wait_for c phase asking; [ "$(val b job)" = "" ]; cmd c "accept 0"; wait_for a serial $((s+5)); [ -z "$(val a error)" ]; same c cinco; echo "two receive: the chosen one"
 raw "files\nname seis\nfile roms/gb/cinco.gb\n"; wait_for a phase choosing; sleep 2; [ "$(grep -c '^near=' "$W/a/$D/status.txt")" = 2 ]; cmd a cancel; wait_for a error cancel; echo "none chosen"
-rm "$W/b/$R/receiving.txt" "$W/c/$R/receiving.txt"; cmd c quit; for x in a b; do cmd $x forget; wait_for $x peer ''; done; sleep 6
-echo "-- paired with a code"
-cmd a show; wait_for a code '??????'; cmd b "join $(val a code)"; wait_for b peer Sala; wait_for a peer Cuarto; echo "paired"
+rm "$W/c/$R/receiving.txt"; cmd c quit; sleep 6
+echo "-- a game and a ROM"
 head -c 400000000 /dev/urandom > "$W/a/game0"; head -c 5000000 /dev/urandom > "$W/a/game1"
 mkdir -p "$W/a/sdmc:/config/OmniLaunch/control_cache"; { printf "\xff\xd8"; head -c 60000 /dev/urandom; } > "$W/a/sdmc:/config/OmniLaunch/control_cache/0100ABCD00010000.jpg"
 s=$(val a serial)
@@ -98,7 +98,6 @@ sleep 2; rm "$W"/b/sdmc:/roms/gba/*; list 1 7 2 3; wait_for b phase asking; cmd 
 sleep 1; for x in a b; do rm -f "$W/$x/$D/status.txt"; done; PA=$(ip netns pids $NA | head -1); [ -n "$PA" ] || run a $NA Sala 10.9.0.1; run b $NB Cuarto 10.9.0.2; wait_for b state ready
 if [ -n "$PA" ]; then wait_for b phase asking 150; cmd b "accept 0"; idle; [ -z "$(val a error)" ]; bsame 1 7 2 3; echo "the one that receives started again: asked again, and all came"; else echo "both started again"; fi
 [ ! -e "$W/b/$D/busy" ]; [ ! -e "$W/a/$D/busy" ]; [ ! -e "$W/b/$D/parts.txt" ]
-cmd a speed; wait_for a last speed; [ -z "$(val a error)" ]; echo "speed"
 # A transfer longer than the idle time: the module is still there to say how it went.
 g++ -std=gnu++20 -O1 -w -DSHARE_IDLE_MS=4000 -I"$SRC" "$SRC"/*.cpp $WRAP -lcrypto -o "$W/quick"
 for x in a b; do cmd $x quit; done; sleep 2; rm -f "$W/b/game0" "$W/b/game1"; touch "$W/b/$R/receiving.txt"

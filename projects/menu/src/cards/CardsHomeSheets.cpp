@@ -39,7 +39,7 @@ bool CardsHomeActivity::overlayActive(bool ignoreFetch) const {
            (m_deleteProgress && m_deleteProgress->isActive()) ||
            (!ignoreFetch && m_fetchProgress && m_fetchProgress->isActive()) ||
            (m_picker && m_picker->isActive()) || (m_padTest && m_padTest->isActive()) || m_installDlgOpen || m_send.open ||
-           m_recv.open || m_whatsNew.open || m_tour.open || tourBuilding() || activityOpen() || storageOpen() || wifiOpen() || screenOpen();
+           m_recv.open || m_whatsNew.open || m_guide.open || m_tip.open || m_tour.open || tourBuilding() || activityOpen() || storageOpen() || wifiOpen() || screenOpen();
 }
 
 namespace {
@@ -228,6 +228,7 @@ void CardsHomeActivity::openSystemTile(std::uint64_t id, bool nintendo) {
     if (tile == T::Controllers) { openPads(); return; }
     if (tile == T::Internet && !nintendo) { openWifi(false); return; }
     if (tile == T::LiveTv) { openLiveTv(); return; }
+    if (tile == T::Guide) { openGuide(); return; }
     if (tile == T::Users) {
         openUsersSheet();
         return;

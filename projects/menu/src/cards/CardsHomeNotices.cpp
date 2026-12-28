@@ -101,7 +101,8 @@ void CardsHomeActivity::notifyBuzz() {
 // Notices (OmniLaunch-Mod). Since 2.1 a drop: a circle as big as the HOME
 // button swells out of the edge of the screen beside it, opens to fit its text
 // (one or two lines) and goes back in, always joined to the edge. Its outline
-// shines blue, as the light of that button and with it.
+// shines blue, as the light of that button and with it. Or, if the owner
+// prefers, an island that drops from the top (Ajustes › Notificaciones).
 void CardsHomeActivity::drawToast(nxui::Renderer& ren) {
     namespace blob = switchu::blob;
     if (m_toast.empty() || m_time > m_toastUntil + blob::kOut) {
@@ -124,20 +125,31 @@ void CardsHomeActivity::drawToast(nxui::Renderer& ren) {
     m_toastW = w;
     const float t = m_time - m_toastAt, hold = std::max(0.f, m_toastUntil - m_toastAt - blob::kIn);
     const blob::Motion m = blob::motion(t, hold);
-    const blob::Shape shape = blob::shape(m, size, w, fullH);
-    // The same rhythm as the light itself; without one (a controller that has
-    // none, or the light turned off) what it would do.
-    const float led = m_homeLed.level(m_time);
-    const float midY = static_cast<float>(blob::kHeight);
-    drawNoticeBlob(ren, shape, midY, false, std::clamp(led >= 0.f ? led : blob::homeLight(t, blob::kIn + hold), 0.f, 1.f));
-    const float open = m.open, chh = shape.half * 2.f;
-    const nxui::Rect box{1280.f - shape.d1, midY - shape.half, shape.d1 - shape.d0, chh};
-    const float ta = std::clamp((open - 0.5f) / 0.5f, 0.f, 1.f);
+    const float open = m.open, ta = std::clamp((open - 0.5f) / 0.5f, 0.f, 1.f);
+    nxui::Rect box; // the island as it is now
+    float fx = 0.f; // where its content begins
+    if (m_core.config().cards.noticesTop) {
+        // From the top (4.1), as the volume and the power menu: a small pill drops and opens.
+        constexpr float kPillW = 110.f, kPillH = 34.f, kTop = 12.f;
+        const float bw = kPillW + (w - kPillW) * open, bh = kPillH + (fullH - kPillH) * open;
+        box = {640.f - bw * 0.5f, -bh - 8.f + (bh + 8.f + kTop) * m.out, bw, bh};
+        const float rad = std::min(bh, 46.f) * 0.5f;
+        ren.drawRoundedRect({box.x - 2.f, box.y + 6.f, bw + 4.f, bh}, {0.f, 0.f, 0.f, 0.28f * m.out}, rad);
+        ren.drawRoundedRect(box, {0.f, 0.f, 0.f, 1.f}, rad);
+        fx = 640.f - fullW * 0.5f;
+    } else {
+        const blob::Shape shape = blob::shape(m, size, w, fullH);
+        // The same rhythm as the light itself; without one (a controller that has
+        // none, or the light turned off) what it would do.
+        const float led = m_homeLed.level(m_time), midY = static_cast<float>(blob::kHeight);
+        drawNoticeBlob(ren, shape, midY, false, std::clamp(led >= 0.f ? led : blob::homeLight(t, blob::kIn + hold), 0.f, 1.f));
+        box = {1280.f - shape.d1, midY - shape.half, shape.d1 - shape.d0, shape.half * 2.f};
+        fx = 1280.f - blob::gapOf(size) - fullW;
+    }
     if (ta <= 0.f)
         return;
     // Laid out for the open island, clipped by the island as it is.
-    const float fx = 1280.f - blob::gapOf(size) - fullW;
-    const float fy = box.y + (chh - fullH) * 0.5f;
+    const float fy = box.y + (box.height - fullH) * 0.5f;
     ren.pushClipRect(box.shrunk(4.f));
     float x = fx + 28.f;
     if (hasIcon) {

@@ -28,6 +28,8 @@ constexpr std::uint32_t kW = 1280, kH = 720;
 constexpr std::uint32_t kIndices = (M - 1) * (M - 1) * 6, kFrameBytes = 64 * 1024;
 constexpr std::uint32_t kSpots = 2048, kSpotBytes = kSpots * sizeof(ps3::Flakes::Spot); // seen at once, in a frame
 constexpr float kChange = 1.5f; // seconds from one look to another
+// The glare is kept from 0 to 1 and multiplied by this only when it is added up.
+constexpr float kGlareGain = 8.f;
 
 enum { Back, Light, Screen, Pre, Acc, Pyr, Across = Pyr + kLevels, Down = Across + kLevels, Targets = Down + kLevels };
 enum { ToneFs, CopyFs, GaussFs, SumFs, ShowFs, BackFs, WaveFs, WaveVs, PassVs, FlakeVs, FlakeFs, Shaders };
@@ -109,7 +111,9 @@ bool prepare(GpuDevice& dev) {
     for (int i = 0; i < Shaders; ++i)
         if (!loadShader(dev, u.shader[i], kNames[i])) return false;
 
-    // The targets, all in one block.
+    // The targets, all in one block. The glare's are fixed point (4.1): in floating
+    // point one texel that was not a number spread through its six blurs and half of
+    // the screen went pink. Here every value there can be is between 0 and 1.
     dk::ImageLayout layout[Targets];
     std::uint32_t at[Targets], total = 0;
     for (int i = 0; i < Targets; ++i) {
@@ -118,7 +122,8 @@ bool prepare(GpuDevice& dev) {
         u.tall[i] = i == Back ? 32 : i == Light || i == Screen ? kH : i == Pre ? 540 : i == Acc ? 64 : 64u >> level;
         dk::ImageLayoutMaker{dev.device()}
             .setFlags(DkImageFlags_UsageRender)
-            .setFormat(i == Light ? DkImageFormat_RG8_Unorm : i == Screen ? DkImageFormat_RGBA8_Unorm : DkImageFormat_RGBA16_Float)
+            .setFormat(i == Back ? DkImageFormat_RGBA16_Float : i == Light ? DkImageFormat_RG8_Unorm
+                       : i == Screen ? DkImageFormat_RGBA8_Unorm : DkImageFormat_RGBA16_Unorm)
             .setDimensions(u.wide[i], u.tall[i])
             .initialize(layout[i]);
         at[i] = total = up(total, layout[i].getAlignment());
@@ -201,6 +206,11 @@ struct Pass {
         cmd.setViewports(0, DkViewport{0.f, 0.f, float(u.wide[t]), float(u.tall[t]), 0.f, 1.f});
         cmd.setScissors(0, DkScissor{0, 0, u.wide[t], u.tall[t]});
     }
+    // Emptied before it is drawn: nothing of what that memory held before, whatever a pass covers.
+    void intoEmpty(int t) {
+        into(t);
+        cmd.clearColor(0, DkColorMask_RGBA, 0.f, 0.f, 0.f, 0.f);
+    }
     void textures(std::initializer_list<int> list) {
         std::uint32_t n = 0;
         for (const int t : list) cmd.bindTextures(DkStage_Fragment, n++, dkMakeTextureHandle(static_cast<std::uint32_t>(t), 0));
@@ -238,6 +248,7 @@ struct Pass {
         cmd.barrier(DkBarrier_Full, DkInvalidateFlags_Descriptors);
         cmd.bindDepthStencilState(dk::DepthStencilState{}.setDepthTestEnable(false).setDepthWriteEnable(false));
         cmd.bindRasterizerState(dk::RasterizerState{}.setCullMode(DkFace_None));
+        cmd.bindColorWriteState(dk::ColorWriteState{});
         static const std::array<DkVtxAttribState, 1> attribs = {{DkVtxAttribState{0, 0, 0, DkVtxAttribSize_2x32, DkVtxAttribType_Float, 0}}};
         cmd.bindVtxAttribState(attribs);
         cmd.bindVtxBufferState(DkVtxBufferState{sizeof(Vertex), 0});
@@ -299,7 +310,7 @@ void frame(nxui::Renderer& ren, float dt) {
     Pass p{u, ren.gpu().cmdBuf()};
     p.begin();
     // The backdrop; while it changes, the old one under the new one.
-    p.into(Back);
+    p.intoEmpty(Back);
     p.program(PassVs, BackFs);
     p.blend(false);
     if (k < 1.f) {
@@ -311,8 +322,7 @@ void frame(nxui::Renderer& ren, float dt) {
     p.cover();
 
     // The cloth adds its light, layer over layer.
-    p.into(Light);
-    p.cmd.clearColor(0, DkColorMask_RGBA, 0.f, 0.f, 0.f, 0.f);
+    p.intoEmpty(Light);
     p.program(WaveVs, WaveFs);
     p.blend(true);
     WaveBlock wave{};
@@ -341,7 +351,7 @@ void frame(nxui::Renderer& ren, float dt) {
     post.opacity = 1.f;
     g.noise += 1024;
     p.blend(false);
-    p.into(Screen);
+    p.intoEmpty(Screen);
     p.program(PassVs, ToneFs);
     p.textures({Back, Light});
     p.block(DkStage_Fragment, 1, post);
@@ -351,14 +361,14 @@ void frame(nxui::Renderer& ren, float dt) {
     // Its glare: what is bright, halved five times, each size blurred, all added up.
     const std::array<float, 4> masked{1.f}, plain{};
     p.program(PassVs, CopyFs);
-    p.into(Pre);
+    p.intoEmpty(Pre);
     p.textures({Screen});
     p.block(DkStage_Fragment, 1, masked);
     p.cover();
     p.done();
     p.block(DkStage_Fragment, 1, plain);
     for (int l = 0; l < kLevels; ++l) {
-        p.into(Pyr + l);
+        p.intoEmpty(Pyr + l);
         p.textures({l == 0 ? Pre : Pyr + l - 1});
         p.cover();
         p.done();
@@ -370,7 +380,7 @@ void frame(nxui::Renderer& ren, float dt) {
             BlurBlock blur{};
             std::memcpy(blur.weight, glare.gauss, sizeof(blur.weight));
             blur.step[down] = 1.f / float(down ? u.tall[Pyr + l] : u.wide[Pyr + l]);
-            p.into((down ? Down : Across) + l);
+            p.intoEmpty((down ? Down : Across) + l);
             p.textures({(down ? Across : Pyr) + l});
             p.block(DkStage_Fragment, 1, blur);
             p.cover();
@@ -378,8 +388,8 @@ void frame(nxui::Renderer& ren, float dt) {
         p.done();
     }
     std::array<float, 8> levels{};
-    std::copy(std::begin(glare.levels), std::end(glare.levels), levels.begin());
-    p.into(Acc);
+    std::transform(std::begin(glare.levels), std::end(glare.levels), levels.begin(), [](float v) { return v * kGlareGain; });
+    p.intoEmpty(Acc);
     p.program(PassVs, SumFs);
     p.textures({Down, Down + 1, Down + 2, Down + 3, Down + 4, Down + 5});
     p.block(DkStage_Fragment, 1, levels);

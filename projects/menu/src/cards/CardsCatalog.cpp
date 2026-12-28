@@ -20,6 +20,8 @@
 #include <cstring>
 #include <filesystem>
 #include <system_error>
+#include <fstream>
+#include <nlohmann/json.hpp>
 #include <unordered_map>
 
 namespace cards {
@@ -63,7 +65,72 @@ std::vector<HomebrewApp> scanHomebrewDirectory(const std::string& root, int maxD
     });
     return out;
 }
+
+// The programs of the card as the last scan left them (4.1). Reading them again
+// takes longer than the first page, so a port kept on the Games page was missing
+// from it on every way back, and the row changed under the owner. With this list
+// the first page is already whole; the scan only corrects it.
+constexpr const char* kProgramList = "sdmc:/config/OmniLaunch/program_list.json";
+
+nlohmann::json programsToJson(const std::vector<HomebrewApp>& list) {
+    auto out = nlohmann::json::array();
+    for (const auto& hb : list) out.push_back({hb.path, hb.name, hb.author, hb.version});
+    return out;
+}
+
+std::vector<HomebrewApp> programsFromJson(const nlohmann::json& all, const char* key) {
+    std::vector<HomebrewApp> out;
+    const auto it = all.find(key);
+    if (it == all.end() || !it->is_array()) return out;
+    for (const auto& e : *it) {
+        if (!e.is_array() || e.size() != 4 || !std::all_of(e.begin(), e.end(), [](const auto& v) { return v.is_string(); })) continue;
+        HomebrewApp hb;
+        hb.path = e[0].template get<std::string>();
+        hb.name = e[1].template get<std::string>();
+        hb.author = e[2].template get<std::string>();
+        hb.version = e[3].template get<std::string>();
+        if (!hb.path.empty()) out.push_back(std::move(hb));
+    }
+    return out;
+}
+
+bool samePrograms(const std::vector<HomebrewApp>& a, const std::vector<HomebrewApp>& b) {
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const HomebrewApp& x, const HomebrewApp& y) {
+        return x.path == y.path && x.name == y.name && x.author == y.author && x.version == y.version;
+    });
+}
 } // namespace
+
+void CardsCatalog::loadProgramList() {
+    std::ifstream f(kProgramList, std::ios::binary);
+    if (!f) return;
+    const auto all = nlohmann::json::parse(f, nullptr, false);
+    if (!all.is_object()) return;
+    m_files.homebrew = programsFromJson(all, "homebrew");
+    m_files.threeDs = programsFromJson(all, "threeDs");
+    m_files.psVita = programsFromJson(all, "psVita");
+}
+
+// Off the UI thread, written aside and renamed: never half a list.
+void CardsCatalog::saveProgramList(nxui::ThreadPool& pool) const {
+    nlohmann::json all;
+    all["homebrew"] = programsToJson(m_files.homebrew);
+    all["threeDs"] = programsToJson(m_files.threeDs);
+    all["psVita"] = programsToJson(m_files.psVita);
+    try {
+        (void)pool.submit([text = all.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace)] {
+            const std::string part = std::string(kProgramList) + ".tmp";
+            {
+                std::ofstream f(part, std::ios::binary | std::ios::trunc);
+                f << text;
+                f.close();
+                if (f.fail()) return;
+            }
+            std::remove(kProgramList);
+            std::rename(part.c_str(), kProgramList);
+        });
+    } catch (...) {} // pool shutting down: the next scan writes it
+}
 
 void CardsCatalog::startLoad(AppListLoader& loader, nxui::ThreadPool& pool, const AppConfig& config) {
     // Classic installs its own transform and prefetch choice in onCreate; this
@@ -72,10 +139,7 @@ void CardsCatalog::startLoad(AppListLoader& loader, nxui::ThreadPool& pool, cons
     loader.setPrefetchIcons(false);
     loader.startAsync(pool);
     m_loading = true;
-    if (!m_retroPagesLoaded) {
-        m_retroPagesLoaded = true;
-        loadRetroPages();
-    }
+    ensureRetroPages();
     pages::loadVistaShortcuts(); // a short folder listing
     refreshPageFiles(pool, config);
 }
@@ -173,12 +237,18 @@ void CardsCatalog::refreshPageFiles(nxui::ThreadPool& pool, const AppConfig& con
 bool CardsCatalog::pollPageFiles(nxui::ThreadPool& pool, const AppConfig& config) {
     if (!m_fileFuture.valid() ||
         m_fileFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
-    bool changed = false;
+    bool changed = false, programs = false;
     try {
         m_fileFuture.get();
         // A rescan requested during this read supersedes it (e.g. install).
-        if (!m_rescanQueued) { m_files = std::move(*m_fileResult); changed = true; }
+        if (!m_rescanQueued) {
+            programs = !samePrograms(m_files.homebrew, m_fileResult->homebrew) || !samePrograms(m_files.threeDs, m_fileResult->threeDs) ||
+                       !samePrograms(m_files.psVita, m_fileResult->psVita);
+            m_files = std::move(*m_fileResult);
+            changed = true;
+        }
     } catch (...) {}
+    if (programs) saveProgramList(pool);
     m_fileResult.reset();
     if (changed) {
         for (const auto& [page, list] : m_files.roms)
@@ -186,9 +256,10 @@ bool CardsCatalog::pollPageFiles(nxui::ThreadPool& pool, const AppConfig& config
                 retro::rememberRom(retro::romId(rom.path), rom.path);
         publishRetroPages();
     }
-    if (changed && (m_page == pages::Prefs::kHomebrew || m_page == pages::Prefs::kMedia ||
-                    retro::isRetroPage(m_page) || m_page == pages::Prefs::kPsVita ||
-                    m_page == pages::Prefs::k3ds))
+    // Any page can have a program on it (+ > Move to tab): Games as well. Media
+    // and the consoles also show files that the list above does not hold.
+    if (changed && m_page != pages::Prefs::kNintendo &&
+        (programs || m_page == pages::Prefs::kMedia || retro::isRetroPage(m_page)))
         setPage(m_page, config);
     if (changed)
         publishOptionalPages(config);
@@ -390,6 +461,7 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             {pg::SystemTile::Users, "cards.tile_users", "Users", "switch_logo_white.png"},
             {pg::SystemTile::Activity, "cards.tile_activity", "Activity", "cards/gauge.png"},
             {pg::SystemTile::Receive, "cards.tile_receive", "Receive files", "cards/download.png"},
+            {pg::SystemTile::Guide, "cards.guide", "Guide", "cards/guide.png"},
         };
         if (config.cards.pageHidden(pg::Prefs::kMedia)) // its own tab is not shown
             tileCard(pg::SystemTile::Album, i18n.tr("cards.tile_album", "Album"), "album.png");

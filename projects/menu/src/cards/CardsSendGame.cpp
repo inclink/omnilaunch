@@ -1,10 +1,8 @@
-// Sending a game, a ROM or a homebrew to the owner's other console (Ronda 84):
-// the + menu of a card. The module of "My other Switch" (projects/share) does
-// it; this side says what to send, asks when something arrives and shows how it
-// goes, in the same island as an installation. The other console listens while
-// Receive is on there (or its "My other Switch" screen is open). No pairing is
-// needed (Ronda 85): Receive on one, + on the other. The first time, the other
-// one always asks.
+// Sending a game, a ROM or a homebrew to a console nearby (Ronda 84): the +
+// menu of a card. A system module (projects/share) does it; this side says what
+// to send, asks when something arrives and shows how it goes, in the same island
+// as an installation. Nothing to set up (Ronda 85): Receive on one, + on the
+// other. The first time, the other one always asks.
 
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsArtSources.hpp"
@@ -33,6 +31,7 @@ namespace {
 constexpr const char* kDir = "sdmc:/config/OmniLaunch/share";
 constexpr const char* kStart = "sdmc:/config/OmniLaunch/share/start";
 constexpr const char* kStatus = "sdmc:/config/OmniLaunch/share/status.txt";
+constexpr const char* kCommand = "sdmc:/config/OmniLaunch/share/command.txt";
 constexpr const char* kJob = "sdmc:/config/OmniLaunch/share/job.txt";
 constexpr const char* kKill = "sdmc:/config/OmniLaunch/share/kill"; // to the daemon: end it
 constexpr const char* kStartError = "sdmc:/config/OmniLaunch/share/start_error.txt";
@@ -369,7 +368,7 @@ void CardsHomeActivity::cancelTransfer() {
         m_transfer.way.clear();
         showToast(nxui::I18n::instance().tr("cards.send_cancelled", "Transfer canceled"));
     }
-    otherSwitchCommand("cancel");
+    shareCommand("cancel");
     m_transfer.cancelAt = m_time;
     m_audio.playSfx(Sfx::ToggleOff);
 }
@@ -415,14 +414,14 @@ void CardsHomeActivity::askTransfer() {
     if (isRunningCard(tr.title) && !tr.files) {
         // It cannot change while it is open; the module waits for it too.
         showToast(t.tr("cards.usb_close_first", "Close the game first"));
-        otherSwitchCommand("reject");
+        shareCommand("reject");
         tr.answered = true;
         return;
     }
     // The first time from a console, always asked: it installs programs here.
     if (m_core.config().receiveAutoAccept && tr.known && tr.replaces == 0) {
         const bool toMemory = !tr.files && memory && (m_core.config().cartInstallTarget == 4 || !sd);
-        otherSwitchCommand(tr.files ? "accept 0" : toMemory ? "accept 4" : "accept 5");
+        shareCommand(tr.files ? "accept 0" : toMemory ? "accept 4" : "accept 5");
         tr.answered = true;
         transferSound(Sfx::TransferAsk);
         notifyBuzz();
@@ -444,7 +443,7 @@ void CardsHomeActivity::askTransfer() {
 
 void CardsHomeActivity::answerTransfer(const std::string& what) {
     m_transfer.asking = false;
-    otherSwitchCommand(what);
+    shareCommand(what);
     closeReceivePanel();
 }
 
@@ -482,7 +481,7 @@ std::string CardsHomeActivity::transferReason(const std::string& error, bool sen
                                : t.tr("cards.send_e_ended", "The transfer stopped unexpectedly.");
         if (!code.empty()) why += "\n" + t.tr("cards.send_code", "Code") + ": " + code;
     }
-    else if (error == "nonet") why = t.tr("cards.other_no_wifi", "Connect to a Wi-Fi network");
+    else if (error == "nonet") why = t.tr("cards.send_no_wifi", "Connect to a Wi-Fi network");
     else if (error == "stopped") why = t.tr("cards.send_e_stopped", "The other console stopped the transfer.");
     else if (error == "rejected") why = t.tr("cards.send_e_rejected", "The other console declined.");
     else if (error == "noanswer") why = t.tr("cards.send_e_noanswer", "The other console did not answer.");
@@ -495,8 +494,8 @@ std::string CardsHomeActivity::transferReason(const std::string& error, bool sen
                                              : t.tr("cards.send_e_firmware_here", "This console needs a system update to play it.");
     else if (error == "eshop") why = t.tr("cards.send_e_eshop", "Games bought in the eShop are linked to your account. Download it on the other console.");
     else if (error == "usb") why = t.tr("cards.send_drive", "Copy the game to the console first.");
-    else if (error == "unpaired") why = t.tr("cards.other_e_unpaired", "Pair the consoles again");
-    else if (error == "version") why = t.tr("cards.other_e_version", "Both consoles need the same build");
+    else if (error == "unpaired") why = t.tr("cards.send_e_unpaired", "The other console no longer knows this one. Send it again");
+    else if (error == "version") why = t.tr("cards.send_e_version", "Both consoles need the same version of Prisma HOME");
     else if (error == "path") why = t.tr("cards.send_e_path", "Only files in the roms and switch folders can be sent.");
     else if (error == "fat32") why = t.tr("cards.send_e_fat32", "The micro SD card of the other console is FAT32: files over 4 GB do not fit.");
     else if (error == "busy") why = t.tr("cards.send_e_busy", "The other console is busy. Try again.");
@@ -801,6 +800,17 @@ void CardsHomeActivity::pollArrival() {
     if (at >= 0) m_topZone = m_panelZone = false;
 }
 
+// Written aside and renamed: the module never reads half a line.
+void CardsHomeActivity::shareCommand(const std::string& line) {
+    const std::string part = std::string(kCommand) + ".tmp";
+    std::FILE* f = std::fopen(part.c_str(), "w");
+    if (!f) return;
+    std::fprintf(f, "%s\n", line.c_str());
+    std::fclose(f);
+    std::remove(kCommand);
+    std::rename(part.c_str(), kCommand);
+}
+
 // After pollCartInstall: both use the same island, one at a time.
 void CardsHomeActivity::pollTransfer() {
     auto& tr = m_transfer;
@@ -813,7 +823,7 @@ void CardsHomeActivity::pollTransfer() {
             tr.way.clear();
             showToast(nxui::I18n::instance().tr("cards.send_cancelled", "Transfer canceled"));
         } else if (listed) {
-            otherSwitchCommand("send");
+            shareCommand("send");
             if (std::FILE* f = std::fopen(kStart, "w")) std::fclose(f);
         } else {
             tr.asked = false;
@@ -821,10 +831,6 @@ void CardsHomeActivity::pollTransfer() {
             sayTransferEnd("send", "list");
         }
         tr.askedAt = m_time;
-    }
-    if (tr.pairAt < 0.f || m_time - tr.pairAt > 5.f) { // one small file, now and then
-        tr.pairAt = m_time;
-        m_transferPaired = !otherSwitchName().empty();
     }
     // With Receive on, the module listens for other consoles too.
     const bool listen = m_receiver && m_status.receiveListening;
@@ -834,10 +840,10 @@ void CardsHomeActivity::pollTransfer() {
         fs::create_directories(kDir, ec);
         if (std::FILE* f = std::fopen(kStart, "w")) std::fclose(f);
     }
-    if (m_transferListening && !listen && !m_other.open && !transferActive()) {
+    if (m_transferListening && !listen && !transferActive()) {
         std::error_code ec;
         fs::remove(kStart, ec);
-        otherSwitchCommand("quit");
+        shareCommand("quit");
     }
     m_transferListening = listen;
     // Receive is on and the module does not come up: other consoles do not see
@@ -848,7 +854,7 @@ void CardsHomeActivity::pollTransfer() {
             showToast(nxui::I18n::instance().tr("cards.receive_unseen", "Other consoles cannot find this one") + "  \u00B7  " + code, "wifi");
         }
     }
-    if (m_time - tr.polledAt >= 0.5f && (m_transferPaired || listen || transferActive())) {
+    if (m_time - tr.polledAt >= 0.5f && (listen || transferActive())) {
         tr.polledAt = m_time;
         readTransfer();
     }

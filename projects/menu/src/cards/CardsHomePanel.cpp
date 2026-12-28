@@ -144,6 +144,7 @@ const char* CardsHomeActivity::systemTileIcon(std::uint64_t id) {
     case T::QuickSettings: return "settings.png"; // retired: a shortcut kept from before opens Settings
     case T::Activity: return "cards/gauge.png";
     case T::Receive: return "cards/download.png";
+    case T::Guide: return "cards/guide.png";
     case T::Music: return "music_player.png";
     case T::Updates: return "cards/arrows.png";
     case T::LiveTv: return "tv.png";

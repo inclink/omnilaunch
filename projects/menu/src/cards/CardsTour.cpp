@@ -2,7 +2,7 @@
 // console that never had Prisma HOME. At the end the HOME comes together by
 // itself (the "build": its parts come to their place, one after another).
 // Here is what happens; how it looks is in CardsTourScenes.cpp and what it does
-// to the console (downloads, the panel) in CardsTourSystem.cpp.
+// to the console (the downloads) in CardsTourSystem.cpp.
 // Each step is remembered: turned off halfway, it goes on where it was.
 // Settings › System can open it as on somebody else's console (a rehearsal).
 #include "cards/CardsHomeActivity.hpp"
@@ -100,7 +100,7 @@ void CardsHomeActivity::planTour() {
     if (s.items.empty()) s.items = tourItems();
     if (std::any_of(s.items.begin(), s.items.end(), [](const auto& i) { return !i.have; })) s.path.push_back(Tour::Classics);
     s.path.push_back(Tour::More);
-    if (!overlayOn() || s.rehearsal) s.path.push_back(Tour::Panel);
+    s.path.push_back(Tour::Panel);
     s.path.push_back(Tour::Ready);
 }
 
@@ -117,6 +117,8 @@ void CardsHomeActivity::goTour(int step, int dir) {
     s.at = m_time;
     s.focus = 0;
     if (step == Tour::Hello) s.at = m_time - kTourHello; // its beginning is not played again
+    if (step == Tour::Panel) s.panelFrom = m_time;
+    if (step == Tour::Ready) s.restart = !s.rehearsal && overlayOn() && !overlayRunning(); // placed in this first start
     if (step == Tour::Try) { s.lesson = 0; s.moves = 0; s.lessonDone = -1.f; s.options = false; s.pick = 0; s.tab = 0; }
     if (m_core.config().cards.tourStep != step) {
         m_core.config().cards.tourStep = step;
@@ -142,6 +144,7 @@ void CardsHomeActivity::leaveTour(bool restart) {
     p.tutorialDone = true;
     p.tourStep = 0;
     p.tourBuild = restart;
+    if (p.tips < 0 && !s.again) p.tips = 0; // from here on, the cards of the first time
     // What came with this version is not news here.
     if (loadWhatsNew(std::string(kAssets) + "/notes/novedades.json")) p.whatsNewSeen = std::max(p.whatsNewSeen, m_whatsNew.id);
     m_whatsNew.checked = true;
@@ -187,9 +190,6 @@ std::pair<std::string, std::string> CardsHomeActivity::tourButtons() const {
         if (tourMegabytes() == 0) return {next, {}};
         if (!tourOnline()) return {t.tr("cards.tour_go_net", "Connect first"), t.tr("cards.tour_not_now", "Not now")};
         return {s.failed ? t.tr("cards.tour_retry", "Try again") : t.tr("cards.tour_download", "Download"), t.tr("cards.tour_not_now", "Not now")};
-    case Tour::Panel:
-        if (s.panelOn) return {next, {}};
-        return {t.tr("cards.ovl_go", "Turn on"), t.tr("cards.tour_not_now", "Not now")};
     case Tour::Ready:
         if (s.restartWait) return {{}, t.tr("cards.tour_no_restart", "Without restarting")};
         if (s.rehearsal) return {t.tr("cards.tour_begin", "Begin"), t.tr("cards.tour_mine", "Back to my Prisma")};
@@ -217,9 +217,6 @@ void CardsHomeActivity::pressTour(bool main) {
         if (!tourOnline()) { s.wifiSeen = true; openWifi(false); return; }
         startTourDownloads();
         return;
-    case Tour::Panel:
-        if (main && !s.panelOn && !turnTourPanelOn()) return; // it says why
-        break;
     case Tour::Ready:
         if (s.rehearsal && !main) { leaveTour(false); endRehearsal(); return; }
         if (main && s.restart && !s.rehearsal) {
@@ -313,6 +310,7 @@ void CardsHomeActivity::handleTourInput(nxui::Input& in) {
         if (!words.second.empty() && rects.second.expanded(8.f).contains(x, y)) { pressTour(false); return; }
         if (s.step != Tour::Ready && x > 1040.f && y > 660.f) { skipTour(); return; }
         if (x < 240.f && y > 660.f) { backTour(); return; }
+        if (s.step == Tour::Panel && kTourNotices.expanded(8.f).contains(x, y)) tourNotices(x > kTourNotices.x + kTourNotices.width * 0.5f);
         if (trying) {
             const nxui::Rect w = kTourWindow;
             if (const float dx = x - in.touchStartX(); std::abs(dx) > 40.f) lessonMove(dx < 0.f ? 1 : -1);
@@ -343,9 +341,24 @@ void CardsHomeActivity::handleTourInput(nxui::Input& in) {
         if (left || right) lessonMove(right ? 1 : -1);
         return;
     }
+    if (s.step == Tour::Panel) {
+        if (left || right) tourNotices(right);
+        return;
+    }
     // The main one is at the right.
     if ((left || right) && !words.second.empty() && !words.first.empty())
         if (const int f = right ? 0 : 1; f != s.focus) { s.focus = f; m_audio.playSfx(Sfx::Navigate); }
+}
+
+// Beside the button of each one, or all from the island at the top. The same as
+// in Settings, Notifications; it is shown at once.
+void CardsHomeActivity::tourNotices(bool fromTop) {
+    auto& p = m_core.config().cards;
+    if (p.noticesTop == fromTop) return;
+    p.noticesTop = fromTop;
+    saveConfig("tour notices");
+    m_tour.panelFrom = m_time - kTourPanelEach;
+    m_audio.playSfx(Sfx::Navigate);
 }
 
 void CardsHomeActivity::backTour() {
@@ -358,6 +371,27 @@ void CardsHomeActivity::skipTour() {
     m_audio.playSfx(Sfx::Activate);
     if (m_tour.path.empty()) planTour();
     goTour(Tour::Ready, 1);
+}
+
+// Not a rehearsal: it is this console's own, and what it lacks can be downloaded.
+void CardsHomeActivity::repeatTour() {
+    auto& s = m_tour;
+    if (s.busy || tourBuilding()) return;
+    m_guide.open = false;
+    m_guide.in = 0.f;
+    m_sheet.close();
+    if (m_musicSheet.isOpen()) m_musicSheet.beginClose();
+    s.path.clear();
+    s.items.clear();
+    s.again = s.checked = s.open = true;
+    s.rehearsal = tourRehearsal();
+    s.failed = s.restart = false;
+    s.in = 0.f;
+    m_waitRelease = true;
+    ensureClockFont();
+    goTour(Tour::Hello, 1);
+    s.at = m_time; // from the black
+    m_audio.playSfx(Sfx::Activate);
 }
 
 // ── The HOME comes together ─────────────────────────────────────────────────

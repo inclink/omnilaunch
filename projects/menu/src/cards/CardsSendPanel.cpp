@@ -76,7 +76,7 @@ bool CardsHomeActivity::handleSendPanelInput(nxui::Input& in) {
                 m_audio.playSfx((s.mask & p) ? Sfx::Activate : Sfx::ToggleOff);
             } else if (s.mask != 0) {
                 s.partsSent = true;
-                otherSwitchCommand("parts " + std::to_string(s.mask));
+                shareCommand("parts " + std::to_string(s.mask));
                 m_audio.playSfx(Sfx::ConfirmPositive);
             } else {
                 m_audio.playSfx(Sfx::ToggleOff);
@@ -106,7 +106,7 @@ bool CardsHomeActivity::handleSendPanelInput(nxui::Input& in) {
     auto pick = [&](int i) {
         s.picked = near[static_cast<std::size_t>(i)].second;
         s.pickedAt = m_time;
-        otherSwitchCommand("to " + near[static_cast<std::size_t>(i)].first);
+        shareCommand("to " + near[static_cast<std::size_t>(i)].first);
         m_audio.playSfx(Sfx::ConfirmPositive);
     };
     // Kept on the same console while others come and go.
@@ -291,11 +291,11 @@ void CardsHomeActivity::drawSendPanel(nxui::Renderer& ren) {
             }
         m_chrome.drawConsoleIcon(ren, c.x, c.y, 38.f, 0.f, a);
         const bool starting = m_transfer.asked || m_transfer.phase == "preparing" || m_transfer.phase == "parts";
-        centred(lf, !m_transfer.net ? t.tr("cards.other_nonet", "No Wi-Fi")
-                    : starting      ? t.tr("cards.other_starting", "Starting...")
+        centred(lf, !m_transfer.net ? t.tr("cards.send_nonet", "No Wi-Fi")
+                    : starting      ? t.tr("cards.send_starting", "Starting...")
                                     : t.tr("cards.send_searching", "Searching for consoles"),
                 mid, art.y + 214.f, w, 1.f);
-        centred(sf, !m_transfer.net ? t.tr("cards.other_no_wifi", "Connect to a Wi-Fi network")
+        centred(sf, !m_transfer.net ? t.tr("cards.send_no_wifi", "Connect to a Wi-Fi network")
                                     : t.tr("cards.send_turn_on", "Turn on Receive on the other console"),
                 mid, art.y + 248.f, w, 0.65f);
     } else {

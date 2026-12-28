@@ -26,7 +26,7 @@ def ubo(b, at): u = ctx.buffer(b); u.bind_to_uniform_block(at); return u
 def run(name, to, texs, data):
     to.use(); [t.use(i) for i, t in enumerate(texs)]; k = ubo(data, 1); full[name].render(); k.release()
 back, light = target(64, 32), target(1280, 720, 2, "f1"); screen, final = target(1280, 720, 4, "f1"), target(1280, 720, 4, "f1")
-pre, acc = target(128, 540), target(128, 64); pyr, across, down = ([target(128 >> l, 64 >> l) for l in range(6)] for _ in range(3))
+pre, acc = target(128, 540, t="nu2"), target(128, 64, t="nu2"); pyr, across, down = ([target(128 >> l, 64 >> l, t="nu2") for l in range(6)] for _ in range(3))
 subprocess.check_call(["g++", "-std=gnu++20", "-O2", f"-I{root}/projects/menu/src", "ours.cpp", f"{root}/projects/menu/src/cards/Ps3Wave.cpp", "-o", f"{out}/ours"])
 bad = 0
 for name, theme, date in CASES:
@@ -40,7 +40,7 @@ for name, theme, date in CASES:
     run("tone", screen, [T(back), T(light)], post); run("copy", pre, [T(screen)], struct.pack("4f", 1, 0, 0, 0)); no = struct.pack("4f", 0, 0, 0, 0); run("copy", pyr[0], [T(pre)], no)
     for l in range(1, 6): run("copy", pyr[l], [T(pyr[l - 1])], no)
     for l in range(6): run("gauss", across[l], [T(pyr[l])], gauss + struct.pack("4f", 1 / (128 >> l), 0, 0, 0)); run("gauss", down[l], [T(across[l])], gauss + struct.pack("4f", 0, 1 / (64 >> l), 0, 0))
-    run("sum", acc, [T(x) for x in down], struct.pack("8f", *levels, 0, 0)); run("show", final, [T(screen), T(acc)], post)
+    run("sum", acc, [T(x) for x in down], struct.pack("8f", *(8 * l for l in levels), 0, 0)); run("show", final, [T(screen), T(acc)], post)
     im = np.frombuffer(final.read(components=3), "u1").reshape(720, 1280, 3); Image.fromarray(im).save(f"{out}/{name}-prisma.png")
     ref = np.array(Image.open(f"{out}/{name}-original.png").convert("RGB")).astype(int); df = np.abs(ref - im.astype(int))
     print(f"{name}: average difference {df.mean():.2f} of 255, worst {df.max()}, over 12: {100 * (df.max(2) > 12).mean():.2f} %"); bad += df.mean() > 2.5

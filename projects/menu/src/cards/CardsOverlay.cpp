@@ -1,12 +1,12 @@
-// Prisma's overlay (Ronda 80): turning it on and off from Settings.
+// Prisma's overlay (Ronda 80): keeping it in its place.
 //
-// The overlay is Prisma's own overlay applet (projects/overlay): the volume
-// bar and the power menu, above the games too. It takes the place of
+// The overlay is Prisma's own overlay applet (projects/overlay): the panel of
+// holding HOME, the volume bar, the power menu and the notices, above the games too. It takes the place of
 // Nintendo's only while it is in atmosphere/contents/010000000000100C, and the
 // console reads that folder when it starts: every change needs a restart.
 //
-// The build leaves it in switch/OmniLaunch/bin/overlay. On: copied from
-// there (with a mark that says it is Prisma's). Off: removed. A folder there
+// The build leaves it in switch/OmniLaunch/bin/overlay, and the menu copies it from
+// there at its first start (with a mark that says it is Prisma's). A folder there
 // without the mark belongs to something else and is never touched.
 // After an update, a newer copy in bin replaces the installed one (it runs
 // from the following start).
@@ -15,7 +15,6 @@
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
 #include "themeshop/ZipReader.hpp"
-#include "widgets/OverlayDialog.hpp"
 #include <nxui/core/I18n.hpp>
 #include <switchu/sd_commit.hpp>
 #include <cstdio>
@@ -30,6 +29,7 @@ namespace {
 constexpr const char* kOvlDir = "sdmc:/atmosphere/contents/010000000000100C";
 constexpr const char* kOvlExefs = "sdmc:/atmosphere/contents/010000000000100C/exefs";
 constexpr const char* kOvlMark = "sdmc:/atmosphere/contents/010000000000100C/prisma.txt";
+constexpr const char* kOvlLog = "sdmc:/config/OmniLaunch/overlay.log";
 constexpr const char* kOvlSource = "sdmc:/switch/OmniLaunch/bin/overlay";
 const char* const kOvlFiles[2] = {"main.npdm", "main"};
 
@@ -100,36 +100,9 @@ bool CardsHomeActivity::overlayOn() {
     return std::filesystem::exists(kOvlMark, ec) && std::filesystem::exists(std::string(kOvlExefs) + "/main", ec);
 }
 
-int CardsHomeActivity::setOverlay(bool on) {
+namespace {
+bool takeOut() {
     std::error_code ec;
-    if (on) {
-        if (someoneElsesThere())
-            return 2;
-        if (!sourceThere())
-            return 3;
-        // The mark first: a half copy is still Prisma's, and is removed by Off.
-        {
-            std::filesystem::create_directories(kOvlDir, ec);
-            std::FILE* f = std::fopen(kOvlMark, "w");
-            if (!f)
-                return 1;
-            std::fputs("Prisma HOME overlay (Ajustes > Sistema)\n", f);
-            if (std::fclose(f) != 0)
-                return 1;
-        }
-        const bool ok = placeFiles();
-#ifdef SWITCHU_MENU
-        switchu::commitSdCard("overlay on");
-#endif
-        DebugLog::log("[overlay] on: %s, from the next start", ok ? "placed" : "FAILED");
-        if (!ok) {
-            setOverlay(false);
-            return 1;
-        }
-        return 0;
-    }
-    if (!std::filesystem::exists(kOvlMark, ec))
-        return someoneElsesThere() ? 2 : 0;
     for (const char* f : kOvlFiles) {
         std::filesystem::remove(std::string(kOvlExefs) + "/" + f, ec);
         std::filesystem::remove(std::string(kOvlExefs) + "/" + f + ".part", ec);
@@ -137,33 +110,66 @@ int CardsHomeActivity::setOverlay(bool on) {
     std::filesystem::remove(kOvlExefs, ec);
     std::filesystem::remove(kOvlMark, ec);
     std::filesystem::remove(kOvlDir, ec); // only if nothing else is in it
+    return !std::filesystem::exists(std::string(kOvlExefs) + "/main", ec);
+}
+
+// The mark first: a half copy is still Prisma's, and can be taken out.
+bool mark() {
+    std::error_code ec;
+    std::filesystem::create_directories(kOvlDir, ec);
+    std::FILE* f = std::fopen(kOvlMark, "w");
+    if (!f)
+        return false;
+    std::fputs("Prisma HOME: panel, volumen, encendido y avisos\n", f);
+    return std::fclose(f) == 0;
+}
+
+// The files in bin are the same ones as in its place.
+bool upToDate() {
+    for (const char* f : kOvlFiles) {
+        std::string a, b;
+        if (!readAll(std::string(kOvlSource) + "/" + f, a) || !readAll(std::string(kOvlExefs) + "/" + f, b) || a != b)
+            return false;
+    }
+    return true;
+}
+} // namespace
+
+// It has run at least once since it was put in its place: it writes its log as
+// the console starts. Before that, its panel does not answer yet.
+bool CardsHomeActivity::overlayRunning() {
+    std::error_code ec;
+    return overlayOn() && std::filesystem::exists(kOvlLog, ec);
+}
+
+// Prisma's panels are part of Prisma (4.1; they were an option). Put in their
+// place the first time, and again when an update brings newer ones. Something of
+// somebody else's there is left alone. False: they are not in their place.
+bool CardsHomeActivity::ensureOverlay() {
+    if (someoneElsesThere() || !sourceThere())
+        return overlayOn();
+    const bool first = !overlayOn();
+    if (!first && upToDate())
+        return true;
+    bool ok = mark() && placeFiles();
+    std::error_code ec;
+    if (first && ok)
+        std::filesystem::remove(kOvlLog, ec); // of another time it was on: see overlayRunning
+    if (first && !ok)
+        takeOut();
 #ifdef SWITCHU_MENU
-    switchu::commitSdCard("overlay off");
+    switchu::commitSdCard("overlay");
 #endif
-    const bool gone = !std::filesystem::exists(std::string(kOvlExefs) + "/main", ec);
-    DebugLog::log("[overlay] off: %s, from the next start", gone ? "removed" : "FAILED");
-    return gone ? 0 : 1;
+    DebugLog::log("[overlay] %s %s, from the next start", first ? "first copy" : "new version", ok ? "placed" : "FAILED");
+    return ok || !first;
 }
 
 void CardsHomeActivity::syncOverlay() {
-    // At start, in the background: after an update the copy in bin is newer.
-    m_core.threadPool().submit([]() {
-        if (!overlayOn() || !sourceThere())
-            return;
-        bool same = true;
-        for (const char* f : kOvlFiles) {
-            std::string a, b;
-            if (!readAll(std::string(kOvlSource) + "/" + f, a) || !readAll(std::string(kOvlExefs) + "/" + f, b) || a != b)
-                same = false;
-        }
-        if (same)
-            return;
-        const bool ok = placeFiles();
-#ifdef SWITCHU_MENU
-        switchu::commitSdCard("overlay update");
-#endif
-        DebugLog::log("[overlay] new version %s, from the next start", ok ? "placed" : "FAILED");
-    });
+    if (m_core.config().safeMode())
+        return;
+    try {
+        (void)m_core.threadPool().submit([]() { ensureOverlay(); });
+    } catch (...) {} // pool shutting down: at the next start
 }
 
 // Ronda 81, parte 3: the overlay out of a downloaded update, placed right
@@ -172,13 +178,14 @@ void CardsHomeActivity::syncOverlay() {
 // restart (build 128's HOME menu did not show after updating).
 void CardsHomeActivity::placeUpdateOverlay() {
 #ifdef SWITCHU_MENU
-    if (!overlayOn())
+    if (someoneElsesThere())
         return;
     constexpr const char* kZip = "sdmc:/config/OmniLaunch/update/update.zip";
     constexpr const char* kTmp = "sdmc:/config/OmniLaunch/update/overlay-tmp";
     std::error_code ec;
     if (!std::filesystem::exists(kZip, ec))
         return;
+    const bool first = !overlayOn();
     std::filesystem::remove_all(kTmp, ec);
     themeshop::ZipExtractPolicy policy;
     policy.allowExecutablePayload = true;
@@ -190,61 +197,17 @@ void CardsHomeActivity::placeUpdateOverlay() {
     for (const char* f : kOvlFiles)
         ok = ok && std::filesystem::is_regular_file(from + f, ec);
     if (ok) {
+        ok = mark();
         std::filesystem::create_directories(kOvlExefs, ec);
         for (const char* f : kOvlFiles)
             ok = ok && copyChecked(from + f, std::string(kOvlExefs) + "/" + f);
+        if (!ok && first)
+            takeOut();
     }
     std::filesystem::remove_all(kTmp, ec);
     switchu::commitSdCard("update overlay");
     DebugLog::log("[overlay] update's overlay %s before the restart", ok ? "placed" : "NOT placed (next start copies it)");
 #endif
-}
-
-void CardsHomeActivity::askOverlay() {
-    if (!m_userSelect)
-        return;
-    auto& t = nxui::I18n::instance();
-    const bool on = !overlayOn();
-    auto apply = [this, on]() {
-        auto& i18n = nxui::I18n::instance();
-        const int r = setOverlay(on);
-        if (r != 0) {
-            showToast(r == 2   ? i18n.tr("cards.ovl_other", "Something else is in its place")
-                      : r == 3 ? i18n.tr("cards.ovl_missing", "Its files are missing. Update Prisma")
-                               : i18n.tr("cards.ovl_failed", "The change could not be saved"),
-                      "power");
-            return;
-        }
-        // It changes when the console starts: restart now or later.
-        std::vector<OverlayDialog::ButtonDef> options;
-        options.push_back({i18n.tr("cards.ovl_later", "Later"),
-                           [this]() {
-                               showToast(nxui::I18n::instance().tr("cards.ovl_saved", "Applies when the console restarts"),
-                                         "power");
-                           },
-                           true});
-        options.push_back({i18n.tr("cards.power_reboot", "Restart"),
-                           [this]() { startPowerOut(true, [this]() { m_core.launcher().reboot(); }); }, true});
-        m_audio.playSfx(Sfx::ModalShow);
-        m_userSelect->show(i18n.tr("cards.ovl", "Prisma menus"),
-                           i18n.tr("cards.ovl_restart_body", "Applies when the console restarts."), std::move(options), 0,
-                           {});
-        focusManager().setFocus(m_userSelect.get());
-    };
-    if (!on) {
-        apply();
-        return;
-    }
-    std::vector<OverlayDialog::ButtonDef> options;
-    options.push_back({t.tr("button.cancel", "Cancel"), []() {}, true});
-    options.push_back({t.tr("cards.ovl_go", "Turn on"), apply, true});
-    m_audio.playSfx(Sfx::ModalShow);
-    m_userSelect->show(t.tr("cards.ovl", "Prisma menus"),
-                       t.tr("cards.ovl_body",
-                            "The volume bar and the power menu will be Prisma's, over games too. For now, holding HOME "
-                            "opens nothing and the capture notice does not show. Applies after a restart."),
-                       std::move(options), 0, {});
-    focusManager().setFocus(m_userSelect.get());
 }
 
 } // namespace cards

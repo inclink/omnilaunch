@@ -192,6 +192,7 @@ private:
     mutable std::mutex m_vizMutex;
     std::array<std::array<float, kBands>, 4> m_viz{};
     int m_vizCount = 0;
+    mutable bool m_vizLate = false; // m_vizMutex
     std::atomic<bool> m_vizWanted{false};
     std::chrono::steady_clock::time_point m_vizTime{};
 

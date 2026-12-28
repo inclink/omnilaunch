@@ -15,7 +15,7 @@ const char* const kTop[] = {"clockUse12Hour", "waveEnabled", "waveOpacity", "wav
                             "batteryChargeColor", "steamGridDbEnabled"};
 const char* const kCards[] = {"pageOrder", "hiddenPages", "launchStyle", "panelButtonEnabled", "showNextendo", "showFree",
                               "showTemp", "lockScreen", "lockBoot", "lockMusic", "sounds", "ps3Shape", "ps3Colour", "ps3Flakes",
-                              "settingsOrder", "noticeLed", "noticeSound", "musicScreen", "musicScene", "galleryCols", "placeMusic",
+                              "settingsOrder", "noticeLed", "noticesTop", "noticeSound", "musicScreen", "musicScene", "galleryCols", "placeMusic",
                               "accent", "glass", "haze", "lockDim", "runGlowWhite", "rowView", "bgMotion", "motion", "boxArt", "titlePics"};
 
 struct Directory { std::uint32_t at = 0; std::string bytes; unsigned count = 0; };

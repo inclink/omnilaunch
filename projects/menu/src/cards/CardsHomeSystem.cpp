@@ -216,6 +216,15 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
         }
         if (tourCovers() || tourBuilding())
             break; // it goes on: there is a button to leave it
+        if (m_tip.open) {
+            closeTip(false);
+            break;
+        }
+        if (m_guide.open) {
+            closeGuide();
+            m_sheet.close();
+            break;
+        }
         if (screenOpen()) {
             closeScreen();
             m_sheet.close(); // HOME goes home, also past the Settings behind

@@ -36,15 +36,13 @@ void CardsHomeActivity::reopenSettings() {
 std::string CardsHomeActivity::SettingsFacts::all() const {
     const auto n = [](auto v) { return std::to_string(v) + "|"; };
     return n(drive.count) + n(drive.free) + n(drive.module) + n(int(drive.needsFormat)) + n(int(drive.unreadable)) + drive.formatName + "|" +
-           n(int(usb3)) + n(int(overlay)) + otherSwitch + "|" + zone + "|" + utc;
+           n(int(usb3)) + zone + "|" + utc;
 }
 
 CardsHomeActivity::SettingsFacts CardsHomeActivity::readSettingsFacts() {
     SettingsFacts f;
     f.drive = usbDrive();
     f.usb3 = usb3Enabled();
-    f.overlay = overlayOn();
-    f.otherSwitch = otherSwitchName();
 #ifdef SWITCHU_MENU
     f.zone = settings::system_prefs::currentTimezone();
     f.utc = settings::system_prefs::utcOffsetText(settings::system_prefs::currentUtcOffset());
@@ -269,6 +267,7 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
             {"look", "cards.set_wave_opacity", "Wave opacity"},
             {"look", "cards.set_wave_height", "Wave height"}}},
         {"notices", 4, "cards.set_notices", "Notifications", {
+            {"sound", "cards.set_notice_from", "How notices come in"},
             {"sound", "cards.set_notice_sound", "Notice sound"},
             {"sound", "cards.set_notice_file", "Try the sound"},
             {"sound", "cards.set_rumble", "Vibrate for notices"},
@@ -284,7 +283,6 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
             {"bluetooth", "cards.bt_audio", "Audio devices"}}},
         {"devices", 5, "cards.pg_devices", "Other devices", {
             {"internet", "cards.friends_title", "Friends"},
-            {"internet", "cards.other_title", "My other Switch"},
             {"internet", nullptr, "LocalSend"},
             {"internet", "cards.nfc_row", "amiibo"}}},
         {"storage", 7, "cards.pg_storage_console", "Console", {
@@ -307,9 +305,9 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
             {"battery", "*", ""}}},
         {"power", 8, "cards.grp_power", "Power", {
             {"console", "cards.set_sleep_handheld", "Sleep in handheld mode"},
-            {"console", "cards.set_sleep_tv", "Sleep on TV"},
-            {"console", "cards.ovl", "Prisma menus"}}},
+            {"console", "cards.set_sleep_tv", "Sleep on TV"}}},
         {"about", 8, "cards.set_about", "About", {
+            {"console", "cards.guide", "Guide"},
             {"about", "*", ""},
             {"console", "cards.report", "Save report"}}}};
     // Where a row the table does not name goes: a page of its own kind.

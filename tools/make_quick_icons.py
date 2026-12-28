@@ -3,7 +3,8 @@
 with cairo at 96 px, white (tinted when drawn):
   gauge.png     Boost (a speedometer, needle to the top end)
   prisma.png    Prisma HOME itself, in Actualizaciones (Ronda 82)
-  bell_off.png  No molestar (the bell, crossed out)"""
+  bell_off.png  No molestar (the bell, crossed out)
+  guide.png     Guía (an open book, 4.1)"""
 import cairocffi as cairo, math, os, sys
 
 out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "romfs", "icons", "cards")
@@ -52,6 +53,27 @@ def gauge():
     surf.write_to_png(os.path.join(out, "gauge.png"))
 
 
+def guide():
+    surf, ctx = surface()
+    ctx.set_line_width(7)
+    for side in (-1, 1):  # each page, from the spine
+        ctx.move_to(48, 28)
+        ctx.curve_to(48 + side * 10, 19, 48 + side * 24, 18, 48 + side * 38, 20)
+        ctx.line_to(48 + side * 38, 72)
+        ctx.curve_to(48 + side * 24, 70, 48 + side * 10, 71, 48, 80)
+        ctx.stroke()
+    ctx.move_to(48, 28)
+    ctx.line_to(48, 80)
+    ctx.stroke()
+    ctx.set_line_width(5)
+    for side in (-1, 1):
+        for y in (36, 48):
+            ctx.move_to(48 + side * 13, y - 1)
+            ctx.line_to(48 + side * 27, y - 3)
+            ctx.stroke()
+    surf.write_to_png(os.path.join(out, "guide.png"))
+
+
 def bell_off():
     surf, ctx = surface()
     src = cairo.ImageSurface.create_from_png(os.path.join(out, "bell.png"))
@@ -95,6 +117,7 @@ def prisma():
     surf.write_to_png(os.path.join(out, "prisma.png"))
 
 
+guide()
 gauge()
 bell_off()
 prisma()

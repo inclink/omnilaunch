@@ -122,6 +122,8 @@ Texts textsFor(bool spanish) {
         t.boostDocked = "En la base, la consola administra la GPU y la RAM.";
         t.boostAbout = "Boost aumenta el consumo de batería y la temperatura. Se desactiva al reiniciar la consola.";
         t.tilePads = "Mandos";
+        t.noNetwork = "Sin conexión";
+        t.cable = "Cable de red";
         t.noticeBattery = "Batería baja";
         t.noticeShot = "Captura guardada";
         t.noticeVideo = "Video guardado";
@@ -179,6 +181,8 @@ Texts textsFor(bool spanish) {
         t.boostDocked = "In the dock, the console manages the GPU and the RAM.";
         t.boostAbout = "Boost increases battery use and temperature. It turns off when the console restarts.";
         t.tilePads = "Controllers";
+        t.noNetwork = "Not connected";
+        t.cable = "Wired network";
         t.noticeBattery = "Low battery";
         t.noticeShot = "Screenshot saved";
         t.noticeVideo = "Video saved";
@@ -540,6 +544,10 @@ void onlyApart(std::vector<PadInfo>& pads) {
 Rect grow(Rect r, float by) { return {r.x - by, r.y - by, r.w + by * 2.f, r.h + by * 2.f}; }
 } // namespace
 
+std::string bandOf(int channel) {
+    return channel < 1 || channel > 233 ? std::string() : channel <= 14 ? "2.4 GHz" : "5 GHz";
+}
+
 Rect HomeMenu::panel() { return {kPanelX, 0.f, kPanelW, 720.f}; }
 Rect HomeMenu::header() { return {kPanelX, 0.f, kPanelW, kHeadH}; }
 Rect HomeMenu::hints() { return {kPanelX, kHintsY - 20.f, kPanelW, 40.f}; }
@@ -697,7 +705,8 @@ void HomeMenu::update(const HomeStatus& st, float now) {
     if (keepVol)
         m_st.volume = old.volume;
     if (old.hour != m_st.hour || old.minute != m_st.minute || old.day != m_st.day || old.battery != m_st.battery ||
-        old.charging != m_st.charging || old.timeKnown != m_st.timeKnown || old.use12Hour != m_st.use12Hour)
+        old.charging != m_st.charging || old.timeKnown != m_st.timeKnown || old.use12Hour != m_st.use12Hour ||
+        !(old.net == m_st.net))
         dirty(header());
     if (std::fabs(old.brightness - m_st.brightness) > 0.001f || old.autoBrightness != m_st.autoBrightness ||
         old.brightnessKnown != m_st.brightnessKnown)
@@ -735,11 +744,7 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
         if (m_st.use12Hour)
             c.text(as.font, t.spanish ? (m_st.hour < 12 ? "a. m." : "p. m.") : (m_st.hour < 12 ? "AM" : "PM"), kSmall,
                    tx + as.font.measure(time, 34.f) + 8.f, ty + 4.f, kWhite.withAlpha(0.7f));
-        const std::string& day = t.days[std::clamp(m_st.weekday, 0, 6)];
-        const std::string& month = t.months[std::clamp(m_st.month, 0, 11)];
-        const std::string date = t.spanish ? day + ", " + std::to_string(m_st.day) + " de " + month
-                                           : day + ", " + month + " " + std::to_string(m_st.day);
-        c.text(as.font, fit(as.font, date, kSmall, pn.w - 56.f), kSmall, tx, 72.f, Color{0.80f, 0.83f, 0.90f, 0.85f});
+        c.text(as.font, fit(as.font, dateText(t), kSmall, pn.w - 56.f), kSmall, tx, 72.f, Color{0.80f, 0.83f, 0.90f, 0.85f});
     }
     if (m_st.battery >= 0) {
         const std::string pct = std::to_string(m_st.battery) + " %";
@@ -751,6 +756,7 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
         if (m_st.charging)
             c.image(as.bolt, bx - 16.f, cy, 20.f, Color{0.30f, 0.86f, 0.47f, 1.f});
     }
+    drawNetwork(c, as);
     c.fillRect({pn.x + 24.f, kHeadH, pn.w - 48.f, 1.f}, kWhite.withAlpha(0.10f));
     if (m_boostPage) {
         drawBoost(c, as);
@@ -838,6 +844,41 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
     drawPads(c, as);
     drawHints(c, as);
 }
+
+// The network, at the right of the date: its bars, its name if there is room and
+// the band it uses.
+void HomeMenu::drawNetwork(Canvas& c, const Assets& as) const {
+    using K = NetInfo::Kind;
+    const NetInfo& n = m_st.net;
+    if (n.kind == K::Unknown)
+        return;
+    const Color soft{0.80f, 0.83f, 0.90f, 0.85f};
+    constexpr float kIcon = 20.f, kPx = 15.f, cy = 72.f;
+    const float right = kPanelX + kPanelW - 28.f, room = kPanelW - 56.f - dateWidth(as) - 22.f - kIcon - 6.f;
+    const std::string& last = n.kind == K::None ? as.text.noNetwork : n.kind == K::Cable ? as.text.cable : n.ghz;
+    std::string text = last;
+    if (n.kind == K::Wifi && !n.name.empty()) {
+        const std::string dot = last.empty() ? "" : "  ·  ";
+        const float left = room - as.font.measure(dot + last, kPx);
+        if (left >= 46.f)
+            text = fit(as.font, n.name, kPx, left) + dot + last;
+    }
+    const float w = as.font.measure(text, kPx);
+    c.text(as.font, text, kPx, std::round(right - w), cy, soft);
+    const Image& icon = n.kind == K::Wifi ? as.wifi[std::clamp(n.bars, 0, 3)] : as.wifiOff;
+    if (n.kind != K::Cable)
+        c.image(icon, std::round(right - w - (text.empty() ? 0.f : 6.f) - kIcon * 0.5f), cy, kIcon, kWhite.withAlpha(n.kind == K::Wifi ? 0.95f : 0.6f));
+}
+
+std::string HomeMenu::dateText(const Texts& t) const {
+    if (!m_st.timeKnown)
+        return {};
+    const std::string& day = t.days[std::clamp(m_st.weekday, 0, 6)];
+    const std::string& month = t.months[std::clamp(m_st.month, 0, 11)];
+    return t.spanish ? day + ", " + std::to_string(m_st.day) + " de " + month : day + ", " + month + " " + std::to_string(m_st.day);
+}
+
+float HomeMenu::dateWidth(const Assets& as) const { return as.font.measure(dateText(as.text), kSmall); }
 
 // The controllers: each one drawn with its colours, who plays with it and
 // its battery (version 1.1; it was a list).
@@ -1401,6 +1442,10 @@ void NoticeIsland::step(float now, const Assets& as, bool free) {
 bool NoticeIsland::visible(float now) const { return now >= m_at && now <= m_at + blob::kIn + kHold + blob::kOut; }
 
 Region NoticeIsland::region() const {
+    if (m_top) {
+        const int w = static_cast<int>(std::max(m_width, kPillW)) + 12;
+        return {640 - w / 2, 0, w, 96};
+    }
     const float size = static_cast<float>(switchu::blob::kSize);
     const int w = static_cast<int>(std::max(m_width, size) + blob::gapOf(size) + kNoticeGlow) + 4;
     const int tall = static_cast<int>(std::max(m_height, size) * 0.5f + size * 0.74f + 4.f);
@@ -1410,6 +1455,10 @@ Region NoticeIsland::region() const {
 void NoticeIsland::draw(Canvas& c, const Assets& as, float now) const {
     if (!visible(now))
         return;
+    if (m_top) {
+        drawTop(c, as, now);
+        return;
+    }
     const bool capture = m_now.icon == Notice::Icon::Picture;
     const blob::Motion mo = blob::motion(now - m_at, kHold);
     const blob::Shape sh = blob::shape(mo, static_cast<float>(switchu::blob::kSize), m_width, m_height);
@@ -1447,10 +1496,35 @@ void NoticeIsland::draw(Canvas& c, const Assets& as, float now) const {
         return;
     const float h = sh.half * 2.f;
     const Rect box{capture ? sh.d0 : 1280.f - sh.d1, mid - sh.half, sh.d1 - sh.d0, h};
-    const float cy = box.y + h * 0.5f, iw = noticeIcon(m_now);
+    const float cy = box.y + h * 0.5f;
     const float gap = blob::gapOf(static_cast<float>(switchu::blob::kSize));
     const float left = (capture ? gap : 1280.f - gap - m_width) + 22.f;
     c.clip({box.x + 6.f, box.y, box.w - 12.f, box.h});
+    drawContent(c, as, now, left, cy, ta);
+    c.unclip();
+}
+
+// From the top (4.1): the island of the volume, as wide as its text. It keeps the
+// times of the drop, so nothing else has to know which of the two it is.
+void NoticeIsland::drawTop(Canvas& c, const Assets& as, float now) const {
+    const blob::Motion mo = blob::motion(now - m_at, kHold);
+    const float w = kPillW + (std::max(m_width, kPillW) - kPillW) * mo.open, h = kPillH + (kIslandH - kPillH) * mo.open;
+    const Rect box{640.f - w * 0.5f, -h - 8.f + (h + 20.f) * mo.out, w, h};
+    if (box.bottom() <= 0.f)
+        return;
+    const float rad = std::min(h, 46.f) * 0.5f;
+    c.fillRoundRect(box, rad, {0.f, 0.f, 0.f, 1.f});
+    const float ta = std::clamp((mo.open - 0.6f) / 0.4f, 0.f, 1.f);
+    if (ta <= 0.f)
+        return;
+    c.clip({box.x + 6.f, box.y, box.w - 12.f, box.h});
+    drawContent(c, as, now, 640.f - m_width * 0.5f + 22.f, box.y + h * 0.5f, ta);
+    c.unclip();
+}
+
+// The drawing and its line of text, laid out for the whole island.
+void NoticeIsland::drawContent(Canvas& c, const Assets& as, float now, float left, float cy, float ta) const {
+    const float iw = noticeIcon(m_now);
     if (m_now.icon == Notice::Icon::Picture && m_now.picture.valid()) {
         // Another one: it comes in a little smaller, out of a flash.
         const float pop = std::clamp((now - m_popAt) / 0.22f, 0.f, 1.f);
@@ -1473,7 +1547,6 @@ void NoticeIsland::draw(Canvas& c, const Assets& as, float now) const {
         drawPadArt(c, as, m_now.pad, m_now.body, m_now.bodyR, left + iw * 0.5f, cy, ta, 0.8f);
     }
     c.text(as.font, m_now.text, kNoticeText, left + iw + 12.f, cy, kWhite.withAlpha(ta));
-    c.unclip();
 }
 
 bool renderFrame(std::uint16_t* fb, int stride, Canvas& canvas, const Assets& assets, const VolumeIsland& volume,

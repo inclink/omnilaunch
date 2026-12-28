@@ -1,16 +1,32 @@
 {
-  "id": 119,
-  "version": "4.0",
+  "id": 121,
+  "version": "4.1",
   "es": [
-    [0, "heart_fill", "Una bienvenida nueva", "Un tour corto a pantalla completa para quien estrena Prisma HOME: una idea a la vez, con animaciones, y se practica con los botones."],
-    [0, "home", "El inicio se arma solo", "Al terminar el tour, las pestañas y los juegos entran uno por uno hasta quedar en su lugar."],
-    [0, "download", "Juegos de PS Vita por LocalSend", "Los archivos .vpk y .pkg de PS Vita, y su licencia, llegan directo a la carpeta de donde los instala Vista."],
-    [1, "play", "Emuladores en segundo plano", "En la bienvenida se descargan mientras sigues, y si se interrumpen continúan al volver a encender."]
+    [0, "news", "Guía de Prisma HOME", "Once temas con dibujos animados: ROMs, LocalSend, disco externo, cartuchos, Nintendo DS, PS Vita, TV y más. Está en la pestaña Sistema y en Ajustes, y desde ahí se puede repetir el tour."],
+    [0, "bell", "Consejos de primera vez", "En una consola nueva, una tarjeta breve explica cada función la primera vez que aparece, con acceso directo a su tema en la Guía."],
+    [0, "wifi", "Wi-Fi en el panel HOME", "Muestra la señal, el nombre de la red y si es de 2.4 o 5 GHz."],
+    [0, "arrows", "Posición de las notificaciones", "Elige si aparecen junto a su botón o todas desde la isla superior, incluido el aviso del botón HOME."],
+    [1, "home", "Tour renovado", "Nuevas pantallas fieles al menú real, envío de juegos y ROMs a otra Switch, y muestra de los paneles de Prisma."],
+    [1, "power", "Paneles de Prisma siempre activos", "El panel HOME, las notificaciones, el volumen y el encendido forman parte de Prisma, sin activarlos."],
+    [1, "copy", "Compartir más simple", "Todo se envía con Recibir. Ya no hace falta registrar otra consola con un código."],
+    [1, "tag", "Textos más claros", "Mensajes revisados en todo el menú, el tour y los ajustes."],
+    [2, "pad", "Juegos movidos a otra pestaña", "Aparecen en la fila desde el inicio, y al salir de ellos se vuelve a la fila."],
+    [2, "sort", "Orden de los juegos", "La fila conserva su orden al volver de un juego."],
+    [2, "sun", "Olas de PS3", "Se corrigió la causa más probable de las manchas rosas en el fondo."],
+    [2, "music", "Pantalla de música", "La onda ya no se queda congelada cuando el sonido se interrumpe."]
   ],
   "en": [
-    [0, "heart_fill", "A new welcome", "A short full-screen tour for those new to Prisma HOME: one idea at a time, animated, and you try it with the buttons."],
-    [0, "home", "HOME comes together by itself", "When the tour ends, the tabs and the games come in one by one to their place."],
-    [0, "download", "PS Vita games with LocalSend", "The .vpk and .pkg files of PS Vita, and their licence, go straight to the folder Vista installs from."],
-    [1, "play", "Emulators in the background", "The welcome downloads them while you go on, and if interrupted they continue the next time."]
+    [0, "news", "Prisma HOME Guide", "Eleven topics with animated drawings: ROMs, LocalSend, external drive, game cards, Nintendo DS, PS Vita, TV and more. It is in the System tab and in Settings, and the tour can be repeated from there."],
+    [0, "bell", "First-time tips", "On a new console, a short card explains each feature the first time it appears, with a direct link to its topic in the Guide."],
+    [0, "wifi", "Wi-Fi in the HOME panel", "Shows the signal, the network name and whether it is 2.4 or 5 GHz."],
+    [0, "arrows", "Notification position", "Choose whether they appear beside their button or all from the top island, including the HOME button one."],
+    [1, "home", "Renewed tour", "New screens true to the real menu, sending games and ROMs to another Switch, and a preview of the Prisma panels."],
+    [1, "power", "Prisma panels always on", "The HOME panel, notifications, volume and power are part of Prisma, with nothing to turn on."],
+    [1, "copy", "Simpler sharing", "Everything is sent with Receive. There is no need to register another console with a code."],
+    [1, "tag", "Clearer texts", "Messages reviewed across the menu, the tour and the settings."],
+    [2, "pad", "Games moved to another tab", "They appear in the row from the start, and leaving them returns to the row."],
+    [2, "sort", "Game order", "The row keeps its order when returning from a game."],
+    [2, "sun", "PS3 waves", "Fixed the most likely cause of the pink patches in the background."],
+    [2, "music", "Music screen", "The wave no longer freezes when the sound is interrupted."]
   ]
 }

@@ -1,5 +1,5 @@
 // The PlayStation 3 wave (3.3): see projects/menu/src/cards/Ps3Wave.hpp for its origin and MIT licence.
-// AccGlare (postprocess.js): the six blurred levels, each times its weight.
+// AccGlare (postprocess.js): the six blurred levels, each times its weight (and times 8: see ps3_copy_fsh.glsl).
 #version 460
 layout (location = 0) in vec2 vUv;
 layout (binding = 0) uniform sampler2D level0;

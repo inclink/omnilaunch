@@ -119,6 +119,10 @@ void CardsHomeActivity::routeInput(float dt) {
         handleScreenInput(app().input());
     } else if (tourCovers() || tourBuilding()) {
         handleTourInput(app().input());
+    } else if (m_guide.open) {
+        handleGuideInput(app().input());
+    } else if (m_tip.open) {
+        handleTipInput(app().input());
     } else if (m_whatsNew.open) {
         handleWhatsNewInput(app().input());
 #ifdef SWITCHU_MENU

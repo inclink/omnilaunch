@@ -9,7 +9,7 @@ namespace cards {
 #include "words.inc"
 std::vector<std::string> romFiles(const std::string& p) { return {p}; }
 void CardsHomeActivity::loadReceiveIcon() {}
-void CardsHomeActivity::answerTransfer(const std::string& w) { otherSwitchCommand(w); closeReceivePanel(); }
+void CardsHomeActivity::answerTransfer(const std::string& w) { shareCommand(w); closeReceivePanel(); }
 }
 static int bad = 0;
 #define CHECK(x) do { if (!(x)) { ++bad; std::printf("!! line %d: %s\n", __LINE__, #x); } } while (0)

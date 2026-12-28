@@ -50,6 +50,8 @@ int main(int argc, char** argv) {
     icon("gear", 28, as.gear);
     icon("moon", 28, as.moonTile);
     icon("pad", 32, as.padTile);
+    for (int i = 0; i < 4; ++i) icon((std::string("wifi") + char('0' + i)).c_str(), 20, as.wifi[i]);
+    icon("wifi_off", 20, as.wifiOff);
     for (int i = 0; i < 7; ++i) {
         icon((std::string("pads/") + kPadArt[i] + "_body").c_str(), padArtSize(i), as.padBody[i]);
         icon((std::string("pads/") + kPadArt[i] + "_top").c_str(), padArtSize(i), as.padTop[i]);
@@ -190,6 +192,29 @@ int main(int argc, char** argv) {
             if (shown || std::any_of(fb.begin(), fb.end(), [](auto px) { return px != 0; })) { std::puts("FAIL: a notice stays"); ++failures; }
         }
     }
+
+    // 4.1: the same ones from the island at the top, the captures too.
+    {
+        VolumeIsland v; PowerMenu p; HomeMenu h; FrameState st; NoticeIsland n;
+        n.fromTop(true);
+        Notice shot; shot.icon = Notice::Icon::Picture; shot.text = as.text.noticeShot; shot.picture.w = 96; shot.picture.h = 54;
+        shot.picture.px.assign(96 * 54 * 4, 200);
+        Notice pad; pad.pad = PadKind::Pair; pad.body = {0.f, 0.7f, 0.9f, 1.f}; pad.bodyR = {1.f, 0.3f, 0.3f, 1.f}; pad.text = as.text.padNames[1] + " " + as.text.noticeArrived;
+        int k = 0;
+        float t = 1.f;
+        for (auto* x : {&shot, &pad}) {
+            std::fill(fb.begin(), fb.end(), 0);
+            st.cleared();
+            n.push(*x);
+            n.step(t, as, true);
+            for (const float at : {0.12f, 0.4f, 1.2f, 3.5f}) renderFrame(fb.data(), 1280, canvas, as, v, p, h, t + at, st, &n), at == 1.2f ? save(fb, out + "/top" + std::to_string(k++) + ".raw") : void();
+            renderFrame(fb.data(), 1280, canvas, as, v, p, h, t + 1.2f, st, &n);
+            for (int y = 100; y < 720; ++y) for (int px = 0; px < 1280; ++px) if (fb[static_cast<std::size_t>(y) * 1280 + px]) { std::puts("FAIL: a top notice is drawn elsewhere"); ++failures; y = 720; break; }
+            t += 5.f;
+            if (renderFrame(fb.data(), 1280, canvas, as, v, p, h, t, st, &n) || std::any_of(fb.begin(), fb.end(), [](auto c) { return c != 0; })) { std::puts("FAIL: a top notice stays"); ++failures; }
+        }
+    }
+    if (bandOf(1) != "2.4 GHz" || bandOf(14) != "2.4 GHz" || bandOf(36) != "5 GHz" || bandOf(165) != "5 GHz" || !bandOf(0).empty()) { std::puts("FAIL: bands"); ++failures; }
 
     // 2.5: captures one after another. Each is shown at once, in the same drop.
     {
@@ -366,6 +391,7 @@ int main(int argc, char** argv) {
         s.battery = 87; s.charging = true;
         s.brightnessKnown = true; s.brightness = 0.6f; s.autoBrightness = true;
         s.volumeKnown = true; s.volume = 9; s.volumeMax = 15;
+        s.net = {NetInfo::Kind::Wifi, 3, "Casa", "5 GHz"};
         const Color black{0.18f, 0.18f, 0.18f, 1.f}, blue{0.04f, 0.71f, 0.90f, 1.f}, red{1.f, 0.24f, 0.16f, 1.f}, grey{0.78f, 0.78f, 0.78f, 1.f};
         s.pads = {{0, PadKind::Pro, 3, false, false, black, black}, {1, PadKind::Pair, 2, true, false, blue, red},
                   {2, PadKind::Snes, 4, false, true, grey, grey}, {8, PadKind::Pair, 4, false, false, black, black},
@@ -536,6 +562,7 @@ int main(int argc, char** argv) {
         none.hour = 22;
         none.charging = false;
         none.battery = 12;
+        none.net = {NetInfo::Kind::None, 0, "", ""};
         none.autoBrightness = false;
         HomeMenu h2;
         FrameState st2;
@@ -561,6 +588,7 @@ int main(int argc, char** argv) {
             HomeStatus one = s;
             one.pads = {{0, PadKind::Pro, 3, false, false}, {8, PadKind::Pair, 4, false, false}};
             one.brightness = 1.f;
+            one.net = {NetInfo::Kind::Wifi, game + 1, "Una red con el nombre muy largo", "2.4 GHz"};
             one.volume = one.volumeMax;
             HomeMenu h4;
             FrameState st4;

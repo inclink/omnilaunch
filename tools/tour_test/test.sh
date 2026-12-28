@@ -9,7 +9,7 @@ sed -n '/^    struct Tour {/,/^    void addShareRows/p' projects/menu/src/cards/
 bash -c "$(sed -n '/^sed -n/p' tools/viewer_test/test.sh | sed "s|\$OUT|$OUT/v|")"
 cp "$OUT/v/state.inc" "$OUT/state.inc"
 g++ -std=gnu++20 -O1 -g -fsanitize=address,undefined -fpermissive -w -I"$OUT" -Itools/tour_test/stubs -Itools/viewer_test/stubs -Itools/pads_test/stubs -Iprojects/menu/src -idirafter /home/claude/libnx/nx/include -idirafter /home/claude/stubs -idirafter lib/nxui/include \
-  $(pkg-config --cflags cairo) tools/tour_test/main.cpp projects/menu/src/cards/CardsTour.cpp projects/menu/src/cards/CardsTourScenes.cpp projects/menu/src/core/SharePack.cpp -o "$OUT/tour" $(pkg-config --libs cairo) -lz
+  $(pkg-config --cflags cairo) tools/tour_test/main.cpp projects/menu/src/cards/CardsTour.cpp projects/menu/src/cards/CardsTourScenes.cpp projects/menu/src/cards/CardsDrawings.cpp projects/menu/src/core/SharePack.cpp -o "$OUT/tour" $(pkg-config --libs cairo) -lz
 ASAN_OPTIONS=detect_leaks=0 "$OUT/tour" "$OUT" | grep -v '^    '
 unzip -tq "$OUT/pack.zip" && python3 -I - "$OUT/pack.zip" <<'P'
 import sys, zipfile, json

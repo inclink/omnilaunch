@@ -1,18 +1,12 @@
 #pragma once
-// "My other Switch" (Ronda E): the private link between the owner's two
-// consoles. Plain TCP on the local network; every message after pairing
-// carries a MAC, so only the paired console can talk and nothing can be
-// changed on the way.
+// Sharing with a console nearby (Ronda E): the private link between the two.
+// Plain TCP on the local network; every message of a session carries a MAC, so
+// only the console it was agreed with can talk and nothing can be changed on
+// the way.
 //
-// Pairing: an X25519 exchange, confirmed with the 6-digit code one bit at a
-// time, each side committing to its bit before seeing the other's (as the
-// Bluetooth passkey pairing does). The code never crosses the network, and a
-// device in the middle gets one blind guess before the code is replaced.
-//
-// Meeting (Ronda 85): the same exchange without a code, for a console that has
-// Receive on. It says nothing about who the other one is: a console met this
-// way may only offer something, its owner is always asked, and only a yes makes
-// it the known one.
+// Meeting (Ronda 85): an X25519 exchange with a console that has Receive on. It
+// says nothing about who the other one is: a console met this way may only offer
+// something, its owner is always asked, and only a yes makes it the known one.
 #include "Platform.hpp"
 
 #include <string>
@@ -36,15 +30,14 @@ struct Pairing {
     std::uint8_t key[kKeySize] = {};
 };
 
-enum class Outcome { Ok, Network, BadCode, Version, Refused, Unpaired };
+enum class Outcome { Ok, Network, BadCode, Version, Refused, Unpaired }; // sent as numbers: BadCode keeps its place
 const char* outcomeName(Outcome o);
 
 enum Msg : std::uint8_t {
-    Hello = 1, Commit, Open, Confirm, Refuse, Meet,
+    Refuse = 5, Meet, // 1 to 4: the pairing with a code, until 4.1
     Session = 10, Auth,
-    SpeedData = 20, SpeedEnd, SpeedResult, SpeedStart,
     // Sending something (Transfer.hpp). The first message of a session says
-    // what it is for: SpeedStart, OfferPart or Resume.
+    // what it is for: OfferPart or Resume.
     OfferPart = 30, OfferEnd, Answer, Want, Data, Idle, Stop, Finished, Resume,
 };
 
@@ -86,35 +79,21 @@ private:
     std::uint64_t m_sendSeq = 0, m_recvSeq = 0;
 };
 
-/// A new 6-digit code (000000-999999).
-std::uint32_t newCode();
-
-/// The console that types the code. Connects nothing: `s` is connected.
-Outcome pairJoin(Socket& s, const Identity& me, std::uint32_t code, Pairing& out);
-/// The console that shows it, after the first message's type was read by
-/// acceptFirst(). `save` runs before the other side is told it worked.
+/// The first message of a connection just accepted.
 struct First {
     Msg type = Refuse;
     std::uint8_t version = 0;
     Identity peer;
-    std::uint8_t data[32] = {};   // public key (Hello) or nonce (Session)
+    std::uint8_t data[32] = {};   // public key (Meet) or nonce (Session)
 };
 bool acceptFirst(Socket& s, First& out);
 void refuse(Socket& s, Outcome why);
-Outcome pairHost(Socket& s, const First& first, const Identity& me, std::uint32_t code, Pairing& out,
-                 bool (*save)(const Pairing&));
-
-/// Without a code. Both end with the same key; the session that follows on the
+/// Both end with the same key; the session that follows on the
 /// same connection proves it. `out` is not to be saved before the owner's yes.
 Outcome meetJoin(Socket& s, const Identity& me, const std::uint8_t* wanted, Pairing& out);
 Outcome meetHost(Socket& s, const First& first, const Identity& me, Pairing& out);
 
 Outcome sessionOpen(Socket& s, const Identity& me, const Pairing& pair);
 Outcome sessionAccept(Socket& s, const First& first, const Identity& me, const Pairing& pair);
-
-/// Sends for `durationMs` and returns bytes per second as the other side
-/// received them, 0 on failure. `buf` is kMaxBlock bytes.
-std::uint64_t speedSend(Socket& s, std::uint8_t* buf, int durationMs, void (*tick)(std::uint64_t bps));
-bool speedReceive(Socket& s, std::uint8_t* buf, void (*tick)(std::uint64_t bps), std::uint64_t& bps);
 
 } // namespace share

@@ -205,8 +205,8 @@ private:
     // worker, so that opening it waits for nothing.
     struct SettingsFacts {
         UsbDrive drive;
-        bool usb3 = false, overlay = false;
-        std::string otherSwitch, zone, utc;
+        bool usb3 = false;
+        std::string zone, utc;
         std::string all() const; // to know whether anything changed
     };
     static SettingsFacts readSettingsFacts();
@@ -252,10 +252,10 @@ private:
     bool setUsb3(bool on);
     void askUsb3();
     // Ronda 80: Prisma's overlay (CardsOverlay.cpp).
-    static bool overlayOn();
-    int setOverlay(bool on); // 0 done, 1 failed, 2 something else there, 3 files missing
+    static bool overlayOn();      // in its place
+    static bool overlayRunning(); // and the console has started with it
+    static bool ensureOverlay();
     void syncOverlay();
-    void askOverlay();
     void askMoveToUsb(std::uint64_t titleId, const std::string& title);
     void askRemoveFromConsole(std::uint64_t titleId, const std::string& title);
     static constexpr int kInstallOnDrive = 100; // a place to install: not an ncm storage
@@ -320,22 +320,10 @@ private:
     void startCartInstall(std::uint64_t titleId, const std::string& title, int storage, bool fromUsb);
     void cancelCartInstall();
     void pollCartInstall();
-    // "My other Switch" (CardsOtherSwitch.cpp): what its module last said.
-    struct OtherSwitch {
-        bool open = false, online = false, failed = false, forgetting = false, synced = false;
-        std::string state, code, peer;
-        long long kbps = 0;
-        unsigned serial = 0;
-        int asks = 0;
-        float askedAt = 0.f, polledAt = 0.f, missingAt = -1.f;
-    };
-    OtherSwitch m_other;
-    void openOtherSwitchSheet();
-    void pollOtherSwitch();
-    void otherSwitchCommand(const std::string& line);
-    std::string otherSwitchStateText() const;
-    static std::string otherSwitchName();
-    // Sending to it from the + menu, and receiving (Ronda 84, CardsSendGame.cpp).
+    // To the module that sends to a console nearby and receives from it
+    // (projects/share): one line of what the menu wants.
+    static void shareCommand(const std::string& line);
+    // Sending from the + menu, and receiving (Ronda 84, CardsSendGame.cpp).
     struct Transfer {
         std::string way, phase, name;       // "send" or "receive"; the module's words
         std::uint64_t title = 0;
@@ -356,7 +344,7 @@ private:
         float shown = 0.f, shownAt = 0.f;   // the percentage as drawn on its card
         bool asked = false;                 // A was pressed, the module has not begun
         bool synced = false, asking = false, answered = false;
-        float askedAt = -100.f, polledAt = 0.f, pairAt = -1.f;
+        float askedAt = -100.f, polledAt = 0.f;
         float speed = 0.f, speedAt = -1.f;  // MB/s
         long long speedFrom = 0;
         // Several at once (Ronda 91): which one goes, how many, and how it ended.
@@ -370,7 +358,7 @@ private:
     };
     Transfer m_transfer;
     std::future<bool> m_transferList;       // what to send, being listed
-    bool m_transferPaired = false, m_transferListening = false, m_transferSeen = false;
+    bool m_transferListening = false, m_transferSeen = false;
     float m_transferTouchedAt = -100.f;
     bool transferActive() const { return m_transfer.asked || !m_transfer.way.empty(); }
     bool canOfferSend(const CardEntry& card) const;
@@ -628,10 +616,10 @@ private:
         enum Step { Hello, Internet, Trouble, Try, Games, Classics, More, Panel, Ready };
         struct Fact { std::string icon, title, text; bool good = true; };
         struct Item { std::string name, icon, url, dest; int mb = 0; bool have = false, bad = false; };
-        bool open = false, checked = false, rehearsal = false, wifiSeen = false, panelOn = false, restart = false, restartWait = false;
+        bool open = false, checked = false, rehearsal = false, wifiSeen = false, again = false, restart = false, restartWait = false;
         bool busy = false, failed = false; // the downloads
         int step = 0, before = 0, dir = 1, focus = 0, count = 0, done = 0, current = -1; // focus: 0 the main button
-        float in = 0.f, at = 0.f, leftAt = -10.f, fraction = 0.f;
+        float in = 0.f, at = 0.f, leftAt = -10.f, fraction = 0.f, panelFrom = 0.f; // panelFrom: when the panels began to be shown
         std::vector<int> path; // the steps that this console needs
         // Trying the example HOME.
         int lesson = 0, moves = 0, pick = 0, tab = 0;
@@ -645,8 +633,10 @@ private:
         std::vector<Item> items;
     };
     static constexpr float kTourHello = 5.6f; // what its beginning lasts
+    static constexpr float kTourPanelEach = 3.6f; // each of Prisma's panels (the notices, twice)
     static constexpr int kTourTiles = 6, kTourTabs = 4;
     static inline const nxui::Rect kTourWindow{230.f, 178.f, 820.f, 370.f}; // the example HOME
+    static inline const nxui::Rect kTourNotices{700.f, 480.f, 470.f, 50.f};  // how notices come in
     Tour m_tour;
     bool tourNeeded() const;
     bool tourCovers() const;
@@ -660,6 +650,7 @@ private:
     void nextTour(int dir);
     void backTour();
     void skipTour();
+    void repeatTour(); ///< from the Guide, on a console that has done it
     void leaveTour(bool restart);
     void pressTour(bool main);
     void pumpLesson();
@@ -671,6 +662,7 @@ private:
     void drawTourStep(nxui::Renderer& ren, int step, float age, float a);
     void drawTourHello(nxui::Renderer& ren, float age, float a);
     void drawTourTry(nxui::Renderer& ren, float age, float a);
+    void drawTourMenu(nxui::Renderer& ren, const std::string& game, int kind, float k, float a);
     void drawTourGames(nxui::Renderer& ren, float age, float a);
     void drawTourClassics(nxui::Renderer& ren, float age, float a);
     void drawTourMore(nxui::Renderer& ren, float age, float a);
@@ -699,7 +691,7 @@ private:
     void cancelTourDownloads();
     void stopTourWork();
     void pollTour();
-    bool turnTourPanelOn();
+    void tourNotices(bool fromTop);
     void askRehearsal();
     void startRehearsal();
     void endRehearsal();
@@ -723,6 +715,42 @@ private:
     void closeWhatsNew();
     void handleWhatsNewInput(nxui::Input& in);
     void drawWhatsNew(nxui::Renderer& ren);
+    // The Guide (4.1, CardsGuide.cpp).
+    struct Guide {
+        struct Page { std::string scene, title, text; std::vector<std::vector<std::string>> rows; };
+        struct Topic { std::string id, scene, title; std::vector<Page> pages; };
+        bool open = false, straight = false; // straight: opened on a topic, so B leaves
+        int focus = 0, topic = -1, page = 0, dir = 1;
+        float in = 0.f, at = 0.f, focusAt = 0.f;
+        std::vector<Topic> topics;
+        std::vector<std::string> lines; // the words of the page `linesOf`, laid out
+        const Page* linesOf = nullptr;
+    };
+    Guide m_guide;
+    bool loadGuide();
+    void openGuide(const std::string& topic = {}, int page = 0);
+    void closeGuide();
+    void pressGuide(int i);
+    void turnGuide(int by);
+    void backGuide();
+    void handleGuideInput(nxui::Input& in);
+    void drawGuide(nxui::Renderer& ren);
+    void drawGuideCovers(nxui::Renderer& ren, float a);
+    void drawGuidePage(nxui::Renderer& ren, float age, float a);
+    // The cards of the first time (4.1, CardsFirstTime.cpp).
+    enum TipKind { TipCart, TipDrive, TipReceive, TipDs, TipTv, TipMusic, TipGallery, TipClassic, kTipCount };
+    struct Tips {
+        bool open = false, bad = false, receiving = false, knowsReceive = false, online = false;
+        int kind = -1, shown = 0, focus = 0; // kind: what is in front now; shown: the card
+        float in = 0.f, at = 0.f, since = 0.f, lookedAt = 0.f, closedAt = -100.f, driveAsked = -100.f;
+        std::uint64_t asked = 0; // the game for which `online` was looked at
+    };
+    Tips m_tip;
+    int tipNow();
+    void pumpTips();
+    void closeTip(bool more);
+    void handleTipInput(nxui::Input& in);
+    void drawTip(nxui::Renderer& ren);
     // Album gallery and capture sharing (OmniLaunch-Mod, CardsShare.cpp).
     struct ShareShot {
         std::string path, name, date;

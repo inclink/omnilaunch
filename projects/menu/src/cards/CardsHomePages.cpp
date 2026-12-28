@@ -769,6 +769,10 @@ void CardsHomeActivity::openMoveToTabSheet(std::uint64_t titleId) {
             if (config.cards.pageHidden(target))
                 pages::togglePage(config.cards, target);
             config.cards.normalize();
+            // New on that tab: at the front of its row, as what arrives from
+            // another console or a drive. Never used, it went past the last
+            // card of the row and only the library had it.
+            config.noteOpened(titleId, config.nextLastOpenedAt());
             saveConfig("cards move to tab");
             m_cardOptReturn.valid = false;
             m_sheet.close();

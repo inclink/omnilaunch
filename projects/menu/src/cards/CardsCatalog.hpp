@@ -103,6 +103,7 @@ public:
         if (!m_retroPagesLoaded) {
             m_retroPagesLoaded = true;
             loadRetroPages();
+            loadProgramList();
         }
     }
     /// OmniLaunch-Mod: the owner's icon for a System / Media tile, or "".
@@ -201,6 +202,8 @@ private:
     void publishRetroPages();
     void publishOptionalPages(const AppConfig& config);
     void loadRetroPages();
+    void loadProgramList();
+    void saveProgramList(nxui::ThreadPool& pool) const;
     bool m_retroPagesLoaded = false;
     int m_iconPause = 0; // frames without asking for icons: the last one did not fit
     std::vector<int> m_retroPagesSaved;

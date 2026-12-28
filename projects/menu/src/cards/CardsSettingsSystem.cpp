@@ -391,16 +391,6 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     };
     s.rows.push_back(std::move(bright));
 #endif
-    // Ronda 80: Prisma's overlay (volume and power menu over the games).
-    Row ovl;
-    ovl.label = i18n.tr("cards.ovl", "Prisma menus");
-    ovl.detail = i18n.tr("cards.ovl_desc", "Volume and power. Applies after a restart");
-    const bool ovlOn = facts.overlay;
-    ovl.toggle = [ovlOn]() { return ovlOn; };
-    ovl.onChange = [this](int) {
-        askOverlay();
-    };
-    s.rows.push_back(std::move(ovl));
 #ifdef SWITCHU_MENU
     Row report; // Ronda 87
     report.label = i18n.tr("cards.report", "Save report");
@@ -600,13 +590,6 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
     pals.opens = true;
     pals.onA = [this]() { openFriendsSheet(true); };
     s.rows.push_back(std::move(pals));
-    Row other; // Ronda E
-    other.label = i18n.tr("cards.other_title", "My other Switch");
-    other.detail = i18n.tr("cards.other_desc", "Links your two consoles");
-    other.value = [name = settingsFacts().otherSwitch]() { return name; };
-    other.opens = true; // Ronda 73: drawn with ›
-    other.onA = [this]() { openOtherSwitchSheet(); };
-    s.rows.push_back(std::move(other));
     all["internet"] = std::move(s);
 }
 

@@ -48,7 +48,7 @@ struct CardsHomeActivity {
     CardsChrome m_chrome; nxui::Font m_fontIcons{20}; Catalog m_catalog;
     bool overlayActive() const { return m_send.open || m_recv.open; } bool isRunningCard(std::uint64_t) const { return false; }
     void goToPage(int p, int) { m_page = p; } void beginReflow(const std::vector<std::uint64_t>& b) { if (b != m_catalog.pageIds()) ++reflows; }
-    void otherSwitchCommand(const std::string& s) { commands.push_back(s); } void cancelTransfer() { ++canceled; }
+    void shareCommand(const std::string& s) { commands.push_back(s); } void cancelTransfer() { ++canceled; }
     std::string transferLabel() const { return "Reconectando"; } std::string transferWhat() const; std::string transferCount() const;
     void drawGlassCard(nxui::Renderer& r, const nxui::Rect& b, float rad, float a) { r.drawRoundedRect(b, {0.12f, 0.13f, 0.19f, 0.95f * a}, rad); }
 #include "state.inc"

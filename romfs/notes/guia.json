@@ -1,0 +1,578 @@
+{
+ "es": [
+  {
+   "id": "roms",
+   "scene": "folder",
+   "title": "ROMs",
+   "pages": [
+    {
+     "scene": "phone",
+     "title": "Agregar ROMs",
+     "text": "Envíalas con LocalSend y Prisma las guarda en la carpeta de su consola. También puedes copiarlas a la micro SD desde una computadora."
+    },
+    {
+     "scene": "folder",
+     "title": "Carpetas y formatos",
+     "text": "",
+     "rows": [
+      [
+       "SNES",
+       "roms/snes",
+       "sfc, smc, zip"
+      ],
+      [
+       "Game Boy Advance",
+       "roms/gba",
+       "gba, zip"
+      ],
+      [
+       "Nintendo 64",
+       "roms/n64",
+       "z64, n64, v64, zip"
+      ],
+      [
+       "PlayStation",
+       "roms/ps1",
+       "cue, chd, pbp, m3u"
+      ],
+      [
+       "PSP",
+       "roms/psp",
+       "iso, cso, pbp, chd"
+      ],
+      [
+       "Sega",
+       "roms/genesis",
+       "md, gen, smd, bin, sms, gg, zip, 7z"
+      ],
+      [
+       "Arcade",
+       "roms/arcade",
+       "zip, 7z"
+      ],
+      [
+       "Nintendo DS",
+       "roms/nds",
+       "nds, zip, 7z"
+      ]
+     ]
+    },
+    {
+     "scene": "folder",
+     "title": "PS2, GameCube y 3DS",
+     "text": "Los juegos de PS2 y GameCube se abren desde su emulador, en la pestaña de cada consola. Los de 3DS son archivos .nro en roms/Nintendo 3DS."
+    }
+   ]
+  },
+  {
+   "id": "localsend",
+   "scene": "phone",
+   "title": "LocalSend",
+   "pages": [
+    {
+     "scene": "phone",
+     "title": "Enviar desde el celular o la PC",
+     "text": "Instala LocalSend, una app gratuita, en tu celular o computadora. Los dos dispositivos deben estar en la misma red Wi-Fi."
+    },
+    {
+     "scene": "folder",
+     "title": "Activar Recibir",
+     "text": "Abre la pestaña Sistema y activa Recibir. En LocalSend, elige esta consola y envía los archivos.\nLa música, las imágenes y las descargas se guardan en la carpeta Prisma HOME; las ROMs, en la de su consola."
+    },
+    {
+     "scene": "gallery",
+     "title": "Enviar al celular",
+     "text": "En Galería, marca las capturas y los videos que quieras y selecciona Enviar. Abre LocalSend en el celular para recibirlos."
+    }
+   ]
+  },
+  {
+   "id": "switch",
+   "scene": "consoles",
+   "title": "Otra Switch",
+   "pages": [
+    {
+     "scene": "consoles",
+     "title": "Compartir entre consolas",
+     "text": "Envía juegos, actualizaciones, ROMs y homebrew a una consola cercana. Las dos necesitan la misma versión de Prisma HOME y la misma red Wi-Fi."
+    },
+    {
+     "scene": "consoles",
+     "title": "Cómo enviar",
+     "text": "1. Activa Recibir en la otra consola.\n2. En esta, presiona + sobre el juego y selecciona Enviar. Con Enviar varios puedes marcar hasta 100.\n3. Acepta el envío en la otra consola."
+    },
+    {
+     "scene": "cart",
+     "title": "Qué no se envía",
+     "text": "Los datos de guardado y los juegos comprados en la eShop, porque están vinculados a tu cuenta. Los cartuchos deben instalarse antes de enviarlos."
+    }
+   ]
+  },
+  {
+   "id": "drive",
+   "scene": "drive",
+   "title": "Disco externo",
+   "pages": [
+    {
+     "scene": "drive",
+     "title": "Jugar desde un disco",
+     "text": "Conecta una unidad USB en formato exFAT. FAT32 no admite archivos de más de 4 GB.\nRequiere Atmosphère 1.12.2 con Xenosphere y firmware 21 o 22. No es compatible con emuMMC."
+    },
+    {
+     "scene": "folder",
+     "title": "Agregar juegos al disco",
+     "text": "Desde una computadora, copia los archivos NSP o XCI en la carpeta usbloadernx/games.\nDesde la consola, presiona + sobre un juego y selecciona Mover a disco externo."
+    },
+    {
+     "scene": "drive",
+     "title": "Desconectar con seguridad",
+     "text": "Selecciona Expulsar disco externo en Ajustes › Almacenamiento antes de desconectarlo. Así se evita dañar los datos."
+    }
+   ]
+  },
+  {
+   "id": "carts",
+   "scene": "cart",
+   "title": "Cartuchos",
+   "pages": [
+    {
+     "scene": "cart",
+     "title": "Instalar un cartucho",
+     "text": "Inserta el cartucho, presiona + sobre el juego y selecciona Instalar cartucho. Después podrás jugar sin él."
+    },
+    {
+     "scene": "folder",
+     "title": "Claves de la consola",
+     "text": "La instalación necesita las claves de tu propia consola. Genéralas con Lockpick_RCM y guarda prod.keys en la carpeta switch de la micro SD."
+    }
+   ]
+  },
+  {
+   "id": "ds",
+   "scene": "ds",
+   "title": "Nintendo DS",
+   "pages": [
+    {
+     "scene": "ds",
+     "title": "Controles",
+     "text": "",
+     "rows": [
+      [
+       "ZL + ZR",
+       "Menú del emulador"
+      ],
+      [
+       "ZL",
+       "Avance rápido"
+      ],
+      [
+       "ZR",
+       "Tocar con el cursor"
+      ],
+      [
+       "L3",
+       "Soplar en el micrófono"
+      ],
+      [
+       "R3",
+       "Cambiar la vista de las pantallas"
+      ]
+     ]
+    },
+    {
+     "scene": "ds",
+     "title": "Segunda pantalla",
+     "text": "Muestra una de las pantallas en el celular o la TV. Abre el menú con ZL + ZR, selecciona Segunda pantalla y escanea el código QR."
+    },
+    {
+     "scene": "ds",
+     "title": "Consola en vertical",
+     "text": "Gira la consola para jugar con las dos pantallas en grande, como un libro."
+    }
+   ]
+  },
+  {
+   "id": "vita",
+   "scene": "vita",
+   "title": "PS Vita",
+   "pages": [
+    {
+     "scene": "vita",
+     "title": "Juegos de PS Vita",
+     "text": "Los juegos instalados con Vista aparecen en su propia pestaña. Vista requiere Xenosphere."
+    },
+    {
+     "scene": "phone",
+     "title": "Agregar juegos",
+     "text": "Envía los archivos .vpk o .pkg con LocalSend, junto con su licencia. Llegan a la carpeta desde donde Vista los instala."
+    }
+   ]
+  },
+  {
+   "id": "tv",
+   "scene": "tv",
+   "title": "TV en vivo",
+   "pages": [
+    {
+     "scene": "tv",
+     "title": "Canales gratis",
+     "text": "Abre TV en vivo en la pestaña Multimedia. Los canales están listos desde el primer uso, sin cuentas ni configuración."
+    },
+    {
+     "scene": "tv",
+     "title": "Guía de canales",
+     "text": "Presiona B durante la reproducción para abrir la guía de canales."
+    }
+   ]
+  },
+  {
+   "id": "online",
+   "scene": "classic",
+   "title": "Jugar con amigos",
+   "pages": [
+    {
+     "scene": "classic",
+     "title": "Salas en línea",
+     "text": "Presiona + sobre un juego clásico y selecciona Jugar con amigos. Crea una sala por internet o en la misma red Wi-Fi; también puedes protegerla con código."
+    },
+    {
+     "scene": "consoles",
+     "title": "Amigos",
+     "text": "Comparte tu código de amigo en Ajustes › Conexiones. Recibirás un aviso cuando un amigo cree una sala."
+    }
+   ]
+  },
+  {
+   "id": "panels",
+   "scene": "panel",
+   "title": "Paneles de Prisma",
+   "pages": [
+    {
+     "scene": "panel",
+     "title": "Panel HOME",
+     "text": "Mantén presionado el botón HOME, en el menú o dentro de un juego. Reúne brillo, volumen, Wi-Fi, mandos y accesos rápidos."
+    },
+    {
+     "scene": "notices",
+     "title": "Notificaciones",
+     "text": "Aparecen junto al botón que las origina o desde la isla superior. Elige la posición en Ajustes › Notificaciones."
+    },
+    {
+     "scene": "power",
+     "title": "Encendido",
+     "text": "Mantén presionado el botón de encendido para suspender, reiniciar o apagar la consola."
+    }
+   ]
+  },
+  {
+   "id": "look",
+   "scene": "look",
+   "title": "Apariencia",
+   "pages": [
+    {
+     "scene": "look",
+     "title": "Fondos y portadas",
+     "text": "Cambia el fondo, los colores y la vista de los juegos en Ajustes › Apariencia. Para cambiar la portada de un juego, presiona + y abre Imágenes."
+    },
+    {
+     "scene": "music",
+     "title": "Música",
+     "text": "Copia canciones en Prisma HOME/Musica o envíalas con LocalSend. L + R abre el reproductor desde cualquier pantalla del menú."
+    },
+    {
+     "scene": "pads",
+     "title": "Mandos, batería y bloqueo",
+     "text": "En Ajustes puedes reasignar los botones de cada mando, limitar la carga de la batería y proteger la consola con un PIN."
+    }
+   ]
+  }
+ ],
+ "en": [
+  {
+   "id": "roms",
+   "scene": "folder",
+   "title": "ROMs",
+   "pages": [
+    {
+     "scene": "phone",
+     "title": "Add ROMs",
+     "text": "Send them with LocalSend and Prisma stores them in the folder of their console. You can also copy them to the micro SD card from a computer."
+    },
+    {
+     "scene": "folder",
+     "title": "Folders and formats",
+     "text": "",
+     "rows": [
+      [
+       "SNES",
+       "roms/snes",
+       "sfc, smc, zip"
+      ],
+      [
+       "Game Boy Advance",
+       "roms/gba",
+       "gba, zip"
+      ],
+      [
+       "Nintendo 64",
+       "roms/n64",
+       "z64, n64, v64, zip"
+      ],
+      [
+       "PlayStation",
+       "roms/ps1",
+       "cue, chd, pbp, m3u"
+      ],
+      [
+       "PSP",
+       "roms/psp",
+       "iso, cso, pbp, chd"
+      ],
+      [
+       "Sega",
+       "roms/genesis",
+       "md, gen, smd, bin, sms, gg, zip, 7z"
+      ],
+      [
+       "Arcade",
+       "roms/arcade",
+       "zip, 7z"
+      ],
+      [
+       "Nintendo DS",
+       "roms/nds",
+       "nds, zip, 7z"
+      ]
+     ]
+    },
+    {
+     "scene": "folder",
+     "title": "PS2, GameCube and 3DS",
+     "text": "PS2 and GameCube games open from their emulator, in the tab of each console. 3DS games are .nro files in roms/Nintendo 3DS."
+    }
+   ]
+  },
+  {
+   "id": "localsend",
+   "scene": "phone",
+   "title": "LocalSend",
+   "pages": [
+    {
+     "scene": "phone",
+     "title": "Send from a phone or PC",
+     "text": "Install LocalSend, a free app, on your phone or computer. Both devices must be on the same Wi-Fi network."
+    },
+    {
+     "scene": "folder",
+     "title": "Turn on Receive",
+     "text": "Open the System tab and turn on Receive. In LocalSend, choose this console and send the files.\nMusic, pictures and downloads are saved in the Prisma HOME folder; ROMs, in the folder of their console."
+    },
+    {
+     "scene": "gallery",
+     "title": "Send to the phone",
+     "text": "In the Gallery, mark the captures and videos you want and select Send. Open LocalSend on the phone to receive them."
+    }
+   ]
+  },
+  {
+   "id": "switch",
+   "scene": "consoles",
+   "title": "Another Switch",
+   "pages": [
+    {
+     "scene": "consoles",
+     "title": "Share between consoles",
+     "text": "Send games, updates, ROMs and homebrew to a nearby console. Both need the same Prisma HOME version and the same Wi-Fi network."
+    },
+    {
+     "scene": "consoles",
+     "title": "How to send",
+     "text": "1. Turn on Receive on the other console.\n2. On this one, press + on the game and select Send. With Send several you can mark up to 100.\n3. Accept the transfer on the other console."
+    },
+    {
+     "scene": "cart",
+     "title": "What is not sent",
+     "text": "Save data and games bought in the eShop, because they are linked to your account. Game cards must be installed before they can be sent."
+    }
+   ]
+  },
+  {
+   "id": "drive",
+   "scene": "drive",
+   "title": "External drive",
+   "pages": [
+    {
+     "scene": "drive",
+     "title": "Play from a drive",
+     "text": "Connect a USB drive formatted as exFAT. FAT32 does not support files over 4 GB.\nIt requires Atmosphère 1.12.2 with Xenosphere and firmware 21 or 22. Not compatible with emuMMC."
+    },
+    {
+     "scene": "folder",
+     "title": "Add games to the drive",
+     "text": "From a computer, copy NSP or XCI files to the usbloadernx/games folder.\nFrom the console, press + on a game and select Move to USB drive."
+    },
+    {
+     "scene": "drive",
+     "title": "Disconnect safely",
+     "text": "Select Eject in Settings › Storage before disconnecting it. This prevents data damage."
+    }
+   ]
+  },
+  {
+   "id": "carts",
+   "scene": "cart",
+   "title": "Game cards",
+   "pages": [
+    {
+     "scene": "cart",
+     "title": "Install a game card",
+     "text": "Insert the game card, press + on the game and select Install. After that you can play without the card."
+    },
+    {
+     "scene": "folder",
+     "title": "Console keys",
+     "text": "Installing needs the keys of your own console. Generate them with Lockpick_RCM and save prod.keys in the switch folder of the micro SD card."
+    }
+   ]
+  },
+  {
+   "id": "ds",
+   "scene": "ds",
+   "title": "Nintendo DS",
+   "pages": [
+    {
+     "scene": "ds",
+     "title": "Controls",
+     "text": "",
+     "rows": [
+      [
+       "ZL + ZR",
+       "Emulator menu"
+      ],
+      [
+       "ZL",
+       "Fast forward"
+      ],
+      [
+       "ZR",
+       "Touch with the cursor"
+      ],
+      [
+       "L3",
+       "Blow into the microphone"
+      ],
+      [
+       "R3",
+       "Change the screen layout"
+      ]
+     ]
+    },
+    {
+     "scene": "ds",
+     "title": "Second screen",
+     "text": "Show one of the screens on the phone or TV. Open the menu with ZL + ZR, select Second screen and scan the QR code."
+    },
+    {
+     "scene": "ds",
+     "title": "Upright console",
+     "text": "Rotate the console to play with both screens larger, like a book."
+    }
+   ]
+  },
+  {
+   "id": "vita",
+   "scene": "vita",
+   "title": "PS Vita",
+   "pages": [
+    {
+     "scene": "vita",
+     "title": "PS Vita games",
+     "text": "Games installed with Vista appear in their own tab. Vista requires Xenosphere."
+    },
+    {
+     "scene": "phone",
+     "title": "Add games",
+     "text": "Send .vpk or .pkg files with LocalSend, together with their licence. They go to the folder Vista installs from."
+    }
+   ]
+  },
+  {
+   "id": "tv",
+   "scene": "tv",
+   "title": "Live TV",
+   "pages": [
+    {
+     "scene": "tv",
+     "title": "Free channels",
+     "text": "Open Live TV in the Media tab. The channels are ready from the first use, with no accounts or setup."
+    },
+    {
+     "scene": "tv",
+     "title": "Channel guide",
+     "text": "Press B while watching to open the channel guide."
+    }
+   ]
+  },
+  {
+   "id": "online",
+   "scene": "classic",
+   "title": "Play with friends",
+   "pages": [
+    {
+     "scene": "classic",
+     "title": "Online rooms",
+     "text": "Press + on a classic game and select Play with friends. Create a room over the Internet or on the same Wi-Fi; you can also protect it with a code."
+    },
+    {
+     "scene": "consoles",
+     "title": "Friends",
+     "text": "Share your friend code in Settings › Connections. You will get a notification when a friend creates a room."
+    }
+   ]
+  },
+  {
+   "id": "panels",
+   "scene": "panel",
+   "title": "Prisma panels",
+   "pages": [
+    {
+     "scene": "panel",
+     "title": "HOME panel",
+     "text": "Hold the HOME button, in the menu or inside a game. It brings together brightness, volume, Wi-Fi, controllers and shortcuts."
+    },
+    {
+     "scene": "notices",
+     "title": "Notifications",
+     "text": "They appear beside the button they come from or from the top island. Choose the position in Settings › Notifications."
+    },
+    {
+     "scene": "power",
+     "title": "Power",
+     "text": "Hold the power button to put the console to sleep, restart it or turn it off."
+    }
+   ]
+  },
+  {
+   "id": "look",
+   "scene": "look",
+   "title": "Appearance",
+   "pages": [
+    {
+     "scene": "look",
+     "title": "Backgrounds and covers",
+     "text": "Change the background, the colours and the game view in Settings › Appearance. To change the cover of a game, press + and open Pictures."
+    },
+    {
+     "scene": "music",
+     "title": "Music",
+     "text": "Copy songs to Prisma HOME/Musica or send them with LocalSend. L + R opens the player from any screen of the menu."
+    },
+    {
+     "scene": "pads",
+     "title": "Controllers, battery and lock",
+     "text": "In Settings you can remap the buttons of each controller, limit battery charging and protect the console with a PIN."
+    }
+   ]
+  }
+ ]
+}

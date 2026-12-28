@@ -308,25 +308,6 @@ void CardsHomeActivity::pollTour() {
     m_audio.playSfx(all ? Sfx::ConfirmPositive : Sfx::ToggleOff);
 }
 
-// ── The panel ───────────────────────────────────────────────────────────────
-bool CardsHomeActivity::turnTourPanelOn() {
-    auto& t = nxui::I18n::instance();
-    auto& s = m_tour;
-    if (!s.rehearsal && !overlayOn()) {
-        const int r = setOverlay(true);
-        if (r != 0) {
-            m_audio.playSfx(Sfx::ToggleOff);
-            showToast(r == 2   ? t.tr("cards.ovl_other", "Something else is in its place")
-                      : r == 3 ? t.tr("cards.ovl_missing", "Its files are missing. Update Prisma")
-                               : t.tr("cards.ovl_failed", "The change could not be saved"), "power");
-            return false;
-        }
-        s.restart = true;
-    }
-    s.panelOn = true;
-    return true;
-}
-
 // ── The rehearsal ───────────────────────────────────────────────────────────
 void CardsHomeActivity::askRehearsal() {
     if (!m_userSelect)
@@ -358,7 +339,7 @@ void CardsHomeActivity::startRehearsal() {
     switchu::commitSdCard("rehearsal");
     DebugLog::log("[tour] rehearsal: %s", ok ? "starts" : "NOT written");
     if (!ok) {
-        showToast(t.tr("cards.ovl_failed", "The change could not be saved"));
+        showToast(t.tr("cards.save_failed", "The change could not be saved"));
         return;
     }
     app().requestExit(); // the daemon opens the menu again, with the other settings
@@ -472,6 +453,12 @@ void CardsHomeActivity::pollPack() {
 // Its rows in Settings › System.
 void CardsHomeActivity::addShareRows(CardsSheet::Section& s) {
     auto& t = nxui::I18n::instance();
+    CardsSheet::Row guide;
+    guide.label = t.tr("cards.guide", "Guide");
+    guide.detail = t.tr("cards.guide_desc", "Tips and features of Prisma HOME");
+    guide.opens = true;
+    guide.onA = [this]() { openGuide(); };
+    s.rows.push_back(std::move(guide));
     CardsSheet::Row pack;
     pack.label = t.tr("cards.pack", "Package to share Prisma HOME");
     pack.detail = t.tr("cards.pack_desc", "Everything needed, with your look and nothing personal");

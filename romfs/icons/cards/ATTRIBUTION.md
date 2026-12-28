@@ -11,4 +11,4 @@ gamecard.png: romfs/icons/gamecard.png of OmniLaunch, cropped, lightened and red
 
 pads/ (pro, nes, snes, n64, genesis): drawn for OmniLaunch-Mod by tools/make_pad_art.py, GPL-3.0. No console pictures and no logos.
 heart.png, heart_fill.png, heart_small.png: drawn for OmniLaunch-Mod by tools/make_heart_icons.py, GPL-3.0.
-gauge.png, prisma.png, bell_off.png: drawn for OmniLaunch-Mod by tools/make_quick_icons.py (bell_off.png from bell.png), GPL-3.0.
+gauge.png, prisma.png, bell_off.png, guide.png: drawn for OmniLaunch-Mod by tools/make_quick_icons.py (bell_off.png from bell.png), GPL-3.0.

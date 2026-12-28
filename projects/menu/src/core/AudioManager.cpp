@@ -369,6 +369,16 @@ void AudioManager::spectrum(float* out) const {
     }
     const auto now = std::chrono::steady_clock::now();
     const float ms = std::chrono::duration<float, std::milli>(now - m_vizTime).count();
+    // The mixer gives four slices every 93 ms. Long without any, there is nothing
+    // being heard: silence, not the last ones held still on the screen (4.1).
+    if (const bool late = ms > 400.f; late != m_vizLate) {
+        m_vizLate = late;
+        DebugLog::log("[audio] the wave %s", late ? "stops: nothing new from the mixer" : "goes on");
+    }
+    if (m_vizLate) {
+        std::fill(out, out + kBands, 0.f);
+        return;
+    }
     const int i = std::clamp(static_cast<int>(ms / (1000.f * kFft / kRate)), 0, m_vizCount - 1);
     std::copy(m_viz[static_cast<std::size_t>(i)].begin(), m_viz[static_cast<std::size_t>(i)].end(), out);
 }

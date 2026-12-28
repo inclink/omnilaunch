@@ -144,6 +144,7 @@ struct AppConfig {
         int tourStep = 0;           // 3.9: where the welcome was left
         bool tourBuild = false;     // 4.0: the HOME is still to come together (the welcome ended in a restart)
         int tourCores = 0;          // 4.0: starts left to finish the emulators' download that the welcome began
+        int tips = -1;              // 4.1: the cards of the first time already seen, a bit each (CardsFirstTime.cpp); -1: none is shown
         int whatsNewSeen = 0;       // 3.2: the last notes shown on starting ("id" of romfs/notes/novedades.json)
         int musicScreen = 1; // OmniLaunch-Mod: music idle screen: 0 off, 1 wave over game art, 2 wave on black
         bool musicScreen30Fps = false; // OmniLaunch-Mod: present the music idle screen at 30 FPS
@@ -154,6 +155,7 @@ struct AppConfig {
         std::vector<std::string> friends; // "K7Q2M8XD Name"
         bool friendNotices = true;   // say when a friend has a room open
         bool noticeSound = true;     // OmniLaunch-Mod: the owner's sound with each notice
+        bool noticesTop = false;     // 4.1: every notice from the island at the top (the panel reads it too)
         bool noticeLed = true;       // OmniLaunch-Mod: the HOME button light swells with a notice
         bool autoUpdateCheck = true; // OmniLaunch-Mod: look for a Prisma HOME update at start
         int topUser = -1; // OmniLaunch-Mod: top bar icon: -1 last player, 0..7 an account, 100 your picture

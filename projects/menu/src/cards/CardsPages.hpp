@@ -88,7 +88,8 @@ enum class SystemTile : int {
     QuickSettings, // retired in 2.6; id kept for saved orders and shortcuts
     Activity,      // 2.7: play activity, on the System page (it was the retired Achievements)
     Receive,       // OmniLaunch-Mod: "Receive files" (LocalSend), on the System page
-    LiveTv         // OmniLaunch-Mod: "Live TV" on the Media page (opens an IPTV homebrew)
+    LiveTv,        // OmniLaunch-Mod: "Live TV" on the Media page (opens an IPTV homebrew)
+    Guide          // 4.1: what Prisma HOME does and how, on the System page (CardsGuide.cpp)
 };
 /// Media page app fetched on first use (as CardsNX).
 inline constexpr const char* kTikTokNro = "sdmc:/switch/TikTok/TikTok.nro";

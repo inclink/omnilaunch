@@ -23,6 +23,7 @@
 #include <switch.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -237,6 +238,7 @@ struct MenuLook {
     int accent = 1;
     bool spanish = true;
     bool use12Hour = false;
+    bool noticesTop = false; // Ajustes › Notificaciones: every notice from the island
 };
 
 std::string readSmall(const char* path) {
@@ -280,6 +282,7 @@ MenuLook readMenuLook() {
     if (!accent.empty() && accent[0] >= '0' && accent[0] <= '6' && accent.size() == 1)
         look.accent = accent[0] - '0';
     look.use12Hour = jsonValue(text, "clockUse12Hour") == "true";
+    look.noticesTop = jsonValue(text, "noticesTop") == "true";
     const std::string lang = jsonValue(text, "uiLanguageOverride");
     if (!lang.empty() && lang != "auto") {
         look.spanish = lang.rfind("es", 0) == 0;
@@ -482,7 +485,7 @@ void readHomeStatus(ovl::HomeStatus& st, const MenuLook& look) {
 
 bool sameStatus(const ovl::HomeStatus& a, const ovl::HomeStatus& b) {
     if (a.hour != b.hour || a.minute != b.minute || a.day != b.day || a.timeKnown != b.timeKnown ||
-        a.use12Hour != b.use12Hour || a.battery != b.battery || a.charging != b.charging ||
+        a.use12Hour != b.use12Hour || !(a.net == b.net) || a.battery != b.battery || a.charging != b.charging ||
         a.brightnessKnown != b.brightnessKnown || a.autoBrightness != b.autoBrightness ||
         std::fabs(a.brightness - b.brightness) > 0.004f || a.volumeKnown != b.volumeKnown || a.volume != b.volume ||
         a.volumeMax != b.volumeMax || a.pads.size() != b.pads.size())
@@ -557,6 +560,121 @@ Result setWireless(bool on) {
     const u8 value = on ? 1 : 0;
     return serviceDispatchIn(&g.s, 16, value);
 }
+
+// ── The network, for the panel's header (4.1) ─────────────────────────────
+// Asking nifm can take a tenth of a second or more, which would stop the panel
+// halfway in: a thread of its own does it, only while the panel is open.
+class NetWatch {
+public:
+    void start() {
+        ueventCreate(&m_wake, true);
+        const Result rc = threadCreate(&m_thread, [](void* p) { static_cast<NetWatch*>(p)->loop(); }, this, m_stack, sizeof(m_stack), 0x3B, -2);
+        m_ready = R_SUCCEEDED(rc) && R_SUCCEEDED(threadStart(&m_thread));
+        logf("[net] watch rc=0x%X ready=%d", rc, m_ready ? 1 : 0);
+    }
+    // The panel is open or not. Opening it asks at once.
+    void look(bool on) {
+        if (!m_ready || on == m_on.load())
+            return;
+        m_on = on;
+        if (on)
+            ueventSignal(&m_wake);
+    }
+    ovl::NetInfo now() {
+        mutexLock(&m_lock);
+        ovl::NetInfo copy = m_info;
+        mutexUnlock(&m_lock);
+        return copy;
+    }
+
+private:
+    // An entry of a search, as Prisma's Wi-Fi reads it (core/WifiControl.cpp, readSeen).
+    static constexpr std::size_t kEntry = 0x34;
+
+    // The access point in use. How it answers is not written anywhere: as a
+    // buffer or in the reply itself. A refused try closes its session.
+    bool accessPoint(u8 (&entry)[kEntry]) {
+        for (int i = 0; i < 2; ++i) {
+            const int way = (m_way + i) % 2;
+            NifmGeneral g;
+            if (R_FAILED(g.rc))
+                return false;
+            std::memset(entry, 0, sizeof(entry));
+            Result rc;
+            if (way == 0) {
+                rc = serviceDispatch(&g.s, 36, .buffer_attrs = {SfBufferAttr_FixedSize | SfBufferAttr_HipcPointer | SfBufferAttr_Out},
+                                     .buffers = {{entry, sizeof(entry)}});
+            } else {
+                struct { u8 b[kEntry]; } raw{};
+                rc = serviceDispatchOut(&g.s, 36, raw);
+                if (R_SUCCEEDED(rc))
+                    std::memcpy(entry, raw.b, sizeof(entry));
+            }
+            if (R_SUCCEEDED(rc)) {
+                m_way = way;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    ovl::NetInfo read() {
+        using K = ovl::NetInfo::Kind;
+        ovl::NetInfo out;
+        struct { u8 type, strength, status; } state{};
+        {
+            NifmGeneral g;
+            if (R_FAILED(g.rc))
+                return out;
+            if (R_FAILED(serviceDispatchOut(&g.s, 18, state)) || state.status != NifmInternetConnectionStatus_Connected) {
+                out.kind = K::None;
+                return out;
+            }
+        }
+        if (state.type == NifmInternetConnectionType_Ethernet) {
+            out.kind = K::Cable;
+            return out;
+        }
+        out.kind = K::Wifi;
+        out.bars = std::min<int>(state.strength, 3);
+        u8 e[kEntry];
+        if (accessPoint(e)) {
+            u16 channel = 0;
+            std::memcpy(&channel, e + 0x2E, sizeof(channel));
+            out.ghz = ovl::bandOf(channel);
+            if (e[0] > 0 && e[0] <= 32)
+                out.name.assign(reinterpret_cast<const char*>(e + 1), e[0]);
+        }
+        if (!m_said) {
+            m_said = true;
+            logf("[net] bars %d, band %s", out.bars, out.ghz.empty() ? "unknown" : out.ghz.c_str());
+        }
+        return out;
+    }
+
+    void loop() {
+        for (;;) {
+            waitSingle(waiterForUEvent(&m_wake), UINT64_MAX);
+            while (m_on.load()) {
+                ovl::NetInfo info = read();
+                mutexLock(&m_lock);
+                m_info = std::move(info);
+                mutexUnlock(&m_lock);
+                waitSingle(waiterForUEvent(&m_wake), 2'500'000'000ULL);
+            }
+        }
+    }
+
+    alignas(0x1000) u8 m_stack[0x4000];
+    Thread m_thread = {};
+    UEvent m_wake = {};
+    Mutex m_lock = 0;
+    ovl::NetInfo m_info;
+    std::atomic<bool> m_on{false};
+    bool m_ready = false, m_said = false;
+    int m_way = 0;
+};
+NetWatch g_net; // for good: the overlay never stops
 
 // "No molestar": a file the menu looks at (CardsHomeNotices.cpp, quietNow).
 constexpr const char* kQuietPath = "sdmc:/config/OmniLaunch/quiet.txt";
@@ -1040,6 +1158,9 @@ void loadAssets(ovl::Assets& as) {
     icon("gear", 28, as.gear);
     icon("moon", 28, as.moonTile);
     icon("pad", 32, as.padTile);
+    for (int i = 0; i < 4; ++i)
+        icon((std::string("wifi") + static_cast<char>('0' + i)).c_str(), 20, as.wifi[i]);
+    icon("wifi_off", 20, as.wifiOff);
     for (int i = 0; i < 7; ++i) {
         icon((std::string("pads/") + ovl::kPadArt[i] + "_body").c_str(), ovl::padArtSize(i), as.padBody[i]);
         icon((std::string("pads/") + ovl::kPadArt[i] + "_top").c_str(), ovl::padArtSize(i), as.padTop[i]);
@@ -1139,6 +1260,9 @@ int main(int, char**) {
     volume.start();
     ovl::VolumeIsland island;
     ovl::NoticeIsland notices; // Ronda 83
+    notices.fromTop(look.noticesTop);
+    if (canDraw)
+        g_net.start();
     NoticeWatch watch;
     float askedAt = 0.f;       // a report asks for the log
     ovl::PowerMenu power;
@@ -1173,6 +1297,7 @@ int main(int, char**) {
         const bool spanish = look.spanish, hours = look.use12Hour;
         look = readMenuLook();
         lookReadAt = now;
+        notices.fromTop(look.noticesTop);
         if (look.accent == accent && look.spanish == spanish && look.use12Hour == hours)
             return;
         assets.accent = kAccents[look.accent];
@@ -1201,6 +1326,7 @@ int main(int, char**) {
         if (!home.isOpen())
             return;
         home.close(anim);
+        g_net.look(false);
         if (brightnessMoved && g_lblReady) {
             logf("[home] brightness saved rc=0x%X", lblSaveCurrentSetting());
             brightnessMoved = false;
@@ -1208,6 +1334,7 @@ int main(int, char**) {
     };
     auto readStatus = [&](float now) {
         readHomeStatus(homeStatus, look);
+        homeStatus.net = g_net.now();
         homeStatus.volumeKnown = volume.ready;
         homeStatus.volume = volume.level;
         homeStatus.volumeMax = volume.max;
@@ -1248,6 +1375,7 @@ int main(int, char**) {
             return; // the power menu stays: it was asked first
         // The look (config.json) is read again once the panel is in place.
         front = readFront();
+        g_net.look(true);
         readStatus(now);
         island.hide();
         home.open(anim, homeStatus, front.game);
@@ -1340,6 +1468,7 @@ int main(int, char**) {
             if (power.visible(anim) || home.visible(anim))
                 notices.hide();
             if (notices.waiting())
+                refreshLook(now); // where they come from may have changed in Ajustes
             notices.step(anim, assets, !power.visible(anim) && !home.visible(anim) && !island.visible(anim));
         }
 

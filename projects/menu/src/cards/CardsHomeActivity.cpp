@@ -857,6 +857,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     // Under the welcome as well: the HOME that comes after it is whole.
     if (!m_moving && (!overlayActive() || m_tour.open || m_tour.buildWait) && !m_sheet.isOpen() && !m_musicSheet.isOpen() && !m_newsSheet.isOpen() &&
         m_catalog.pollPageFiles(m_core.threadPool(), m_core.config())) {
+        const bool other = !idsBeforePoll.empty() && m_catalog.pageIds() != idsBeforePoll;
         resumeLibrary(m_deferredPageFocus ? m_deferredPageFocus : pageFocus);
         const int deferred = m_deferredPageFocus ? m_catalog.indexOf(m_deferredPageFocus) : -1;
         const int index = deferred >= 0 ? deferred : m_catalog.indexOf(pageFocus);
@@ -866,6 +867,8 @@ void CardsHomeActivity::onUpdate(float dt) {
             m_deferredPageFocus = 0;
         m_selected = std::clamp(index, 0, std::max(0, m_catalog.count() - 1));
         m_scroll = static_cast<float>(m_selected);
+        if (other && !m_libraryOpen && m_leaveSplashPhase == LeaveSplashPhase::None)
+            beginReflow(idsBeforePoll); // a program came or went with the owner looking: the rest make room
     }
     if (m_refreshQueued && m_time >= m_usbBusyUntil && !m_moving && !m_sheet.isOpen() && !m_musicSheet.isOpen() && !m_newsSheet.isOpen() &&
         --m_refreshDelayFrames <= 0 && !m_catalog.loading()) {
@@ -888,6 +891,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     pollReceive();
     pumpTour();
     pumpWhatsNew();
+    pumpTips();
     pollPack();
     pollShare(); // after: a transfer's progress is shown in the same island
     if (!poweringOut()) { // it has the drive and its files to itself
@@ -901,7 +905,6 @@ void CardsHomeActivity::onUpdate(float dt) {
         watchUsbDrive();
         pollUsbModule();
     }
-    pollOtherSwitch();
     if (m_time > 2.f)
         pumpAutoArt();
 #ifdef SWITCHU_MENU

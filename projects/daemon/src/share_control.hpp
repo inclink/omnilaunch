@@ -1,6 +1,6 @@
 #pragma once
-// Starts and stops "My other Switch" (OmniLaunch-Mod, projects/share), the
-// system module that links the owner's two consoles. Like the notifier, it is
+// Starts and stops the sharing between consoles (OmniLaunch-Mod, projects/share), the
+// system module that sends to one nearby and receives from it. Like the notifier, it is
 // apart so no network code runs in the daemon, and a fault there ends that
 // process only.
 //

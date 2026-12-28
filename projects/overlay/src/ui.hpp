@@ -25,6 +25,7 @@ struct Texts {
     std::string boostLevel[5], boostNext, boostAdjust, boostTurnOn, boostTurnOff, boostIsOff, boostNormal, boostAuto;
     std::string boostBattery, boostCharger, boostDocked, boostAbout;
     // Ronda 83: the notices above a game.
+    std::string noNetwork, cable;
     std::string noticeBattery, noticeShot, noticeVideo, noticeArrived, noticeLeft, noticeDownload, padNames[9]; // by PadKind
     std::string days[7], months[12];
     bool spanish = true;
@@ -42,6 +43,7 @@ struct Assets {
     // The controllers as Mandos draws them (tools/make_pad_art.py): the body,
     // tinted with the real colour, and the rest over it. By PadArt.
     Image padBody[7], padTop[7];
+    Image wifi[4], wifiOff; // by bars
     Color accent{0.36f, 0.68f, 1.f, 1.f};
     Texts text = textsFor(true);
 };
@@ -96,13 +98,19 @@ public:
     // The volume or a menu takes its place: this one is over.
     void hide() { m_at = -100.f; }
     void drop() { hide(); m_next.clear(); }
+    // 4.1: all of them from the island at the top, as the volume, and not from
+    // beside the HOME and capture buttons (Ajustes › Notificaciones).
+    void fromTop(bool on) { m_top = on; }
 
 private:
     void show(Notice n, const Assets& a, float widest);
     std::vector<Notice> m_next;
     Notice m_now;
     float m_popAt = -100.f; // another capture took the place of this one
+    void drawTop(Canvas& c, const Assets& a, float now) const;
+    void drawContent(Canvas& c, const Assets& a, float now, float left, float cy, float alpha) const;
     float m_at = -100.f, m_width = 0.f, m_height = 0.f;
+    bool m_top = false;
 };
 // The controller's drawing, in its colour (also in the HOME panel).
 void drawPadArt(Canvas& c, const Assets& as, PadKind kind, Color body, Color bodyR, float cx, float cy, float alpha,
@@ -177,7 +185,19 @@ struct PadInfo {
     Color body{0.36f, 0.38f, 0.44f, 1.f}, bodyR{0.36f, 0.38f, 0.44f, 1.f}; // bodyR: the right one of a pair
 };
 
+// The network, for the header (4.1): how it is connected, its bars (0 to 3), its
+// name and the band. `ghz` is empty while it is not known.
+struct NetInfo {
+    enum class Kind { Unknown, None, Wifi, Cable } kind = Kind::Unknown;
+    int bars = 0;
+    std::string name, ghz;
+    bool operator==(const NetInfo&) const = default;
+};
+// "2.4 GHz" or "5 GHz" for the channel of an access point; empty: not a channel.
+std::string bandOf(int channel);
+
 struct HomeStatus {
+    NetInfo net;
     int hour = 0, minute = 0, weekday = 0, day = 1, month = 0; // weekday 0 = Sunday, month 0 = January
     bool use12Hour = false, timeKnown = false;
     int battery = -1;        // percent, -1 = not known
@@ -289,6 +309,9 @@ private:
     int padRows() const;   // how many rows of controllers fit
     Rect padCard(int i) const;
     void drawPads(Canvas& c, const Assets& a) const;
+    void drawNetwork(Canvas& c, const Assets& a) const;
+    std::string dateText(const Texts& t) const;
+    float dateWidth(const Assets& a) const;
     static Rect tile(int i);
     Rect focusRect(int sel) const;
     static Rect header();

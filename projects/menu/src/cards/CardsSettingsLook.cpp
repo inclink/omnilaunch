@@ -460,6 +460,22 @@ void CardsHomeActivity::addSoundSettings(SettingsMap& all) {
         saveConfig("cards notice led");
     };
     s.rows.push_back(std::move(led));
+    Row from; // 4.1: also the ones over the games (the panel reads it)
+    from.label = i18n.tr("cards.set_notice_from", "How notices come in");
+    from.detail = i18n.tr("cards.set_notice_from_desc", "In the menu and over the games");
+    from.value = [this]() {
+        auto& t = nxui::I18n::instance();
+        return m_core.config().cards.noticesTop ? t.tr("cards.notice_from_top", "From the top island") : t.tr("cards.notice_from_button", "Beside the button");
+    };
+    from.onChange = [this](int) {
+        auto& t = nxui::I18n::instance();
+        auto& c = m_core.config().cards;
+        c.noticesTop = !c.noticesTop;
+        saveConfig("cards notices from");
+        m_toastUntil = 0.f; // the example comes in anew, from its place
+        showToast(t.tr("cards.notice_example", "This is how notices look"), "bell");
+    };
+    s.rows.push_back(std::move(from));
     // The owner's notice sound: one file in Prisma HOME/Sonidos.
     m_core.audioServices().refreshNotice(m_core.threadPool());
     m_core.audioServices().refreshPlaces(m_core.threadPool());

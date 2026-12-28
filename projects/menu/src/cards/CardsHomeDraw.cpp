@@ -607,8 +607,8 @@ void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
 void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     m_lastRenderedTouchPageIds = m_catalog.pageIds();
     samplePerfFrame();
-    if (m_sheet.covers() || m_musicSheet.covers()) {
-        drawOverSheet(ren); // Settings, or the Music app, covers all of it
+    if (m_sheet.covers() || m_musicSheet.covers() || (m_guide.open && m_guide.in >= 1.f)) {
+        drawOverSheet(ren); // Settings, the Music app or the Guide covers all of it
         return;
     }
     if (tourCovers()) { // the welcome, or the moment before the HOME comes together
@@ -839,6 +839,8 @@ void CardsHomeActivity::drawOverSheet(nxui::Renderer& ren) {
     m_musicSheet.render(ren, m_chrome, m_core.audioServices());
     drawShare(ren);
     m_newsSheet.render(ren, m_chrome, m_time);
+    drawTip(ren);
+    drawGuide(ren); // over whatever it was opened from
     if (m_picker && m_picker->isActive())
         m_picker->render(ren);
     if (m_padTest && m_padTest->isActive())

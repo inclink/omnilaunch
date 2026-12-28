@@ -20,8 +20,6 @@ namespace share {
 using plat::Hmac;
 
 namespace {
-constexpr int kCodeBits = 20;   // 999999 < 2^20
-
 void put32(std::uint8_t* p, std::uint32_t v) { for (int i = 0; i < 4; ++i) p[i] = static_cast<std::uint8_t>(v >> (8 * i)); }
 std::uint32_t get32(const std::uint8_t* p) {
     return p[0] | (std::uint32_t(p[1]) << 8) | (std::uint32_t(p[2]) << 16) | (std::uint32_t(p[3]) << 24);
@@ -45,27 +43,11 @@ void unpackFirst(const std::uint8_t* p, First& f) {
     std::memcpy(f.data, p + 1 + kIdSize + kNameSize, 32);
 }
 
-void commitment(std::uint8_t* out, const std::uint8_t* nonce, char side, int round, int bit,
-                const std::uint8_t* mine, const std::uint8_t* theirs) {
-    const std::uint8_t head[3] = {static_cast<std::uint8_t>(side), static_cast<std::uint8_t>(round),
-                                  static_cast<std::uint8_t>(bit)};
-    Hmac h(nonce, 32);
-    h.add(head, sizeof(head));
-    h.add(mine, 32);
-    h.add(theirs, 32);
-    h.get(out);
-}
-
-void tagged(std::uint8_t* out, const std::uint8_t* key, const char* tag) {
-    Hmac h(key, kKeySize);
-    h.add(tag, std::strlen(tag));
-    h.get(out);
-}
-
 // The lasting key: the exchange plus everything both sides said. False when
 // the other key was a degenerate one.
 bool pairKey(std::uint8_t* out, const std::uint8_t* secret, const std::uint8_t* theirPub,
-             const std::uint8_t* joinFirst, const std::uint8_t* hostFirst, const char* use = "prisma-pair-1") {
+             const std::uint8_t* joinFirst, const std::uint8_t* hostFirst) {
+    constexpr const char* use = "prisma-meet-1";
     std::uint8_t shared[32], zero[32] = {};
     x25519::multiply(shared, secret, theirPub);
     if (plat::sameBytes(shared, zero, 32))
@@ -262,13 +244,7 @@ bool Socket::recvSecure(Msg& type, void* p, std::size_t cap, std::size_t& n) {
     return true;
 }
 
-// ── Pairing ─────────────────────────────────────────────────────────────────
-std::uint32_t newCode() {
-    std::uint32_t v;
-    do plat::random(&v, sizeof(v)); while (v >= 4294000000u);   // an even spread
-    return v % 1000000u;
-}
-
+// ── The first message ───────────────────────────────────────────────────────
 void refuse(Socket& s, Outcome why) {
     const std::uint8_t b = static_cast<std::uint8_t>(why);
     s.send(Refuse, &b, 1);
@@ -276,7 +252,7 @@ void refuse(Socket& s, Outcome why) {
 
 bool acceptFirst(Socket& s, First& out) {
     std::uint8_t head[5], b[kFirstSize];
-    if (!s.recvAll(head, sizeof(head)) || get32(head) != kFirstSize || (head[4] != Hello && head[4] != Session && head[4] != Meet) ||
+    if (!s.recvAll(head, sizeof(head)) || get32(head) != kFirstSize || (head[4] != Session && head[4] != Meet) ||
         !s.recvAll(b, sizeof(b)))
         return false;
     out.type = static_cast<Msg>(head[4]);
@@ -288,92 +264,7 @@ bool acceptFirst(Socket& s, First& out) {
     return true;
 }
 
-Outcome pairJoin(Socket& s, const Identity& me, std::uint32_t code, Pairing& out) {
-    std::uint8_t secret[32], pub[32], mine[kFirstSize], theirs[kFirstSize];
-    plat::random(secret, sizeof(secret));
-    x25519::publicKey(pub, secret);
-    packFirst(mine, me, pub);
-    bool refused = false;
-    std::uint8_t why = 0;
-    if (!s.send(Hello, mine, sizeof(mine)) || !s.expect(Hello, theirs, sizeof(theirs), &refused, &why))
-        return refusedWhy(refused, why);
-    First host;
-    unpackFirst(theirs, host);
-    if (host.version != kVersion) return Outcome::Version;
-    for (int i = 0; i < kCodeBits; ++i) {
-        const int bit = (code >> i) & 1;
-        std::uint8_t nonce[32], c[32], hostC[32], hostNonce[32], want[32];
-        plat::random(nonce, sizeof(nonce));
-        commitment(c, nonce, 'j', i, bit, pub, host.data);
-        if (!s.send(Commit, c, 32) || !s.expect(Commit, hostC, 32, &refused, &why) || !s.send(Open, nonce, 32) ||
-            !s.expect(Open, hostNonce, 32, &refused, &why))
-            return refusedWhy(refused, why);
-        commitment(want, hostNonce, 'h', i, bit, host.data, pub);
-        if (!plat::sameBytes(want, hostC, 32)) {
-            refuse(s, Outcome::BadCode);
-            return Outcome::BadCode;
-        }
-    }
-    Pairing p;
-    if (!pairKey(p.key, secret, host.data, mine, theirs)) return Outcome::Refused;
-    std::uint8_t tag[32], got[32];
-    tagged(tag, p.key, "join");
-    if (!s.send(Confirm, tag, 32) || !s.expect(Confirm, got, 32, &refused, &why)) return refusedWhy(refused, why);
-    tagged(tag, p.key, "host");
-    if (!plat::sameBytes(tag, got, 32)) return Outcome::BadCode;
-    p.peer = host.peer;
-    p.valid = true;
-    out = p;
-    return Outcome::Ok;
-}
-
-Outcome pairHost(Socket& s, const First& join, const Identity& me, std::uint32_t code, Pairing& out,
-                 bool (*save)(const Pairing&)) {
-    std::uint8_t secret[32], pub[32], mine[kFirstSize], theirs[kFirstSize];
-    plat::random(secret, sizeof(secret));
-    x25519::publicKey(pub, secret);
-    packFirst(mine, me, pub);
-    packFirst(theirs, join.peer, join.data);
-    if (!s.send(Hello, mine, sizeof(mine))) return Outcome::Network;
-    bool refused = false;
-    std::uint8_t why = 0;
-    for (int i = 0; i < kCodeBits; ++i) {
-        const int bit = (code >> i) & 1;
-        std::uint8_t nonce[32], c[32], joinC[32], joinNonce[32], want[32];
-        plat::random(nonce, sizeof(nonce));
-        commitment(c, nonce, 'h', i, bit, pub, join.data);
-        if (!s.expect(Commit, joinC, 32, &refused, &why) || !s.send(Commit, c, 32) ||
-            !s.expect(Open, joinNonce, 32, &refused, &why))
-            return refusedWhy(refused, why);
-        commitment(want, joinNonce, 'j', i, bit, join.data, pub);
-        if (!plat::sameBytes(want, joinC, 32)) {
-            refuse(s, Outcome::BadCode);
-            return Outcome::BadCode;
-        }
-        if (!s.send(Open, nonce, 32)) return Outcome::Network;
-    }
-    Pairing p;
-    if (!pairKey(p.key, secret, join.data, theirs, mine)) return Outcome::Refused;
-    std::uint8_t tag[32], got[32];
-    if (!s.expect(Confirm, got, 32, &refused, &why)) return refusedWhy(refused, why);
-    tagged(tag, p.key, "join");
-    if (!plat::sameBytes(tag, got, 32)) {
-        refuse(s, Outcome::BadCode);
-        return Outcome::BadCode;
-    }
-    p.peer = join.peer;
-    p.valid = true;
-    if (!save(p)) {
-        refuse(s, Outcome::Refused);
-        return Outcome::Refused;
-    }
-    out = p;
-    tagged(tag, p.key, "host");
-    s.send(Confirm, tag, 32);
-    return Outcome::Ok;
-}
-
-// ── Meeting, without a code ─────────────────────────────────────────────────
+// ── Meeting ─────────────────────────────────────────────────────────────────
 Outcome meetJoin(Socket& s, const Identity& me, const std::uint8_t* wanted, Pairing& out) {
     std::uint8_t secret[32], pub[32], mine[kFirstSize], theirs[kFirstSize];
     plat::random(secret, sizeof(secret));
@@ -388,7 +279,7 @@ Outcome meetJoin(Socket& s, const Identity& me, const std::uint8_t* wanted, Pair
     if (host.version != kVersion) return Outcome::Version;
     if (std::memcmp(host.peer.id, wanted, kIdSize) != 0) return Outcome::Refused; // another one has that address now
     Pairing p;
-    if (!pairKey(p.key, secret, host.data, mine, theirs, "prisma-meet-1")) return Outcome::Refused;
+    if (!pairKey(p.key, secret, host.data, mine, theirs)) return Outcome::Refused;
     p.peer = host.peer;
     p.valid = true;
     out = p;
@@ -402,7 +293,7 @@ Outcome meetHost(Socket& s, const First& join, const Identity& me, Pairing& out)
     packFirst(mine, me, pub);
     packFirst(theirs, join.peer, join.data);
     Pairing p;
-    if (!pairKey(p.key, secret, join.data, theirs, mine, "prisma-meet-1")) {
+    if (!pairKey(p.key, secret, join.data, theirs, mine)) {
         refuse(s, Outcome::Refused);
         return Outcome::Refused;
     }
@@ -413,7 +304,7 @@ Outcome meetHost(Socket& s, const First& join, const Identity& me, Pairing& out)
     return Outcome::Ok;
 }
 
-// ── Session between paired consoles ─────────────────────────────────────────
+// ── Session between consoles that know each other ───────────────────────────
 Outcome sessionOpen(Socket& s, const Identity& me, const Pairing& pair) {
     std::uint8_t nonce[32], first[kFirstSize], answer[64], tag[32], up[32], down[32];
     plat::random(nonce, sizeof(nonce));
@@ -448,58 +339,6 @@ Outcome sessionAccept(Socket& s, const First& first, const Identity& me, const P
     sessionTag(down, pair.key, "down", pair.peer.id, me.id, first.data, answer);
     s.secure(down, up);
     return Outcome::Ok;
-}
-
-// ── Speed test ──────────────────────────────────────────────────────────────
-std::uint64_t speedSend(Socket& s, std::uint8_t* buf, int durationMs, void (*tick)(std::uint64_t)) {
-    plat::random(buf, 4096);
-    for (std::size_t at = 4096; at < kMaxBlock; at += 4096) std::memcpy(buf + at, buf, 4096);
-    if (!s.sendSecure(SpeedStart, nullptr, 0)) return 0;
-    const std::uint64_t start = plat::nowMs();
-    std::uint64_t sent = 0, shown = start, now = start;
-    while (now - start < static_cast<std::uint64_t>(durationMs)) {
-        if (!s.sendSecure(SpeedData, buf, kMaxBlock)) return 0;
-        sent += kMaxBlock;
-        now = plat::nowMs();
-        if (now - shown >= 500) {
-            shown = now;
-            if (tick) tick(sent * 1000 / (now - start));
-        }
-    }
-    std::uint8_t got[8];
-    std::size_t n = 0;
-    Msg type{};
-    if (!s.sendSecure(SpeedEnd, nullptr, 0) || !s.recvSecure(type, got, sizeof(got), n) || type != SpeedResult || n != 8)
-        return 0;
-    // Timed to the answer: what was still in a buffer here does not count early.
-    const std::uint64_t ms = plat::nowMs() - start;
-    const std::uint64_t bytes = get32(got) | (static_cast<std::uint64_t>(get32(got + 4)) << 32);
-    return bytes == sent && ms > 0 ? bytes * 1000 / ms : 0;
-}
-
-bool speedReceive(Socket& s, std::uint8_t* buf, void (*tick)(std::uint64_t), std::uint64_t& bps) {
-    const std::uint64_t start = plat::nowMs();
-    std::uint64_t got = 0, shown = start;
-    while (plat::nowMs() - start < 60'000) {
-        Msg type{};
-        std::size_t n = 0;
-        if (!s.recvSecure(type, buf, kMaxBlock, n)) return false;
-        const std::uint64_t now = plat::nowMs();
-        if (type == SpeedEnd) {
-            std::uint8_t b[8];
-            put32(b, static_cast<std::uint32_t>(got));
-            put32(b + 4, static_cast<std::uint32_t>(got >> 32));
-            bps = now > start ? got * 1000 / (now - start) : 0;
-            return s.sendSecure(SpeedResult, b, sizeof(b));
-        }
-        if (type != SpeedData) return false;
-        got += n;
-        if (now - shown >= 500) {
-            shown = now;
-            if (tick) tick(got * 1000 / (now - start));
-        }
-    }
-    return false;
 }
 
 } // namespace share

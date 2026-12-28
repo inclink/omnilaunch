@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <type_traits>
 
 namespace ps3 {
 namespace {
@@ -148,6 +149,26 @@ double Wave::crossFrame(double now, double dt) {
     if (a <= 0) return 0;
     m_latticeShare = std::max(0.0, a - kCrossStep * std::max(dt, 0.0) * 60);
     return a * a * (3 - 2 * a);
+}
+
+void Wave::keep(std::vector<unsigned char>& out) const {
+    static_assert(std::is_trivially_copyable_v<Wave>);
+    const auto* from = reinterpret_cast<const unsigned char*>(this);
+    out.insert(out.end(), from, from + sizeof(*this));
+}
+
+bool Wave::take(const unsigned char*& at, const unsigned char* end) {
+    if (static_cast<std::size_t>(end - at) < sizeof(*this)) return false;
+    Wave w;
+    std::memcpy(static_cast<void*>(&w), at, sizeof(w));
+    for (const auto* list : {&w.m_p, &w.m_prev, &w.m_v, &w.m_control})
+        for (const float f : *list)
+            if (!std::isfinite(f)) return false;
+    for (const double d : {w.m_clock, w.m_smoothed, w.m_acc, w.m_latticeTime, w.m_latticeFrom, w.m_latticeShare})
+        if (!std::isfinite(d)) return false;
+    at += sizeof(w);
+    *this = w;
+    return true;
 }
 
 void Wave::step(const Params& s) {

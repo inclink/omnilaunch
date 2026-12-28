@@ -147,6 +147,17 @@ private:
     bool m_hbCloseChecked = false;
     bool m_receiveBgChecked = false;
     void launchTitle(const CardEntry& entry);
+    /// CardsVita.cpp (4.2): PS Vita games, opened or installed with Vista.
+    void launchVita(const CardEntry& card);
+    void askVitaInstall(const CardEntry& card);
+    void openVista(std::uint64_t cardId, const std::string& game, bool library);
+    void askVitaLeftover(std::uint64_t cardId);
+    /// Vista is no longer open: its icon is itself again.
+    void restoreVista();
+    void launchEntry(const AppEntry& entry);
+    std::uint64_t m_vitaCard = 0;      // the card that Vista is being opened for
+    mutable std::string m_vitaOpen;    // the game Vista was opened on, read once
+    mutable bool m_vitaOpenRead = false;
     void startLaunch(std::uint64_t titleId, AccountUid uid);
     void startLaunchHomebrew(const std::string& path);
     void resumeSuspended();
@@ -1191,6 +1202,7 @@ private:
     CardsSnapshotCache m_snapCache;
     std::vector<SnapItem> m_snapItems; // read, waiting for the catalogue
     std::vector<SnapItem> m_snapKept;  // every image read for m_snapPage, written back until re-decoded
+    bool m_listSeen = false; // the first list of games is in, or the owner has already moved
     std::uint64_t m_deferredPageFocus = 0; // HOME focus waiting on asynchronous NRO metadata
     int m_snapPage = -1;               // page m_snapItems / the read belong to
     void requestPageSnapshot(int page);
@@ -1612,6 +1624,7 @@ private:
     void watchStartSound();
     int m_leaveIndex = -1;
     std::uint64_t m_leaveTitleId = 0;
+    std::uint64_t m_leaveAppId = 0; // what really opens, when it is not the card itself (Vista); 0 = the card
     AccountUid m_leaveUid = {};
     std::string m_leaveHomebrewPath;
     bool m_refreshQueued = false;

@@ -109,6 +109,13 @@ void CardsCatalog::loadProgramList() {
     m_files.homebrew = programsFromJson(all, "homebrew");
     m_files.threeDs = programsFromJson(all, "threeDs");
     m_files.psVita = programsFromJson(all, "psVita");
+    if (const auto it = all.find("vitaGames"); it != all.end() && it->is_array())
+        for (const auto& e : *it) {
+            if (!e.is_array() || e.size() != 7 || !std::all_of(e.begin(), e.begin() + 4, [](const auto& v) { return v.is_string(); }) ||
+                !e[4].is_boolean() || !e[5].is_boolean() || !e[6].is_number_unsigned()) continue;
+            m_files.vitaGames.push_back({e[0].get<std::string>(), e[1].get<std::string>(), e[2].get<std::string>(), e[3].get<std::string>(),
+                                         e[4].get<bool>(), e[5].get<bool>(), e[6].get<std::uint64_t>()});
+        }
 }
 
 // Off the UI thread, written aside and renamed: never half a list.
@@ -117,6 +124,9 @@ void CardsCatalog::saveProgramList(nxui::ThreadPool& pool) const {
     all["homebrew"] = programsToJson(m_files.homebrew);
     all["threeDs"] = programsToJson(m_files.threeDs);
     all["psVita"] = programsToJson(m_files.psVita);
+    all["vitaGames"] = nlohmann::json::array();
+    for (const auto& g : m_files.vitaGames)
+        all["vitaGames"].push_back({g.titleId, g.title, g.icon, g.file, g.installed, g.licence, g.bytes});
     try {
         (void)pool.submit([text = all.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace)] {
             const std::string part = std::string(kProgramList) + ".tmp";
@@ -221,6 +231,7 @@ void CardsCatalog::refreshPageFiles(nxui::ThreadPool& pool, const AppConfig& con
                 return pages::isThreeDsPath(hb.path, romsBasePath);
             });
             result->psVita = scanHomebrewDirectory(pages::psVitaFolder(romsBasePath), 0, "roms");
+            result->vitaGames = vita::scan();
             if (std::filesystem::exists(pages::kTikTokNro, ec)) result->tiktok = pages::kTikTokNro;
             result->browser = home::installedBrowserPath();
             if (result->browser.empty()) result->browserDest = home::browserDownloadPath();
@@ -243,7 +254,7 @@ bool CardsCatalog::pollPageFiles(nxui::ThreadPool& pool, const AppConfig& config
         // A rescan requested during this read supersedes it (e.g. install).
         if (!m_rescanQueued) {
             programs = !samePrograms(m_files.homebrew, m_fileResult->homebrew) || !samePrograms(m_files.threeDs, m_fileResult->threeDs) ||
-                       !samePrograms(m_files.psVita, m_fileResult->psVita);
+                       !samePrograms(m_files.psVita, m_fileResult->psVita) || m_files.vitaGames != m_fileResult->vitaGames;
             m_files = std::move(*m_fileResult);
             changed = true;
         }
@@ -324,6 +335,7 @@ void CardsCatalog::publishOptionalPages(const AppConfig& config) {
             break;
         }
     }
+    vitaAvailable = vitaAvailable || !m_files.vitaGames.empty();
     if (!vitaAvailable) {
         vitaAvailable = std::any_of(m_files.psVita.begin(), m_files.psVita.end(),
             [&config](const HomebrewApp& hb) {
@@ -469,6 +481,20 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             tileCard(t.id, i18n.tr(t.key, t.fallback), t.icon);
     } else if (page == pg::Prefs::kPsVita) {
         titlesHere(vitaTitle);
+#ifdef SWITCHU_MENU
+        // Those of Vista's folders; not twice, if Vista gave one an icon of its own.
+        const auto own = m_files.vitaGames.empty() ? std::vector<vita::Shortcut>{} : vita::shortcuts(vistaIcon());
+        for (const auto& g : m_files.vitaGames) {
+            const bool there = std::any_of(own.begin(), own.end(), [&](const vita::Shortcut& s) {
+                return s.game == g.titleId && std::any_of(m_all.begin(), m_all.end(), [&s](const AppEntry& a) { return a.titleId == s.icon; });
+            });
+            if (there && g.installed) continue;
+            CardEntry& c = fileCard(g.id(), g.title);
+            c.isVita = true;
+            c.vita = g;
+            c.iconFile = g.icon.empty() ? iconpack::resolve("consoles/psvita.png", m_assetsRoot + "/icons/consoles/psvita.png") : g.icon;
+        }
+#endif
         homebrewHere([this](const List& list, const HomebrewApp& hb) {
             return &list == &m_files.psVita || (&list == &m_files.homebrew && pg::isPsVitaName(hb.name));
         });
@@ -612,6 +638,26 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
     // Pending decodes for absent titles are discarded by pumpIcons.
 }
 
+namespace {
+std::string lowered(const std::string& s) {
+    std::string out(s);
+    for (auto& ch : out)
+        if (ch >= 'A' && ch <= 'Z')
+            ch = static_cast<char>(ch - 'A' + 'a');
+    return out;
+}
+} // namespace
+
+std::uint64_t CardsCatalog::vistaIcon() const {
+    std::uint64_t named = 0;
+    for (const auto& a : m_all) {
+        if (a.titleId == vita::kVistaTitle) return a.titleId;
+        const auto isIt = [](const std::string& t) { return t.size() == 5 && lowered(t) == "vista"; };
+        if ((a.titleId >> 56) == 0x05 && (isIt(a.title) || isIt(a.englishTitle))) named = a.titleId; // made with sphaira
+    }
+    return named;
+}
+
 std::vector<std::uint64_t> CardsCatalog::pageIds() const {
     std::vector<std::uint64_t> ids;
     ids.reserve(m_entries.size());
@@ -646,15 +692,6 @@ void CardsCatalog::swapEntries(int i, int j) {
     std::swap(m_entries[static_cast<std::size_t>(i)], m_entries[static_cast<std::size_t>(j)]);
 }
 
-namespace {
-std::string lowered(const std::string& s) {
-    std::string out(s);
-    for (auto& ch : out)
-        if (ch >= 'A' && ch <= 'Z')
-            ch = static_cast<char>(ch - 'A' + 'a');
-    return out;
-}
-} // namespace
 
 void CardsCatalog::sort(const AppConfig& config) {
     namespace pg = cards::pages;

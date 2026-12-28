@@ -259,6 +259,10 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
         line = i18n.tr("cards.system_tile", "Nintendo");
     } else if (entry.needsDownload) {
         line = entry.author;
+    } else if (entry.isVita && !suspended) {
+        line = entry.vita.installed ? std::string("PS Vita") : i18n.tr("cards.vita_waiting", "PS Vita  \u00B7  Not installed");
+        if (!entry.vita.installed && entry.vita.bytes > 0)
+            line += "  \u00B7  " + vita::sizeText(entry.vita.bytes);
     } else if (entry.isHomebrew && !suspended) {
         line = entry.author.empty() ? i18n.tr("cards.hb_kind", "Homebrew")
                                     : i18n.tr("cards.hb_by", "Homebrew by {author}");
@@ -323,6 +327,7 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
     }
     const std::string label = suspended ? i18n.tr("cards.resume", "Resume")
         : entry.needsDownload ? i18n.tr("cards.download", "Download")
+        : entry.isVita && !entry.vita.installed ? i18n.tr("cards.vita_install", "Install")
         : (entry.isHomebrew || entry.system) ? i18n.tr("cards.open", "Open")
                                               : i18n.tr("cards.play", "Play");
     auto& lf = m_chrome.labelFont();

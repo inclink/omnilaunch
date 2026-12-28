@@ -67,6 +67,7 @@ struct State {
     std::uint32_t spots = 0, spotSlot = 0; // of the last picture: how many, and where
     int shape = ShapeAuto, colour = 0;
     bool any = false;               // something was drawn already
+    bool held = false;              // it waits under the picture of the way back
     ps3::Params now, from;
     ps3::Backdrop back, backFrom;
     bool music = false, musicFrom = false;
@@ -432,7 +433,9 @@ bool draw(nxui::Renderer& ren, float alpha, bool motion) {
         u.slot = ren.gpu().slot();
         u.used = 0;
         const auto now = std::chrono::steady_clock::now();
-        const float gone = std::chrono::duration<float>(now - g.last).count(), dt = g.any ? std::clamp(gone, 0.f, 0.1f) : 0.f;
+        const float gone = std::chrono::duration<float>(now - g.last).count(), 
+                    // A frame that took long is not made up for: it was seen as the wave rushing (4.2).
+                    dt = g.any && !g.held ? std::clamp(gone, 0.f, 1.f / 30.f) : 0.f;
         g.last = now;
         const bool moves = motion || g.change < 1.f;
         g.still = moves ? 0.f : g.still + gone;
@@ -458,6 +461,46 @@ bool draw(nxui::Renderer& ren, float alpha, bool motion) {
     ren.endForeign();
     return true;
 }
+
+namespace {
+constexpr char kKept[8] = {'P', 'W', 'A', 'V', 'E', '0', '0', '1'};
+}
+
+void keep(const char* path) {
+    if (!g.any) {
+        std::remove(path);
+        return;
+    }
+    std::vector<unsigned char> out(std::begin(kKept), std::end(kKept));
+    g.wave.keep(out);
+    g.flakes.keep(out);
+    std::FILE* f = std::fopen(path, "wb");
+    if (!f)
+        return;
+    const bool ok = std::fwrite(out.data(), 1, out.size(), f) == out.size();
+    if (std::fclose(f) != 0 || !ok)
+        std::remove(path);
+}
+
+void resume(const char* path) {
+    std::FILE* f = std::fopen(path, "rb");
+    if (!f)
+        return;
+    std::vector<unsigned char> in(256 * 1024);
+    in.resize(std::fread(in.data(), 1, in.size(), f));
+    std::fclose(f);
+    if (in.size() < sizeof(kKept) || std::memcmp(in.data(), kKept, sizeof(kKept)) != 0)
+        return;
+    const unsigned char *at = in.data() + sizeof(kKept), *end = in.data() + in.size();
+    ps3::Wave wave;
+    if (!wave.take(at, end))
+        return;
+    g.wave = wave;
+    const bool flakes = g.flakes.take(at, end);
+    DebugLog::log("[ps3] goes on from where it was (flakes %d)", flakes ? 1 : 0);
+}
+
+void hold(bool on) { g.held = on; }
 
 void release(GpuDevice& gpu) {
     if (!g.gpu)

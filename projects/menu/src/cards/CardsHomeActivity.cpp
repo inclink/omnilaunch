@@ -188,7 +188,12 @@ bool CardsHomeActivity::onCreate() {
     m_lock.setBackdrop([this](nxui::Renderer& r, float alpha) {
         // The default background first, then the art fading in over it once
         // decoded (it never pops in after a wake). (OmniLaunch-Mod)
-        CardsChrome::drawDefaultBackground(r, driftTime(), m_core.config().cards.bgMotion, alpha);
+        // While that picture is still being read, dark: not another background first (4.2).
+        const std::uint64_t artOf = lockArtId() ? lockArtId() : m_bgId;
+        if (background() == Bg::Covers && (artOf == 0 ? !m_listSeen && m_time < 8.f : !m_art.background(artOf) && !m_art.backgroundSettled(artOf) && m_time < 6.f))
+            r.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.02f, 0.03f, 0.06f, alpha});
+        else
+            CardsChrome::drawDefaultBackground(r, driftTime(), m_core.config().cards.bgMotion, alpha);
         const bool wall = m_wallTex && m_wallTex->valid();
         if (wall) {
             CardsChrome::drawArt(r, m_wallTex.get(), alpha);
@@ -418,18 +423,20 @@ bool CardsHomeActivity::onCreate() {
     m_page = pages::first(m_core.config().cards);
     // Back from a game or applet: reopen the page it was started from
     // (console run 2026-11-09: Nintendo tiles returned to Games).
-    if (m_fastReturn && m_leaveSession.valid) {
-        const auto shownPages = pages::shown(m_core.config().cards);
-        if (std::find(shownPages.begin(), shownPages.end(), m_leaveSession.page) != shownPages.end())
-            m_page = m_leaveSession.page;
-    }
+    // A tab that is there only because of what was moved to it (PlayStation 2,
+    // Nintendo 64...) is not known to have anything yet: it was on screen when
+    // the game opened, so it is enough that the owner has not hidden it (4.2).
+    const auto reopen = [this](int page) {
+        const auto& c = m_core.config().cards;
+        if (!c.pageHidden(page) && std::find(c.pageOrder.begin(), c.pageOrder.end(), page) != c.pageOrder.end())
+            m_page = page;
+    };
+    if (m_fastReturn && m_leaveSession.valid)
+        reopen(m_leaveSession.page);
     // The page the last launch started from wins (a homebrew opened from
     // Media comes back to Media, not to the Homebrew page).
-    if (m_returnOrigin.valid) {
-        const auto shownPages = pages::shown(m_core.config().cards);
-        if (std::find(shownPages.begin(), shownPages.end(), m_returnOrigin.page) != shownPages.end())
-            m_page = m_returnOrigin.page;
-    }
+    if (m_returnOrigin.valid)
+        reopen(m_returnOrigin.page);
     m_art.setConfig(&m_core.config());
     if (!m_core.config().safeMode())
         startWallpaper(m_core.config().cards.shuffleWall);
@@ -739,12 +746,25 @@ void CardsHomeActivity::onUpdate(float dt) {
 #endif
 
     switchu::menu::frame_probe::mark("cards-pre-catalog");
+    // Programs are in the row before the games are (4.1): until the first list
+    // arrives, the one that has the focus was not chosen by anyone (4.2).
     const std::uint64_t previousId =
-        (m_selected >= 0 && m_selected < m_catalog.count()) ? m_catalog.at(m_selected).app.titleId : 0;
+        m_listSeen && m_selected >= 0 && m_selected < m_catalog.count() ? m_catalog.at(m_selected).app.titleId : 0;
     const std::vector<std::uint64_t> idsBeforePoll = m_catalog.pageIds();
     const float scrollBeforePoll = m_scroll;
     if (!m_moving && !m_sheet.isOpen() && !m_musicSheet.isOpen() && !m_newsSheet.isOpen() && !overlayActive() &&
         m_catalog.poll(m_core.catalog(), m_core.config())) {
+        m_listSeen = true;
+#ifdef SWITCHU_MENU
+        if (previousId == 0 && m_core.launcher().suspendedTitleId() == 0)
+            restoreVista(); // closed: its icon opens its own menu again
+#endif
+        // Nothing on that tab after all: the first one.
+        if (const auto tabs = pages::shown(m_core.config().cards);
+            previousId == 0 && !m_catalog.scanningFiles() && std::find(tabs.begin(), tabs.end(), m_page) == tabs.end()) {
+            m_page = tabs.front();
+            m_catalog.setPage(m_page, m_core.config());
+        }
         // Keep the card in focus; on first load, prefer the suspended title,
         // then the leave-session title (PoloNX #104), then the last-opened one (C-SW-5).
         std::uint64_t want = previousId;
@@ -814,9 +834,15 @@ void CardsHomeActivity::onUpdate(float dt) {
             m_catalog.setPage(m_page, m_core.config());
             index = m_catalog.indexOf(want);
         }
+        if (index < 0 && vita::isId(want) && m_page != AppConfig::CardsPrefs::kPsVita && previousId == 0 && !m_returnOrigin.valid &&
+            !m_core.config().cards.pageHidden(AppConfig::CardsPrefs::kPsVita)) {
+            m_page = AppConfig::CardsPrefs::kPsVita;
+            m_catalog.setPage(m_page, m_core.config());
+            index = m_catalog.indexOf(want);
+        }
         // A suspended game stays in focus even when the reopened page is
         // another one (leave session page, below in onCreate).
-        if (index < 0 && want != 0 && previousId == 0 && !m_returnOrigin.valid && !pages::isHomebrewId(want) &&
+        if (index < 0 && want != 0 && previousId == 0 && !m_returnOrigin.valid && !pages::isHomebrewId(want) && !vita::isId(want) &&
             !pages::isSystemId(want) && m_page != AppConfig::CardsPrefs::kGames &&
             !m_core.config().cards.isMedia(want) &&
             !m_core.config().cards.pageHidden(AppConfig::CardsPrefs::kGames)) {
@@ -824,7 +850,7 @@ void CardsHomeActivity::onUpdate(float dt) {
             m_catalog.setPage(m_page, m_core.config());
             index = m_catalog.indexOf(want);
         }
-        if (index < 0 && pages::isHomebrewId(want) && !m_deferredPageFocus) m_deferredPageFocus = want;
+        if (index < 0 && (pages::isHomebrewId(want) || vita::isId(want)) && !m_deferredPageFocus) m_deferredPageFocus = want;
         if (index < 0)
             index = 0;
         m_selected = std::clamp(index, 0, std::max(0, m_catalog.count() - 1));
@@ -1220,7 +1246,8 @@ void CardsHomeActivity::onUpdate(float dt) {
                 switchu::smi::LaunchTransitionTrace trace{};
                 trace.activation_tick = armGetSystemTick();
                 trace.user_selected_tick = trace.activation_tick;
-                m_core.launcher().prepareApplication(m_leaveTitleId, m_leaveUid, trace);
+                const std::uint64_t opens = m_leaveAppId ? m_leaveAppId : m_leaveTitleId; // a PS Vita game opens Vista
+                m_core.launcher().prepareApplication(opens, m_leaveUid, trace);
                 themeshop::http::cancelPendingRequests();
 
                 auto& config = m_core.config();
@@ -1234,8 +1261,8 @@ void CardsHomeActivity::onUpdate(float dt) {
                 trace.animation_complete_tick = armGetSystemTick();
                 trace.recency_commit_complete_tick = trace.animation_complete_tick;
 
-                scheduleLeaveCapture([this, trace]() mutable {
-                    m_core.launcher().launchApplication(m_leaveTitleId, m_leaveUid, trace);
+                scheduleLeaveCapture([this, trace, opens]() mutable {
+                    m_core.launcher().launchApplication(opens, m_leaveUid, trace);
                 }, m_leaveTitleId);
             }
 #endif

@@ -19,7 +19,7 @@ struct Texts {
     // Ronda 81, parte 2: the menu of holding HOME (the menu's own words).
     std::string brightness, volume, autoBrightness, pads, wired, change, player;
     // Ronda 81, parte 3: the tiles (only how they look for now).
-    std::string tileAirplane, tileSleep, tileBoost, tileReceive, tileMusic, tileQuiet, tilePads, tileSettings;
+    std::string tileAirplane, tileSleep, tileSleepAgain, tileBoost, tileReceive, tileMusic, tileQuiet, tilePads, tileSettings;
     std::string turnOn, turnOff, openIt;
     // Ronda 82: the levels of Boost and its own page.
     std::string boostLevel[5], boostNext, boostAdjust, boostTurnOn, boostTurnOff, boostIsOff, boostNormal, boostAuto;
@@ -270,6 +270,11 @@ public:
     float progress(float now) const;
     // Sliding in or out.
     bool animating(float now) const;
+    // Suspender was pressed once (4.2): everything else goes dark, and only a
+    // second time sleeps. It forgets by itself after kSleepWait seconds.
+    static constexpr float kSleepWait = 4.f, kSleepDim = 0.20f;
+    bool asksSleep() const { return m_sleepAsk; }
+    bool dimming(float now) const { return now - m_sleepAt < kSleepDim + 0.1f; }
     // Its left edge on the screen now (1280 = not on screen).
     int panelX(float now) const;
     // The panel at its place, open (the picture that slides).
@@ -333,7 +338,8 @@ private:
     void drawBoost(Canvas& c, const Assets& a) const;
     void drawHints(Canvas& c, const Assets& a) const;
     void setFromTouch(int i, float x);
-    HomeAction pressTile(int i);
+    HomeAction pressTile(int i, float now);
+    void askSleep(bool on, float now);
     void select(int i);
     void dirty(const Rect& r) const { m_dirty.push_back(r); }
 
@@ -350,6 +356,8 @@ private:
     int m_col = 0; // the tiles' column to go back to from above or below
     HomeTile m_lastTile = HomeTile::Airplane;
     bool m_tileOn[kHomeTiles] = {};
+    bool m_sleepAsk = false;
+    float m_sleepAt = -100.f; // when that changed
     float m_brightAt = -100.f, m_volumeAt = -100.f;
     HomeStatus m_st;
     mutable bool m_allDirty = true;

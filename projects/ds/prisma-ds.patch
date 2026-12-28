@@ -5372,10 +5372,18 @@ index edc4e8c..7d00fe9 100644
  
  }
 diff --git a/src/frontend/switch/main.cpp b/src/frontend/switch/main.cpp
-index b8bdf82..49c223f 100644
+index b8bdf82..c227bb5 100644
 --- a/src/frontend/switch/main.cpp
 +++ b/src/frontend/switch/main.cpp
-@@ -38,6 +38,8 @@
+@@ -4,6 +4,7 @@
+ #include <dirent.h>
+ #include <assert.h>
+ #include <malloc.h>
++#include <algorithm>
+ #include <atomic>
+ 
+ #include <switch.h>
+@@ -38,8 +39,11 @@
  #include "TriggerNotification.h"
  #include "RATracker.h"
  #include "InputConfig.h"
@@ -5383,8 +5391,99 @@ index b8bdf82..49c223f 100644
 +#include "PrismaTv.h"
  
  bool Done = false;
++std::atomic<bool> Leaving{false}; // the program was asked to close: no more sound
  int CurrentUiScreen = uiScreen_Start;
-@@ -375,8 +377,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
+ 
+ PadState Pad;
+@@ -186,9 +190,56 @@ void RecalibrateGyro(HidSixAxisSensorState& values)
+     xv_norm(GyroCalibrationForward, GyroCalibrationForward, 3);
+ }
+ 
++// The console stops the whole program behind HOME, without a word, and wakes it
++// up to close it as well: what was playing was heard for a moment. After such a
++// pause the sound waits until the program is sure to go on, and then comes up.
++struct Awake
++{
++    u64 last = armGetSystemTick(), since = 0; // since: when it woke up, 0 = long ago
++    float gain = 1.f;
++
++    void Look()
++    {
++        const u64 now = armGetSystemTick();
++        if (armTicksToNs(now - last) > 250000000ULL)
++        {
++            since = now;
++            gain = 0.f;
++            Voice(0.f); // also what was already on its way
++        }
++        last = now;
++    }
++
++    static void Voice(float level)
++    {
++        audrvVoiceSetMixFactor(&AudioDrv, 0, level, 0, 0);
++        audrvVoiceSetMixFactor(&AudioDrv, 0, level, 1, 1);
++        audrvUpdate(&AudioDrv);
++    }
++
++    void Apply(s16* data, int nSamples)
++    {
++        const bool go = !Done && !Leaving && (since == 0 || armTicksToNs(armGetSystemTick() - since) > 300000000ULL);
++        if (go && since != 0)
++        {
++            since = 0;
++            Voice(1.f);
++        }
++        if (go && gain >= 1.f)
++            return;
++        for (int i = 0; i < nSamples; i++)
++        {
++            gain = go ? std::min(1.f, gain + 1.f / 6000.f) : 0.f;
++            data[i * 2] = (s16)(data[i * 2] * gain);
++            data[i * 2 + 1] = (s16)(data[i * 2 + 1] * gain);
++        }
++    }
++};
++
+ void AudioOutput(void *args)
+ {
+     int state = StateAtomic;
++    Awake awake;
+ 
+     AudioDriverWaveBuf buffers[2];
+     memset(&buffers[0], 0, sizeof(AudioDriverWaveBuf) * 2);
+@@ -205,6 +256,7 @@ void AudioOutput(void *args)
+         while (state != emuState_Running && state != emuState_Quit)
+         {
+             svcSleepThread(17000000); // a bit more than a frame...
++            awake.Look();
+             state = StateAtomic;
+         }
+         while (state == emuState_Running)
+@@ -227,11 +279,14 @@ void AudioOutput(void *args)
+                 while (state == emuState_Running && !(nSamples = SPU::ReadOutput(data, 768)))
+                 {
+                     svcSleepThread(10000);
++                    awake.Look();
+                     state = StateAtomic;
+                 }
+ 
+                 if (nSamples > 0)
+                 {
++                    awake.Look();
++                    awake.Apply(data, nSamples);
+                     u32 last = ((u32*)data)[nSamples - 1];
+                     while (nSamples < 768)
+                         ((u32*)data)[nSamples++] = last;
+@@ -246,6 +301,7 @@ void AudioOutput(void *args)
+ 
+             audrvUpdate(&AudioDrv);
+             audrenWaitFrame();
++            awake.Look();
+ 
+             state = StateAtomic;
+         }
+@@ -375,8 +431,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
  
      if (State == emuState_Running)
      {
@@ -5394,7 +5493,7 @@ index b8bdf82..49c223f 100644
          PlatformKeysHeld |= keysDown;
          PlatformKeysHeld &= ~keysUp;
  
-@@ -460,6 +461,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
+@@ -460,6 +515,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
                  if (Config::TouchscreenMode < 2)
                  {
                      HidAnalogStickState rstick = padGetStickPos(&Pad, 1);
@@ -5402,7 +5501,7 @@ index b8bdf82..49c223f 100644
  
                      Gfx::Vector2f rstickVec = {(float)rstick.x / JOYSTICK_MAX, -(float)rstick.y / JOYSTICK_MAX};
  
-@@ -526,7 +528,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
+@@ -526,7 +582,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
                      u32 styleSet = padGetStyleSet(&Pad);
  
                      float xAngle, yAngle;
@@ -5411,7 +5510,7 @@ index b8bdf82..49c223f 100644
                      {
                          hidGetSixAxisSensorStates(ConsoleSixAxisHandle, &sixaxisValues, 1);
                          float up[3];
-@@ -697,6 +699,14 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
+@@ -697,6 +753,14 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
                      TouchDown = touchPosition.count > 0 && inside;
                  }
              }
@@ -5426,7 +5525,7 @@ index b8bdf82..49c223f 100644
  
              if (feedMicNoise)
                  Frontend::Mic_FeedNoise();
-@@ -860,12 +870,21 @@ void LoadROM(const char* file)
+@@ -860,12 +924,21 @@ void LoadROM(const char* file)
      Overclocking::ApplyOverclock(Config::SwitchOverclock);
  
      assert(State == emuState_Nothing);
@@ -5450,7 +5549,7 @@ index b8bdf82..49c223f 100644
      {
          State = emuState_Running;
          StateAtomic = State;
-@@ -876,6 +895,13 @@ void LoadROM(const char* file)
+@@ -876,6 +949,13 @@ void LoadROM(const char* file)
      
      // TODO: add a setting to toggle on/off
      Frontend::EnableCheats(true);
@@ -5464,7 +5563,7 @@ index b8bdf82..49c223f 100644
  }
  
  void LoadBIOS()
-@@ -925,7 +951,13 @@ void Stop()
+@@ -925,7 +1005,13 @@ void Stop()
  void Reset()
  {
      assert(State != emuState_Running);
@@ -5479,7 +5578,7 @@ index b8bdf82..49c223f 100644
      State = emuState_Running;
      StateAtomic = State;
  }
-@@ -960,12 +992,13 @@ void UpdateScreenLayout()
+@@ -960,12 +1046,13 @@ void UpdateScreenLayout()
      const int screengap[] = {0, 1, 8, 16, 32, 64, 90, 128};
      const float aspectratios[] = {1, (16.f/9.f)/(4.f/3.f)};
      Frontend::SetupScreenLayout(screenWidth, screenHeight,
@@ -5496,7 +5595,7 @@ index b8bdf82..49c223f 100644
          aspectratios[Config::ScreenAspectTop], aspectratios[Config::ScreenAspectBot]);
      float matrices[Frontend::MaxScreenTransforms][6];
      ScreensVisible = Frontend::GetScreenTransforms(matrices[0], ScreenKinds);
-@@ -1044,6 +1077,7 @@ int main(int argc, const char* argv[])
+@@ -1044,6 +1131,7 @@ int main(int argc, const char* argv[])
              fclose(f);
      }
  
@@ -5504,7 +5603,7 @@ index b8bdf82..49c223f 100644
      ROMMetaDatabase::Init();
      Filebrowser::Init();
      StartMenu::Init();
-@@ -1058,7 +1092,7 @@ int main(int argc, const char* argv[])
+@@ -1058,7 +1146,7 @@ int main(int argc, const char* argv[])
      if (!pad_initialized) {
              padConfigureInput(1, HidNpadStyleSet_NpadStandard);
              padInitializeAny(&pad);
@@ -5513,7 +5612,7 @@ index b8bdf82..49c223f 100644
              pad_initialized = true;
          }
  
-@@ -1069,6 +1103,15 @@ int main(int argc, const char* argv[])
+@@ -1069,6 +1157,15 @@ int main(int argc, const char* argv[])
      {
          Gfx::StartFrame();
  
@@ -5529,7 +5628,7 @@ index b8bdf82..49c223f 100644
          int rotation = Config::GlobalRotation;
          int screenWidth = 1280, screenHeight = 720;
          if ((rotation % 2) == 1)
-@@ -1077,9 +1120,8 @@ int main(int argc, const char* argv[])
+@@ -1077,9 +1174,8 @@ int main(int argc, const char* argv[])
          Gfx::PushScissor(0, 0, screenWidth, screenHeight);
          BoxGui::Frame rootFrame{Gfx::Vector2f{(float)screenWidth, (float)screenHeight}};
  
@@ -5541,7 +5640,7 @@ index b8bdf82..49c223f 100644
  
          u64 logicalKeysDown = InputConfig::GetLogicalKeysDown(rawKeysDown);
          u64 logicalKeysUp = InputConfig::GetLogicalKeysDown(rawKeysUp);
-@@ -1092,7 +1134,7 @@ int main(int argc, const char* argv[])
+@@ -1092,7 +1188,7 @@ int main(int argc, const char* argv[])
          switch (CurrentUiScreen)
          {
          case uiScreen_Start:
@@ -5550,7 +5649,7 @@ index b8bdf82..49c223f 100644
                  StartMenu::DoGui(rootFrame);
              break;
          case uiScreen_BrowseROM:
-@@ -1100,16 +1142,17 @@ int main(int argc, const char* argv[])
+@@ -1100,16 +1196,17 @@ int main(int argc, const char* argv[])
              break;
          case uiScreen_EmulationSettings:
          case uiScreen_DisplaySettings:
@@ -5570,15 +5669,16 @@ index b8bdf82..49c223f 100644
          }
  
          if (!BoxGui::HasModalDialog())
-@@ -1132,6 +1175,7 @@ int main(int argc, const char* argv[])
+@@ -1132,6 +1229,8 @@ int main(int argc, const char* argv[])
              ? Gfx::Color() : WallpaperColor, rotation);
      }
  
++    Leaving = true;
 +    Prisma::SaveOnExit();
      Emulation::DeInit();
      Frontend::DeInit_ROM();
  
-@@ -1142,6 +1186,7 @@ int main(int argc, const char* argv[])
+@@ -1142,6 +1241,7 @@ int main(int argc, const char* argv[])
  
      Overclocking::DeInit();
  

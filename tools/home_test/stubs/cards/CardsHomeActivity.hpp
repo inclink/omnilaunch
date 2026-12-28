@@ -4,6 +4,7 @@
 #define CardsHomeActivity PadsHomeActivity
 #define CardsChrome PadsChrome
 #define Sfx PadsSfx
+#include "core/VitaGames.hpp"
 #include "../../../pads_test/stubs/fake.hpp"
 #undef CardsHomeActivity
 #undef CardsChrome
@@ -30,7 +31,7 @@ struct CardsChrome : PadsChrome { static inline const nxui::Color kGreen{.3f, .8
     static void drawCover(nxui::Renderer& r, const nxui::Texture* t, const nxui::Rect& d, float rad, const nxui::Color& k) { r.drawTextureRounded(t, d, rad, k); }
     void glassCircle(nxui::Renderer& r, float x, float y, float d, bool focus, const char* n, float s, float) { r.drawCircle({x, y}, d / 2, {1, 1, 1, focus ? .26f : .12f}); if (n) icon(r, n, x, y, s, kWhite); }
     void setIslandsLeftLimit(float) {} template <class... A> void drawTopBar(A...) {} };
-struct CardEntry { AppEntry app; std::unique_ptr<nxui::Texture> icon; bool system = false, customIcon = false, needsDownload = false, isHomebrew = false; std::string author, homebrewPath, version; };
+struct CardEntry { AppEntry app; std::unique_ptr<nxui::Texture> icon; bool system = false, customIcon = false, needsDownload = false, isHomebrew = false; std::string author, homebrewPath, version; bool isVita = false; vita::Game vita; };
 struct Catalog { std::vector<CardEntry> e; std::vector<int> bySort[3]; bool lib = false; int count() const { return int(e.size()); } CardEntry& at(int i) { return e[std::size_t(i)]; } const CardEntry& at(int i) const { return e[std::size_t(i)]; }
     int indexOf(std::uint64_t id) const { for (int i = 0; i < count(); ++i) if (e[std::size_t(i)].app.titleId == id) return i; return -1; } bool loading() const { return false; } bool onlyInLibrary(std::uint64_t) const { return false; }
     const nxui::Texture* parkedIcon(std::uint64_t) const { return parked.get(); } std::unique_ptr<nxui::Texture> parked; void setLibraryMode(bool on) { lib = on; } std::function<void(int)> fill; void setPage(int p, const AppConfig&) { fill(p); }

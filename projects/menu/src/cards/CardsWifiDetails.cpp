@@ -17,7 +17,7 @@ namespace cards {
 namespace {
 
 enum Act {
-    OpenSettings = 1, Measure, Remove,
+    OpenSettings = 1, Measure, Remove, Band,
     Joins, IpMode, Ip, Mask, Gateway, DnsMode, Dns1, Dns2, Proxy, Server, Port, Login, User, Password, Mtu, Save,
 };
 constexpr float kPairTall = 54.f, kHeadTall = 34.f, kLineTall = 56.f, kLineGap = 8.f;
@@ -157,6 +157,14 @@ void CardsHomeActivity::buildWifiLines() {
         pair(t.tr("cards.wifi_dns1", "Primary DNS"), ip(d.dns1), t.tr("cards.wifi_dns2", "Secondary DNS"), ip(d.dns2));
         pair(t.tr("cards.wifi_mac", "MAC address"), !ready ? wait : d.mac.empty() ? std::string("-") : d.mac, "Proxy  \u00B7  MTU",
              !ready ? wait : yes(d.proxy) + "  \u00B7  " + std::to_string(d.mtu));
+        // The other band (4.2). From 5 GHz back, only where there is somewhere to go.
+        const bool on5 = channel > 14;
+        if (channel > 0 && (!on5 || ::wifi::otherBand(w.snap.networks, w.target, false) >= 0)) {
+            const int to = ::wifi::otherBand(w.snap.networks, w.target, !on5);
+            row(Band, on5 ? t.tr("cards.wifi_to_24", "Switch to 2.4 GHz") : t.tr("cards.wifi_to_5", "Switch to 5 GHz"),
+                to >= 0 ? w.snap.networks[static_cast<std::size_t>(to)].name
+                        : w.target.on5 ? t.tr("cards.wifi_same_name", "Same name") : t.tr("cards.wifi_no_5", "Not found")).opens = to >= 0;
+        }
         if (w.target.saved)
             row(OpenSettings, t.tr("cards.wifi_settings", "Network settings"), t.tr("cards.wifi_settings_what", "IP, DNS, proxy, MTU")).opens = true;
         row(Measure, t.tr("cards.wifi_measure", "Measure again"));
@@ -329,6 +337,24 @@ void CardsHomeActivity::runWifiLine(int index) {
     const int act = w.lines[static_cast<std::size_t>(index)].act;
     switch (act) {
     case OpenSettings: openWifiSettings(); break;
+    case Band: {
+        const int channel = d.known && d.ssid == w.target.ssid && d.channel > 0 ? d.channel : w.target.channel;
+        const int to = ::wifi::otherBand(w.snap.networks, w.target, channel <= 14);
+        if (to >= 0) {
+            w.page = Wifi::Page::List;
+            w.focus = to;
+            chooseWifi(to);
+            return;
+        }
+        w.title = t.tr("cards.wifi_to_5", "Switch to 5 GHz");
+        w.why = w.target.on5 ? t.tr("cards.wifi_same_name_why", "Both bands share a name: the console chooses")
+                             : t.tr("cards.wifi_no_5_why", "There is no 5 GHz network from this router nearby");
+        w.items = {{t.tr("button.ok", "OK"), Wifi::ActClose}};
+        w.item = 0;
+        w.mode = w.askShows = Wifi::Mode::Failed;
+        m_audio.playSfx(Sfx::ModalShow);
+        break;
+    }
     case Measure:
         if (w.control.inspect()) m_audio.playSfx(Sfx::Activate);
         break;

@@ -71,10 +71,18 @@ index 085fab2..d7d9b60 100644
              <Tab label=""
                   fontSize="18"
 diff --git a/tsvitch/include/activity/live_player_activity.hpp b/tsvitch/include/activity/live_player_activity.hpp
-index 4ab1fc0..6e1cc77 100644
+index 4ab1fc0..ebadf7a 100644
 --- a/tsvitch/include/activity/live_player_activity.hpp
 +++ b/tsvitch/include/activity/live_player_activity.hpp
-@@ -10,6 +10,7 @@
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <functional>
++#include <memory>
+ 
+ #include <borealis/core/activity.hpp>
+ #include <borealis/core/bind.hpp>
+@@ -10,6 +11,7 @@
  #include "presenter/live_data.hpp"
  
  class VideoView;
@@ -82,7 +90,20 @@ index 4ab1fc0..6e1cc77 100644
  
  class LiveActivity : public brls::Activity, public LiveDataRequest {
  public:
-@@ -71,4 +72,29 @@ protected:
+@@ -18,6 +20,12 @@ public:
+     explicit LiveActivity(const std::vector<tsvitch::LiveM3u8>& channels, size_t startIndex,
+                           std::function<void()> onClose = nullptr);
+ 
++    /// Prisma TV: the channel of last time, playing before the list is even read.
++    /// False: there is none.
++    static bool openLast();
++    /// The list has arrived: for the player that is open. False: none is.
++    static bool adopt(const std::vector<tsvitch::LiveM3u8>& channels);
++
+     void setCommonData();
+ 
+     void onContentAvailable() override;
+@@ -71,4 +79,41 @@ protected:
  
  private:
     void getAdUrlFromServer(std::function<void(const std::string&)> callback = nullptr);
@@ -97,6 +118,9 @@ index 4ab1fc0..6e1cc77 100644
 +   void showToast(const std::string& text, double seconds = 2.4);
 +   void changeVolume(int delta);
 +   void togglePause();
++   void openMenu();
++   void play(const std::string& address);
++   void easeQuality(double now);
 +   std::string channelBanner() const;
 +   std::string channelNumber(size_t index) const;
 +   void rememberChannel() const;
@@ -110,6 +134,15 @@ index 4ab1fc0..6e1cc77 100644
 +   bool userPaused = false, gaveUp = false, loaded = false, volDirty = false;
 +   double pausedAt = 0, lastAdvance = 0, lastPos = -1, startedAt = 0, recoveryWindow = 0, lastFrame = 0;
 +   int recoveries = 0;
++   std::shared_ptr<bool> alive = std::make_shared<bool>(true);
++   int playSerial = 0;           // the last one asked for wins
++   double retryAt = 0;           // trying again, a little later each time
++   double pausedSince = 0;       // paused, and not by the viewer
++   int drySeen = 0, dryCount = 0;
++   double dryWindow = 0, dryLongAt = 0;
++   brls::Event<bool>::Subscription focusEvent;
++   bool focusRegistered = false, away = false;
++   double awayAt = 0;
 +   float aInfo = 0, aZap = 0, aVol = 0, aToast = 0, aPause = 0;
  };
 \ No newline at end of file
@@ -173,10 +206,10 @@ index 0000000..1ee83ac
 +}  // namespace tsvitch
 diff --git a/tsvitch/include/utils/pluto.hpp b/tsvitch/include/utils/pluto.hpp
 new file mode 100644
-index 0000000..5e657e3
+index 0000000..c6c2f98
 --- /dev/null
 +++ b/tsvitch/include/utils/pluto.hpp
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,37 @@
 +#pragma once
 +
 +// Prisma TV: Pluto TV as a channel source. The app opens its own Pluto
@@ -185,6 +218,7 @@ index 0000000..5e657e3
 +// the url "pluto://<channel id>" and turned into a playable url right before
 +// playing, with a session that is renewed when it gets old.
 +
++#include <functional>
 +#include <string>
 +#include <vector>
 +
@@ -199,12 +233,36 @@ index 0000000..5e657e3
 +bool loadChannels(std::vector<LiveM3u8>& out, std::string& error);
 +
 +/// A playable url for `url` ("pluto://id"); other urls come back as they are.
++/// Opens the session on its own thread, so that it is there when a channel asks.
++void warm();
++/// Whether resolve() answers at once (another source, or the session is open).
++bool ready(const std::string& url);
++/// resolve() on its own thread; `done` gets the address there ("": no session).
++void resolveLater(const std::string& url, std::function<void(std::string)> done);
++/// Waits for those threads: before the program ends.
++void finish();
 +std::string resolve(const std::string& url);
 +
 +/// The current session token ("" when there is none).
 +std::string sessionToken();
 +
 +}  // namespace tsvitch::pluto
+diff --git a/tsvitch/include/view/mpv_core.hpp b/tsvitch/include/view/mpv_core.hpp
+index 2163975..f632438 100644
+--- a/tsvitch/include/view/mpv_core.hpp
++++ b/tsvitch/include/view/mpv_core.hpp
+@@ -279,6 +279,11 @@ public:
+ 
+     inline static size_t CLOSE_TIME = 0;
+ 
++    /// Prisma TV: times the video ran dry; whether the sleep timer stopped it.
++    inline static int DRY_TIMES    = 0;
++    inline static bool DRY_NOW     = false;
++    inline static bool TIMED_OUT   = false;
++
+     inline static int VIDEO_SPEED = 200;
+ 
+     inline static int VIDEO_VOLUME = 100;
 diff --git a/tsvitch/include/view/video_view.hpp b/tsvitch/include/view/video_view.hpp
 index 34d35c8..fd681b1 100644
 --- a/tsvitch/include/view/video_view.hpp
@@ -235,7 +293,7 @@ index 34d35c8..fd681b1 100644
      void draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
                brls::FrameContext* ctx) override;
 diff --git a/tsvitch/source/activity/live_player_activity.cpp b/tsvitch/source/activity/live_player_activity.cpp
-index d35df48..3b737f3 100644
+index d35df48..52c3823 100644
 --- a/tsvitch/source/activity/live_player_activity.cpp
 +++ b/tsvitch/source/activity/live_player_activity.cpp
 @@ -7,6 +7,8 @@
@@ -247,12 +305,16 @@ index d35df48..3b737f3 100644
  #include <chrono>
  #include <algorithm>
  #include <fmt/format.h>
-@@ -19,6 +21,15 @@
+@@ -19,6 +21,19 @@
  #include "utils/playback_position_manager.hpp"
  
  #include "view/video_view.hpp"
 +#include "utils/epg.hpp"
 +#include "utils/pluto.hpp"
++#include "utils/activity_helper.hpp"
++#include <borealis/views/dropdown.hpp>
++#include <fstream>
++#include <nlohmann/json.hpp>
 +#include "fragment/player_setting.hpp"
 +#include <cmath>
 +#include <ctime>
@@ -263,7 +325,70 @@ index d35df48..3b737f3 100644
  
  #include "view/grid_dropdown.hpp"
  #include "view/qr_image.hpp"
-@@ -42,96 +53,58 @@ LiveActivity::LiveActivity(const std::vector<tsvitch::LiveM3u8>& channels, size_
+@@ -31,107 +46,124 @@
+ 
+ using namespace brls::literals;
+ 
++namespace {
++LiveActivity* s_open = nullptr;  // main thread only
++int s_quality        = 0;        // 0 the best there is; then less, for a weak connection
++constexpr int kBitrates[] = {0, 2600000, 1300000};
++
++std::string lastFile() { return ProgramConfig::instance().getConfigDir() + "/last_channel.json"; }
++}  // namespace
++
++bool LiveActivity::openLast() {
++    tsvitch::LiveM3u8 last;
++    try {
++        std::ifstream in(lastFile());
++        if (!in) return false;
++        nlohmann::json j;
++        in >> j;
++        last = j.get<tsvitch::LiveM3u8>();
++    } catch (...) {
++        return false;
++    }
++    // Saved with another list: that channel may not be in this one.
++    if (last.url.empty() ||
++        tsvitch::pluto::isSource(ProgramConfig::instance().getM3U8Url()) != tsvitch::pluto::isChannel(last.url))
++        return false;
++    brls::Logger::info("PrismaTV: straight into {}", last.title);
++    Intent::openLive({last}, 0, nullptr);
++    return true;
++}
++
++bool LiveActivity::adopt(const std::vector<tsvitch::LiveM3u8>& channels) {
++    if (!s_open || channels.empty()) return false;
++    LiveActivity& me = *s_open;
++    size_t at        = channels.size();
++    for (size_t i = 0; i < channels.size(); ++i)
++        if (channels[i].url == me.liveData.url) {
++            at = i;
++            break;
++        }
++    me.channelList      = channels;
++    me.lastChannelIndex = (size_t)-1;
++    if (at < channels.size()) {
++        me.liveData = channels[at];
++    } else {  // it is no longer in the list: it stays on, in the first place
++        me.channelList.insert(me.channelList.begin(), me.liveData);
++        at = 0;
++    }
++    me.currentChannelIndex = at;
++    if (me.video) me.video->setTitle(me.channelBanner());
++    return true;
++}
++
+ LiveActivity::LiveActivity(const std::vector<tsvitch::LiveM3u8>& channels, size_t startIndex,
+                            std::function<void()> onClose)
+     : onCloseCallback(onClose), channelList(channels), currentChannelIndex(startIndex) {
+     this->liveData = channelList[currentChannelIndex];
+     brls::Logger::debug("LiveActivity: create: {}", liveData.title);
++    s_open  = this;
++    drySeen = MPVCore::DRY_TIMES;
+     ShaderHelper::instance().clearShader(false);
+ }
+ 
  void LiveActivity::onContentAvailable() {
      brls::Logger::debug("LiveActivity: onContentAvailable");
  
@@ -303,12 +428,15 @@ index d35df48..3b737f3 100644
 +            },
 +            true, repeat);
 +    };
-+    act(brls::BUTTON_NAV_UP, [this]() { zap(+1); }, true);
-+    act(brls::BUTTON_NAV_DOWN, [this]() { zap(-1); }, true);
++    // Only the directional buttons: the sticks changed the channel when brushed.
++    act(brls::BUTTON_UP, [this]() { zap(+1); }, true);
++    act(brls::BUTTON_DOWN, [this]() { zap(-1); }, true);
++    for (auto b : {brls::BUTTON_NAV_UP, brls::BUTTON_NAV_DOWN, brls::BUTTON_NAV_LEFT, brls::BUTTON_NAV_RIGHT})
++        act(b, []() {}, true);
 +    act(brls::BUTTON_RB, [this]() { zap(+1); }, true);
 +    act(brls::BUTTON_LB, [this]() { zap(-1); }, true);
-+    act(brls::BUTTON_NAV_RIGHT, [this]() { changeVolume(+5); }, true);
-+    act(brls::BUTTON_NAV_LEFT, [this]() { changeVolume(-5); }, true);
++    act(brls::BUTTON_RIGHT, [this]() { changeVolume(+5); }, true);
++    act(brls::BUTTON_LEFT, [this]() { changeVolume(-5); }, true);
 +    act(brls::BUTTON_A, [this]() {
 +        if (clockNow() < infoUntil) infoUntil = 0;
 +        else showInfo(8);
@@ -360,8 +488,8 @@ index d35df48..3b737f3 100644
 -                }
 -            }
 -        }
-+    act(brls::BUTTON_BACK, [this]() { togglePause(); });
-+    act(brls::BUTTON_START, []() { brls::Application::pushActivity(new brls::Activity(new PlayerSetting())); });
++    act(brls::BUTTON_BACK, [this]() { openMenu(); });
++    act(brls::BUTTON_START, [this]() { togglePause(); });
 +    act(brls::BUTTON_RT, []() {});
 +    act(brls::BUTTON_LT, []() {});
 +    this->video->registerAction("", brls::BUTTON_B, [](...) {
@@ -402,7 +530,7 @@ index d35df48..3b737f3 100644
  
      this->video->hideSubtitleSetting();
      this->video->hideVideoRelatedSetting();
-@@ -139,27 +112,16 @@ void LiveActivity::onContentAvailable() {
+@@ -139,27 +171,34 @@ void LiveActivity::onContentAvailable() {
      this->video->hideHighlightLineSetting();
      this->video->disableCloseOnEndOfFile();
      this->video->setFullscreenIcon(true);
@@ -418,9 +546,25 @@ index d35df48..3b737f3 100644
 -            this->startAd(adUrl);
 -        } else {
 -            this->startLive();
--        }
--    });
 +    brls::Logger::info("PrismaTV: player open on {} ({} channels)", liveData.title, channelList.size());
++
++    // HOME and sleep: back to what is on now, never left paused.
++    focusEvent = brls::Application::getWindowFocusChangedEvent()->subscribe([this](bool focus) {
++        const double now = clockNow();
++        if (!focus) {
++            if (!away) awayAt = now;
++            away = true;
++            return;
+         }
++        if (!away) return;
++        away        = false;
++        lastAdvance = now;
++        pausedSince = 0;
++        if (userPaused || pendingLoadAt > 0) return;
++        if (now - awayAt > 20) retryAt = now + 0.3;
++        else MPVCore::instance().resume();
+     });
++    focusRegistered = true;
  
 -    GA("open_live", {
 -        {"title", this->liveData.title},
@@ -435,7 +579,7 @@ index d35df48..3b737f3 100644
  void LiveActivity::startAd(std::string adUrl) {
      brls::Logger::debug("LiveActivity: adUrl: {}", adUrl);
      this->isAd = true;
-@@ -186,53 +148,38 @@ void LiveActivity::startAd(std::string adUrl) {
+@@ -186,53 +225,62 @@ void LiveActivity::startAd(std::string adUrl) {
  
  void LiveActivity::startLive() {
      this->isAd = false;
@@ -492,7 +636,25 @@ index d35df48..3b737f3 100644
 +    startedAt   = clockNow();
 +    lastAdvance = startedAt;
 +    lastPos     = -1;
-+    this->video->setUrl(tsvitch::pluto::resolve(liveData.url));
++    retryAt            = 0;
++    pausedSince        = 0;
++    MPVCore::TIMED_OUT = false;
++    // The session of Pluto TV may take seconds to open: never on this thread,
++    // which draws the screen and reads the buttons.
++    const int serial = ++playSerial;
++    if (tsvitch::pluto::ready(liveData.url)) {
++        play(tsvitch::pluto::resolve(liveData.url));
++    } else {
++        std::weak_ptr<bool> here = alive;
++        tsvitch::pluto::resolveLater(liveData.url, [this, here, serial](std::string address) {
++            brls::sync([this, here, serial, address]() {
++                if (here.expired() || serial != playSerial) return;
++                startedAt = clockNow();
++                if (address.empty()) recover("no session");
++                else play(address);
++            });
++        });
++    }
 +
 +    if (!mpvEventRegistered) {
 +        this->tl_event_id = MPVCore::instance().getEvent()->subscribe([this](MpvEventEnum event) {
@@ -513,10 +675,16 @@ index d35df48..3b737f3 100644
 +        });
 +        mpvEventRegistered = true;
 +    }
++}
++
++void LiveActivity::play(const std::string& address) {
++    if (kBitrates[s_quality] > 0)
++        MPVCore::instance().command_async("set", "hls-bitrate", std::to_string(kBitrates[s_quality]));
++    this->video->setUrl(address);
  }
  
  void LiveActivity::detectContentType() {
-@@ -468,7 +415,414 @@ void LiveActivity::retryRequestData() {
+@@ -468,7 +516,492 @@ void LiveActivity::retryRequestData() {
      });
  }
  
@@ -546,7 +714,10 @@ index d35df48..3b737f3 100644
 +}
 +
 +void LiveActivity::zap(int dir) {
-+    if (channelList.empty()) return;
++    if (channelList.size() < 2) {
++        showToast("Cargando la lista de canales…");
++        return;
++    }
 +    const size_t n = channelList.size();
 +    tuneTo((currentChannelIndex + n + (dir > 0 ? 1 : n - 1)) % n, dir > 0 ? 1 : -1);
 +}
@@ -566,6 +737,8 @@ index d35df48..3b737f3 100644
 +    userPaused  = false;
 +    loaded      = false;
 +    toastUntil  = 0;
++    retryAt     = 0;
++    ++playSerial;
 +    const double now = clockNow();
 +    // Flicking through channels only loads the one you stop on.
 +    pendingLoadAt = now + 0.45;
@@ -584,14 +757,60 @@ index d35df48..3b737f3 100644
 +        recoveryWindow = now;
 +        recoveries     = 0;
 +    }
-+    if (++recoveries > 3) {
-+        gaveUp = true;
++    // At once, and then a little later each time: right after sleep the Wi-Fi
++    // needs some seconds. It never stops trying.
++    static constexpr double kWait[] = {0.2, 1, 2, 3, 4, 5, 5, 5};
++    const int n                     = recoveries++;
++    loaded                          = false;
++    startedAt                       = now;
++    if (n >= 8) {
++        gaveUp  = true;
++        retryAt = now + 20;
 +        MPVCore::instance().stop();
 +        showToast("Este canal no está disponible ahora  ·  cambia con  ", 8);
 +        return;
 +    }
-+    showToast("Reconectando…", 2);
-+    loadCurrent();
++    if (n > 0) showToast("Reconectando…", kWait[n] + 1);
++    retryAt = now + kWait[n];
++}
++
++// Running dry again and again: a lighter picture beats one that stops.
++void LiveActivity::easeQuality(double now) {
++    const bool slow = MPVCore::DRY_NOW && lastAdvance > 0 && now - lastAdvance > 7 && now > dryLongAt;
++    if (slow) dryLongAt = now + 7;  // one long wait counts as well
++    if (MPVCore::DRY_TIMES == drySeen && !slow) return;
++    drySeen = MPVCore::DRY_TIMES;
++    if (now - startedAt < 6) return;  // filling up at the start
++    if (now - dryWindow > 90) {
++        dryWindow = now;
++        dryCount  = 0;
++    }
++    if (++dryCount < 3 || s_quality + 1 >= (int)(sizeof(kBitrates) / sizeof(kBitrates[0]))) return;
++    dryCount = 0;
++    ++s_quality;
++    brls::Logger::info("PrismaTV: weak connection, up to {} bits per second", kBitrates[s_quality]);
++    showToast("Calidad ajustada a la conexión", 3);
++    retryAt = now + 0.1;
++}
++
++// Minus: the list of channels and the settings.
++void LiveActivity::openMenu() {
++    std::weak_ptr<bool> here = alive;
++    const auto then          = [here](std::function<void()> go) {
++        // Once the menu has closed.
++        brls::delay(260, [here, go]() {
++            if (!here.expired()) go();
++        });
++    };
++    auto* menu = new brls::Dropdown(
++        "Prisma TV", {"Lista de canales", "Imagen y sonido", "Ajustes de Prisma TV"},
++        [then](int at) {
++            if (at == 0) then([]() { brls::Application::popActivity(); });
++            else if (at == 1) then([]() { brls::Application::pushActivity(new brls::Activity(new PlayerSetting())); });
++            else if (at == 2) then([]() { Intent::openSettings([]() {}); });
++        },
++        -1);
++    brls::Application::pushActivity(new brls::Activity(menu));
 +}
 +
 +void LiveActivity::changeVolume(int delta) {
@@ -628,8 +847,21 @@ index d35df48..3b737f3 100644
 +        volDirty = false;
 +        ProgramConfig::instance().setSettingItem(SettingItem::PLAYER_VOLUME, MPVCore::VIDEO_VOLUME);
 +    }
-+    if (userPaused || gaveUp || pendingLoadAt > 0 || isAd) return;
++    if (away) return;
++    if (retryAt > 0 && now >= retryAt && !userPaused) {
++        retryAt = 0;
++        gaveUp  = false;
++        loadCurrent();
++        return;
++    }
++    if (MPVCore::TIMED_OUT && !userPaused) {  // the sleep timer: as if the viewer paused it
++        MPVCore::TIMED_OUT = false;
++        userPaused         = true;
++        pausedAt           = now;
++    }
++    if (userPaused || gaveUp || retryAt > 0 || pendingLoadAt > 0 || isAd) return;
 +    auto& m = MPVCore::instance();
++    easeQuality(now);
 +    if (!loaded) {
 +        if (now - startedAt > 25) recover("timeout");
 +        return;
@@ -638,14 +870,22 @@ index d35df48..3b737f3 100644
 +        recover("eof");
 +        return;
 +    }
-+    if (m.isPaused()) {  // paused by the system (HOME, sleep): not a stall
++    if (m.isPaused()) {  // not by the viewer: it goes on by itself
 +        lastAdvance = now;
++        if (pausedSince == 0) {
++            pausedSince = now;
++        } else if (now - pausedSince > 1.0) {
++            brls::Logger::info("PrismaTV: it was paused by itself, going on");
++            pausedSince = 0;
++            m.resume();
++        }
 +        return;
 +    }
++    pausedSince = 0;
 +    if (m.playback_time != lastPos) {
 +        lastPos     = m.playback_time;
 +        lastAdvance = now;
-+    } else if (now - lastAdvance > 8) {
++    } else if (now - lastAdvance > (MPVCore::DRY_NOW ? 25 : 10)) {  // still filling up: what has come is not thrown away
 +        recover("stall");
 +    }
 +}
@@ -808,7 +1048,7 @@ index d35df48..3b737f3 100644
 +        // Remote hints.
 +        const std::string hints =
 +            " Canal       Volumen       Canal anterior       Favorito      "
-+            " Pausa       Canales";
++            " Pausa       Canales y ajustes";
 +        text(vg, L, y + h - 26.f * s, hints, 15.f * s, nvgRGBAf(1, 1, 1, 0.5f * a), NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
 +    }
 +
@@ -920,6 +1160,12 @@ index d35df48..3b737f3 100644
 +        std::fputs(liveData.url.c_str(), f);
 +        std::fclose(f);
 +    }
++    // Whole, to open with it next time without waiting for the list.
++    try {
++        std::ofstream out(lastFile(), std::ios::trunc);
++        out << nlohmann::json(liveData).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
++    } catch (...) {
++    }
 +}
 +
  void LiveActivity::getAdUrlFromServer(std::function<void(const std::string&)> callback) {
@@ -931,6 +1177,16 @@ index d35df48..3b737f3 100644
      CLIENT::get_ad(
          [callback](const std::string& adUrl, int statusCode) {
              if (statusCode == 200 && !adUrl.empty()) {
+@@ -503,6 +1036,9 @@ std::string LiveActivity::formatFileSize(size_t bytes) {
+ }
+ 
+ LiveActivity::~LiveActivity() {
++    if (s_open == this) s_open = nullptr;
++    alive.reset();
++    if (focusRegistered) brls::Application::getWindowFocusChangedEvent()->unsubscribe(focusEvent);
+     brls::Logger::debug("LiveActivity: delete");
+     
+     // Salva la posizione di riproduzione prima di uscire (solo per video on-demand)
 diff --git a/tsvitch/source/activity/main_activity.cpp b/tsvitch/source/activity/main_activity.cpp
 index 7cd8436..e73b9bb 100644
 --- a/tsvitch/source/activity/main_activity.cpp
@@ -1001,7 +1257,7 @@ index 9e0f11c..1d52dd6 100644
      }
      
 diff --git a/tsvitch/source/fragment/home_live.cpp b/tsvitch/source/fragment/home_live.cpp
-index 31d8882..dfad7b3 100644
+index 31d8882..22a4dbb 100644
 --- a/tsvitch/source/fragment/home_live.cpp
 +++ b/tsvitch/source/fragment/home_live.cpp
 @@ -1,3 +1,4 @@
@@ -1009,7 +1265,17 @@ index 31d8882..dfad7b3 100644
  #include <utility>
  #include <unordered_map>
  #include <borealis/core/touch/tap_gesture.hpp>
-@@ -414,6 +415,32 @@ void HomeLive::onLiveList(tsvitch::LiveM3u8ListResult result, bool firstLoad) {
+@@ -12,6 +13,9 @@
+ #include "view/grid_dropdown.hpp"
+ #include "utils/image_helper.hpp"
+ #include "utils/activity_helper.hpp"
++#include "utils/epg.hpp"
++#include "utils/pluto.hpp"
++#include "activity/live_player_activity.hpp"
+ #include "view/custom_button.hpp"
+ 
+ #include "core/HistoryManager.hpp"
+@@ -414,6 +418,41 @@ void HomeLive::onLiveList(tsvitch::LiveM3u8ListResult result, bool firstLoad) {
      auto isValidFlag = validityFlag;
      brls::sync([this, isValidFlag, firstLoad]() {
          if (!isValidFlag->load()) return;
@@ -1018,6 +1284,15 @@ index 31d8882..dfad7b3 100644
 +        // last time (the first channel the very first time). Once per run; B
 +        // in the player shows this channel guide.
 +        static bool s_autoOpened = false;
++        // Already playing, since before this list was read: it only needed it.
++        if (!this->channelsList.empty()) {
++            if (LiveActivity::adopt(this->channelsList)) s_autoOpened = true;
++            if (tsvitch::pluto::isChannel(this->channelsList.front().url)) {
++                std::vector<std::string> ids;
++                for (const auto& c : this->channelsList) ids.push_back(c.id);
++                tsvitch::Epg::instance().loadPluto(ids);  // a saved list comes without its guide
++            }
++        }
 +        if (!s_autoOpened && !this->channelsList.empty()) {
 +            s_autoOpened = true;
 +            std::string last;
@@ -1043,10 +1318,18 @@ index 31d8882..dfad7b3 100644
          auto grouping_start = std::chrono::high_resolution_clock::now();
          
 diff --git a/tsvitch/source/main.cpp b/tsvitch/source/main.cpp
-index 70be9c1..77c36ee 100644
+index 70be9c1..1767b12 100644
 --- a/tsvitch/source/main.cpp
 +++ b/tsvitch/source/main.cpp
-@@ -16,6 +16,10 @@
+@@ -10,12 +10,18 @@
+ 
+ #include "utils/config_helper.hpp"
+ #include "utils/activity_helper.hpp"
++#include "utils/pluto.hpp"
++#include "activity/live_player_activity.hpp"
+ #include "view/mpv_core.hpp"
+ 
+ #include "core/HistoryManager.hpp"
  #include "core/FavoriteManager.hpp"
  #include "core/DownloadProgressManager.hpp"
  
@@ -1057,7 +1340,7 @@ index 70be9c1..77c36ee 100644
  #ifdef IOS
  #include <SDL2/SDL_main.h>
  #endif
-@@ -37,6 +41,26 @@ int main(int argc, char* argv[]) {
+@@ -37,6 +43,26 @@ int main(int argc, char* argv[]) {
      }
  
  #if __SWITCH__
@@ -1084,7 +1367,29 @@ index 70be9c1..77c36ee 100644
      if (brls::Logger::getLogLevel() >= brls::LogLevel::LOG_DEBUG) {
          socketInitializeDefault();
          nxlinkStdio();
-@@ -82,42 +106,13 @@ int main(int argc, char* argv[]) {
+@@ -58,6 +84,15 @@ int main(int argc, char* argv[]) {
+     }
+ 
+     brls::Application::getPlatform()->exitToHomeMode(true);
++    // Prisma TV: the session opens while the screen gets ready.
++    if (tsvitch::pluto::isSource(ProgramConfig::instance().getM3U8Url())) tsvitch::pluto::warm();
++#ifdef __SWITCH__
++    // Lists and guides are read on another core, behind the video and the screen.
++    brls::async([]() {
++        svcSetThreadCoreMask(CUR_THREAD_HANDLE, 2, 1ULL << 2);
++        svcSetThreadPriority(CUR_THREAD_HANDLE, 0x3B);
++    });
++#endif
+     brls::Application::createWindow(APP_NAME);
+     brls::Logger::info("createWindow done");
+ 
+@@ -77,47 +112,19 @@ int main(int argc, char* argv[]) {
+     if (isAppMode) {
+         brls::Logger::info("Opening MainActivity (main interface)");
+         Intent::openMain();
++        LiveActivity::openLast();  // Prisma TV: as a TV, on the channel of last time
+     } else {
+         brls::Logger::info("Opening HintActivity (hint interface)");
          Intent::openHint();
      }
  
@@ -1129,6 +1434,14 @@ index 70be9c1..77c36ee 100644
  
      while (brls::Application::mainLoop()) {
      }
+@@ -127,6 +134,7 @@ int main(int argc, char* argv[]) {
+     // Cleanup download progress manager
+     tsvitch::DownloadProgressManager::getInstance()->cleanup();
+     
++    tsvitch::pluto::finish();
+     ProgramConfig::instance().exit(argv);
+ 
+     HistoryManager::get()->save();
 diff --git a/tsvitch/source/utils/config_helper.cpp b/tsvitch/source/utils/config_helper.cpp
 index 98e9c40..37f40aa 100644
 --- a/tsvitch/source/utils/config_helper.cpp
@@ -1144,10 +1457,10 @@ index 98e9c40..37f40aa 100644
  #elif defined(__PSV__)
 diff --git a/tsvitch/source/utils/epg.cpp b/tsvitch/source/utils/epg.cpp
 new file mode 100644
-index 0000000..f33249b
+index 0000000..10ed34a
 --- /dev/null
 +++ b/tsvitch/source/utils/epg.cpp
-@@ -0,0 +1,346 @@
+@@ -0,0 +1,347 @@
 +// Prisma TV: now / next from an XMLTV guide. See epg.hpp.
 +
 +#include "utils/epg.hpp"
@@ -1338,6 +1651,7 @@ index 0000000..f33249b
 +        gmtime_r(&t, &g);
 +        strftime(start, sizeof(start), "%Y-%m-%dT%H:00:00.000Z", &g);
 +    }
++    pluto::resolve("pluto://guide");  // the session first: here it may wait
 +    std::map<std::string, std::vector<EpgProgram>> got;
 +    size_t count = 0;
 +    for (size_t i = 0; i < ids.size(); i += 40) {
@@ -1496,10 +1810,10 @@ index 0000000..f33249b
 +}  // namespace tsvitch
 diff --git a/tsvitch/source/utils/pluto.cpp b/tsvitch/source/utils/pluto.cpp
 new file mode 100644
-index 0000000..459796f
+index 0000000..66a325f
 --- /dev/null
 +++ b/tsvitch/source/utils/pluto.cpp
-@@ -0,0 +1,228 @@
+@@ -0,0 +1,304 @@
 +// Prisma TV: Pluto TV channel source. See pluto.hpp.
 +
 +#include "utils/pluto.hpp"
@@ -1509,13 +1823,17 @@ index 0000000..459796f
 +
 +#include <algorithm>
 +#include <borealis/core/logger.hpp>
++#include <borealis/core/thread.hpp>
 +#include <cstdio>
 +#include <cstring>
 +#include <ctime>
 +#include <filesystem>
 +#include <map>
 +#include <mutex>
++#include <memory>
 +#include <random>
++#include <thread>
++#include <atomic>
 +
 +#include "utils/config_helper.hpp"
 +#include "utils/epg.hpp"
@@ -1587,7 +1905,7 @@ index 0000000..459796f
 +                      {"deviceModel", "web"},   {"deviceMake", "chrome"},    {"deviceType", "web"},
 +                      {"clientID", clientId()}, {"clientModelNumber", "1.0.0"}, {"serverSideAds", "false"},
 +                      {"architecture", "x86_64"}, {"buildVersion", "1.0.0"}};
-+    auto r = cpr::Get(cpr::Url{"https://boot.pluto.tv/v4/start"}, p, baseHeaders(), cpr::Timeout{20000});
++    auto r = cpr::Get(cpr::Url{"https://boot.pluto.tv/v4/start"}, p, baseHeaders(), cpr::Timeout{9000});
 +    if (r.status_code != 200) {
 +        error = "Pluto TV no respondió (" + std::to_string(r.status_code) + ")";
 +        return false;
@@ -1643,6 +1961,77 @@ index 0000000..459796f
 +    return g_token;
 +}
 +
++namespace {
++std::mutex g_threadsMutex;
++struct Worker {
++    std::thread thread;
++    std::shared_ptr<std::atomic<bool>> over;
++};
++std::vector<Worker> g_threads;
++std::atomic<bool> g_ending{false};
++
++// A thread of its own: the shared one also reads lists and guides, one after the other.
++void onThread(std::function<void()> work) {
++    std::lock_guard<std::mutex> lock(g_threadsMutex);
++    if (g_ending) return;
++    for (auto it = g_threads.begin(); it != g_threads.end();) {  // those that have ended
++        if (*it->over) {
++            it->thread.join();
++            it = g_threads.erase(it);
++        } else {
++            ++it;
++        }
++    }
++    try {
++        auto over = std::make_shared<std::atomic<bool>>(false);
++        g_threads.push_back({std::thread([work, over]() {
++                                 work();
++                                 *over = true;
++                             }),
++                             over});
++    } catch (...) {
++        brls::Logger::error("PrismaTV: no thread for the session");
++        brls::async(work);
++    }
++}
++}  // namespace
++
++void warm() {
++    onThread([]() {
++        std::string error;
++        if (!ensureSession(error)) brls::Logger::warning("PrismaTV: session: {}", error);
++    });
++}
++
++bool ready(const std::string& url) {
++    if (!isChannel(url)) return true;
++    std::unique_lock<std::mutex> lock(g_mutex, std::try_to_lock);
++    return lock.owns_lock() && !g_token.empty() && time(nullptr) - g_at < g_life - 60;
++}
++
++void resolveLater(const std::string& url, std::function<void(std::string)> done) {
++    onThread([url, done = std::move(done)]() {
++        if (g_ending) return;
++        std::string at;
++        try {
++            at = resolve(url);
++        } catch (...) {
++        }
++        if (!g_ending) done(at);
++    });
++}
++
++void finish() {
++    std::vector<Worker> all;
++    {
++        std::lock_guard<std::mutex> lock(g_threadsMutex);
++        g_ending = true;
++        all.swap(g_threads);
++    }
++    for (auto& t : all)
++        if (t.thread.joinable()) t.thread.join();
++}
++
 +std::string resolve(const std::string& url) {
 +    if (!isChannel(url)) return url;
 +    std::string err;
@@ -1651,6 +2040,7 @@ index 0000000..459796f
 +    } catch (...) {
 +    }
 +    std::lock_guard<std::mutex> lock(g_mutex);
++    if (g_token.empty()) return "";
 +    return "https://ipv4.pluto.tv/api/tn/video/playout/v2/stitch/hls/channel/" + url.substr(strlen(kPrefix)) +
 +           "/master.m3u8?" + g_params + "&jwt=" + g_token + "&masterJWTPassthrough=true&includeExtendedEvents=true";
 +}
@@ -1746,7 +2136,7 @@ index d01a638..1f4bd84 100644
      if (checking_update) return;
      checking_update = true;
 diff --git a/tsvitch/source/view/mpv_core.cpp b/tsvitch/source/view/mpv_core.cpp
-index adba723..938551d 100644
+index adba723..87f76a3 100644
 --- a/tsvitch/source/view/mpv_core.cpp
 +++ b/tsvitch/source/view/mpv_core.cpp
 @@ -1,5 +1,6 @@
@@ -1756,7 +2146,7 @@ index adba723..938551d 100644
  #include <cstdlib>
  #include <clocale>
  #include <pystring.h>
-@@ -324,12 +325,18 @@ void MPVCore::init() {
+@@ -324,12 +325,20 @@ void MPVCore::init() {
          }
      }
  
@@ -1778,9 +2168,43 @@ index adba723..938551d 100644
 +        mpvSetOptionString(mpv, "cache-secs", "30");
 +        // After running dry, wait for ~3 s of video instead of stuttering on.
 +        mpvSetOptionString(mpv, "cache-pause-wait", "3");
++        // A dead connection is given up on soon: the player asks again by itself.
++        mpvSetOptionString(mpv, "network-timeout", "12");
      }
  
      if (HARDWARE_DEC) {
+@@ -821,7 +830,9 @@ void MPVCore::eventMainLoop() {
+ 
+                 command_async("playlist-clear");
+ 
+-                if (AUTO_PLAY) {
++                // Prisma TV: a channel always starts playing. Coming back from HOME
++                // while one was loading left it paused.
++                if (true) {
+                     mpvCoreEvent.fire(MpvEventEnum::MPV_RESUME);
+                     this->resume();
+                 } else {
+@@ -897,6 +908,7 @@ void MPVCore::eventMainLoop() {
+ 
+                                 if (CLOSE_TIME > 0 && tsvitch::getUnixTime() > CLOSE_TIME) {
+                                     CLOSE_TIME = 0;
++                                    TIMED_OUT  = true;
+                                     this->pause();
+                                 }
+                             }
+@@ -922,9 +934,12 @@ void MPVCore::eventMainLoop() {
+ 
+                         if (*(int *)data) {
+                             brls::Logger::info("========> VIDEO PAUSED FOR CACHE");
++                            ++DRY_TIMES;
++                            DRY_NOW = true;
+                             mpvCoreEvent.fire(MpvEventEnum::LOADING_START);
+                         } else {
+                             brls::Logger::info("========> VIDEO RESUME FROM CACHE");
++                            DRY_NOW = false;
+                             mpvCoreEvent.fire(MpvEventEnum::LOADING_END);
+                         }
+                         break;
 diff --git a/tsvitch/source/view/video_view.cpp b/tsvitch/source/view/video_view.cpp
 index 43aeb88..8355552 100644
 --- a/tsvitch/source/view/video_view.cpp

@@ -71,6 +71,10 @@ public:
     /// `dt` seconds on. The control points come out in clip space, as x, y, z, w.
     void update(const Params& p, float dt, float aspect);
     const std::array<float, kPoints * 4>& control() const { return m_control; }
+    /// As it is now, to go on from here in another run of the menu (4.2).
+    void keep(std::vector<unsigned char>& out) const;
+    /// False, and nothing changes: those bytes are not a wave.
+    bool take(const unsigned char*& at, const unsigned char* end);
 
 private:
     void step(const Params& p);
@@ -95,6 +99,8 @@ public:
     /// What is seen of them, for a screen of `aspect`. Good until the next one.
     const std::vector<Spot>& spots(const Params& p, float aspect);
     int alive() const { return kMost - int(m_free.size()); }
+    void keep(std::vector<unsigned char>& out) const;
+    bool take(const unsigned char*& at, const unsigned char* end);
 
 private:
     void step(const Params& p, const float* now, const float* before, float dt, float aspect);

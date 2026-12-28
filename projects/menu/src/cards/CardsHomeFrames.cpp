@@ -3,6 +3,7 @@
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsHomeShared.hpp"
 #include "cards/CardsPages.hpp"
+#include "cards/Ps3Background.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
 #include <sys/stat.h>
@@ -18,6 +19,10 @@
 #include <fstream>
 
 namespace cards {
+
+namespace {
+constexpr const char* kWaveFile = "sdmc:/config/OmniLaunch/wave_state.bin"; // with the picture of the way back
+}
 
 bool CardsHomeActivity::presentInitialFrame(nxui::Renderer& ren) {
 #ifdef SWITCHU_MENU
@@ -52,6 +57,7 @@ bool CardsHomeActivity::presentInitialFrame(nxui::Renderer& ren) {
         m_leaveSplashDrawn = true;
         m_driftBase = std::isfinite(m_leaveSession.drift) ? std::clamp(m_leaveSession.drift, 0.f, 1.0e5f) : 0.f;
         m_leaveSplashPhase = LeaveSplashPhase::Hold;
+        ps3bg::resume(kWaveFile);
         m_leaveSplashHoldRemaining = kLeaveSplashHoldDur;
         m_leaveSplashFade = 1.f;
         DebugLog::log("[cards] splash %dx%d page=%d focus=%016llX",
@@ -192,6 +198,7 @@ bool CardsHomeActivity::saveLeaveFrame(nxui::Renderer& ren) {
         return false;
     }
 
+    ps3bg::keep(kWaveFile);
     DebugLog::log("[cards] leave saved %dx%d focus=%016llX",
                   width, height, static_cast<unsigned long long>(session.focusTitleId));
     return true;
@@ -207,6 +214,7 @@ void CardsHomeActivity::updateLeaveSplashHandoff(float dt) {
     // HOME waits until its background is decoded, so the art never blinks.
     // The first frames after process start carry huge dt values: skip them.
     bool liveReady = true;
+    ps3bg::hold(m_leaveSplashPhase == LeaveSplashPhase::Hold);
     if (m_leaveSplashPhase == LeaveSplashPhase::Hold) {
         ++m_returnFrames;
         m_returnWait += std::min(dt, 0.1f);

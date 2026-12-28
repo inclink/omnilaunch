@@ -537,13 +537,15 @@ void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
     const bool sysPlain = pages::isSystemId(m_bgId) && !tileHasArt(m_bgId);
     bool wantPlain = false, decided = true;
     const bool splash = leaveSplashActive();
-    if (!art && !m_bgId && splash) {
+    if (!m_listSeen && m_time < 8.f) {
+        decided = false; // turning on, or back from a game: the games are still on their way
+    } else if (!art && !m_bgId && splash) {
         decided = false; // back from a game: the list is still loading under the picture
     } else if (art) {
         wantPlain = false;
     } else if (!m_bgId || plain || sysPlain || m_art.backgroundSettled(m_bgId)) {
         wantPlain = true; // no art for it
-    } else if (m_time - m_bgChangedAt > 1.2f) {
+    } else if (m_time - m_bgChangedAt > (m_bgLayers.empty() ? 3.f : 1.2f)) {
         wantPlain = true; // still not here: do not hold the old one forever
     } else {
         decided = false;   // decoding: keep what is shown
@@ -559,8 +561,6 @@ void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
             BgLayer layer{wantPlain ? 0 : m_bgId, wantPlain, 0.f};
             if (splash || (m_bgLayers.empty() && !wantPlain && m_bgId == m_splashBgId))
                 layer.t = 1.f; // already up under the return splash: no second fade
-            if (m_bgLayers.empty() && wantPlain)
-                layer.t = 1.f; // nothing was shown: the default background is simply there
             m_bgLayers.push_back(layer);
             while (m_bgLayers.size() > 4)
                 m_bgLayers.erase(m_bgLayers.begin());
@@ -582,8 +582,10 @@ void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
     // The bottom layer is drawn over the default background when it is not
     // complete itself (the very first fade).
     const bool baseCovered = !m_bgLayers.empty() && ease(m_bgLayers.front().t) >= 0.999f;
+    // Turning on, dark until it is known which one it is: the default one was
+    // seen for a moment before the picture of the last game (4.2).
     if (!baseCovered)
-        CardsChrome::drawDefaultBackground(ren, driftTime(), motion);
+        ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.02f, 0.03f, 0.06f, 1.f});
     for (const auto& l : m_bgLayers) {
         const float a = ease(l.t);
         if (a <= 0.001f) continue;

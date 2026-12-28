@@ -135,6 +135,12 @@ int main(int c, char** v) {
     std::printf("13. the page with a finger: a flick goes on, stops at the end; a tap flips\n");
     { finger(600, 560, 0); for (int y = 540; y > 300; y -= 30) finger(600, y, 1); finger(600, 300, 2); shot("30-flick"); run(1.5f); shot("31-flick-end"); }
     h.closeWifi(); run(0.5f);
+    { // 4.2: the router's other band
+        const auto net = [](const char* n, int ch) { wifi::Network w; w.ssid = w.name = n; w.channel = ch; w.on24 = ch < 15; w.on5 = ch > 14; w.supported = true; return w; };
+        const std::vector<wifi::Network> v{net("Casa", 6), net("Casa_5G", 44), net("INFINITUM12_2.4", 1), net("INFINITUM12_5", 36), net("Totalplay-2.4G-1a", 11), net("Totalplay-5G-1a", 149), net("Casa 2", 48), net("5G", 40), net("Vecino", 6)};
+        const auto of = [&](int i, bool five) { return wifi::otherBand(v, v[i], five); };
+        CHECK(of(0, true) == 1 && of(1, false) == 0 && of(2, true) == 3 && of(3, false) == 2 && of(4, true) == 5 && of(5, false) == 4);
+        CHECK(of(7, true) == -1 && of(8, true) == -1 && of(6, false) == -1); }
     { using wifi::Ip; Ip x; CHECK(wifi::readIp("10.0.0.1", x) && x == (Ip{10, 0, 0, 1}) && !wifi::readIp("10.0.0", x) && !wifi::readIp("10.0.0.1.", x) && !wifi::readIp("10..0.1", x) && !wifi::readIp("", x) && !wifi::readIp("1.2.3.4a", x)); CHECK(wifi::validMask({255, 255, 254, 0}) && !wifi::validMask({255, 0, 255, 0}) && !wifi::validMask({0, 0, 0, 0})); }
     std::printf("11. passwords\n");
     CHECK(wifi::validPassword(std::string(63, 'a')) && wifi::validPassword(std::string(64, 'f')) && !wifi::validPassword(std::string(64, 'z')) && !wifi::validPassword("1234567") && !wifi::validPassword(""));

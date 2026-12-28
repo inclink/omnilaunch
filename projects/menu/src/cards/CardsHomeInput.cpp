@@ -212,6 +212,7 @@ void CardsHomeActivity::moveSelection(int delta) {
     if (next == m_selected)
         return;
     m_selected = next;
+    m_listSeen = true; // from here on, it is where the owner put it
     m_audio.playSfx(Sfx::Navigate);
 }
 

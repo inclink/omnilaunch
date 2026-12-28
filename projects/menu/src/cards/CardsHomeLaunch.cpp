@@ -334,6 +334,14 @@ void CardsHomeActivity::launchTitle(const CardEntry& card) {
         return;
     }
 #ifdef SWITCHU_MENU
+    if (card.isVita) {
+        launchVita(card);
+        return;
+    }
+    if (card.app.titleId == m_catalog.vistaIcon() && m_core.launcher().suspendedTitleId() == 0)
+        restoreVista(); // its own menu, not the last game
+#endif
+#ifdef SWITCHU_MENU
     if ((transferOnCard(card.app.titleId) && m_transfer.way == "receive") || m_catalog.incoming() == card.app.titleId) {
         showToast(nxui::I18n::instance().tr("cards.receive_wait", "The game is still arriving"), "download");
         return;
@@ -374,7 +382,11 @@ void CardsHomeActivity::launchTitle(const CardEntry& card) {
 #endif
         return;
     }
-    const AppEntry& entry = card.app;
+    launchEntry(card.app);
+}
+
+// An installed title.
+void CardsHomeActivity::launchEntry(const AppEntry& entry) {
 #ifdef SWITCHU_MENU
     if (isRunningCard(entry.titleId)) {
         resumeSuspended();
@@ -469,7 +481,11 @@ void CardsHomeActivity::startLaunch(std::uint64_t titleId, AccountUid uid) {
     m_leaveIsResume = false;
     m_leaveT = 0.f;
     m_leaveIndex = m_selected;
-    m_leaveTitleId = titleId;
+    // Vista, for one of its games: that game's card and its picture.
+    const bool vitaGame = m_vitaCard != 0 && titleId == m_catalog.vistaIcon();
+    m_leaveTitleId = vitaGame ? m_vitaCard : titleId;
+    m_leaveAppId = vitaGame ? titleId : 0;
+    m_vitaCard = 0;
     m_leaveUid = uid;
     const int style = m_core.config().cardsLaunchStyle;
     m_leaveDur = (style == 1) ? 0.60f : 1.4f; // 0: PS5-style launch, art held longer
@@ -487,8 +503,21 @@ std::uint64_t CardsHomeActivity::runningCardId() const {
     if (suspended == 0)
         return 0;
     const std::string nro = m_core.launcher().runningHomebrew();
-    if (nro.empty())
+    if (nro.empty()) {
+        // Vista, opened on one of its games: that game's card.
+        if (suspended == m_catalog.vistaIcon()) {
+            if (!m_vitaOpenRead) {
+                m_vitaOpenRead = true;
+                m_vitaOpen = vita::aimedAt();
+            }
+            if (!m_vitaOpen.empty()) {
+                vita::Game g;
+                g.titleId = m_vitaOpen;
+                return g.id();
+            }
+        }
         return suspended;
+    }
     // BrowseNX is the Media-page card keyed by its download path, wherever
     // the running copy lives, so its glow and X-to-close work.
     if (nro == home::kLegacyBrowserNro)

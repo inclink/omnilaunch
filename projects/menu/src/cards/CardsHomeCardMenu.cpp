@@ -229,13 +229,27 @@ void CardsHomeActivity::openCardOptions() {
     }
 #endif
 
+#ifdef SWITCHU_MENU
+    if (card.isVita && !suspended) {
+        add(i18n.tr("cards.vita_open", "Open Vista"), "pad", [this, titleId]() {
+            m_cardOptReturn.valid = false;
+            closeCardOptions();
+            openVista(titleId, {}, false);
+        });
+        if (card.vita.installed && !card.vita.file.empty())
+            add(i18n.tr("cards.vita_leftover", "Delete the original file"), "trash", [this, titleId]() {
+                closeCardOptions();
+                askVitaLeftover(titleId);
+            });
+    }
+#endif
     m_optGroup = 1;
     add(i18n.tr("cards.opt_move", "Move"), "arrows", [this]() {
         closeCardOptions();
         startMove();
     });
     m_cardOptItems.back().about = i18n.tr("cards.opt_move_desc", "Changes its place in the row");
-    if (!card.isRom && !card.needsDownload) {
+    if (!card.isRom && !card.isVita && !card.needsDownload) {
         add(i18n.tr("cards.opt_move_tab", "Move to tab"), "dots", [this, titleId]() {
             closeCardOptions();
             openMoveToTabSheet(titleId);
@@ -360,8 +374,9 @@ void CardsHomeActivity::openCardOptions() {
         }
     } else {
         // Game cards too (OmniLaunch-Mod): removes its icon, updates and DLC
-        // from the console; the cartridge itself is not touched.
-        if (!suspended) {
+        // from the console; the cartridge itself is not touched. A PS Vita game
+        // is deleted in Vista, which knows its updates and its saves.
+        if (!suspended && !card.isVita) {
             add(i18n.tr("game.delete_software", "Delete"), "trash", [this, titleId]() {
                 closeCardOptions();
                 m_deleteConfirmId = titleId;

@@ -100,6 +100,7 @@ Texts textsFor(bool spanish) {
         t.player = "Jugador";
         t.tileAirplane = "Modo avión";
         t.tileSleep = "Suspender";
+        t.tileSleepAgain = "Confirmar";
         t.tileBoost = "Boost";
         t.tileReceive = "Recibir";
         t.tileMusic = "Música";
@@ -159,6 +160,7 @@ Texts textsFor(bool spanish) {
         t.player = "Player";
         t.tileAirplane = "Airplane";
         t.tileSleep = "Sleep";
+        t.tileSleepAgain = "Confirm";
         t.tileBoost = "Boost";
         t.tileReceive = "Receive";
         t.tileMusic = "Music";
@@ -515,6 +517,7 @@ constexpr float kPadCardH = 92.f, kPadHead = 44.f; // a controller, and the line
 constexpr float kHintsY = 700.f;
 // How dark the game gets beside the panel, on the layer's own steps.
 constexpr float kPanelDim = 6.f / 15.f;
+constexpr float kSleepAskDim = 13.f / 15.f; // Suspender pressed once
 const Color kPanelColor{0.06f, 0.07f, 0.10f, 1.f};
 constexpr float kTileRadius = 20.f;
 
@@ -648,6 +651,8 @@ void HomeMenu::open(float now, const HomeStatus& st, bool inGame) {
     m_st = st;
     onlyApart(m_st.pads);
     m_brightAt = m_volumeAt = -100.f;
+    m_sleepAsk = false;
+    m_sleepAt = -100.f;
     m_allDirty = true;
 }
 
@@ -682,7 +687,18 @@ int HomeMenu::panelX(float now) const {
 
 // Every step the layer has (it was three, to save drawing: leaving, the steps
 // were seen. renderFrame rounds it to the layer's own sixteen).
-float HomeMenu::dim(float now) const { return shownPart(now) * kPanelDim; }
+float HomeMenu::dim(float now) const {
+    const float t = std::clamp((now - m_sleepAt) / kSleepDim, 0.f, 1.f), k = m_sleepAsk ? t : m_sleepAt > 0.f ? 1.f - t : 0.f;
+    return shownPart(now) * (kPanelDim + (kSleepAskDim - kPanelDim) * k);
+}
+
+void HomeMenu::askSleep(bool on, float now) {
+    if (m_sleepAsk == on)
+        return;
+    m_sleepAsk = on;
+    m_sleepAt = now;
+    m_allDirty = true;
+}
 
 bool HomeMenu::takeDirty(std::vector<Rect>& parts) const {
     parts = m_dirty;
@@ -800,7 +816,7 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
             textCentered(c, as.font, "AUTO", 11.f, r.right() - 34.f, cy + 18.f, as.accent);
     }
     // The tiles: on = the accent, off = a light box.
-    for (int i = 0; i < tileCount(); ++i) {
+    const auto drawTile = [&](int i) {
         const Rect r = tile(i);
         const HomeTile k = tiles()[static_cast<std::size_t>(i)];
         const bool on = k == HomeTile::Boost ? m_boost.on() : homeTileSwitch(k) && tileOn(k);
@@ -812,7 +828,7 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
         case HomeTile::Airplane: icon = &as.airplane; label = &t.tileAirplane; size = 30.f; break;
         case HomeTile::Boost: icon = &as.gauge; label = &t.boostLevel[std::clamp(m_boost.level, 0, 4)]; size = 30.f; break;
         case HomeTile::Quiet: icon = &as.bellOff; label = &t.tileQuiet; size = 30.f; break;
-        case HomeTile::Sleep: icon = &as.moonTile; label = &t.tileSleep; break;
+        case HomeTile::Sleep: icon = &as.moonTile; label = m_sleepAsk ? &t.tileSleepAgain : &t.tileSleep; break;
         case HomeTile::Receive: icon = &as.download; label = &t.tileReceive; break;
         case HomeTile::Music: icon = &as.music; label = &t.tileMusic; break;
         case HomeTile::Pads: icon = &as.padTile; label = &t.tilePads; size = 32.f; break;
@@ -832,7 +848,9 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
                 const bool lit = m_boost.level == 4 || b < m_boost.level;
                 c.fillRoundRect({cx + 9.f + 8.f * static_cast<float>(b), cy + 11.f - h, 5.f, h}, 2.f, ink.withAlpha(lit ? 1.f : 0.28f));
             }
-    }
+    };
+    for (int i = 0; i < tileCount(); ++i)
+        drawTile(i);
     // Its page, with X: on the corner of the tile, clear of the picture (3.2).
     for (int i = 0; i < tileCount(); ++i)
         if (tiles()[static_cast<std::size_t>(i)] == HomeTile::Boost && i + kTile0 == m_sel) {
@@ -842,6 +860,13 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
             textCentered(c, as.font, "X", 11.f, x, y, Color{0.05f, 0.06f, 0.09f, 1.f});
         }
     drawPads(c, as);
+    if (m_sleepAsk) { // only its tile stays lit, and what A and B do now
+        c.fillRect(pn, Color{0.f, 0.f, 0.f, 0.78f});
+        const Rect f = grow(focusRect(m_sel), 2.f);
+        c.fillRoundRect(f, kTileRadius + 2.f, kPanelColor);
+        c.strokeRoundRect(f, kTileRadius + 2.f, 2.5f, as.accent);
+        drawTile(m_sel - kTile0);
+    }
     drawHints(c, as);
 }
 
@@ -853,7 +878,7 @@ void HomeMenu::drawNetwork(Canvas& c, const Assets& as) const {
     if (n.kind == K::Unknown)
         return;
     const Color soft{0.80f, 0.83f, 0.90f, 0.85f};
-    constexpr float kIcon = 20.f, kPx = 15.f, cy = 72.f;
+    constexpr float kIcon = 30.f, kPx = 17.f, cy = 72.f; // the size of the panel's other pictures (4.2)
     const float right = kPanelX + kPanelW - 28.f, room = kPanelW - 56.f - dateWidth(as) - 22.f - kIcon - 6.f;
     const std::string& last = n.kind == K::None ? as.text.noNetwork : n.kind == K::Cable ? as.text.cable : n.ghz;
     std::string text = last;
@@ -867,7 +892,7 @@ void HomeMenu::drawNetwork(Canvas& c, const Assets& as) const {
     c.text(as.font, text, kPx, std::round(right - w), cy, soft);
     const Image& icon = n.kind == K::Wifi ? as.wifi[std::clamp(n.bars, 0, 3)] : as.wifiOff;
     if (n.kind != K::Cable)
-        c.image(icon, std::round(right - w - (text.empty() ? 0.f : 6.f) - kIcon * 0.5f), cy, kIcon, kWhite.withAlpha(n.kind == K::Wifi ? 0.95f : 0.6f));
+        c.image(icon, std::round(right - w - (text.empty() ? 0.f : 6.f) - kIcon * 0.5f), cy - 1.f, kIcon, kWhite.withAlpha(n.kind == K::Wifi ? 0.95f : 0.6f));
 }
 
 std::string HomeMenu::dateText(const Texts& t) const {
@@ -930,9 +955,9 @@ void HomeMenu::drawHints(Canvas& c, const Assets& as) const {
         } else {
             // The same words wherever the focus is (2.6): they changed with
             // every step, and the eye went to them.
-            hs.push_back({"A", &t.select});
+            hs.push_back({"A", m_sleepAsk ? &t.sleep : &t.select});
         }
-        hs.push_back({"B", &t.back});
+        hs.push_back({"B", m_sleepAsk ? &t.cancel : &t.back});
         float x = pn.right() - 24.f;
         const float y = kHintsY;
         for (int i = static_cast<int>(hs.size()) - 1; i >= 0; --i) {
@@ -1001,8 +1026,12 @@ void HomeMenu::openBoost(bool on) {
 
 // A switch turns over in the panel at once; main.cpp does it (parte 4).
 // Boost goes up a level with each press, and off after the third.
-HomeAction HomeMenu::pressTile(int i) {
+HomeAction HomeMenu::pressTile(int i, float now) {
     m_lastTile = tiles()[static_cast<std::size_t>(i)];
+    if (m_lastTile == HomeTile::Sleep && !m_sleepAsk) { // by mistake more than once (4.2)
+        askSleep(true, now);
+        return HomeAction::None;
+    }
     if (m_lastTile == HomeTile::Boost) {
         m_boost.level = m_boost.level >= 3 ? 0 : m_boost.level + 1;
         if (m_boost.on())
@@ -1235,11 +1264,20 @@ HomeAction HomeMenu::input(const PadInput& in, float now) {
         return HomeAction::None;
     if (m_boostPage)
         return boostInput(in);
+    if (m_sleepAsk) {
+        const Rect r = focusRect(m_sel);
+        const bool on = in.tx >= r.x && in.tx < r.right() && in.ty >= r.y && in.ty < r.bottom();
+        if (in.touchDown ? on : in.a)
+            return pressTile(m_sel - kTile0, now);
+        if (in.touchDown || in.b || in.x || in.left || in.right || in.up || in.down || now - m_sleepAt > kSleepWait)
+            askSleep(false, now);
+        return HomeAction::None;
+    }
     // A finger on Boost: let go = the next level, held = its own page.
     if (m_boostTouchAt >= 0.f) {
         if (!in.touching) {
             m_boostTouchAt = -1.f;
-            return pressTile(m_sel - kTile0);
+            return pressTile(m_sel - kTile0, now);
         }
         if (now - m_boostTouchAt > 0.45f)
             openBoost(true);
@@ -1286,7 +1324,7 @@ HomeAction HomeMenu::input(const PadInput& in, float now) {
                     m_boostTouchAt = now;
                     return HomeAction::None;
                 }
-                return pressTile(i);
+                return pressTile(i, now);
             }
         }
         return inside(panel()) ? HomeAction::None : HomeAction::Close;
@@ -1314,7 +1352,7 @@ HomeAction HomeMenu::input(const PadInput& in, float now) {
             openBoost(true);
             return HomeAction::None;
         }
-        return in.a ? pressTile(m_sel - kTile0) : HomeAction::None;
+        return in.a ? pressTile(m_sel - kTile0, now) : HomeAction::None;
     }
     if (m_sel == kBright) {
         if (!m_st.brightnessKnown)

@@ -55,12 +55,17 @@ void CardsHomeActivity::goToLastGame() {
         // HOME goes to the card of what is open, on its own page; pressed
         // again there, it goes back into that game.
         const auto& cards = m_core.config().cards;
+        if (m_catalog.loading()) { // the list is still coming, and it goes there by itself
+            m_waitRelease = true;
+            return;
+        }
         int idx = m_catalog.indexOf(rid);
         if (idx < 0) {
             std::vector<int> where;
             if (const int mp = cards.movedPage(rid); mp >= 0) where.push_back(mp);
             if (rid == pages::systemId(pages::SystemTile::LiveTv) || cards.isMedia(rid))
                 where.push_back(AppConfig::CardsPrefs::kMedia);
+            if (vita::isId(rid)) where.push_back(AppConfig::CardsPrefs::kPsVita);
             if (retro::isRomId(rid)) {
                 const int rp = retro::pageOfRomPath(retro::romPathOf(rid));
                 if (rp >= 0) where.push_back(rp);

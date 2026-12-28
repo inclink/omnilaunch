@@ -50,8 +50,8 @@ int main(int argc, char** argv) {
     icon("gear", 28, as.gear);
     icon("moon", 28, as.moonTile);
     icon("pad", 32, as.padTile);
-    for (int i = 0; i < 4; ++i) icon((std::string("wifi") + char('0' + i)).c_str(), 20, as.wifi[i]);
-    icon("wifi_off", 20, as.wifiOff);
+    for (int i = 0; i < 4; ++i) icon((std::string("wifi") + char('0' + i)).c_str(), 30, as.wifi[i]);
+    icon("wifi_off", 30, as.wifiOff);
     for (int i = 0; i < 7; ++i) {
         icon((std::string("pads/") + kPadArt[i] + "_body").c_str(), padArtSize(i), as.padBody[i]);
         icon((std::string("pads/") + kPadArt[i] + "_top").c_str(), padArtSize(i), as.padTop[i]);
@@ -548,10 +548,39 @@ int main(int argc, char** argv) {
             tt.touchDown = tt.touching = true;
             tt.tx = 1280.f - 16.f - 40.f; // the fourth
             tt.ty = 110.f + 30.f;
-            if (tm.input(tt, 1.f) != HomeAction::Tile || tm.lastTile() != HomeTile::Sleep || tm.tileOn(HomeTile::Sleep)) {
-                std::puts("FAIL: touching the Sleep tile");
-                ++failures;
-            }
+            // 4.2: the first time only darkens the screen; the second one sleeps.
+            const auto expect = [&](bool ok, const char* what) { if (!ok) { std::printf("FAIL: sleep: %s\n", what); ++failures; } };
+            FrameState ss;
+            std::vector<std::uint16_t> fs(1280 * 720, 0);
+            expect(tm.input(tt, 1.f) == HomeAction::None && tm.asksSleep() && tm.isOpen(), "the first touch asks");
+            expect(tm.dim(1.5f) > 0.8f && tm.dim(1.02f) < 0.6f, "it darkens little by little");
+            renderFrame(fs.data(), 1280, canvas, as, v, p, tm, 1.5f, ss);
+            save(fs, out + "/sleep.raw");
+            expect(tm.input(tt, 1.6f) == HomeAction::Tile && tm.lastTile() == HomeTile::Sleep && !tm.tileOn(HomeTile::Sleep), "the second one sleeps");
+            const PadInput a{.a = true}, b{.b = true}, left{.left = true};
+            HomeMenu q;
+            q.open(0.f, s);
+            q.input(PadInput{.up = true}, 1.f);
+            q.input(PadInput{.up = true}, 1.1f);
+            for (int i = 0; i < 3; ++i) q.input(PadInput{.right = true}, 1.2f);
+            expect(q.selectedTile() == HomeTile::Sleep && q.input(a, 2.f) == HomeAction::None && q.asksSleep(), "A asks");
+            expect(q.input(b, 2.2f) == HomeAction::None && !q.asksSleep() && q.isOpen(), "B only takes it back");
+            q.input(a, 3.f);
+            expect(q.input(left, 3.1f) == HomeAction::None && !q.asksSleep() && q.selectedTile() == HomeTile::Sleep, "moving takes it back");
+            q.input(a, 4.f);
+            q.input(PadInput{}, 4.f + HomeMenu::kSleepWait + 0.1f);
+            expect(!q.asksSleep() && q.input(a, 9.f) == HomeAction::None, "it forgets by itself");
+            expect(q.input(a, 9.2f) == HomeAction::Tile, "A again sleeps");
+            HomeMenu w;
+            w.open(0.f, s);
+            FrameState sw;
+            w.input(tt, 1.f); renderFrame(fs.data(), 1280, canvas, as, v, p, w, 1.5f, sw);
+            w.input(b, 1.6f); renderFrame(fs.data(), 1280, canvas, as, v, p, w, 1.7f, sw); renderFrame(fs.data(), 1280, canvas, as, v, p, w, 2.1f, sw);
+            HomeMenu clean = w;
+            FrameState sc;
+            std::vector<std::uint16_t> fc(1280 * 720, 0);
+            renderFrame(fc.data(), 1280, canvas, as, v, p, clean, 2.1f, sc);
+            expect(fs == fc, "nothing of it is left on the screen");
         }
         // No controllers, English, 12-hour clock.
         Assets en = as;

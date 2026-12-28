@@ -18,6 +18,7 @@
 #include <string>
 #include <tuple>
 #include <unordered_set>
+#include "core/VitaGames.hpp"
 #include <vector>
 
 struct AppConfig;
@@ -52,6 +53,9 @@ struct CardEntry {
     bool isRom = false;
     int romPage = -1;
     std::string romPath;
+    // 4.2: a PS Vita game, opened (or installed) with Vista.
+    bool isVita = false;
+    vita::Game vita;
 };
 
 class CardsCatalog {
@@ -95,6 +99,13 @@ public:
         for (const auto& [page, list] : m_files.roms)
             for (const auto& r : list) out.emplace_back(retro::romId(r.path), r.title, r.path);
         return out;
+    }
+    /// The icon that Vista runs from, among the installed titles; 0: there is none.
+    std::uint64_t vistaIcon() const;
+    /// What was left of an installed PS Vita game's package is no longer there.
+    void forgetVitaFile(const std::string& file) {
+        for (auto& g : m_files.vitaGames)
+            if (g.file == file) { g.file.clear(); g.bytes = 0; }
     }
     bool scanningFiles() const { return m_fileFuture.valid(); }
     /// The retro pages with games from the last run, read once (OmniLaunch-Mod):
@@ -195,6 +206,7 @@ private:
         std::vector<HomebrewApp> homebrew;
         std::vector<HomebrewApp> psVita;
         std::vector<HomebrewApp> threeDs;
+        std::vector<vita::Game> vitaGames;
         std::string tiktok, browser;
         std::string browserDest = home::kBrowserNro; // where it is downloaded
         std::vector<std::pair<int, std::vector<retro::Rom>>> roms; // per retro page

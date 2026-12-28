@@ -20,6 +20,13 @@ void setLook(int shape, int colour, bool flakes);
 /// False: it could not be prepared on this console (said once in the log), and nothing was drawn.
 bool draw(nxui::Renderer& ren, float alpha, bool motion);
 
+/// The wave as it is now, into a file, and out of it in the next run of the menu:
+/// back from a game it goes on from the picture that was kept (4.2).
+void keep(const char* path);
+void resume(const char* path);
+/// While that picture is what is seen, the wave under it waits.
+void hold(bool on);
+
 /// Gives everything back. With nothing being drawn.
 void release(nxui::GpuDevice& gpu);
 

@@ -312,11 +312,11 @@ void CardsHomeActivity::openDotsMenu() {
         tile(i18n.tr("cards.close_software", "Close software"), "trash", nxui::Color(0.85f, 0.2f, 0.2f, 1.f), [this]() {
             // The suspended title may live on another page: go there first.
             const std::uint64_t id = runningCardId();
-            const int home = pages::isHomebrewId(id) ? AppConfig::CardsPrefs::kHomebrew
-                           : m_core.config().cards.isMedia(id) ? AppConfig::CardsPrefs::kMedia
-                                                               : AppConfig::CardsPrefs::kGames;
+            // Its own tab, also one it was moved to (4.2: it went to Games).
+            const int home = retro::isRomId(id) ? retro::pageOfRomPath(retro::romPathOf(id))
+                                                : homePage(id, {}, {}, pages::isHomebrewId(id) ? m_core.launcher().runningHomebrew() : std::string());
             if (m_catalog.indexOf(id) < 0)
-                goToPage(home, 0);
+                goToPage(home >= 0 ? home : AppConfig::CardsPrefs::kGames, 0);
             const int idx = m_catalog.indexOf(id);
             if (idx >= 0) {
                 m_selected = idx;
@@ -488,6 +488,7 @@ void CardsHomeActivity::goToPage(int page, int dir) {
         dir = b > a ? 1 : -1;
     }
     m_returnToLibrary = false;
+    m_listSeen = true;
     m_deferredPageFocus = 0; // explicit navigation supersedes a pending HOME focus
     leaveRow(dir > 0 ? 1 : -1);
     m_page = page;
@@ -675,6 +676,7 @@ void CardsHomeActivity::drawMoveHint(nxui::Renderer& ren) {
 int CardsHomeActivity::naturalPage(std::uint64_t titleId, const std::string& title, const std::string& englishTitle,
                                    const std::string& nroPath) const {
     using P = AppConfig::CardsPrefs;
+    if (vita::isId(titleId)) return P::kPsVita;
     if (!nroPath.empty()) {
         const std::string& roms = m_core.config().romsBasePath;
         if (pages::isThreeDsPath(nroPath, roms)) return P::k3ds;

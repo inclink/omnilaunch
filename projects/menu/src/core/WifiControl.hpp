@@ -95,6 +95,11 @@ struct Snapshot {
 };
 
 /// What a search brought (0x34 bytes each): one per name, the closest.
+/// The same router's network on the other band, where it has a name of its own
+/// ("Casa" and "Casa_5G", "Totalplay-2.4G-1a" and "Totalplay-5G-1a"): its place
+/// in the list, or -1. The console has no way to ask for a band: it is this, or
+/// it chooses by itself (4.2).
+int otherBand(const std::vector<Network>& all, const Network& n, bool five);
 std::vector<Network> readSeen(const std::uint8_t* data, std::size_t size, int count);
 /// 8 to 63 characters, or the 64 of the key itself.
 bool validPassword(const std::string& p);

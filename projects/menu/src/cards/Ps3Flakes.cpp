@@ -194,6 +194,51 @@ void Flakes::update(const Params& p, const float* now, const float* before, floa
     for (m_carry = std::min(m_carry + dt * 60.f, 4.f); m_carry >= 1.f; m_carry -= 1.f) step(p, now, before, dt, aspect);
 }
 
+// All of them, and where its draws are; the vertices that were picked are not worth keeping.
+void Flakes::keep(std::vector<unsigned char>& out) const {
+    const auto put = [&out](const void* p, std::size_t n) {
+        const auto* b = static_cast<const unsigned char*>(p);
+        out.insert(out.end(), b, b + n);
+    };
+    const std::int32_t whole[4] = {m_sweep, m_column, m_line, m_warm};
+    const std::uint32_t draws[2] = {m_frame, m_seed};
+    put(whole, sizeof(whole));
+    put(draws, sizeof(draws));
+    put(&m_carry, sizeof(m_carry));
+    put(m_all.data(), m_all.size() * sizeof(One));
+}
+
+bool Flakes::take(const unsigned char*& at, const unsigned char* end) {
+    std::int32_t whole[4];
+    std::uint32_t draws[2];
+    float carry = 0.f;
+    std::vector<One> all(kMost);
+    const std::size_t bytes = all.size() * sizeof(One);
+    if (static_cast<std::size_t>(end - at) < sizeof(whole) + sizeof(draws) + sizeof(carry) + bytes) return false;
+    const unsigned char* from = at;
+    const auto get = [&from](void* p, std::size_t n) { std::memcpy(p, from, n); from += n; };
+    get(whole, sizeof(whole));
+    get(draws, sizeof(draws));
+    get(&carry, sizeof(carry));
+    get(all.data(), bytes);
+    if (whole[1] < 0 || whole[1] > M || whole[2] < 0 || whole[2] >= M || !(carry >= 0.f && carry <= 4.f)) return false;
+    for (const One& o : all) {
+        const float sum = o.p[0] + o.p[1] + o.p[2] + o.life + o.v[0] + o.v[1] + o.v[2] + o.aging + o.q[0] + o.q[1] + o.q[2] + o.q[3];
+        if (!std::isfinite(sum)) return false;
+    }
+    at = from;
+    m_all = std::move(all);
+    m_free.clear();
+    for (int i = kMost - 1; i >= 0; --i)
+        if (m_all[static_cast<std::size_t>(i)].life == kFreeLife) m_free.push_back(static_cast<std::uint16_t>(i));
+    m_picked.clear();
+    m_due.clear();
+    m_sweep = whole[0]; m_column = whole[1]; m_line = whole[2]; m_warm = whole[3];
+    m_frame = draws[0]; m_seed = draws[1];
+    m_carry = carry;
+    return true;
+}
+
 const std::vector<Flakes::Spot>& Flakes::spots(const Params& set, float aspect) {
     m_spots.clear();
     const float f = 1.f / std::tan(kFovy / 2.f), middle = set.flakeSize + kBigger;

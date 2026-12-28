@@ -1159,8 +1159,8 @@ void loadAssets(ovl::Assets& as) {
     icon("moon", 28, as.moonTile);
     icon("pad", 32, as.padTile);
     for (int i = 0; i < 4; ++i)
-        icon((std::string("wifi") + static_cast<char>('0' + i)).c_str(), 20, as.wifi[i]);
-    icon("wifi_off", 20, as.wifiOff);
+        icon((std::string("wifi") + static_cast<char>('0' + i)).c_str(), 30, as.wifi[i]);
+    icon("wifi_off", 30, as.wifiOff);
     for (int i = 0; i < 7; ++i) {
         icon((std::string("pads/") + ovl::kPadArt[i] + "_body").c_str(), ovl::padArtSize(i), as.padBody[i]);
         icon((std::string("pads/") + ovl::kPadArt[i] + "_top").c_str(), ovl::padArtSize(i), as.padTop[i]);
@@ -1667,7 +1667,7 @@ int main(int, char**) {
         const bool wantShown = canDraw && (island.visible(anim) || notices.visible(anim) || power.visible(anim) || home.visible(anim));
         // The menu of HOME standing still, nothing else moving: the layer
         // keeps the last picture (a whole frame costs a lot in software).
-        const bool still = home.isOpen() && !home.animating(anim) && !power.visible(anim) && !island.visible(anim) &&
+        const bool still = home.isOpen() && !home.animating(anim) && !home.dimming(anim) && !power.visible(anim) && !island.visible(anim) &&
                            anim - homeChangedAt > 0.3f && layerShown;
         // Ronda 82: while a menu comes in or goes out it goes before the rest
         // of this core for that third of a second (in some games it was slow);

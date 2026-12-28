@@ -122,7 +122,7 @@ std::vector<std::string> romFiles(const std::string& rom) {
 
 // In the + menu of every card that is a game, a ROM or a homebrew.
 bool CardsHomeActivity::canOfferSend(const CardEntry& card) const {
-    if (card.system || card.needsDownload)
+    if (card.system || card.needsDownload || card.isVita)
         return false;
     if (card.isRom || card.isHomebrew)
         return !fromRoot(card.isRom ? card.romPath : card.homebrewPath).empty();

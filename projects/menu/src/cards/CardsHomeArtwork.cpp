@@ -161,7 +161,7 @@ void CardsHomeActivity::saveSgdbKey(const std::string& entered) {
 
 bool CardsHomeActivity::artOnline(const CardEntry& card) const {
     if (card.system || card.needsDownload) return false;
-    if (card.isRom) return true;
+    if (card.isRom || card.isVita) return true;
     const std::uint64_t id = card.app.titleId;
     const bool own = card.isHomebrew || pages::isForwarderId(id); // not issued by Nintendo
     const int page = homePage(id, card.app.title, card.app.englishTitle, card.isHomebrew ? card.homebrewPath : std::string());

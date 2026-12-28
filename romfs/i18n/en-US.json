@@ -1616,6 +1616,26 @@
     "tip_gallery": "Share captures",
     "tip_gallery_d": "Select several and send them together to your phone.",
     "tip_classic": "Play with friends",
-    "tip_classic_d": "Press + on a game to create a room online or on the same Wi-Fi."
+    "tip_classic_d": "Press + on a game to create a room online or on the same Wi-Fi.",
+    "wifi_to_5": "Switch to 5 GHz",
+    "wifi_to_24": "Switch to 2.4 GHz",
+    "wifi_same_name": "Same name",
+    "wifi_no_5": "Not found",
+    "wifi_same_name_why": "Both bands share a name: the console chooses",
+    "wifi_no_5_why": "There is no 5 GHz network from this router nearby",
+    "vita_waiting": "PS Vita  ·  Not installed",
+    "vita_install": "Install",
+    "vita_open": "Open Vista",
+    "vita_leftover": "Delete the original file",
+    "vita_no_vista": "Vista is not on the HOME menu",
+    "vita_no_icon": "PS Vita games open with Vista. Install its icon with sphaira: Homebrew, Vista, Install Forwarder.",
+    "vita_no_nro": "PS Vita games open with Vista, a separate program that also needs Xenosphere. Its guide is at aks796.github.io/vista",
+    "vita_no_licence": "Its licence (work.bin) is missing: without it, the game cannot be installed. Copy it next to the .pkg file.",
+    "vita_no_room": "Not enough space on the micro SD card.",
+    "vita_install_how": "Vista opens on its list. Select the game and Install. When it ends, return to HOME: this icon will start the game.",
+    "vita_install_title": "Install with Vista",
+    "vita_leftover_title": "Delete the original file?",
+    "vita_leftover_body": "The game stays installed in Vista. The file cannot be recovered.",
+    "vita_leftover_failed": "The file could not be deleted"
   }
 }

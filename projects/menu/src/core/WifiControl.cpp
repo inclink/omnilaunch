@@ -372,6 +372,42 @@ std::string codeOf(Result rc) {
     return b;
 }
 
+namespace {
+// Its name without what says the band.
+std::string plainName(const std::string& ssid) {
+    std::string out, word;
+    const auto isBand = [](std::string w) {
+        for (const char* unit : {"ghz", "g"})
+            if (const std::size_t n = std::strlen(unit); w.size() > n && w.compare(w.size() - n, n, unit) == 0) {
+                w.resize(w.size() - n);
+                break;
+            }
+        return w == "5" || w == "5.0" || w == "2.4" || w == "24";
+    };
+    for (std::size_t i = 0; i <= ssid.size(); ++i) {
+        const char c = i < ssid.size() ? ssid[i] : ' ';
+        if (c != ' ' && c != '-' && c != '_') {
+            word += static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+            continue;
+        }
+        if (!word.empty() && !isBand(word)) out += (out.empty() ? "" : " ") + word;
+        word.clear();
+    }
+    return out;
+}
+} // namespace
+
+int otherBand(const std::vector<Network>& all, const Network& n, bool five) {
+    const std::string plain = plainName(n.ssid);
+    int best = -1;
+    for (std::size_t i = 0; i < all.size() && !plain.empty(); ++i) {
+        const Network& o = all[i];
+        if (o.ssid == n.ssid || !o.supported || !(five ? o.on5 : o.on24) || (five ? o.on24 : o.on5) || plainName(o.ssid) != plain) continue;
+        if (best < 0 || (o.saved && !all[static_cast<std::size_t>(best)].saved)) best = static_cast<int>(i);
+    }
+    return best;
+}
+
 // 0x00 length of the name, 0x01 name (32), 0x21 address of the router, 0x28
 // signal in dBm, 0x2C bars, 0x2E channel, 0x30 security, 0x31 and 0x32
 // ciphers, 0x33 the console can use it (wifi_probe2.txt, firmware 22.5.0).

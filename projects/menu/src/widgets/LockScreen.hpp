@@ -122,7 +122,6 @@ public:
     /// `seconds` is how long it stays lit untouched; 0 = the usual time.
     void showAfterSystemWake(float seconds = 0.f);
     /// Cancels the lock without an unlock report.
-    void reset();
 
     /// `sleepSuppressed` covers the moments where counting towards a suspend
     /// is wrong: a title is running, or the owner is in the middle of something

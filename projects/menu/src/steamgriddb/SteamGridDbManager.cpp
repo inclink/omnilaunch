@@ -250,55 +250,6 @@ std::string stripPackagingTags(std::string text) {
     return out;
 }
 
-[[maybe_unused]] bool cacheUsesCurrentMatcher(std::uint64_t titleId) {
-    std::ifstream input(titleDirectory(titleId) + "/metadata.json");
-    if (!input.is_open()) return false;
-    try {
-        nlohmann::json metadata;
-        input >> metadata;
-        const bool manuallySelected = metadata.contains("selectedHeroId")
-                                   || metadata.contains("selectedLogoId")
-                                   || metadata.contains("selectedCoverId")
-                                   || metadata.contains("selectedIconId");
-        return manuallySelected
-            || metadata.value("matcherVersion", 0) == kMatcherVersion;
-    } catch (...) {
-        return false;
-    }
-}
-
-[[maybe_unused]] bool artworkWasChosenByHand(std::uint64_t titleId) {
-    std::ifstream input(titleDirectory(titleId) + "/metadata.json");
-    if (!input.is_open()) return false;
-    try {
-        nlohmann::json metadata;
-        input >> metadata;
-        return metadata.contains("selectedHeroId")
-            || metadata.contains("selectedLogoId")
-            || metadata.contains("selectedCoverId")
-            || metadata.contains("selectedIconId");
-    } catch (...) {
-        return false;
-    }
-}
-
-
-
-[[maybe_unused]] void removeCachedArtwork(std::uint64_t titleId) {
-    std::error_code ec;
-    const std::string hero = SteamGridDbManager::heroPath(titleId);
-    const std::string logo = SteamGridDbManager::logoPath(titleId);
-    std::filesystem::remove(hero, ec);
-    ec.clear();
-    std::filesystem::remove(logo, ec);
-    ec.clear();
-    std::filesystem::remove(hero + ".1280x720.rgba-cache", ec);
-    ec.clear();
-    std::filesystem::remove(logo + ".640x180.rgba-cache", ec);
-    ec.clear();
-    std::filesystem::remove(titleDirectory(titleId) + "/metadata.json", ec);
-}
-
 const nlohmann::json* chooseImage(const nlohmann::json& images, bool portrait) {
     if (!images.is_array()) return nullptr;
     const nlohmann::json* best = nullptr;

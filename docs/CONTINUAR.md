@@ -102,10 +102,20 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 126 — siguiente, ya aprobada: Xenosphere y Vista desde Prisma** (era la 125; el dueño mandó antes su lista de Ajustes). Ofrecer la descarga al agregar el primer juego de PS Vita, no en el tour. Xenosphere reemplaza `atmosphere/package3` y debe ser la de la misma versión de Atmosphère: usar el método de `CardsUsbModule.cpp` (respaldo, un arranque de prueba, confirmar), y agregarle emuMMC para otras personas.
+- **Ronda 127 — siguiente, ya aprobada: Xenosphere y Vista desde Prisma** (era la 125 y la 126; el dueño mandó antes sus listas). Ofrecer la descarga al agregar el primer juego de PS Vita, no en el tour. Xenosphere reemplaza `atmosphere/package3` y debe ser la de la misma versión de Atmosphère: usar el método de `CardsUsbModule.cpp` (respaldo, un arranque de prueba, confirmar), y agregarle emuMMC para otras personas.
   - **En la consola del dueño no reemplazarlo:** su `package3` puede llevar ya Xenosphere y el módulo USB. La 1.12.3 estaba sin probar en consola real (2026-12-24). Atmosphère y Hekate se revisan, no se descargan a ciegas.
   - **sys-patch y sigpatches: Prisma no los descarga ni los incluye.** Solo detecta si están y dice qué no funciona sin ellos. Ya se le explicó.
-- **Ronda 125 — hecha** (Prisma HOME 4.5, build 186, compiló bien; lista del dueño, 2026-12-29; el tour le gustó). Solo menú (un reinicio). **Sin probar en su consola.**
+- **Ronda 126 — hecha** (Prisma HOME 4.6, build BUILD; lista del dueño, 2026-12-29; la 4.5 «me gustó como quedó»). Cambian menú, overlay y daemon: reiniciar, y quizá una segunda vez para el panel. **Sin probar en su consola.**
+  1. **Mover pestañas** (`CardsTabMove.cpp`): sin cápsula (no le gustó: no era del estilo de la app). El nombre levantado lleva su raya blanca; las demás se apartan con un resorte que no se pasa (`spring`), cada una en su lugar (`tabSeat`). También con el joystick y los botones de dirección; A coloca. Prueba: `tools/home_test`.
+  2. **Wi-Fi** es un lugar aparte en Ajustes (`arrangeSettings`: once lugares; Conexiones quedó con Bluetooth y dispositivos).
+  3. **La lista de Ajustes se recoge** al entrar en una sección: 76 px, solo íconos (`CardsSheet`: `updateSide`, `sideW`, `pageX`, `pageW`). Las páginas con dibujo propio (`Section::panel`) reciben su lugar en `panelArea()`, que **cambia de ancho mientras se mueve**: no guardar medidas de un cuadro a otro. Espera si hay un dedo en la pantalla. Prueba: `tools/settings_test`.
+  4. **Almacenamiento externo:** aviso al conectarlo, en el HOME (`watchUsbDrive`, `CardsUsbGames.cpp`) y dentro de un juego (overlay). **Expulsar** en el panel HOME, en una fila propia que solo sale con una unidad conectada (`HomeTile::Eject`, `DriveWatch` en `overlay/src/main.cpp`). Usa los mismos archivos que el menú: lee `cart_install/drive.txt`, escribe `0 0 4` en `request.txt` y espera `eject.txt` (45 s). No expulsa con una copia en curso ni con el juego abierto desde esa unidad. El daemon ahora revisa las unidades también con un juego delante (`noteDrive`).
+     También con X sobre Externo en Ajustes › Almacenamiento.
+  5. **Limpieza:** unas 1100 líneas de la HOME clásica: opciones que nadie leía en `Config`, carpetas, widgets, cuadrícula y el dibujo de sus íconos (`GlossyIcon`, `SidebarAnimation`, `WidgetStore`, `FolderStore`, `AppLayoutMode`; `IconStreamer` quedó solo como decodificador). Al guardar, esas opciones desaparecen de `config.json`.
+     Quedan, a propósito: `customBgmEnabled` (lo usa el modo seguro), `OverlayDialog.cpp` y `cart_install.cpp` (grandes).
+  - **Por confirmar en su consola:** la fluidez de la lista al recogerse y de las pestañas; el aviso en el HOME y dentro de un juego; expulsar desde el panel, con y sin juego.
+  - **Sin respuesta:** si quita la barra de volumen de la app de Música, y para qué son los «iconos tour».
+- **Ronda 125 — hecha** (Prisma HOME 4.5, build 186, compiló bien; lista del dueño, 2026-12-29; el tour le gustó). Solo menú (un reinicio). Le gustó.
   1. **Almacenamiento** (`CardsStorage.cpp`): ya no es una ventana, es la página de Ajustes (`Section::panel`). Memoria interna, micro SD y Externo arriba (Externo abre la pantalla de siempre: expulsar, formatear); listas de Juegos, ROMs, Homebrew y Capturas. Y marca, X todos, A opciones, izquierda y derecha cambian de lista.
      Mover varios: `m_moveQueue`, de uno en uno con el daemon (se pierde si se cierra el menú). Eliminar varios: juegos con `m_deleteQueue` (se detiene si uno falla); archivos con `FileSweep`. Un homebrew borra su carpeta solo si es de `switch/`, no está protegida y no la comparte con otro.
      Prueba: `bash tools/storage_test/test.sh` (borra archivos de verdad en una carpeta aparte).
@@ -311,7 +321,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
   4. **Limpieza:** unas 9,000 líneas que nadie llamaba (la HOME clásica, tienda de temas, lector de pantalla, cartucho en 3D, panel rápido viejo, QR de SteamGridDB), la mitad de los textos, íconos y sonidos sin uso, y los servidores del proyecto original (`web/`, `tools/themes-server`). Todo sigue en el historial de git.
      **Cómo se comprobó:** compilar con `-ffunction-sections` y enlazar con `--gc-sections --print-gc-sections` dice qué función no usa nadie; luego `hostcheck`, `linkcheck` y las pruebas de la PC. Ojo: `-O1` marca como «sin uso» funciones que solo quedaron incrustadas.
      **Archivos divididos:** `CardsMusicSheet.cpp` (en 3 y `CardsMusicLayout.hpp`) y `CardsHomeActivity.cpp` (en 4; `onUpdate` ya no lleva los controles: `routeInput`).
-     **Quedan grandes, sin tocar a propósito:** `cart_install.cpp` (daemon, 2600 líneas: es la que instala juegos; dividirla sola y probar un cartucho) y `OverlayDialog.cpp` (1900; lleva código del lector de pantalla y del QR que ya no se usa). `Config` guarda opciones de la HOME clásica que nadie lee.
+     **Quedan grandes, sin tocar a propósito:** `cart_install.cpp` (daemon, 2600 líneas: es la que instala juegos; dividirla sola y probar un cartucho) y `OverlayDialog.cpp` (1900; lleva código del lector de pantalla y del QR que ya no se usa). (Las opciones de la HOME clásica en `Config` se quitaron en la 126.)
 - **2.9 probada (2026-12-26):** «quedó bien todo», y de la 2.8 también.
 - **Lista del dueño del 2026-12-25 (noche), repartida en tres versiones. Va antes que lo demás.** No quiso respaldo de partidas ni buscador.
   - **2.6, lo que vio mal: hecha (Ronda 99). Sin probar en su consola.** Menú y overlay (hay que reiniciar **dos** veces o esperar a que el overlay nuevo se copie: ver Ronda 81); daemon sin cambios.
@@ -395,7 +405,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsSettings.cpp`: Ajustes. `settingsSections` junta los grupos; `arrangeSettings` los reordena con `move()`/`drop()` y tiene Notificaciones y Pantalla de bloqueo.
   - `CardsSettingsHome.cpp` (pestañas, inicio), `CardsSettingsLook.cpp` (apariencia, sonido, imágenes), `CardsSettingsSystem.cpp` (consola, acerca de, internet, Bluetooth, actualizaciones).
 - `CardsHomeShared.hpp`: lo poco que usan varios de esos archivos.
-- `CardsSheet.cpp`: render de Ajustes (categorías, dos columnas, táctil, `Row::onMove`, `setSlider`).
+- `CardsSheet.cpp`: render de Ajustes (categorías y su lista que se recoge, dos columnas, táctil, `Row::onMove`, `setSlider`).
 - `CardsChrome.cpp`: barra superior, islas, batería, Wi-Fi, `drawFramedArt`, `drawConsoleIcon`, `drawMicroSdIcon` y el camino de una copia (`drawCopyRoute`).
 - `CardsMusicSheet.cpp`: la app de Música (listas, estado, portadas); `CardsMusicInput.cpp`: sus controles y táctil; `CardsMusicDraw.cpp`: su dibujo; `CardsMusicLayout.hpp`: dónde va cada cosa; `CardsScenes.hpp`: sus fondos animados (`CardsSynthwave.cpp`; las Waves, de `Ps3Background`). `Ps3Wave.cpp`, `Ps3Flakes.cpp` y `Ps3Background.cpp`: las olas de la PS3 del menú y sus brillitos. `CardsWhatsNew.cpp`: las novedades al iniciar. `CardsTour.cpp`, `CardsTourScenes.cpp` y `CardsTourSystem.cpp`: la bienvenida. `CardsGalleryWindows.cpp`: eliminar y enviar en la Galería. `SongLibrary.cpp`: etiquetas y portadas de las canciones, y su copia en la SD.
 - `CardsMiniPlayer.cpp`: mini reproductor (L+R) y `drawMusicScreen`.
@@ -405,7 +415,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `TouchScroll.hpp`: listas que siguen al dedo, para cualquier pantalla nueva.
 - `CardsOnlinePlay.cpp`: jugar ROMs con otros, en línea o en el mismo Wi-Fi; la lógica en `core/OnlineRooms`.
 - `CardsFriends.cpp`: amigos y su aviso; la lógica en `core/Friends`.
-- `CardsStorage.cpp`: la página de Almacenamiento. `CardsTabMove.cpp`: mover pestañas con ZL + ZR. `CardsGift.cpp`: el lazo de lo que llega.
+- `CardsStorage.cpp`: la página de Almacenamiento. `CardsTabMove.cpp`: mover pestañas (ZL + ZR las levanta). `CardsUsbGames.cpp`: también el aviso del almacenamiento externo. `CardsGift.cpp`: el lazo de lo que llega.
 - `CardsSettingsScreens.cpp`: pantallas propias de Ajustes (almacenamiento, SteamGridDB, LocalSend, amiibo y tamaño de pantalla en la TV).
 - `CardsSettingsUpdates.cpp`: Ajustes › Actualizaciones (Prisma HOME y homebrew).
 - `CardsHomeLaunch.cpp`: también el sonido de inicio por pestaña (`playStartSound`, `watchStartSound`).

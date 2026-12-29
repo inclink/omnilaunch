@@ -18,8 +18,7 @@ class Renderer;
 // pack does not carry falls back to the built-in one, so a partial pack still
 // works.
 //
-// Every place that loads one of those icons asks resolve() first and reloads
-// when generation() changes. The active pack is chosen by the player
+// Every place that loads one of those icons asks resolve() first. The active pack is chosen by the player
 // (AppConfig::iconPack); "" is the built-in set.
 namespace iconpack {
 
@@ -42,16 +41,10 @@ struct Installed {
 bool safeId(const std::string& id);
 
 // Selects the active pack. An id that is unsafe or has no installed folder
-// selects the built-in icons. Bumps generation() when the choice changes.
+// selects the built-in icons.
 void setActive(const std::string& id);
-// Bumps generation() without changing the pack: its files were replaced (an
-// update of the active pack) and every icon has to be read again.
-void refresh();
 // Folder of the active pack, "" for the built-in icons.
 std::string activeDir();
-// Increments whenever the active pack changes; loaders compare it with the
-// value they loaded at.
-std::uint32_t generation();
 
 // The pack's copy of fileName (e.g. "settings.png") when the active pack has
 // it, otherwise fallbackPath.

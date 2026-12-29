@@ -125,6 +125,14 @@ Texts textsFor(bool spanish) {
         t.tilePads = "Mandos";
         t.noNetwork = "Sin conexión";
         t.cable = "Cable de red";
+        t.driveIn = "Almacenamiento externo conectado";
+        t.driveHow = "Para retirarlo: mantén HOME › Expulsar";
+        t.eject = "Expulsar almacenamiento externo";
+        t.ejecting = "Expulsando...";
+        t.ejected = "Ya puedes desconectarlo";
+        t.ejectBusy = "Cierra el juego para expulsarlo";
+        t.ejectCopying = "Hay una copia en curso";
+        t.ejectFailed = "No se pudo expulsar";
         t.noticeBattery = "Batería baja";
         t.noticeShot = "Captura guardada";
         t.noticeVideo = "Video guardado";
@@ -185,6 +193,14 @@ Texts textsFor(bool spanish) {
         t.tilePads = "Controllers";
         t.noNetwork = "Not connected";
         t.cable = "Wired network";
+        t.driveIn = "External storage connected";
+        t.driveHow = "To remove it: hold HOME › Eject";
+        t.eject = "Eject external storage";
+        t.ejecting = "Ejecting...";
+        t.ejected = "You can unplug it now";
+        t.ejectBusy = "Close the game to eject it";
+        t.ejectCopying = "A copy is in progress";
+        t.ejectFailed = "It could not be ejected";
         t.noticeBattery = "Low battery";
         t.noticeShot = "Screenshot saved";
         t.noticeVideo = "Video saved";
@@ -513,6 +529,7 @@ constexpr float kRowH = 50.f, kRowGap = 4.f, kPadsBottom = 672.f;
 constexpr int kPadsAcross = 3;
 constexpr float kTileY = kHeadH + 14.f, kTileH = 84.f, kQuickGap = 8.f;
 constexpr float kTileW = (kPanelW - 32.f - static_cast<float>(kTilesAcross - 1) * kQuickGap) / static_cast<float>(kTilesAcross);
+constexpr float kEjectH = 46.f; // the row of Eject
 constexpr float kPadCardH = 92.f, kPadHead = 44.f; // a controller, and the line over them
 constexpr float kHintsY = 700.f;
 // How dark the game gets beside the panel, on the layer's own steps.
@@ -561,17 +578,19 @@ Rect HomeMenu::padsArea() const { // wherever they start: fewer or more of them
 
 // Over a game, nothing here leaves it: the second row (Recibir, Música,
 // Mandos, Ajustes) is about Prisma's HOME. The first is the same in both.
-const std::vector<HomeTile>& homeTiles(bool inGame) {
+const std::vector<HomeTile>& homeTiles(bool inGame, bool drive) {
     using T = HomeTile;
     static const std::vector<T> game{T::Airplane, T::Boost, T::Quiet, T::Sleep};
     static const std::vector<T> home{T::Airplane, T::Boost, T::Quiet, T::Sleep,
                                      T::Receive, T::Music, T::Pads, T::Settings};
-    return inGame ? game : home;
+    static const auto with = [](std::vector<T> v) { v.push_back(T::Eject); return v; };
+    static const std::vector<T> gameDrive = with(game), homeDrive = with(home);
+    return drive ? (inGame ? gameDrive : homeDrive) : inGame ? game : home;
 }
 
 float HomeMenu::rowY() const {
-    const float rows = static_cast<float>((tileCount() + kTilesAcross - 1) / kTilesAcross);
-    return kTileY + rows * kTileH + (rows - 1.f) * kQuickGap + 14.f;
+    const float rows = static_cast<float>((gridCount() + kTilesAcross - 1) / kTilesAcross);
+    return kTileY + rows * kTileH + (rows - 1.f) * kQuickGap + 14.f + (hasDrive() ? kEjectH + kQuickGap : 0.f);
 }
 
 int HomeMenu::padRows() const {
@@ -612,8 +631,10 @@ Rect HomeMenu::bar(int i) const {
     return {r.x + 58.f, r.y + r.h * 0.5f - 4.f, r.w - 58.f - 104.f, 8.f};
 }
 
-Rect HomeMenu::tile(int i) {
+Rect HomeMenu::tile(int i) const {
     const int r = i / kTilesAcross, c = i % kTilesAcross;
+    if (i >= gridCount()) // Eject: a row for itself
+        return {kPanelX + 16.f, kTileY + static_cast<float>(gridCount() / kTilesAcross) * (kTileH + kQuickGap), kPanelW - 32.f, kEjectH};
     return {kPanelX + 16.f + static_cast<float>(c) * (kTileW + kQuickGap), kTileY + static_cast<float>(r) * (kTileH + kQuickGap),
             kTileW, kTileH};
 }
@@ -710,6 +731,11 @@ bool HomeMenu::takeDirty(std::vector<Rect>& parts) const {
 
 void HomeMenu::update(const HomeStatus& st, float now) {
     const HomeStatus old = m_st;
+    if (old.drive != st.drive) { // its row comes or goes, and what is under it moves
+        if (old.drive != Drive::None && st.drive == Drive::None && m_sel == kTile0 + gridCount())
+            m_sel = kTile0 + gridCount() - kTilesAcross + m_col;
+        m_allDirty = true;
+    }
     const bool keepBright = m_dragging == kBright || now - m_brightAt < 1.f;
     const bool keepVol = m_dragging == kVolume || now - m_volumeAt < 1.f;
     m_st = st;
@@ -784,7 +810,7 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
     {
         const Rect f = focusRect(m_sel);
         const bool onTile = m_sel >= kTile0;
-        const float rad = onTile ? kTileRadius : std::min(f.h * 0.5f, 18.f);
+        const float rad = onTile ? (selectedTile() == HomeTile::Eject ? kEjectH * 0.5f : kTileRadius) : std::min(f.h * 0.5f, 18.f);
         if (!onTile)
             c.fillRoundRect(f, rad, kWhite.withAlpha(0.10f));
         c.strokeRoundRect(grow(f, 2.f), rad + 2.f, 2.5f, as.accent);
@@ -819,6 +845,16 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
     const auto drawTile = [&](int i) {
         const Rect r = tile(i);
         const HomeTile k = tiles()[static_cast<std::size_t>(i)];
+        if (k == HomeTile::Eject) { // one line: its picture and what it does, or how it goes
+            const Drive d = m_st.drive;
+            const std::string& says = d == Drive::Ejecting ? t.ejecting : d == Drive::Ejected ? t.ejected : d == Drive::Busy ? t.ejectBusy
+                                    : d == Drive::Copying ? t.ejectCopying : d == Drive::Failed ? t.ejectFailed : t.eject;
+            const float px = 15.f, w = as.font.measure(says, px) + 34.f, x = r.x + (r.w - w) * 0.5f, cy = r.y + r.h * 0.5f;
+            c.fillRoundRect(r, kEjectH * 0.5f, kWhite.withAlpha(i + kTile0 == m_sel ? 0.13f : 0.07f));
+            c.image(as.drive, x + 12.f, cy, 26.f, kWhite.withAlpha(d == Drive::Ejecting ? 0.5f : 1.f));
+            c.text(as.font, says, px, std::round(x + 34.f), cy, d == Drive::Ejected ? Color{0.30f, 0.86f, 0.47f, 1.f} : kWhite.withAlpha(0.9f));
+            return;
+        }
         const bool on = k == HomeTile::Boost ? m_boost.on() : homeTileSwitch(k) && tileOn(k);
         c.fillRoundRect(r, kTileRadius, on ? as.accent : kWhite.withAlpha(i + kTile0 == m_sel ? 0.13f : 0.07f));
         const Image* icon = nullptr;
@@ -833,6 +869,7 @@ void HomeMenu::draw(Canvas& c, const Assets& as) const {
         case HomeTile::Music: icon = &as.music; label = &t.tileMusic; break;
         case HomeTile::Pads: icon = &as.padTile; label = &t.tilePads; size = 32.f; break;
         case HomeTile::Settings: icon = &as.gear; label = &t.tileSettings; break;
+        case HomeTile::Eject: break; // above
         }
         const Color ink = on ? Color{0.04f, 0.06f, 0.12f, 1.f} : kWhite;
         const float cx = r.x + r.w * 0.5f, cy = r.y + 33.f;
@@ -986,7 +1023,7 @@ void HomeMenu::select(int i) {
         return;
     dirty(grow(focusRect(m_sel), 6.f));
     dirty(grow(focusRect(i), 6.f));
-    if (i >= kTile0)
+    if (i >= kTile0 && i - kTile0 < gridCount()) // Eject takes all of its row: the column stays
         m_col = (i - kTile0) % kTilesAcross;
     m_sel = i;
 }
@@ -1332,22 +1369,25 @@ HomeAction HomeMenu::input(const PadInput& in, float now) {
     // Up and down: the rows of tiles (same column), then the sliders.
     if (in.up || in.down) {
         int next = m_sel;
-        const int lastRow = (tileCount() - 1) / kTilesAcross * kTilesAcross;
+        const int grid = gridCount(), lastRow = (grid - 1) / kTilesAcross * kTilesAcross, last = kTile0 + std::min(lastRow + m_col, grid - 1);
+        const int eject = kTile0 + grid; // if there is one
         if (m_sel == kBright)
-            next = in.down ? kVolume : kTile0 + std::min(lastRow + m_col, tileCount() - 1);
+            next = in.down ? kVolume : hasDrive() ? eject : last;
         else if (m_sel == kVolume)
             next = in.down ? kVolume : kBright;
+        else if (m_sel == eject)
+            next = in.up ? last : static_cast<int>(kBright);
         else if (in.up)
             next = m_sel - kTile0 < kTilesAcross ? m_sel : m_sel - kTilesAcross;
         else
-            next = m_sel - kTile0 + kTilesAcross < tileCount() ? m_sel + kTilesAcross : static_cast<int>(kBright);
+            next = m_sel - kTile0 + kTilesAcross < grid ? m_sel + kTilesAcross : hasDrive() ? eject : static_cast<int>(kBright);
         select(next);
     }
     if (in.b) return HomeAction::Close;
     if (m_sel >= kTile0) {
         const int i = m_sel - kTile0, c = i % kTilesAcross;
-        if (in.left && c > 0) select(m_sel - 1);
-        if (in.right && c < kTilesAcross - 1) select(m_sel + 1);
+        if (in.left && c > 0 && i < gridCount()) select(m_sel - 1);
+        if (in.right && c < kTilesAcross - 1 && i < gridCount()) select(m_sel + 1);
         if (in.x && selectedTile() == HomeTile::Boost) {
             openBoost(true);
             return HomeAction::None;
@@ -1579,6 +1619,8 @@ void NoticeIsland::drawContent(Canvas& c, const Assets& as, float now, float lef
         c.fillCircle(x, cy + 2.f, 6.f, {0.f, 0.f, 0.f, ta});
     } else if (m_now.icon == Notice::Icon::Download) {
         c.image(as.download, left + iw * 0.5f, cy, 28.f, kWhite.withAlpha(ta));
+    } else if (m_now.icon == Notice::Icon::Drive) {
+        c.image(as.drive, left + iw * 0.5f, cy, 28.f, kWhite.withAlpha(ta));
     } else if (m_now.icon == Notice::Icon::Battery) {
         drawBattery(c, left + (iw - 36.f) * 0.5f, cy, m_now.percent, false, ta);
     } else {

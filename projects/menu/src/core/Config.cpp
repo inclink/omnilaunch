@@ -2,26 +2,12 @@
 #include "core/PrismaFolder.hpp"
 #include <cstdlib>
 #include <cstdio>
-#include "FolderStore.hpp"
 #include <fstream>
 #include <algorithm>
 #include <filesystem>
 #include <nlohmann/json.hpp>
 #include <mutex>
 #include <system_error>
-
-bool isGamePortPlatform(const std::string& platform) {
-    static constexpr const char* kPlatforms[] = {
-        "nintendo-switch", "pc", "playstation-5", "playstation-4", "xbox-series-x",
-        "xbox-one", "xbox-360", "xbox", "playstation-3", "playstation-2", "playstation",
-        "gamecube", "wii", "wii-u", "nintendo-64", "super-nintendo", "nes",
-        "game-boy-advance", "nintendo-ds", "nintendo-3ds", "psp", "playstation-vita",
-        "dreamcast", "sega-genesis",
-    };
-    for (const char* candidate : kPlatforms)
-        if (platform == candidate) return true;
-    return false;
-}
 
 namespace {
 
@@ -126,68 +112,6 @@ bool AppConfig::load() {
         for (auto it = j["musicPlays"].begin(); it != j["musicPlays"].end(); ++it)
             if (it.value().is_number_integer()) musicPlays[it.key()] = it.value().get<int>();
     readJsonOpt(j, "sfxVolume", sfxVolume);
-    readJsonOpt(j, "gridColumns", gridColumns);
-    readJsonOpt(j, "gridRows", gridRows);
-    readJsonOpt(j, "iconScalePercent", iconScalePercent);
-    readJsonOpt(j, "sidebarScalePercent", sidebarScalePercent);
-    readJsonOpt(j, "dynamicPages", dynamicPages);
-    {
-        std::string mode;
-        readJsonOpt(j, "appLayoutMode", mode);
-        if (mode == "dynamic_line" || mode == "line")
-            appLayoutMode = AppLayoutMode::DynamicLine;
-        else if (mode == "flow")
-            appLayoutMode = AppLayoutMode::Flow;
-        else if (mode == "shelf")
-            appLayoutMode = AppLayoutMode::Shelf;
-        else if (mode == "deck")
-            appLayoutMode = AppLayoutMode::Deck;
-        else if (mode == "cover")
-            appLayoutMode = AppLayoutMode::Cover;
-        else if (mode == "xmb")
-            appLayoutMode = AppLayoutMode::Xmb;
-        else if (mode == "list")
-            appLayoutMode = AppLayoutMode::List;
-        else if (mode == "metro" || mode == "tiles")
-            appLayoutMode = AppLayoutMode::Metro;
-        else if (mode == "cards") {
-            // Legacy IconGrid cards mode (HomeNX Part 3 MVP): migrate to Grid,
-            // as Cards is now an independent frontend (HomeStyle::Cards, D1/D2).
-            appLayoutMode = AppLayoutMode::Grid;
-        }
-        else if (mode == "grid")
-            appLayoutMode = AppLayoutMode::Grid;
-    }
-    if (j.contains("metroTileSpans") && j["metroTileSpans"].is_object()) {
-        for (auto it = j["metroTileSpans"].begin(); it != j["metroTileSpans"].end(); ++it) {
-            try {
-                std::uint64_t tid = std::stoull(it.key(), nullptr, 16);
-                if (it.value().is_array() && it.value().size() == 2) {
-                    metroTileSpans[tid] = {it.value()[0].get<int>(), it.value()[1].get<int>()};
-                }
-            } catch (...) {}
-        }
-    }
-    readJsonOpt(j, "actionHintStyle", actionHintStyle);
-    readJsonOpt(j, "viewSwitchButton", viewSwitchButton);
-    if (viewSwitchButton != "Minus" && viewSwitchButton != "-")
-        viewSwitchButton = "R";
-    if (j.contains("sidebarOrder") && j["sidebarOrder"].is_array()) {
-        sidebarOrder.clear();
-        for (const auto& el : j["sidebarOrder"]) {
-            if (el.is_number_integer())
-                sidebarOrder.push_back(el.get<int>());
-        }
-        // Must be a permutation of 0..9: a duplicate would show one button
-        // twice and hide another.
-        std::vector<int> sorted = sidebarOrder;
-        std::sort(sorted.begin(), sorted.end());
-        bool permutation = sorted.size() == 10;
-        for (int i = 0; permutation && i < 10; ++i)
-            permutation = sorted[static_cast<std::size_t>(i)] == i;
-        if (!permutation)
-            sidebarOrder = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
-    }
     readJsonOpt(j, "uiLanguageOverride", uiLanguageOverride);
     readJsonOpt(j, "mtpEnabled", mtpEnabled);
     readJsonOpt(j, "usbMode", usbMode);
@@ -330,35 +254,16 @@ bool AppConfig::load() {
     }
     cards.normalize();
     readJsonOpt(j, "lastUpdateCheckDay", lastUpdateCheckDay);
-    readJsonOpt(j, "nextendoPath", nextendoPath);
     readJsonOpt(j, "clockUse12Hour", clockUse12Hour);
     readJsonOpt(j, "backgroundBlur", backgroundBlur);
-    readJsonOpt(j, "glassSharpness", glassSharpness);
-    readJsonOpt(j, "solidPanels", solidPanels);
-    readJsonOpt(j, "panelColor", panelColor);
     readJsonOpt(j, "cornerRoundness", cornerRoundness);
     cornerRoundness = std::clamp(cornerRoundness, 0.f, 1.f);
-    readJsonOpt(j, "customTextColor", customTextColor);
-    readJsonOpt(j, "textColor", textColor);
-    readJsonOpt(j, "backgroundSpeed", backgroundSpeed);
-    readJsonOpt(j, "backgroundSpeedChosen", backgroundSpeedChosen);
-    readJsonOpt(j, "accessibilityEnabled", accessibilityEnabled);
-    readJsonOpt(j, "accessibilitySpeakHints", accessibilitySpeakHints);
-    readJsonOpt(j, "accessibilitySpeakContextEveryFocus", accessibilitySpeakContextEveryFocus);
-    readJsonOpt(j, "accessibilitySpeakPosition", accessibilitySpeakPosition);
-    readJsonOpt(j, "accessibilitySpeechRate", accessibilitySpeechRate);
     readJsonOpt(j, "steamGridDbEnabled", steamGridDbEnabled);
-    readJsonOpt(j, "steamGridDbOpacity", steamGridDbOpacity);
-    readJsonOpt(j, "steamGridDbShowInGrid", steamGridDbShowInGrid);
-    readJsonOpt(j, "steamGridDbShowInDynamicLine", steamGridDbShowInDynamicLine);
-    readJsonOpt(j, "steamGridDbShowInFolders", steamGridDbShowInFolders);
     readJsonOpt(j, "steamGridDbApiKey", steamGridDbApiKey);
     readJsonOpt(j, "steamGridDbLanguage", steamGridDbLanguage);
     if (steamGridDbLanguage.empty()) steamGridDbLanguage = "auto";
-    readJsonOpt(j, "ytdlBackendUrl", ytdlBackendUrl);
     readJsonOpt(j, "themePreset", themePreset);
     readJsonOpt(j, "lastPageTitleId", lastPageTitleId);
-    readJsonOpt(j, "sortMode", sortMode);
     readJsonOpt(j, "lastOpenedSequence", lastOpenedSequence);
     readJsonOpt(j, "playtimeCheckedSequence", playtimeCheckedSequence);
     playtimeProfile.clear();
@@ -387,24 +292,6 @@ bool AppConfig::load() {
             if (v.is_number_unsigned() && std::atoi(k.c_str()) > 0)
                 playDays.emplace_back(std::atoi(k.c_str()), v.get<std::uint64_t>());
     std::sort(playDays.begin(), playDays.end());
-    gamePortPlatforms.clear();
-    if (auto it = j.find("gamePorts"); it != j.end() && it->is_object()) {
-        for (auto& [k, v] : it->items()) {
-            if (!v.is_string()) continue;
-            const std::string platform = v.get<std::string>();
-            if (!isGamePortPlatform(platform)) continue;
-            gamePortPlatforms.emplace_back(std::strtoull(k.c_str(), nullptr, 16), platform);
-        }
-    }
-    gamePortSearchTitles.clear();
-    if (auto it = j.find("gamePortSearchTitles"); it != j.end() && it->is_object()) {
-        for (auto& [k, v] : it->items()) {
-            if (!v.is_string()) continue;
-            const std::string title = v.get<std::string>();
-            if (title.empty()) continue;
-            gamePortSearchTitles.emplace_back(std::strtoull(k.c_str(), nullptr, 16), title);
-        }
-    }
     customTitles.clear();
     if (auto it = j.find("customTitles"); it != j.end() && it->is_object()) {
         for (auto& [k, v] : it->items()) {
@@ -414,43 +301,6 @@ bool AppConfig::load() {
             customTitles.emplace_back(std::strtoull(k.c_str(), nullptr, 16), title);
         }
     }
-    favoriteTitleIds.clear();
-    if (auto it = j.find("favorites"); it != j.end() && it->is_array()) {
-        for (auto& v : *it) {
-            if (v.is_string()) {
-                const std::string s = v.get<std::string>();
-                if (!s.empty()) {
-                    favoriteTitleIds.push_back(std::strtoull(s.c_str(), nullptr, 16));
-                }
-            } else if (v.is_number_unsigned()) {
-                favoriteTitleIds.push_back(v.get<std::uint64_t>());
-            }
-        }
-    }
-    steamGridDbKnownTitles.clear();
-    if (auto it = j.find("steamGridDbKnownTitles"); it != j.end() && it->is_array()) {
-        for (auto& v : *it) {
-            if (v.is_string()) {
-                const std::string s = v.get<std::string>();
-                if (!s.empty()) {
-                    steamGridDbKnownTitles.push_back(std::strtoull(s.c_str(), nullptr, 16));
-                }
-            } else if (v.is_number_unsigned()) {
-                steamGridDbKnownTitles.push_back(v.get<std::uint64_t>());
-            }
-        }
-    }
-    readJsonOpt(j, "autoThemeMode", autoThemeMode);
-    readJsonOpt(j, "autoThemeDayPreset", autoThemeDayPreset);
-    readJsonOpt(j, "autoThemeNightPreset", autoThemeNightPreset);
-    readJsonOpt(j, "autoThemeDayStartHour", autoThemeDayStartHour);
-    readJsonOpt(j, "autoThemeNightStartHour", autoThemeNightStartHour);
-    readJsonOpt(j, "autoThemeGeoResolved", autoThemeGeoResolved);
-    readJsonOpt(j, "autoThemeGeoLat", autoThemeGeoLat);
-    readJsonOpt(j, "autoThemeGeoLon", autoThemeGeoLon);
-    readJsonOpt(j, "autoThemeGeoCity", autoThemeGeoCity);
-    readJsonOpt(j, "folderStyle", folderStyle);
-    readJsonOpt(j, "folderShowCover", folderShowCover);
 
     if (musicVolume < 0.f) musicVolume = 0.f;
     if (musicVolume > 1.f) musicVolume = 1.f;
@@ -460,35 +310,12 @@ bool AppConfig::load() {
         romsBasePath = "sdmc:/roms";
     while (romsBasePath.size() > 1 && romsBasePath.back() == '/')
         romsBasePath.pop_back();
-    gridColumns = std::clamp(gridColumns, 3, 8);
-    gridRows = std::clamp(gridRows, 2, 5);
-    iconScalePercent = std::clamp(iconScalePercent, 80, 130);
-    sidebarScalePercent = std::clamp(sidebarScalePercent, 80, 130);
-    if (sortMode < 0 || sortMode >= kSortModeCount) sortMode = 0;
     if (cardsSort < 0 || cardsSort >= kCardsSortCount) cardsSort = 0;
     cardsLaunchStyle = 0; // OmniLaunch-Mod: the PS5-style launch is fixed (no option)
-    if (actionHintStyle != "panel" && actionHintStyle != "capsules")
-        actionHintStyle = "capsules";
     if (uiLanguageOverride.empty()) uiLanguageOverride = "auto";
     if (soundPreset.empty()) soundPreset = "wiiu";
     if (!defaultProfileEnabled) defaultProfileUid.clear();
-    accessibilitySpeechRate = std::clamp(accessibilitySpeechRate, 120, 320);
     if (themePreset.empty()) themePreset = "Default Dark";
-    // PoloNX #100 also remaps a 9-style table from its own development builds
-    // when folderShowCover is absent; no build of this fork ever wrote one.
-    folderStyle = std::clamp(folderStyle, 0, switchu::folders::kFolderStyleCount - 1);
-
-    if (autoThemeMode != "off" && autoThemeMode != "manual" && autoThemeMode != "geo")
-        autoThemeMode = "off";
-    autoThemeDayStartHour = std::clamp(autoThemeDayStartHour, 0, 23);
-    autoThemeNightStartHour = std::clamp(autoThemeNightStartHour, 0, 23);
-    if (autoThemeGeoLat < -90.0 || autoThemeGeoLat > 90.0
-        || autoThemeGeoLon < -180.0 || autoThemeGeoLon > 180.0) {
-        autoThemeGeoResolved = false;
-        autoThemeGeoLat = 0.0;
-        autoThemeGeoLon = 0.0;
-        autoThemeGeoCity.clear();
-    }
 
     return true;
 }
@@ -537,34 +364,6 @@ bool AppConfig::save() const {
     j["defaultBgPicture"] = defaultBgPicture;
     j["romsBasePath"] = romsBasePath;
     j["sfxVolume"] = sfxVolume;
-    j["gridColumns"] = std::clamp(gridColumns, 3, 8);
-    j["gridRows"] = std::clamp(gridRows, 2, 5);
-    j["iconScalePercent"] = std::clamp(iconScalePercent, 80, 130);
-    j["sidebarScalePercent"] = std::clamp(sidebarScalePercent, 80, 130);
-    j["dynamicPages"] = dynamicPages;
-    // Stable strings, never enum ordinals: an installation written by a build
-    // that knows Flow/Shelf/Deck must still read correctly on one that does not.
-    j["appLayoutMode"] = appLayoutMode == AppLayoutMode::DynamicLine ? "dynamic_line"
-                       : appLayoutMode == AppLayoutMode::Flow        ? "flow"
-                       : appLayoutMode == AppLayoutMode::Shelf       ? "shelf"
-                       : appLayoutMode == AppLayoutMode::Deck        ? "deck"
-                       : appLayoutMode == AppLayoutMode::Cover       ? "cover"
-                       : appLayoutMode == AppLayoutMode::Xmb         ? "xmb"
-                       : appLayoutMode == AppLayoutMode::List        ? "list"
-                       : appLayoutMode == AppLayoutMode::Metro       ? "metro"
-                                                                     : "grid";
-    if (!metroTileSpans.empty()) {
-        nlohmann::json spansObj = nlohmann::json::object();
-        for (const auto& kv : metroTileSpans) {
-            char tidHex[32];
-            std::snprintf(tidHex, sizeof(tidHex), "%016llx", static_cast<unsigned long long>(kv.first));
-            spansObj[tidHex] = {kv.second.first, kv.second.second};
-        }
-        j["metroTileSpans"] = spansObj;
-    }
-    j["actionHintStyle"] = actionHintStyle == "panel" ? "panel" : "capsules";
-    j["viewSwitchButton"] = (viewSwitchButton == "Minus" || viewSwitchButton == "-") ? "Minus" : "R";
-    j["sidebarOrder"] = sidebarOrder;
     j["uiLanguageOverride"] = uiLanguageOverride;
     j["mtpEnabled"] = mtpEnabled;
     j["usbMode"] = usbMode;
@@ -659,35 +458,14 @@ bool AppConfig::save() const {
         j["cards"] = std::move(c);
     }
     j["lastUpdateCheckDay"] = lastUpdateCheckDay;
-    j["nextendoPath"] = nextendoPath;
     j["clockUse12Hour"] = clockUse12Hour;
     j["backgroundBlur"] = backgroundBlur;
-    j["glassSharpness"] = glassSharpness;
-    j["solidPanels"] = solidPanels;
-    j["panelColor"] = panelColor;
     j["cornerRoundness"] = cornerRoundness;
-    j["customTextColor"] = customTextColor;
-    j["textColor"] = textColor;
-    j["backgroundSpeed"] = backgroundSpeed;
-    j["backgroundSpeedChosen"] = backgroundSpeedChosen;
-    j["accessibilityEnabled"] = accessibilityEnabled;
-    j["accessibilitySpeakHints"] = accessibilitySpeakHints;
-    j["accessibilitySpeakContextEveryFocus"] = accessibilitySpeakContextEveryFocus;
-    j["accessibilitySpeakPosition"] = accessibilitySpeakPosition;
-    j["accessibilitySpeechRate"] = std::clamp(accessibilitySpeechRate, 120, 320);
     j["steamGridDbEnabled"] = steamGridDbEnabled;
-    j["steamGridDbOpacity"] = std::clamp(steamGridDbOpacity, 0.f, 1.f);
-    j["steamGridDbShowInGrid"] = steamGridDbShowInGrid;
-    j["steamGridDbShowInDynamicLine"] = steamGridDbShowInDynamicLine;
-    j["steamGridDbShowInFolders"] = steamGridDbShowInFolders;
     j["steamGridDbApiKey"] = steamGridDbApiKey;
     j["steamGridDbLanguage"] = steamGridDbLanguage;
-    j["ytdlBackendUrl"] = ytdlBackendUrl;
     j["themePreset"] = (m_safe && !m_touchedTheme) ? m_savedTheme : themePreset;
-    j["folderStyle"] = std::clamp(folderStyle, 0, switchu::folders::kFolderStyleCount - 1);
-    j["folderShowCover"] = folderShowCover;
     j["lastPageTitleId"] = lastPageTitleId;
-    j["sortMode"] = sortMode;
     j["lastOpenedSequence"] = lastOpenedSequence;
     j["playtimeCheckedSequence"] = playtimeCheckedSequence;
     j["playtimeProfile"] = playtimeProfile;
@@ -713,24 +491,6 @@ bool AppConfig::save() const {
         j["playDays"] = std::move(days);
     }
     {
-        nlohmann::json ports = nlohmann::json::object();
-        char key[17];
-        for (const auto& port : gamePortPlatforms) {
-            std::snprintf(key, sizeof(key), "%016llX", (unsigned long long)port.first);
-            ports[key] = port.second;
-        }
-        j["gamePorts"] = std::move(ports);
-    }
-    {
-        nlohmann::json searchTitles = nlohmann::json::object();
-        char key[17];
-        for (const auto& entry : gamePortSearchTitles) {
-            std::snprintf(key, sizeof(key), "%016llX", (unsigned long long)entry.first);
-            searchTitles[key] = entry.second;
-        }
-        j["gamePortSearchTitles"] = std::move(searchTitles);
-    }
-    {
         nlohmann::json titles = nlohmann::json::object();
         char key[17];
         for (const auto& entry : customTitles) {
@@ -739,33 +499,6 @@ bool AppConfig::save() const {
         }
         j["customTitles"] = std::move(titles);
     }
-    {
-        nlohmann::json favorites = nlohmann::json::array();
-        char key[17];
-        for (std::uint64_t tid : favoriteTitleIds) {
-            std::snprintf(key, sizeof(key), "%016llX", (unsigned long long)tid);
-            favorites.push_back(std::string(key));
-        }
-        j["favorites"] = std::move(favorites);
-    }
-    {
-        nlohmann::json known = nlohmann::json::array();
-        char key[17];
-        for (std::uint64_t tid : steamGridDbKnownTitles) {
-            std::snprintf(key, sizeof(key), "%016llX", (unsigned long long)tid);
-            known.push_back(std::string(key));
-        }
-        j["steamGridDbKnownTitles"] = std::move(known);
-    }
-    j["autoThemeMode"] = (autoThemeMode == "manual" || autoThemeMode == "geo") ? autoThemeMode : "off";
-    j["autoThemeDayPreset"] = autoThemeDayPreset;
-    j["autoThemeNightPreset"] = autoThemeNightPreset;
-    j["autoThemeDayStartHour"] = std::clamp(autoThemeDayStartHour, 0, 23);
-    j["autoThemeNightStartHour"] = std::clamp(autoThemeNightStartHour, 0, 23);
-    j["autoThemeGeoResolved"] = autoThemeGeoResolved;
-    j["autoThemeGeoLat"] = autoThemeGeoLat;
-    j["autoThemeGeoLon"] = autoThemeGeoLon;
-    j["autoThemeGeoCity"] = autoThemeGeoCity;
 
     // Written beside the real file and swapped in, never over it. Truncating
     // the live config and then dying mid-write is how a crash used to reset

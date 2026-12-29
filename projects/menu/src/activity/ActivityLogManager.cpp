@@ -9,6 +9,7 @@
 #include <ctime>
 #include <fstream>
 #include <mutex>
+#include <unordered_map>
 
 #ifdef __SWITCH__
 #include <switch.h>
@@ -53,12 +54,6 @@ static const KnownPortDef kKnownPortDefs[] = {
     {0x05454A7359880000ULL, 0x05454A7359880000ULL, "Bully - Anniversary Edition (Port)"},
     {0x052CC68B92306000ULL, 0x052CC68B92306000ULL, "Counter Strike Source (Android Port)"},
 };
-
-inline std::uint64_t toPosixTimestamp(std::uint64_t ts) {
-    if (ts == 0) return 0;
-    if (ts > 1000000000ULL) return ts;
-    return ts * 60 + 946598400ULL;
-}
 
 } // namespace
 

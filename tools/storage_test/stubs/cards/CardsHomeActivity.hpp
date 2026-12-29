@@ -50,7 +50,7 @@ struct CardsHomeActivity {
     struct UsbDrive { int count = 0; long long free = 0, size = 0; unsigned module = 0; bool needsFormat = false, unreadable = false; }; struct { UsbDrive drive; } m_facts; void refreshSettingsFacts() {}
     std::shared_ptr<OverlayDialog> m_userSelect = std::make_shared<OverlayDialog>(); std::shared_ptr<ProgressDialog> m_deleteProgress = std::make_shared<ProgressDialog>();
     struct F { template <class T> void setFocus(T) {} }; F focusManager() { return {}; } struct App { int gpu() { return 0; } int renderer() { return 0; } }; App app() { return {}; }
-    enum class SubScreenKind { Storage }; int opened = 0; void openScreen(SubScreenKind, bool) { ++opened; } bool screenOpen() const { return false; }
+    enum class SubScreenKind { Storage }; int opened = 0, ejects = 0; void ejectUsb() { ++ejects; } void openScreen(SubScreenKind, bool) { ++opened; } bool screenOpen() const { return false; }
     bool m_launching = false, m_leaving = false; std::string toast; void showToast(const std::string& s) { toast = s; std::printf("    toast: %s\n", s.c_str()); } void saveConfig(const char*) {}
     struct { std::uint64_t id = 0; } m_cartInstall; float copy = -1; bool cartInstallActive() const { return copy >= 0; } bool usbBusy() const { return copy >= 0; } float cartInstallFraction() const { return copy; } std::string installStatusText() const { return "Moviendo  42 %"; } void cancelCartInstall() { m_moveQueue.clear(); copy = -1; }
     std::vector<std::pair<std::uint64_t, int>> moved; void requestDaemonCopy(std::uint64_t id, const std::string&, int where, int) { moved.push_back({id, where}); m_cartInstall.id = id; copy = .42f; }

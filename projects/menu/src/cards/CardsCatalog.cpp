@@ -166,11 +166,8 @@ bool CardsCatalog::poll(AppListLoader& loader, const AppConfig& config) {
         return std::chrono::duration<double, std::milli>(Clock::now() - from).count();
     };
     const auto pollStart = Clock::now();
-    // finalize() fills a model and an icon streamer; the streamer only holds
-    // compressed bytes here (no textures) and is dropped at once.
     GridModel model;
-    IconStreamer scratch;
-    const bool finalized = loader.finalize(model, scratch);
+    const bool finalized = loader.finalize(model);
     const double finalizeMs = msSince(pollStart);
     if (!finalized) {
         DebugLog::log("[cards] catalogue load failed; keeping %zu cards", m_entries.size());

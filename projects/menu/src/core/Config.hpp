@@ -2,7 +2,6 @@
 #include <memory>
 #pragma once
 #include <cctype>
-#include "core/AppLayoutMode.hpp"
 #include "home/HomeStyle.hpp"
 #include <algorithm>
 #include <cstdint>
@@ -16,7 +15,6 @@
 #include <string>
 #include <ctime>
 
-bool isGamePortPlatform(const std::string& platform);
 #include <unordered_map>
 
 struct AppConfig {
@@ -60,17 +58,6 @@ struct AppConfig {
     std::string defaultBgPicture;
     // Base folder for ROM and console NRO scans on the SD card.
     std::string romsBasePath = "sdmc:/roms";
-    int   gridColumns  = 5;
-    int   gridRows     = 3;
-    // Classic icon size, percent of the layout's own size (grid, line, flow).
-    int   iconScalePercent = 100;
-    // Classic side button columns (left/right of the grid), percent of 70 px.
-    int   sidebarScalePercent = 100;
-    bool  dynamicPages = true;
-    AppLayoutMode appLayoutMode = AppLayoutMode::Grid;
-    std::string viewSwitchButton = "R";
-    std::string actionHintStyle = "capsules";
-    std::vector<int> sidebarOrder = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
     std::string uiLanguageOverride = "auto";
     // USB file transfer (MTP) while HOME is open; off releases the USB port.
     bool mtpEnabled = true;
@@ -112,7 +99,7 @@ struct AppConfig {
     bool  tutorialCompleted = false;
     // HOME frontend (HomeNX C7). Saved as "classic"/"cards"; Classic default.
     home::HomeStyle homeStyle = home::HomeStyle::Cards;
-    // Cards HOME row order (HomeNX D1c), separate from Classic's sortMode:
+    // Cards HOME row order (HomeNX D1c):
     // 0 = last opened (default), 1 = title A-Z, 2 = most played,
     // 3 = my order (Move mode, HomeNX E2).
     int cardsSort = 0;
@@ -120,7 +107,6 @@ struct AppConfig {
     // Cards launch animation style (HomeNX D4, C-UI-17 partial):
     // 0 = simple fade (default), 1 = card zoom ("Salto do cartão").
     int cardsLaunchStyle = 0;
-    static constexpr int kCardsLaunchStyleCount = 2;
     // Ask who's playing before launching a title in Cards (HomeNX D4).
     bool cardsAskUser = false;
     // Cards-only preferences (HomeNX E1-E11), saved as one "cards" object.
@@ -276,24 +262,10 @@ struct AppConfig {
     // Day number of the last update check, so the console asks GitHub once a
     // day rather than on every return from a game.
     int   lastUpdateCheckDay = 0;
-    std::string nextendoPath = "sdmc:/switch/prelude.nro";
     bool  clockUse12Hour = false;
-    bool  accessibilityEnabled = true;
-    bool  accessibilitySpeakHints = true;
-    bool  accessibilitySpeakContextEveryFocus = false;
-    bool  accessibilitySpeakPosition = true;
-    int   accessibilitySpeechRate = 190;
     bool  steamGridDbEnabled = true;
-    float steamGridDbOpacity = 0.50f;
-    // Where the artwork shows (HomeNX parity): grid, single-row carousel, folders.
-    bool  steamGridDbShowInGrid = true;
-    bool  steamGridDbShowInDynamicLine = true;
-    bool  steamGridDbShowInFolders = true;
     std::string steamGridDbApiKey;
     std::string steamGridDbLanguage = "auto";
-    std::string ytdlBackendUrl;
-    std::vector<uint64_t> steamGridDbKnownTitles;
-    std::unordered_map<std::uint64_t, std::pair<int, int>> metroTileSpans;
 
     // Softens the wallpaper and the shapes drifting over it.
     // This was zero on the argument that the blur costs half the wallpaper's
@@ -303,52 +275,14 @@ struct AppConfig {
     // Users looked at the result on hardware and asked for it on by default.
     float backgroundBlur = 0.05f;
 
-    // How sharply the scene reads through the glass panels. Capturing that
-    // scene at full resolution made it sharper than it had ever been, which
-    // helps a light theme and is too much on a dark one. 0.4 reproduces the
-    // half-resolution look this replaced, and is the default for that reason.
-    float glassSharpness = 0.4f;
-
-    // Classic appearance overrides (Theme Shop > OmniLaunch). Off by default,
-    // so a theme looks exactly as its author made it until the player asks.
-    // solidPanels swaps every glass window for one flat panelColor fill, which
-    // skips the scene capture and blur the glass needs. Colours are "#RRGGBBAA".
-    bool        solidPanels = false;
-    std::string panelColor = "#000000FF";
     // 1 keeps every corner at its designed radius, 0 makes them square.
     float       cornerRoundness = 1.f;
-    // Issue 6: text that is hard to read over a theme's glass.
-    bool        customTextColor = false;
-    std::string textColor = "#FFFFFFFF";
-
-    // Pace of the drifting shapes, as a slider position: 0 stops them, 0.5 is
-    // the speed the theme asked for, 1 doubles it. Below centre by default --
-    // the theme's own pace read as restless behind a menu people sit in.
-    float backgroundSpeed = 0.35f;
-
-    // Whether the slider above was ever moved by hand. An animated theme runs
-    // at the speed of its clip until it was, because 0.35 is a default chosen
-    // for shapes and would be a wrong answer for footage rather than a taste.
-    bool backgroundSpeedChosen = false;
-
-    // Dark by default. The light preset was the one that shipped, and the
-    // request to change it came with a reason: the interface reads better
-    // dark, and a first boot into white is a jolt on a handheld.
     // A title from the page the menu was last on. Returning from a suspended
     // game already jumps to it, but closing a game outright, or opening an
     // applet, suspends nothing -- and the menu came back on page one every
     // time. Stored as a title rather than a page number because the grid can
     // be rebuilt with a different width between the two moments.
     std::uint64_t lastPageTitleId = 0;
-
-    // 0 = the arrangement the owner made by hand, which stays the default:
-    // somebody who dragged their icons into an order did not do that to have
-    // it thrown away. 1 = A to Z. 2 = most recently opened first. 3 = most
-    // played first, by the play time the system records (see playtime below).
-    int sortMode = 0;
-    // Existing mode 3 is Favorites; the fork's Most played mode extends it as
-    // mode 4 rather than renumbering persisted user preferences.
-    static constexpr int kSortModeCount = 5;
 
     // Total play time per title id, in nanoseconds, as pdm last reported it.
     // A cache, not a record of our own: pdm is the authority and is re-read
@@ -404,29 +338,6 @@ struct AppConfig {
     // same question and puts a game patched this morning above one played
     // every day for a year.
     std::vector<std::pair<std::uint64_t, std::uint64_t>> lastOpened;
-    mutable std::shared_ptr<std::mutex> m_gamePortMutex = std::make_shared<std::mutex>();
-    std::vector<std::pair<std::uint64_t, std::string>> gamePortPlatforms;
-    std::vector<std::uint64_t> favoriteTitleIds;
-    bool isFavorite(std::uint64_t titleId) const {
-        for (std::uint64_t id : favoriteTitleIds) {
-            if (id == titleId) return true;
-        }
-        return false;
-    }
-    void setFavorite(std::uint64_t titleId, bool favorite) {
-        auto it = std::find(favoriteTitleIds.begin(), favoriteTitleIds.end(), titleId);
-        if (favorite && it == favoriteTitleIds.end()) {
-            favoriteTitleIds.push_back(titleId);
-        } else if (!favorite && it != favoriteTitleIds.end()) {
-            favoriteTitleIds.erase(it);
-        }
-    }
-    // The NACP/catalogue title a community port ships with is often noisy
-    // (mod-author credit, ROM-hack branding, "Switch Port" suffixes) and the
-    // online catalogue can't match it even after normalisation. This lets a
-    // player replace only the string sent to the metadata lookup, without
-    // touching what the icon displays on the grid.
-    std::vector<std::pair<std::uint64_t, std::string>> gamePortSearchTitles;
     // A name chosen by the owner, which wins over the one the console reports.
     // Some titles have no usable name to report at all -- a downgraded release
     // whose content carries no NACP name leaves the grid showing the title id
@@ -452,69 +363,6 @@ struct AppConfig {
         }
         if (!title.empty())
             customTitles.emplace_back(titleId, title);
-    }
-    bool isGamePort(std::uint64_t titleId) const {
-        if (m_gamePortMutex) {
-            std::lock_guard<std::mutex> lock(*m_gamePortMutex);
-            for (const auto& port : gamePortPlatforms)
-                if (port.first == titleId) return true;
-        } else {
-            for (const auto& port : gamePortPlatforms)
-                if (port.first == titleId) return true;
-        }
-        return false;
-    }
-    std::string gamePortPlatform(std::uint64_t titleId) const {
-        if (m_gamePortMutex) {
-            std::lock_guard<std::mutex> lock(*m_gamePortMutex);
-            for (const auto& port : gamePortPlatforms)
-                if (port.first == titleId) return port.second;
-        } else {
-            for (const auto& port : gamePortPlatforms)
-                if (port.first == titleId) return port.second;
-        }
-        return {};
-    }
-    void setGamePortPlatform(std::uint64_t titleId, const std::string& platform) {
-        if (m_gamePortMutex) {
-            std::lock_guard<std::mutex> lock(*m_gamePortMutex);
-            for (auto& port : gamePortPlatforms) {
-                if (port.first == titleId) { port.second = platform; return; }
-            }
-            gamePortPlatforms.emplace_back(titleId, platform);
-        } else {
-            for (auto& port : gamePortPlatforms) {
-                if (port.first == titleId) { port.second = platform; return; }
-            }
-            gamePortPlatforms.emplace_back(titleId, platform);
-        }
-    }
-    void removeGamePortPlatform(std::uint64_t titleId) {
-        if (m_gamePortMutex) {
-            std::lock_guard<std::mutex> lock(*m_gamePortMutex);
-            gamePortPlatforms.erase(
-                std::remove_if(gamePortPlatforms.begin(), gamePortPlatforms.end(),
-                               [titleId](const auto& entry) { return entry.first == titleId; }),
-                gamePortPlatforms.end());
-        } else {
-            gamePortPlatforms.erase(
-                std::remove_if(gamePortPlatforms.begin(), gamePortPlatforms.end(),
-                               [titleId](const auto& entry) { return entry.first == titleId; }),
-                gamePortPlatforms.end());
-        }
-    }
-    // Falls back to the catalogue title itself: a title never re-searched
-    // still has to reach GameMetadataClient with something.
-    std::string gamePortSearchTitle(std::uint64_t titleId, const std::string& fallback) const {
-        for (const auto& entry : gamePortSearchTitles)
-            if (entry.first == titleId) return entry.second;
-        return fallback;
-    }
-    void setGamePortSearchTitle(std::uint64_t titleId, const std::string& title) {
-        for (auto& entry : gamePortSearchTitles) {
-            if (entry.first == titleId) { entry.second = title; return; }
-        }
-        gamePortSearchTitles.emplace_back(titleId, title);
     }
     // A persisted sequence rather than a system/boot clock. The console can
     // start without a valid wall clock and armGetSystemTick resets on reboot;
@@ -557,12 +405,6 @@ struct AppConfig {
     }
 
     std::string themePreset = "Default Dark";
-    // See switchu::folders::kFolderStyle*. Applies to every folder tile
-    // (PoloNX #100). Classic is this fork's own glass folder.
-    int folderStyle = 0;
-    // First-game icon overlay. Ignored by Classic (the mosaic is the cover).
-    bool folderShowCover = false;
-
     // Safe mode (the daemon's boot guard asked for it after repeated start-up
     // crashes). The overrides below live in memory for this run only: built-in
     // theme and sound preset, no music. enterSafeMode() remembers what the
@@ -582,18 +424,6 @@ struct AppConfig {
         customBgmEnabled = false;
     }
     bool safeMode() const { return m_safe; }
-
-    // Automatic day/night theme switching.
-    std::string autoThemeMode = "off";       // "off" | "manual" | "geo"
-    std::string autoThemeDayPreset;          // preset id/name used during the day
-    std::string autoThemeNightPreset;        // preset id/name used during the night
-    int         autoThemeDayStartHour = 7;   // manual boundary [0..23]
-    int         autoThemeNightStartHour = 19;// manual boundary [0..23]
-    // Cached IP-geolocated position for the geolocation mode.
-    bool        autoThemeGeoResolved = false;
-    double      autoThemeGeoLat = 0.0;       // degrees, north positive
-    double      autoThemeGeoLon = 0.0;       // degrees, east positive
-    std::string autoThemeGeoCity;            // human-readable resolved location
 
     bool load();
 

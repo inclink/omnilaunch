@@ -1,68 +1,11 @@
 #include "IconStreamer.hpp"
-#include "widgets/GlossyIcon.hpp"
-#include "core/DebugLog.hpp"
 #include <nxui/third_party/stb/stb_image.h>
-#include <algorithm>
-#include <chrono>
-#include <cstdio>
-#include <cstring>
-#include <filesystem>
-#include <fstream>
-#include <mutex>
-#include <system_error>
-#include <unordered_map>
+#include <memory>
 
-void IconStreamer::init(int appCount) {
-    clear();
-    m_compressed.resize(appCount);
-    m_titleIds.assign(appCount, 0);
-    m_appToSlot.assign(appCount, -1);
-    m_customArtwork.assign(appCount, false);
-}
-
-void IconStreamer::setIconDataLoader(IconDataLoader loader) {
-    m_iconLoader = std::move(loader);
-}
-
-void IconStreamer::setTitleId(int appIndex, uint64_t titleId) {
-    if (appIndex >= 0 && appIndex < (int)m_titleIds.size())
-        m_titleIds[appIndex] = titleId;
-}
-
-void IconStreamer::setIconData(int appIndex, std::vector<uint8_t> compressed) {
-    if (appIndex >= 0 && appIndex < (int)m_compressed.size())
-        m_compressed[appIndex] = std::move(compressed);
-}
-
-void IconStreamer::clear() {
-    cancelPending();
-    // Snapshot data read from the SD (m_snapMap, the load in flight, what the
-    // file holds) survives: init() runs this after beginSnapshotLoad(). What
-    // describes textures in the pool goes with the pool.
-    m_snapVerify.clear();
-    m_shownKey.clear();
-    m_snapSettling = false;
-    m_pool.clear();
-    m_parked.clear();
-    m_parkedOrder.clear();
-    m_compressed.clear();
-    m_titleIds.clear();
-    m_appToSlot.clear();
-    m_customArtwork.clear();
-    m_freeSlots.clear();
-    m_pendingDecodes.clear();
-    m_failedTitleIds.clear();
-    m_lastPage = -1;
-    m_lastIconsPerPage = -1;
-    m_pinnedIndex = -1;
-}
-
-void IconStreamer::cancelPending() {
-    for (auto& pending : m_pendingDecodes) {
-        if (pending.state)
-            pending.state->cancelled.store(true);
-    }
-}
+namespace {
+// Native Switch game icons from control data are 256x256.
+constexpr int kIconSize = 256;
+} // namespace
 
 // ---------------------------------------------------------------------------
 // Decode a single compressed icon to RGBA, downscaling to kIconSize if needed.
@@ -118,4 +61,3 @@ IconStreamer::DecodedIcon IconStreamer::decodeIconData(const std::vector<uint8_t
     }
     return out;
 }
-

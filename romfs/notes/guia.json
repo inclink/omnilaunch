@@ -146,7 +146,7 @@
     {
      "scene": "drive",
      "title": "Desconectar con seguridad",
-     "text": "Selecciona Expulsar almacenamiento externo en Ajustes › Almacenamiento antes de desconectar la unidad. Así se evita dañar los datos."
+     "text": "Antes de desconectar la unidad, selecciona Expulsar en Ajustes › Almacenamiento o en el panel HOME, que también abre dentro de un juego. Así se evita dañar los datos."
     }
    ]
   },
@@ -302,7 +302,7 @@
     {
      "scene": "look",
      "title": "Orden de las pestañas",
-     "text": "En el inicio, presiona ZL y ZR al mismo tiempo para levantar la pestaña abierta. Muévela con ZL o ZR y presiona los dos otra vez para colocarla. Juegos siempre es la primera."
+     "text": "En el inicio, presiona ZL y ZR al mismo tiempo para levantar la pestaña abierta. Muévela con el joystick, los botones de dirección, ZL o ZR y presiona A para colocarla. Juegos siempre es la primera."
     },
     {
      "scene": "music",
@@ -464,7 +464,7 @@
     {
      "scene": "drive",
      "title": "Disconnect safely",
-     "text": "Select Eject in Settings › Storage before disconnecting it. This prevents data damage."
+     "text": "Before disconnecting it, select Eject in Settings › Storage or in the HOME panel, which also opens inside a game. This prevents data damage."
     }
    ]
   },
@@ -620,7 +620,7 @@
     {
      "scene": "look",
      "title": "Order of the tabs",
-     "text": "On HOME, press ZL and ZR at the same time to lift the open tab. Move it with ZL or ZR and press both again to place it. Games is always the first one."
+     "text": "On HOME, press ZL and ZR at the same time to lift the open tab. Move it with the stick, the D-pad, ZL or ZR and press A to place it. Games is always the first one."
     },
     {
      "scene": "music",

@@ -184,21 +184,13 @@ bool fetchDaemonCatalog(std::vector<PendingApp>& out, bool prefetchIcons) {
 }
 
 void registerEntries(std::vector<PendingApp>& apps,
-                     GridModel& model,
-                     IconStreamer& streamer) {
-    streamer.init((int)apps.size());
-    streamer.setIconDataLoader(AppListLoader::loadIconData);
-    for (int i = 0; i < (int)apps.size(); ++i) {
-        auto& p = apps[i];
-        streamer.setTitleId(i, p.kind == GridEntryKind::Application ? p.titleId : 0);
-        if (!p.iconData.empty())
-            streamer.setIconData(i, std::move(p.iconData));
+                     GridModel& model) {
+    for (auto& p : apps) {
         AppEntry entry;
         entry.id           = std::move(p.id);
         entry.title        = std::move(p.title);
         entry.englishTitle = std::move(p.englishTitle);
         entry.titleId      = p.titleId;
-        entry.iconTexIndex = -1;  // unused — IconStreamer handles textures
         entry.viewFlags    = p.viewFlags;
         entry.userRequired = p.userRequired;
         entry.startupUserKnown = p.startupUserKnown;
@@ -208,15 +200,6 @@ void registerEntries(std::vector<PendingApp>& apps,
         entry.usbLoader = p.usbLoader;
         entry.usbIconMarked = p.usbIconMarked;
         entry.kind = p.kind;
-        entry.folderId = p.folderId;
-        entry.folderPreviewCount = p.folderPreviewCount;
-        entry.folderColorIndex = p.folderColorIndex;
-        entry.folderCoverTitleId = p.folderCoverTitleId;
-        entry.widgetId = p.widgetId;
-        entry.widgetType = p.widgetType;
-        entry.widgetColumns = p.widgetColumns;
-        entry.widgetRows = p.widgetRows;
-        entry.widgetAssetRef = std::move(p.widgetAssetRef);
         model.addEntry(std::move(entry));
     }
 }
@@ -482,7 +465,7 @@ bool AppListLoader::isReady() const {
            m_future.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
 }
 
-bool AppListLoader::finalize(GridModel& model, IconStreamer& streamer) {
+bool AppListLoader::finalize(GridModel& model) {
     if (m_future.valid()) {
         try {
             m_future.get();
@@ -513,7 +496,7 @@ bool AppListLoader::finalize(GridModel& model, IconStreamer& streamer) {
 
     if (m_pendingTransform)
         m_pendingTransform(m_pending);
-    registerEntries(m_pending, model, streamer);
+    registerEntries(m_pending, model);
     m_pending.clear();
     return true;
 }

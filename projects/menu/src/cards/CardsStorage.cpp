@@ -42,7 +42,6 @@ std::vector<std::string> romFiles(const std::string& rom); // CardsSendGame.cpp
 
 namespace {
 constexpr const char* kAlbumDir = "sdmc:/Nintendo/Album";
-const nxui::Rect kArea{353.f, 96.f, 876.f, 548.f}; // CardsSheet::panelArea
 constexpr float kPlaceH = 80.f, kTabsY = 96.f, kListY = 146.f, kRowH = 58.f, kStep = 65.f;
 constexpr int kRows = 6;
 constexpr int kTabs = 4; // games, ROMs, homebrew, captures
@@ -137,6 +136,7 @@ struct CardsHomeActivity::StorageView {
     Room sd, memory;
     std::map<std::uint64_t, Icon> icons;
     nxui::Rect tabs[kTabs];
+    nxui::Rect area{353.f, 96.f, 876.f, 548.f}; // CardsSheet::panelArea, as wide as it was drawn last
     ~StorageView() { shared->stop = true; }
 
     void filter() {
@@ -164,12 +164,12 @@ struct CardsHomeActivity::StorageView {
         scroll = std::clamp(scroll, static_cast<float>(sel - kRows + 1), static_cast<float>(sel));
         scroll = std::clamp(scroll, 0.f, most());
     }
-    static nxui::Rect placeRect(int i) {
-        const float w = (kArea.width - 24.f) / 3.f;
-        return {kArea.x + static_cast<float>(i) * (w + 12.f), kArea.y, w, kPlaceH};
+    nxui::Rect placeRect(int i) const {
+        const float w = (area.width - 24.f) / 3.f;
+        return {area.x + static_cast<float>(i) * (w + 12.f), area.y, w, kPlaceH};
     }
-    static nxui::Rect list() { return {kArea.x, kArea.y + kListY, kArea.width, kStep * kRows}; }
-    nxui::Rect row(int i) const { return {kArea.x, kArea.y + kListY + (static_cast<float>(i) - drawn) * kStep, kArea.width, kRowH}; }
+    nxui::Rect list() const { return {area.x, area.y + kListY, area.width, kStep * kRows}; }
+    nxui::Rect row(int i) const { return {area.x, area.y + kListY + (static_cast<float>(i) - drawn) * kStep, area.width, kRowH}; }
 };
 
 // Files on their way out: what is going, and how it went.
@@ -289,7 +289,7 @@ void CardsHomeActivity::readStorage() {
                 V::Item i;
                 i.kind = V::Capture;
                 i.path = it->path().string();
-                i.id = 0xFD00000000000000ULL | (std::hash<std::string>{}(i.path) & 0x00FFFFFFFFFFFFFFULL);
+                i.id = 0xFC00000000000000ULL | (std::hash<std::string>{}(i.path) & 0x00FFFFFFFFFFFFFFULL);
                 i.title = it->path().filename().string();
                 i.video = ext == ".mp4";
                 const auto size = it->file_size(e);
@@ -629,7 +629,7 @@ bool CardsHomeActivity::handleStorageInput(nxui::Input& in) {
         m_audio.playSfx(on ? Sfx::ThemeToggle : Sfx::ToggleOff);
     };
     const float tx = in.touchX(), ty = in.touchY();
-    const nxui::Rect list = StorageView::list();
+    const nxui::Rect list = s.list();
     if (in.touchDown()) {
         s.touching = list.contains(tx, ty);
         s.dragging = false;
@@ -657,7 +657,7 @@ bool CardsHomeActivity::handleStorageInput(nxui::Input& in) {
                 toTab(i);
                 return true;
             }
-        if (StorageView::placeRect(2).contains(tx, ty)) {
+        if (s.placeRect(2).contains(tx, ty)) {
             openScreen(SubScreenKind::Storage, true);
         } else if (list.contains(tx, ty)) {
             for (int i = 0; i < n; ++i)
@@ -706,6 +706,7 @@ bool CardsHomeActivity::handleStorageInput(nxui::Input& in) {
     }
     if (s.place >= 0) {
         if (in.isDown(B::A)) openScreen(SubScreenKind::Storage, true);
+        else if (in.isDown(B::X) && m_facts.drive.count > 0) ejectUsb();
         return true;
     }
     if (n == 0)
@@ -736,7 +737,8 @@ void CardsHomeActivity::drawStorage(nxui::Renderer& ren, const nxui::Rect& area,
     auto& t = nxui::I18n::instance();
     auto& lf = m_chrome.labelFont();
     auto& sf = m_chrome.smallFont();
-    const float rise = area.y - kArea.y;
+    const float rise = area.y - 96.f; // the page coming in
+    s.area = {area.x, 96.f, area.width, area.height};
     const float pulse = 0.8f + 0.2f * std::sin(m_time * 5.f);
     const auto white = [&](float k) { return CardsChrome::kWhite.withAlpha(k * a); };
     const auto lowered = [rise](nxui::Rect r) { r.y += rise; return r; };
@@ -747,7 +749,7 @@ void CardsHomeActivity::drawStorage(nxui::Renderer& ren, const nxui::Rect& area,
     // The three places: how much is free, and how full it is.
     const UsbDrive& drive = m_facts.drive;
     for (int k = 0; k < 3; ++k) {
-        const nxui::Rect r = lowered(V::placeRect(k));
+        const nxui::Rect r = lowered(s.placeRect(k));
         const V::Room room = k == 0 ? s.memory : k == 1 ? s.sd : V::Room{drive.free, drive.size};
         const bool chosen = k == 2 && s.place == 2 && inIt;
         ren.drawRoundedRect(r, white(chosen ? 0.18f : 0.07f), 18.f);
@@ -780,7 +782,7 @@ void CardsHomeActivity::drawStorage(nxui::Renderer& ren, const nxui::Rect& area,
     float tx = area.x;
     for (int i = 0; i < kTabs; ++i) {
         const float w = sf.measure(names[i]).x + 36.f;
-        s.tabs[i] = {tx, kArea.y + kTabsY, w, 36.f};
+        s.tabs[i] = {tx, area.y + kTabsY, w, 36.f};
         const nxui::Rect r = lowered(s.tabs[i]);
         ren.drawRoundedRect(r, i == s.tab ? CardsChrome::accent(0.9f * a) : white(0.08f), 18.f);
         m_chrome.textMid(ren, sf, names[i], r.x + 18.f, r.y + 18.f, white(i == s.tab ? 1.f : 0.75f));
@@ -796,7 +798,7 @@ void CardsHomeActivity::drawStorage(nxui::Renderer& ren, const nxui::Rect& area,
         rightText(sf, says, area.right() - 6.f, area.y + kTabsY + 18.f, s.marked.empty() ? white(0.65f) : CardsChrome::accent(a));
     }
 
-    const nxui::Rect list = lowered(V::list());
+    const nxui::Rect list = lowered(s.list());
     const auto middle = [&](nxui::Font& f, const std::string& text, float dy, float k) {
         m_chrome.textMid(ren, f, text, list.x + (list.width - f.measure(text).x) * 0.5f, list.y + list.height * 0.42f + dy, white(k));
     };
@@ -876,6 +878,8 @@ void CardsHomeActivity::drawStorage(nxui::Renderer& ren, const nxui::Rect& area,
         return;
     std::vector<ui::glyph::ActionHint> hints;
     if (s.place >= 0) {
+        if (drive.count > 0)
+            hints.push_back({ui::glyph::button(nxui::Button::X), t.tr("cards.usb_eject_short", "Eject")});
         hints.push_back({ui::glyph::button(nxui::Button::A), t.tr("cards.open", "Open")});
     } else if (!s.shown.empty()) {
         hints.push_back({ui::glyph::button(nxui::Button::Y), t.tr("cards.sto_mark", "Select")});

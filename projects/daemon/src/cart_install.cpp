@@ -2502,9 +2502,9 @@ void worker(void*) {
         if (!g_gameInFront.load()) {
             if (iconsIn > 0 && --iconsIn == 0)
                 fixOldUsbIcons();
-            noteDrive(false);
             plainUsbIcons();
         }
+        noteDrive(false); // over a game too (4.6): the panel offers to eject it, and says when one comes
         FILE* f = std::fopen(kRequest, "r");
         if (!f)
             continue;

@@ -481,20 +481,26 @@ void CardsHomeActivity::drawHintChips(nxui::Renderer& ren, const std::string& /*
     m_tabX += (curStart - m_tabX) * 0.19f;
     m_tabW += (curW - m_tabW) * 0.19f;
     const float tx0 = x - (total > room ? m_tabScroll : 0.f);
+    const bool lifted = m_tabMove.k > 0.f;
+    const float lift = std::min(1.f, m_tabMove.k);
     float at = 0.f;
     for (std::size_t k = 0; k < shown.size(); ++k) {
-        const float px = tabX(shown[k], tx0 + at);
-        const bool lifted = shown[k] == m_page && m_tabMove.k > 0.f; // drawn over the row, not in it
+        const float px = tx0 + tabSeat(shown[k], at);
+        if (shown[k] == m_page && lifted) { // drawTabMove has it, over the row
+            at += widths[k] + 26.f;
+            continue;
+        }
         const float over = std::min(m_tabX + m_tabW, at + widths[k]) - std::max(m_tabX, at);
         const float lit = std::clamp(over / std::max(1.f, widths[k]), 0.f, 1.f);
         const float in = buildK(BuildPart::Tab, static_cast<int>(k) + 1); // 4.0: from left to right, once
         m_chrome.textMid(ren, lf, labels[k], px - 26.f * (1.f - in), y,
-                         CardsChrome::kWhite.withAlpha((0.50f + 0.50f * lit) * in * (lifted ? std::max(0.f, 1.f - 1.6f * m_tabMove.k) : 1.f)));
+                         CardsChrome::kWhite.withAlpha((0.50f + 0.50f * lit * (1.f - lift)) * in));
         at += widths[k] + 26.f;
     }
-    ren.drawRoundedRect({tx0 + m_tabX, y + 16.f, m_tabW, 3.f}, CardsChrome::kWhite.withAlpha(buildK(BuildPart::Focus)), 1.5f);
+    if (!lifted) // it goes up with the name
+        ren.drawRoundedRect({tx0 + m_tabX, y + 16.f, m_tabW, 3.f}, CardsChrome::kWhite.withAlpha(buildK(BuildPart::Focus)), 1.5f);
     ren.popClipRect();
-    drawTabMove(ren, x, x + visible, y);
+    drawTabMove(ren, x, x + visible, x - tx0, y);
     x += visible + 14.f;
     ren.drawText(zr, {x, y - gh * 0.5f}, &m_fontIcons, CardsChrome::kWhite.withAlpha(0.8f * buildK(BuildPart::Tab, static_cast<int>(shown.size()) + 1)), gs);
     // The status islands (top right) stop short of the tabs.

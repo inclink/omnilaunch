@@ -52,6 +52,7 @@ int main(int argc, char** argv) {
     icon("pad", 32, as.padTile);
     for (int i = 0; i < 4; ++i) icon((std::string("wifi") + char('0' + i)).c_str(), 30, as.wifi[i]);
     icon("wifi_off", 30, as.wifiOff);
+    icon("drive", 28, as.drive);
     for (int i = 0; i < 7; ++i) {
         icon((std::string("pads/") + kPadArt[i] + "_body").c_str(), padArtSize(i), as.padBody[i]);
         icon((std::string("pads/") + kPadArt[i] + "_top").c_str(), padArtSize(i), as.padTop[i]);
@@ -611,6 +612,44 @@ int main(int argc, char** argv) {
             h3.open(1.f, many);
             renderFrame(fb3.data(), 1280, canvas, as, v, p, h3, 2.f, st3);
             save(fb3, out + "/home7.raw");
+        }
+        // 4.6: with an external storage, Eject has a row under the tiles.
+        for (int game = 0; game < 2; ++game) {
+            HomeStatus d = s;
+            HomeMenu e;
+            FrameState se;
+            std::vector<std::uint16_t> fe(1280 * 720, 0), whole(1280 * 720, 0);
+            const auto expect = [&](bool ok, const char* what) { if (!ok) { std::printf("FAIL: eject: %s\n", what); ++failures; } };
+            const PadInput up{.up = true}, dn{.down = true}, a{.a = true}, side{.right = true};
+            e.open(0.f, d, game == 1);
+            renderFrame(fe.data(), 1280, canvas, as, v, p, e, 1.f, se);
+            d.drive = Drive::Here; // plugged in with the panel open
+            e.update(d, 1.1f);
+            e.input(up, 1.2f);
+            expect(e.selectedTile() == HomeTile::Eject, "up from the brightness");
+            e.input(side, 1.3f);
+            expect(e.selectedTile() == HomeTile::Eject, "it is alone in its row");
+            expect(e.input(a, 1.4f) == HomeAction::Tile && e.lastTile() == HomeTile::Eject && e.isOpen(), "A ejects and the panel stays");
+            renderFrame(fe.data(), 1280, canvas, as, v, p, e, 1.5f, se);
+            save(fe, out + "/eject" + std::to_string(game) + ".raw");
+            e.input(up, 1.6f);
+            expect(e.selected() == HomeMenu::kTile0 + (game ? 0 : 4), "up goes to the last row");
+            e.input(dn, 1.7f);
+            expect(e.selectedTile() == HomeTile::Eject, "and down comes back");
+            d.drive = Drive::Ejected;
+            e.update(d, 1.8f);
+            renderFrame(fe.data(), 1280, canvas, as, v, p, e, 1.9f, se);
+            save(fe, out + "/ejected" + std::to_string(game) + ".raw");
+            d.drive = Drive::None;
+            e.update(d, 2.f);
+            expect(e.selected() == HomeMenu::kTile0 + (game ? 0 : 4), "without it, the focus is on a tile that is there");
+            renderFrame(fe.data(), 1280, canvas, as, v, p, e, 2.1f, se);
+            HomeMenu f2;
+            FrameState sf;
+            f2.open(0.f, d, game == 1);
+            f2.input(up, 1.f);
+            renderFrame(whole.data(), 1280, canvas, as, v, p, f2, 1.1f, sf);
+            expect(fe == whole, "it leaves nothing behind");
         }
         // 2.9: one controller alone, both sliders full, in the HOME and in a game.
         for (int game = 0; game < 2; ++game) {

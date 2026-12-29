@@ -428,18 +428,6 @@ void LockScreen::showAfterSystemWake(float seconds) {
     DebugLog::log("[lock] system wake reveal for %.0fs", (double)m_wakeDisplaySeconds);
 }
 
-void LockScreen::reset() {
-    m_state = State::Open;
-    m_fade = 0.f;
-    m_inputGrace = 0.f;
-    m_presses = 0;
-    m_sequenceButton = 0;
-    m_wakeDisplaySeconds = 0.f;
-    m_padOpen = m_padModal = m_modalLeaving = false;
-    m_padT = m_reveal = 0.f;
-    m_pinEntry.clear();
-}
-
 void LockScreen::beginRelease() {
     if (m_state != State::Locked) return;
     DebugLog::log("[lock] unlocking after %d press(es)", m_presses);

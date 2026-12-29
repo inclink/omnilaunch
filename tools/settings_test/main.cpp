@@ -241,5 +241,25 @@ int main(int argc, char** argv) {
         friends(0, 0); picture("amigos-vacio"); friends(2, 5); assert(sheet.row() == 5); picture("amigos");
         press(nxui::Button::B); assert(sheet.isClosing());
     }
+    // 4.6: in a page the places shrink to their icons, and open again on leaving;
+    // the page never overlaps them and ends where it did. Not under a finger.
+    {
+        auto two = secs;
+        std::vector<CardsSheet::Category> cats; for (int i = 0; i < 11; ++i) { cats.push_back({names[i], icons[i]}); two[static_cast<std::size_t>(i)].category = i; }
+        two.resize(11);
+        sheet.open("Otra", two, 5, 0); sheet.setCategories(cats); sheet.setProfile({"Martín", "", {}});
+        for (int i = 0; i < 60; ++i) sheet.update(0.016f);
+        const float open = sheet.panelArea().x; assert(open == 353.f && sheet.panelArea().right() == 1229.f);
+        nxui::Input in; in.down = static_cast<int>(nxui::Button::A); sheet.handleInput(in, 0.016f);
+        cairo_surface_t* big = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1920, 720); cairo_t* bc = cairo_create(big); float last = open; int shown = 0;
+        for (int f = 0; f < 60; ++f) {
+            cairo_surface_t* q = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1280, 720); nxui::Renderer r; r.c = cairo_create(q); sheet.render(r, chrome);
+            if (f == 0 || f == 4 || f == 8 || f == 12 || f == 20 || f == 59) { cairo_save(bc); cairo_translate(bc, shown % 3 * 640, shown / 3 * 360); cairo_scale(bc, .5, .5); cairo_set_source_surface(bc, q, 0, 0); cairo_paint(bc); cairo_restore(bc); ++shown; }
+            cairo_destroy(r.c); cairo_surface_destroy(q); sheet.update(0.016f); assert(sheet.panelArea().x <= last + 0.01f); last = sheet.panelArea().x; }
+        cairo_surface_write_to_png(big, (out + "/plegado.png").c_str());
+        assert(last == 139.f && sheet.panelArea().right() == 1229.f);
+        press(nxui::Button::B); for (int i = 0; i < 60; ++i) sheet.update(0.016f); assert(sheet.panelArea().x == open);
+        sheet.enterPage(); assert(sheet.panelArea().x == 139.f); // back from a screen of a row: as it was left
+    }
     std::printf("OK\n");
 }

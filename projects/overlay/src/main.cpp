@@ -488,7 +488,7 @@ bool sameStatus(const ovl::HomeStatus& a, const ovl::HomeStatus& b) {
         a.use12Hour != b.use12Hour || !(a.net == b.net) || a.battery != b.battery || a.charging != b.charging ||
         a.brightnessKnown != b.brightnessKnown || a.autoBrightness != b.autoBrightness ||
         std::fabs(a.brightness - b.brightness) > 0.004f || a.volumeKnown != b.volumeKnown || a.volume != b.volume ||
-        a.volumeMax != b.volumeMax || a.pads.size() != b.pads.size())
+        a.volumeMax != b.volumeMax || a.drive != b.drive || a.pads.size() != b.pads.size())
         return false;
     for (std::size_t i = 0; i < a.pads.size(); ++i) {
         const ovl::PadInfo &p = a.pads[i], &q = b.pads[i];
@@ -716,6 +716,90 @@ Front readFront() {
     }
     return out;
 }
+
+// The external storage (4.6): the daemon says in drive.txt how many drives a copy
+// could go to, and takes them out when it is asked (cart_install.cpp there: the
+// same request as Prisma's HOME, CardsUsbGames.cpp).
+struct DriveWatch {
+#define PRISMA_CART "sdmc:/config/OmniLaunch/cart_install/"
+    static constexpr float kTimeout = 45.f; // a hard drive takes a while to stop
+    int count = -1;      // -1: not read yet
+    float readAt = -100.f, askedAt = -1.f, pollAt = -100.f, saidAt = -100.f, quietUntil = 0.f;
+    ovl::Drive said = ovl::Drive::None; // how the last one went, for a moment
+
+    static int drives() {
+        int n = 0;
+        if (std::FILE* f = std::fopen(PRISMA_CART "drive.txt", "r")) {
+            if (std::fscanf(f, "%d", &n) != 1) n = 0;
+            std::fclose(f);
+        }
+        return n;
+    }
+    static bool copying() {
+        if (fileThere(PRISMA_CART "request.txt"))
+            return true;
+        int state = 0;
+        if (std::FILE* f = std::fopen(PRISMA_CART "progress.txt", "r")) {
+            if (std::fscanf(f, "%*x %*d %*d %d", &state) != 1) state = 0;
+            std::fclose(f);
+        }
+        return state == 1;
+    }
+    void say(ovl::Drive d, float now) { said = d; saidAt = now; }
+    void eject(float now) {
+        if (askedAt >= 0.f)
+            return;
+        if (copying()) {
+            say(ovl::Drive::Copying, now);
+            return;
+        }
+        std::remove(PRISMA_CART "eject.txt");
+        std::FILE* f = std::fopen(PRISMA_CART "request.txt", "w");
+        if (!f) {
+            say(ovl::Drive::Failed, now);
+            return;
+        }
+        std::fputs("0 0 4\n", f);
+        std::fclose(f);
+        askedAt = pollAt = now;
+        logf("[drive] eject asked");
+    }
+    // What the panel shows of it.
+    ovl::Drive now(float t) const {
+        return askedAt >= 0.f ? ovl::Drive::Ejecting : t - saidAt < 4.f ? said : count > 0 ? ovl::Drive::Here : ovl::Drive::None;
+    }
+    // True: what the panel shows may be another thing now. `arrived`: one has just been plugged in.
+    bool poll(float t, bool often, bool& arrived) {
+        const ovl::Drive was = now(t);
+        if (askedAt >= 0.f && t - pollAt >= 0.3f) {
+            pollAt = t;
+            char word[16] = {};
+            if (std::FILE* f = std::fopen(PRISMA_CART "eject.txt", "r")) {
+                if (std::fscanf(f, "%15s", word) != 1) word[0] = 0;
+                std::fclose(f);
+            }
+            if (word[0] || t - askedAt > kTimeout) {
+                logf("[drive] eject: %s", word[0] ? word : "no answer");
+                std::remove(PRISMA_CART "eject.txt");
+                const bool gone = !std::strcmp(word, "ok") || !std::strcmp(word, "none");
+                say(gone ? ovl::Drive::Ejected : !std::strcmp(word, "busy") ? ovl::Drive::Busy : ovl::Drive::Failed, t);
+                askedAt = -1.f;
+                if (gone) count = 0;
+                readAt = t; // the daemon writes drive.txt a moment later
+            }
+        }
+        if (askedAt < 0.f && t - readAt >= (often ? 0.5f : 3.f)) {
+            readAt = t;
+            const int n = drives();
+            arrived = count == 0 && n > 0 && t > quietUntil && t - saidAt > 4.f;
+            count = n;
+        }
+        return now(t) != was;
+    }
+    // After sleeping the drives go and come back: that is not news.
+    void woke(float t) { quietUntil = t + 20.f; }
+#undef PRISMA_CART
+};
 
 // Boost (Ronda 82): clock speeds from the console's own table, never beyond
 // it (as sys-clk does, through pcv/clkrst). Three levels or chosen by hand
@@ -1161,6 +1245,7 @@ void loadAssets(ovl::Assets& as) {
     for (int i = 0; i < 4; ++i)
         icon((std::string("wifi") + static_cast<char>('0' + i)).c_str(), 30, as.wifi[i]);
     icon("wifi_off", 30, as.wifiOff);
+    icon("drive", 28, as.drive);
     for (int i = 0; i < 7; ++i) {
         icon((std::string("pads/") + ovl::kPadArt[i] + "_body").c_str(), ovl::padArtSize(i), as.padBody[i]);
         icon((std::string("pads/") + ovl::kPadArt[i] + "_top").c_str(), ovl::padArtSize(i), as.padTop[i]);
@@ -1264,6 +1349,8 @@ int main(int, char**) {
     if (canDraw)
         g_net.start();
     NoticeWatch watch;
+    DriveWatch drive;
+    ovl::Drive driveShown = ovl::Drive::None; // the answer already told
     float askedAt = 0.f;       // a report asks for the log
     ovl::PowerMenu power;
     ovl::HomeMenu home;      // Ronda 81, parte 2: holding HOME
@@ -1338,6 +1425,7 @@ int main(int, char**) {
         homeStatus.volumeKnown = volume.ready;
         homeStatus.volume = volume.level;
         homeStatus.volumeMax = volume.max;
+        homeStatus.drive = drive.now(now);
         statusReadAt = now;
     };
     auto openPower = [&](float now) {
@@ -1376,6 +1464,8 @@ int main(int, char**) {
         // The look (config.json) is read again once the panel is in place.
         front = readFront();
         g_net.look(true);
+        bool arrived = false;
+        drive.poll(now, true, arrived);
         readStatus(now);
         island.hide();
         home.open(anim, homeStatus, front.game);
@@ -1395,7 +1485,7 @@ int main(int, char**) {
         anim += layerShown ? std::min(now - lastReal, 1.f / 15.f) : now - lastReal;
         lastReal = now;
         if (took > 3.f)
-            watch.woke();
+            watch.woke(), drive.woke(now);
 
         u32 msg = 0;
         while (R_SUCCEEDED(appletGetMessage(&msg))) {
@@ -1456,6 +1546,26 @@ int main(int, char**) {
         }
         if (canDraw) {
             watch.poll(notices, assets.text, now);
+            bool arrived = false;
+            drive.poll(now, home.isOpen(), arrived);
+            const auto tell = [&](const std::string& text) {
+                ovl::Notice n;
+                n.icon = ovl::Notice::Icon::Drive;
+                n.text = text;
+                notices.push(std::move(n));
+            };
+            // Over a game; in the HOME it is the menu that says it.
+            if (arrived && !NoticeWatch::quiet() && readFront().game) {
+                tell(assets.text.driveIn);
+                tell(assets.text.driveHow);
+            }
+            // The answer, if the panel was closed meanwhile.
+            const ovl::Drive goes = drive.now(now);
+            if (goes != driveShown) {
+                if (driveShown == ovl::Drive::Ejecting && !home.isOpen())
+                    tell(goes == ovl::Drive::Ejected ? assets.text.ejected : goes == ovl::Drive::Busy ? assets.text.ejectBusy : assets.text.ejectFailed);
+                driveShown = goes;
+            }
             // Not while something moves or a menu is open; and well after the start.
             if (now - askedAt >= 2.f && !layerShown) {
                 askedAt = now;
@@ -1493,6 +1603,7 @@ int main(int, char**) {
             }
             homeStatus.volumeKnown = volume.ready;
             homeStatus.volume = volume.level;
+            homeStatus.drive = drive.now(now);
             if (!sameStatus(st, homeStatus)) {
                 home.update(homeStatus, anim);
                 homeChangedAt = anim;
@@ -1616,6 +1727,9 @@ int main(int, char**) {
                     break; // HomeAction::Boost
                 case ovl::HomeTile::Quiet:
                     logf("[home] do not disturb %d ok=%d", on ? 1 : 0, setQuiet(on) ? 1 : 0);
+                    break;
+                case ovl::HomeTile::Eject:
+                    drive.eject(now);
                     break;
                 case ovl::HomeTile::Receive:
                     // Prisma turns it on or off by itself: the panel stays.

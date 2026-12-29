@@ -26,6 +26,7 @@ struct Texts {
     std::string boostBattery, boostCharger, boostDocked, boostAbout;
     // Ronda 83: the notices above a game.
     std::string noNetwork, cable;
+    std::string driveIn, driveHow, eject, ejecting, ejected, ejectBusy, ejectCopying, ejectFailed; // the external storage (4.6)
     std::string noticeBattery, noticeShot, noticeVideo, noticeArrived, noticeLeft, noticeDownload, padNames[9]; // by PadKind
     std::string days[7], months[12];
     bool spanish = true;
@@ -44,6 +45,7 @@ struct Assets {
     // tinted with the real colour, and the rest over it. By PadArt.
     Image padBody[7], padTop[7];
     Image wifi[4], wifiOff; // by bars
+    Image drive;
     Color accent{0.36f, 0.68f, 1.f, 1.f};
     Texts text = textsFor(true);
 };
@@ -76,7 +78,7 @@ enum class PadKind { Pro, Pair, Left, Right, Nes, Snes, N64, Genesis, Other };
 // The same island, with a drawing and one line: a low battery, a screenshot, a
 // controller that came or went. One at a time; the rest wait.
 struct Notice {
-    enum class Icon { Battery, Pad, Picture, Download } icon = Icon::Pad;
+    enum class Icon { Battery, Pad, Picture, Download, Drive } icon = Icon::Pad;
     std::string text;
     int percent = 0;                 // Battery
     PadKind pad = PadKind::Pro;      // Pad
@@ -196,7 +198,11 @@ struct NetInfo {
 // "2.4 GHz" or "5 GHz" for the channel of an access point; empty: not a channel.
 std::string bandOf(int channel);
 
+// The external storage: there, and how taking it out goes (4.6).
+enum class Drive { None, Here, Ejecting, Ejected, Busy, Copying, Failed };
+
 struct HomeStatus {
+    Drive drive = Drive::None;
     NetInfo net;
     int hour = 0, minute = 0, weekday = 0, day = 1, month = 0; // weekday 0 = Sunday, month 0 = January
     bool use12Hour = false, timeKnown = false;
@@ -216,13 +222,14 @@ enum class HomeAction { None, Close, Brightness, AutoBrightness, Volume, Tile, B
 // the panel and main.cpp does it, then puts back what is really true
 // (setTileOn). The first row is the same everywhere; the second one is about
 // Prisma's HOME, so it is not there over a game (homeTiles, version 1.1).
-enum class HomeTile { Airplane, Boost, Quiet, Sleep, Receive, Music, Pads, Settings };
-constexpr int kHomeTiles = 8;
+enum class HomeTile { Airplane, Boost, Quiet, Sleep, Receive, Music, Pads, Settings, Eject };
+constexpr int kHomeTiles = 9;
 constexpr int kTilesAcross = 4;
 constexpr bool homeTileSwitch(HomeTile t) {
     return t == HomeTile::Airplane || t == HomeTile::Quiet || t == HomeTile::Receive;
 }
-const std::vector<HomeTile>& homeTiles(bool inGame);
+// Eject is last and has a row for itself, only with an external storage in (4.6).
+const std::vector<HomeTile>& homeTiles(bool inGame, bool drive = false);
 
 // ── Boost (Ronda 82) ───────────────────────────────────────────────────────
 // Three levels, or speeds chosen by hand with two sliders. All of them are
@@ -308,7 +315,9 @@ private:
     float rowY() const;    // the sliders, under the tiles
     Rect row(int i) const;
     Rect bar(int i) const;
-    const std::vector<HomeTile>& tiles() const { return homeTiles(m_inGame); }
+    const std::vector<HomeTile>& tiles() const { return homeTiles(m_inGame, hasDrive()); }
+    bool hasDrive() const { return m_st.drive != Drive::None; }
+    int gridCount() const { return tileCount() - (hasDrive() ? 1 : 0); } // the ones four to a row
     int tileCount() const { return static_cast<int>(tiles().size()); }
     float padsY() const;   // at the bottom: more rows of them, higher up
     int padRows() const;   // how many rows of controllers fit
@@ -317,7 +326,7 @@ private:
     void drawNetwork(Canvas& c, const Assets& a) const;
     std::string dateText(const Texts& t) const;
     float dateWidth(const Assets& a) const;
-    static Rect tile(int i);
+    Rect tile(int i) const;
     Rect focusRect(int sel) const;
     static Rect header();
     static Rect hints();

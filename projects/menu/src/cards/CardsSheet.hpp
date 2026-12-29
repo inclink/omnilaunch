@@ -182,6 +182,12 @@ private:
     int places() const;                    // how many there are
     std::vector<int> pages() const;        // the sections of the place one is in
     void showPlace(int place);
+    // 1: the places with their names; 0: only their icons, for a wider page (4.6).
+    float m_sideK = 1.f, m_sideV = 0.f;
+    void updateSide(float dt);
+    float sideW() const;
+    float pageX() const;
+    float pageW() const;
     void showPage(int section);
     void jumpGroup(int dir);               // to the title before or after
     void renderSide(nxui::Renderer& ren, CardsChrome& chrome, float a) const;

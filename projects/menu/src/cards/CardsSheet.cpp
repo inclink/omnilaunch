@@ -21,7 +21,8 @@ constexpr float kSingleH = 560.f;
 // Settings (2.3): the places always on the left, and on the right everything
 // the chosen one has, in one list.
 constexpr float kSideX = 24.f, kSideY = 24.f, kSideW = 290.f, kSideH = 672.f, kSideTop = 98.f, kSidePitch = 58.f;
-constexpr float kPageX = 338.f, kPageW = 906.f, kPageTop = 94.f, kPageBottom = 624.f, kHeadY = 62.f, kAboutY = 650.f;
+constexpr float kRailW = 76.f, kSideGap = 24.f, kPageRight = 1244.f; // while one is in a page the places shrink to their icons (4.6)
+constexpr float kPageTop = 94.f, kPageBottom = 624.f, kHeadY = 62.f, kAboutY = 650.f;
 constexpr float kSetRowH = 60.f, kSetHeadH = 44.f, kSetGap = 14.f; // a row, a group's title, and the air after a group
 constexpr float kSwitchW = 150.f; // one of the pages of a place that has their own content
 constexpr float kRowH = 62.f; // OmniLaunch-Mod: air between a label and its description
@@ -130,6 +131,7 @@ void CardsSheet::leaveContent() {
 
 void CardsSheet::enterPage() {
     m_focusInContent = true;
+    m_sideK = m_sideV = 0.f; // it comes in as it was left, not shrinking again
     m_secShown = m_section;
     m_secK = 1.f;
 }
@@ -191,6 +193,8 @@ void CardsSheet::open(std::string title, std::vector<Section> sections, int sect
         m_grab = false;
         m_focusInContent = this->sections() == 1 || m_sections.front().icon.empty();
         m_panelTouch = false;
+        m_sideK = 1.f;
+        m_sideV = 0.f;
         m_onGround = ground && !twoColumns();
         m_in = wasSub && twoColumns() ? 1.f : 0.f; // back to Settings: it never left
         m_holdLeft = twoColumns() && m_in <= 0.f ? 0.20f : 0.f;
@@ -289,7 +293,29 @@ void CardsSheet::moveRow(int dir) {
 nxui::Rect CardsSheet::panelArea() const {
     if (window())
         return {(1280.f - 876.f) * 0.5f, 84.f, 876.f, 548.f}; // the same size
-    return {kPageX + 15.f, 96.f, 876.f, 548.f};
+    return {pageX() + 15.f, 96.f, pageW() - 30.f, 548.f};
+}
+
+float CardsSheet::sideW() const { return kRailW + (kSideW - kRailW) * m_sideK; }
+float CardsSheet::pageX() const { return kSideX + sideW() + kSideGap; }
+float CardsSheet::pageW() const { return kPageRight - pageX(); }
+
+// The list of places opens and shrinks as one goes between it and the page. A
+// spring without a bounce: turned back half way, it goes on from where it is.
+// With a finger down it waits: nothing moves from under it.
+void CardsSheet::updateSide(float dt) {
+    if (m_touching || m_panelTouch)
+        return;
+    constexpr float w = 17.f;
+    const float to = m_focusInContent && twoColumns() ? 0.f : 1.f, h = dt * 0.5f;
+    for (int i = 0; i < 2; ++i) {
+        m_sideV += (w * w * (to - m_sideK) - 2.f * w * m_sideV) * h;
+        m_sideK += m_sideV * h;
+    }
+    if (std::abs(to - m_sideK) < 0.001f && std::abs(m_sideV) < 0.02f) {
+        m_sideK = to;
+        m_sideV = 0.f;
+    }
 }
 
 // A section with its own content: true if the frame's input was for it.
@@ -495,7 +521,7 @@ bool CardsSheet::handleTouch(nxui::Input& in) {
         m_scroll0 = m_scroll;
         m_touchSlider = -1;
         if (twoColumns()) { // Settings: its rows go with the finger, point by point (3.1)
-            if (x >= kPageX - 8.f) m_finger.down(y, m_clock);
+            if (x >= pageX() - 8.f) m_finger.down(y, m_clock);
             else m_finger.stop();
         }
         for (const auto& h : m_hits)
@@ -677,6 +703,7 @@ void CardsSheet::update(float dt) {
         clampFocus();
         return;
     }
+    updateSide(dt);
     m_in = std::min(1.f, m_in + dt / (twoColumns() ? 0.32f : 0.24f));
     // Row heights are measured while drawing; keep the focused row on screen
     // once a wrapped detail has made the rows above it taller.
@@ -955,16 +982,19 @@ void CardsSheet::drawRow(nxui::Renderer& ren, CardsChrome& chrome, int i, float 
 }
 
 // The places of Settings, always in sight, with the user's picture beside the
-// title.
+// title. From inside a page, only their icons (4.6): the words fade as the edge
+// comes over them and the icons stay where they are.
 void CardsSheet::renderSide(nxui::Renderer& ren, CardsChrome& chrome, float a) const {
     auto& tf = chrome.titleFont();
     auto& lf = chrome.labelFont();
-    const float dx = -24.f * (1.f - a);
-    ren.drawRoundedRect({kSideX + dx, kSideY, kSideW, kSideH}, palette::panel(a * (1.f - 0.30f * m_groundK)), 24.f);
-    chrome.textMarquee(ren, tf, m_title, kSideX + 24.f + dx, kHeadY, 190.f, palette::text(a));
+    const float dx = -24.f * (1.f - a), wide = sideW(), open = std::clamp(m_sideK, 0.f, 1.f), words = a * std::clamp((open - 0.25f) / 0.6f, 0.f, 1.f);
+    const auto between = [open](float shut, float whole) { return shut + (whole - shut) * open; };
+    ren.drawRoundedRect({kSideX + dx, kSideY, wide, kSideH}, palette::panel(a * (1.f - 0.30f * m_groundK)), 24.f);
+    ren.pushClipRect({kSideX + dx, kSideY, wide, kSideH});
+    if (words > 0.f) chrome.textMarquee(ren, tf, m_title, kSideX + 24.f + dx, kHeadY, 190.f, palette::text(words));
     if (!m_profile.name.empty()) {
         const float face = 38.f;
-        const nxui::Rect at{kSideX + kSideW - 24.f - face + dx, kHeadY - face * 0.5f, face, face};
+        const nxui::Rect at{kSideX + between((kRailW - face) * 0.5f, kSideW - 24.f - face) + dx, kHeadY - face * 0.5f, face, face};
         const nxui::Texture* tex = m_profile.avatar ? m_profile.avatar() : nullptr;
         if (tex && tex->valid()) {
             ren.drawTextureRounded(tex, at, face * 0.5f, CardsChrome::kWhite.withAlpha(a));
@@ -980,7 +1010,7 @@ void CardsSheet::renderSide(nxui::Renderer& ren, CardsChrome& chrome, float a) c
         const auto at = static_cast<std::size_t>(i);
         const std::string& name = m_categories.empty() ? m_sections[at].title : m_categories[at].title;
         const std::string& icon = m_categories.empty() ? m_sections[at].icon : m_categories[at].icon;
-        const nxui::Rect r{kSideX + 12.f + dx, kSideTop + pitch * static_cast<float>(i), kSideW - 24.f, pitch - 6.f};
+        const nxui::Rect r{kSideX + 12.f + dx, kSideTop + pitch * static_cast<float>(i), wide - 24.f, pitch - 6.f};
         m_placeHits.emplace_back(i, r);
         const bool chosen = i == here, focus = chosen && !m_focusInContent;
         if (focus) {
@@ -991,9 +1021,10 @@ void CardsSheet::renderSide(nxui::Renderer& ren, CardsChrome& chrome, float a) c
         }
         const float cy = r.y + r.height * 0.5f;
         if (!icon.empty())
-            chrome.icon(ren, icon.c_str(), r.x + 30.f, cy, 25.f, focus ? palette::text(a) : chosen ? CardsChrome::accent(a) : palette::soft(a));
-        chrome.textMarquee(ren, lf, name, r.x + 58.f, cy, r.width - 70.f, chosen ? palette::text(a) : palette::soft(a));
+            chrome.icon(ren, icon.c_str(), r.x + between((kRailW - 24.f) * 0.5f, 30.f), cy, 25.f, focus ? palette::text(a) : chosen ? CardsChrome::accent(a) : palette::soft(a));
+        if (words > 0.f) chrome.textMarquee(ren, lf, name, r.x + 58.f, cy, kSideW - 94.f, chosen ? palette::text(words) : palette::soft(words));
     }
+    ren.popClipRect();
 }
 
 // The chosen place: all it has in one list, each group with its title and on a
@@ -1001,6 +1032,7 @@ void CardsSheet::renderSide(nxui::Renderer& ren, CardsChrome& chrome, float a) c
 void CardsSheet::renderPage(nxui::Renderer& ren, CardsChrome& chrome, float a) const {
     auto& tf = chrome.titleFont();
     auto& sf = chrome.smallFont();
+    const float left = pageX(), width = pageW();
     const auto& sec = m_sections[static_cast<std::size_t>(m_section)];
     const std::vector<int> here = pages();
     if (m_secShown != m_section) { // another one eases in, a little from below
@@ -1012,10 +1044,10 @@ void CardsSheet::renderPage(nxui::Renderer& ren, CardsChrome& chrome, float a) c
 
     const int place = placeOf(m_section);
     const std::string& name = m_categories.empty() || sec.inside ? sec.title : m_categories[static_cast<std::size_t>(std::clamp(place, 0, places() - 1))].title;
-    chrome.textMarquee(ren, tf, name, kPageX + 6.f, kHeadY, 500.f, palette::text(a));
+    chrome.textMarquee(ren, tf, name, left + 6.f, kHeadY, 500.f, palette::text(a));
     if (here.size() > 1 && !sec.inside) { // with their own content: one or the other
         const float w = kSwitchW * static_cast<float>(here.size());
-        const nxui::Rect box{kPageX + kPageW - w, kHeadY - 20.f, w, 40.f};
+        const nxui::Rect box{left + width - w, kHeadY - 20.f, w, 40.f};
         ren.drawRoundedRect(box, palette::panel(a), 20.f);
         for (std::size_t i = 0; i < here.size(); ++i) {
             const nxui::Rect r{box.x + kSwitchW * static_cast<float>(i), box.y, kSwitchW, box.height};
@@ -1047,12 +1079,12 @@ void CardsSheet::renderPage(nxui::Renderer& ren, CardsChrome& chrome, float a) c
             m_scrollY += (to - m_scrollY) * 0.28f;
             if (std::fabs(to - m_scrollY) < 0.5f) m_scrollY = to;
         }
-        ren.pushClipRect({kPageX - 6.f, kPageTop - 1.f, kPageW + 12.f, view + 2.f});
+        ren.pushClipRect({left - 6.f, kPageTop - 1.f, width + 12.f, view + 2.f});
         const float bottom = kPageTop + view;
         float y = kPageTop + rise - m_scrollY;
         for (int i = 0; i < n;) { // group by group
             if (isHeader(i)) {
-                if (y + rowHeight(i) > kPageTop && y < bottom) drawRow(ren, chrome, i, kPageX, y, kPageW, true, ca);
+                if (y + rowHeight(i) > kPageTop && y < bottom) drawRow(ren, chrome, i, left, y, width, true, ca);
                 y += rowHeight(i++);
                 continue;
             }
@@ -1060,12 +1092,12 @@ void CardsSheet::renderPage(nxui::Renderer& ren, CardsChrome& chrome, float a) c
             while (end < n && !isHeader(end)) ++end;
             const float tall = kSetRowH * static_cast<float>(end - i);
             if (y + tall > kPageTop && y < bottom)
-                ren.drawRoundedRect({kPageX, y, kPageW, tall}, palette::row(ca * (1.f - 0.30f * m_groundK)), 18.f);
+                ren.drawRoundedRect({left, y, width, tall}, palette::row(ca * (1.f - 0.30f * m_groundK)), 18.f);
             for (const int first = i; i < end; ++i, y += kSetRowH) {
                 if (y + kSetRowH <= kPageTop || y >= bottom) continue;
                 const bool near = m_focusInContent && (i == m_row || i - 1 == m_row); // no line against the chosen one
-                if (i > first && !near) ren.drawRect({kPageX + 22.f, y, kPageW - 44.f, 1.f}, {1.f, 1.f, 1.f, 0.06f * ca});
-                drawRow(ren, chrome, i, kPageX, y, kPageW, true, ca);
+                if (i > first && !near) ren.drawRect({left + 22.f, y, width - 44.f, 1.f}, {1.f, 1.f, 1.f, 0.06f * ca});
+                drawRow(ren, chrome, i, left, y, width, true, ca);
             }
         }
         ren.popClipRect();
@@ -1083,7 +1115,7 @@ void CardsSheet::renderPage(nxui::Renderer& ren, CardsChrome& chrome, float a) c
         if (m_focusInContent && m_row >= 0 && m_row < n) {
             const Row& row = sec.rows[static_cast<std::size_t>(m_row)];
             const std::string about = !row.detail.empty() ? row.detail : row.subline ? row.subline() : std::string();
-            if (!about.empty()) chrome.textMarquee(ren, sf, about, kPageX + 8.f, kAboutY, kPageW - 20.f, overGround(ca));
+            if (!about.empty()) chrome.textMarquee(ren, sf, about, left + 8.f, kAboutY, width - 20.f, overGround(ca));
         }
     }
     if (!m_focusInContent || !sec.panel.draw)

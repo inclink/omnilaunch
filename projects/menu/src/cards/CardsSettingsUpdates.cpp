@@ -32,8 +32,6 @@ constexpr float kCardHead = 62.f;   // the title of the card on the right
 enum Item { kPrisma, kHomebrew, kAuto, kItemCount };
 const nxui::Color kWarn(1.f, 0.72f, 0.30f, 1.f);
 
-// Settings' content area (CardsSheet::panelArea), at rest.
-const nxui::Rect kArea{353.f, 96.f, 876.f, 548.f};
 nxui::Rect headRect(const nxui::Rect& a) { return {a.x, a.y, kLeftW, kHeadH}; }
 nxui::Rect itemRect(const nxui::Rect& a, int i) {
     return {a.x, a.y + kHeadH + 14.f + static_cast<float>(i) * kItemStep, kLeftW, kItemH};
@@ -85,6 +83,8 @@ struct CardsHomeActivity::Updates {
     int entry = 0;                // homebrew: the row chosen
     std::vector<Line> lines;      // the notes, laid out once for the card's width
     bool laidOut = false;
+    nxui::Rect area{353.f, 96.f, 876.f, 548.f}; // CardsSheet::panelArea, as wide as it was drawn last
+    float linesW = 0.f;           // the width `lines` were laid out for
     float scroll = 0.f, scrollTo = 0.f, most = 0.f; // most: how far down it goes, from the last frame
     bool touching = false, dragging = false;
     float touchY = 0.f, touchScroll = 0.f;
@@ -261,7 +261,7 @@ bool CardsHomeActivity::handleUpdatesInput(nxui::Input& in) {
 
     // A finger: a row, an entry, or the details dragged.
     if (in.touchDown()) {
-        u.touching = cardRect(kArea).contains(tx, ty);
+        u.touching = cardRect(u.area).contains(tx, ty);
         u.dragging = false;
         u.touchY = ty;
         u.touchScroll = u.scroll;
@@ -280,12 +280,12 @@ bool CardsHomeActivity::handleUpdatesInput(nxui::Input& in) {
         if (dragged)
             return true;
         for (int i = 0; i < kItemCount; ++i)
-            if (itemRect(kArea, i).contains(tx, ty)) {
+            if (itemRect(u.area, i).contains(tx, ty)) {
                 u.inCard = false;
                 pressUpdatesItem(i);
                 return true;
             }
-        const nxui::Rect list = listRect(kArea);
+        const nxui::Rect list = listRect(u.area);
         if (homebrew && list.contains(tx, ty)) {
             const int i = static_cast<int>((ty - list.y + u.scroll) / kEntryStep);
             if (i >= 0 && i < entries) {
@@ -311,7 +311,7 @@ bool CardsHomeActivity::handleUpdatesInput(nxui::Input& in) {
                 m_audio.playSfx(Sfx::Navigate);
             }
             // The one chosen stays in sight.
-            const float top = static_cast<float>(u.entry) * kEntryStep, view = listRect(kArea).height;
+            const float top = static_cast<float>(u.entry) * kEntryStep, view = listRect(u.area).height;
             u.scrollTo = std::clamp(std::clamp(u.scrollTo, top + kEntryH - view, top), 0.f, std::max(0.f, u.most));
             if (in.isDown(B::A))
                 pressHomebrewEntry(u.entry);
@@ -344,6 +344,8 @@ void CardsHomeActivity::drawUpdates(nxui::Renderer& ren, const nxui::Rect& area,
     if (!m_updates || a <= 0.f)
         return;
     Updates& u = *m_updates;
+    const bool still = u.area.x == area.x; // the places are not opening or shrinking
+    u.area = {area.x, 96.f, area.width, area.height}; // where a finger finds it: at rest
     auto& t = nxui::I18n::instance();
     auto& lf = m_chrome.labelFont();
     auto& sf = m_chrome.smallFont();
@@ -511,8 +513,10 @@ void CardsHomeActivity::drawUpdates(nxui::Renderer& ren, const nxui::Rect& area,
             std::lock_guard<std::mutex> lock(u.shared->mutex);
             done = u.shared->done;
             failed = u.shared->failed;
+            if (still && u.linesW != list.width) u.laidOut = false; // for the new width, once it has settled
             if (done && !u.laidOut && !u.shared->busy) {
                 u.laidOut = true;
+                u.linesW = list.width;
                 u.lines.clear();
                 const auto& releases = u.shared->releases;
                 // Those after the installed one; if there are none, the installed one.

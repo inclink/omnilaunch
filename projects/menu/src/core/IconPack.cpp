@@ -19,7 +19,6 @@ namespace {
 std::mutex g_mutex;
 std::string g_activeId;
 std::string g_activeDir;
-std::atomic<std::uint32_t> g_generation{1};
 
 bool regularFile(const std::string& path) {
     std::error_code ec;
@@ -62,23 +61,12 @@ void setActive(const std::string& id) {
         return;
     g_activeId = newId;
     g_activeDir = dir;
-    g_generation.fetch_add(1);
-    DebugLog::log("[icon-pack] active=%s gen=%u", newId.empty() ? "<built-in>" : newId.c_str(),
-                  (unsigned)g_generation.load());
-}
-
-void refresh() {
-    g_generation.fetch_add(1);
-    DebugLog::log("[icon-pack] refresh gen=%u", (unsigned)g_generation.load());
+    DebugLog::log("[icon-pack] active=%s", newId.empty() ? "<built-in>" : newId.c_str());
 }
 
 std::string activeDir() {
     std::lock_guard<std::mutex> lk(g_mutex);
     return g_activeDir;
-}
-
-std::uint32_t generation() {
-    return g_generation.load();
 }
 
 std::string resolve(const std::string& fileName, const std::string& fallbackPath) {
@@ -89,13 +77,6 @@ std::string resolve(const std::string& fileName, const std::string& fallbackPath
             return candidate;
     }
     return fallbackPath;
-}
-
-const std::vector<std::string>& canonicalPreviewFiles() {
-    static const std::vector<std::string> files = {
-        "controller.png", "album.png", "settings.png", "music_player.png", "gamecard.png", "homebrew.png"
-    };
-    return files;
 }
 
 std::vector<std::string> candidates(const std::string& fileName) {

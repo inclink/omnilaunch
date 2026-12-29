@@ -4,7 +4,6 @@
 #include <string>
 #include <vector>
 #include <utility>
-#include "WidgetStore.hpp"
 #include <switchu/control_cache.hpp>
 
 inline bool isNativeApplicationId(uint64_t titleId) {
@@ -16,15 +15,7 @@ inline bool isNativeApplicationId(uint64_t titleId) {
 enum class GridEntryKind : std::uint8_t {
     Empty,
     Application,
-    Folder,
-    Widget,
-    WidgetContinuation,
 };
-
-inline constexpr std::uint64_t kFolderTitleIdPrefix = 0xF100000000000000ULL;
-inline constexpr std::uint64_t folderTitleId(std::uint32_t folderId) {
-    return kFolderTitleIdPrefix | static_cast<std::uint64_t>(folderId);
-}
 
 struct AppEntry {
     std::string id;
@@ -32,7 +23,6 @@ struct AppEntry {
     std::string englishTitle;
     std::string customSearchTitle;
     uint64_t    titleId = 0;
-    int         iconTexIndex = -1;
     nxui::Color       tint = nxui::Color::white();
     uint32_t    viewFlags = 0;
     bool        userRequired = true;
@@ -40,23 +30,12 @@ struct AppEntry {
     uint8_t     startupUserAccount = 1;
     uint8_t     startupUserAccountOption = 0;
     GridEntryKind kind = GridEntryKind::Empty;
-    std::uint32_t folderId = 0;
-    int folderPreviewCount = 0;
-    int folderColorIndex = 0;
-    std::uint64_t folderCoverTitleId = 0;
-    std::uint32_t widgetId = 0;
-    switchu::widgets::WidgetType widgetType = switchu::widgets::WidgetType::Clock;
-    int widgetColumns = 1;
-    int widgetRows = 1;
-    std::string widgetAssetRef;
     bool isFavorite = false;
     bool isUsb = false;
     bool usbLoader = false;     // played from the drive by USB Loader NX
     bool usbIconMarked = false; // and its icon carries that module's own mark
 
     bool isApplication() const { return kind == GridEntryKind::Application; }
-    bool isFolder() const { return kind == GridEntryKind::Folder; }
-    bool isWidget() const { return kind == GridEntryKind::Widget; }
     bool isUsbGame() const { return isUsb; }
     std::pair<std::string, std::string> steamGridDbQueries(const std::string& prefLang = "auto") const {
         if (!customSearchTitle.empty()) {

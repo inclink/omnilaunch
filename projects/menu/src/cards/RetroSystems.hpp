@@ -50,8 +50,6 @@ Wanted wantedCore(const std::string& file);
 /// Prisma DS (3.5, projects/ds): melonDS with its JIT, for Nintendo DS. It
 /// travels with Prisma HOME; the two of RetroArch have no JIT and are slow.
 inline constexpr const char* kPrismaDs = "sdmc:/switch/OmniLaunch/bin/prisma-ds.nro";
-/// The owner's choice (Settings, Home): DS games with RetroArch instead.
-inline bool g_dsRetroArch = false;
 /// Whether this program is an emulator opened with a ROM (it closes on HOME, saving).
 bool isPrismaDs(const std::string& nroPath);
 bool isEmulator(const std::string& nroPath);

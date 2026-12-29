@@ -238,6 +238,7 @@ private:
     void watchUsbDrive();
     float m_formatAskedAt = -1.f, m_formatPolledAt = 0.f;
     float m_usbWatchedAt = 0.f;
+    int m_usbCount = -1; // drives at the last look; -1: none yet, and what there is then is not news
     bool m_usbNoticed = false;       // already said that this drive cannot be read
     std::future<void> m_usbWatch;
     std::shared_ptr<UsbDrive> m_usbWatched;
@@ -582,7 +583,6 @@ private:
     std::shared_ptr<WarmIcons> m_warmIcons;
     std::size_t m_warmIconAt = 0;
     float m_libraryClosedAt = -10.f;
-    float m_bgGoneAt = -1.f, m_bgGoneFor = -1.f; // when the art was known to go (its fade start)
     // The background's layers, bottom to top (OmniLaunch-Mod, drawHomeBackground).
     struct BgLayer { std::uint64_t id; bool plain; float t; };
     std::vector<BgLayer> m_bgLayers;
@@ -1247,13 +1247,7 @@ private:
     // Live frontend switch (D2): queued by the style sheet, then a short fade
     // to black before home::switchFrontend.
     bool m_switchQueued = false;
-    std::uint64_t m_panelPinMemory = 0; // last pinned panel app, so the panel row can cycle back to it
-    // Hold Minus: back to Classic, the same gesture Classic uses for Cards.
-    static constexpr float kFrontendHoldSeconds = 0.6f;
-    float m_minusHeld = 0.f;
     float m_inputDt = 1.f / 60.f; ///< this frame's time, for held-button timing
-    bool m_minusArmed = false;
-    bool m_minusFired = false;
     void drawHintChips(nxui::Renderer& ren, const std::string& pageLabel);
     home::HomeStyle m_switchTarget = home::HomeStyle::Classic;
     float m_switchFade = -1.f;  // < 0: not fading
@@ -1296,8 +1290,8 @@ private:
     int m_pageDir = 1;
     // Move mode (E2).
     bool m_moving = false;
-    // 4.5: ZL + ZR lift the tab one is in; ZL / ZR carry it, and both again put
-    // it down (CardsTabMove.cpp). One alone waits a moment for the other.
+    // 4.5: ZL + ZR lift the tab one is in; ZL / ZR, the stick or the D-pad carry
+    // it, and both again (or A, or B) put it down (CardsTabMove.cpp). One alone waits a moment for the other.
     struct TabMove {
         bool on = false, changed = false;
         float k = 0.f, v = 0.f;              // how far the screen has gone down
@@ -1305,13 +1299,15 @@ private:
         float askAt = 0.f;
         int from = -1, stepped = 0;          // the last tab change or step, to take it back
         float doneAt = -10.f;
-        std::vector<std::pair<int, float>> x; // where each tab is drawn
+        struct Seat { int page; float x, v; };
+        std::vector<Seat> seats;             // where each tab is in the row (without its scroll)
+        float dt = 1.f / 60.f;
     } m_tabMove;
     bool handleTabButtons();                 // true: the frame's input was for the tabs
     void dropTab();
     void updateTabMove(float dt);
-    float tabX(int page, float to);
-    void drawTabMove(nxui::Renderer& ren, float x0, float x1, float y);
+    float tabSeat(int page, float to);
+    void drawTabMove(nxui::Renderer& ren, float x0, float x1, float scroll, float y);
     // "Adjust background" (OmniLaunch-Mod): pan and zoom the title's art.
     bool m_framing = false;
     std::uint64_t m_frameId = 0;
@@ -1413,7 +1409,6 @@ private:
     std::vector<std::uint64_t> m_insertedCards; // game cards in the slot at the last look
     std::uint64_t m_gameCardFocus = 0;           // a card just inserted, to focus
     bool m_gameCardsSeen = false;      // last cable type seen (USB prompt)
-    bool m_sysclkAvailable = false;
     homeled::Controller m_homeLed;
     float m_touchedAt = 0.f, m_unseenOf = 0.f; // the last press, and the notice already looked at
     bool m_unseen = false; // it came with nobody there

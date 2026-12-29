@@ -591,8 +591,8 @@ void CardsHomeActivity::pollFormatUsb() {
     }
 }
 
-// A drive that cannot be read shows nothing by itself: said once, where to
-// fix it. Read away from the frame.
+// A drive that comes is said, with how to take it out; one that cannot be read,
+// where to fix it. Read away from the frame.
 void CardsHomeActivity::watchUsbDrive() {
     if (m_usbWatch.valid()) {
         if (m_usbWatch.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
@@ -600,6 +600,14 @@ void CardsHomeActivity::watchUsbDrive() {
         try { m_usbWatch.get(); } catch (...) {}
         const UsbDrive drive = m_usbWatched ? *m_usbWatched : UsbDrive{};
         m_usbWatched.reset();
+        // One just plugged in (4.6): how it is taken out, each time. The first
+        // time in the console's life its card says more (CardsFirstTime.cpp).
+        const int tips = m_core.config().cards.tips;
+        if (m_usbCount == 0 && drive.count > 0 && (tips < 0 || (tips & (1 << TipDrive)))) {
+            showToast(nxui::I18n::instance().tr("cards.usb_arrived", "External storage connected. Before unplugging it, eject it in Settings › Storage or in the panel of holding HOME"), "usb");
+            m_toastUntil += 2.f; // two lines to read
+        }
+        m_usbCount = drive.count;
         if (!drive.unreadable) {
             m_usbNoticed = false;
         } else if (!m_usbNoticed && m_formatAskedAt < 0.f) {
@@ -608,7 +616,7 @@ void CardsHomeActivity::watchUsbDrive() {
         }
         return;
     }
-    if (m_time < 5.f || m_time - m_usbWatchedAt < 6.f || m_lock.isLocked() || m_launching || m_leaving)
+    if (m_time < 5.f || m_time - m_usbWatchedAt < 3.f || m_lock.isLocked() || m_launching || m_leaving)
         return;
     m_usbWatchedAt = m_time;
     try {

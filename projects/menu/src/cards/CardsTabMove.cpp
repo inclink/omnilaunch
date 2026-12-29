@@ -1,6 +1,7 @@
 // CardsHomeActivity, moving a tab from HOME itself (4.5): ZL + ZR lift the one
 // that is open over the others while the whole screen goes down a little to make
-// room; ZL / ZR carry it and ZL + ZR (or A, or B) put it back in the row.
+// room; ZL / ZR, the stick or the D-pad carry it and ZL + ZR (or A, or B) put it back
+// in the row (4.6: the name itself goes up, with its line, and nothing around it).
 
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsPages.hpp"
@@ -19,6 +20,14 @@ namespace {
 constexpr float kBothWait = 0.07f;
 // ...and if the other comes only this much later, what the first did is undone.
 constexpr float kBothLate = 0.30f;
+
+// Towards `to` and to a stop, without going past it.
+void spring(float& x, float& v, float to, float w, float dt) {
+    for (int i = 0; i < 2; ++i) {
+        v += (w * w * (to - x) - 2.f * w * v) * dt * 0.5f;
+        x += v * dt * 0.5f;
+    }
+}
 } // namespace
 
 bool CardsHomeActivity::handleTabButtons() {
@@ -63,7 +72,7 @@ bool CardsHomeActivity::handleTabButtons() {
         } else if (pages::shown(prefs).size() > 2) {
             m.on = true;
             m.changed = false;
-            m.x.clear();
+            m.seats.clear();
             m_topZone = m_panelZone = false;
             m_audio.playSfx(Sfx::ModalShow);
         }
@@ -83,6 +92,15 @@ bool CardsHomeActivity::handleTabButtons() {
     }
     if (!m.on)
         return false;
+    if (const int d = in.isStep(B::DLeft) || in.isStep(B::LStickL) ? -1 : in.isStep(B::DRight) || in.isStep(B::LStickR) ? 1 : 0; d != 0) {
+        if (pages::moveShown(prefs, m_page, d)) {
+            m.changed = true;
+            m_audio.playSfx(Sfx::Navigate);
+        } else if (!in.isRepeating()) {
+            m_audio.playSfx(Sfx::ToggleOff);
+        }
+        return true;
+    }
     if (in.isDown(B::A) || in.isDown(B::B) || in.touchDown()) {
         dropTab();
         m_waitRelease = true;
@@ -107,52 +125,55 @@ void CardsHomeActivity::updateTabMove(float dt) {
     // A press that something else came over is forgotten.
     if (m.ask != 0 && m_time - m.askAt > 0.5f)
         m.ask = 0;
-    // Down with a little spring, and up again without one.
-    const float w = 17.f, damp = m.on ? 0.78f : 1.f, h = std::min(dt, 1.f / 30.f) * 0.5f;
-    for (int i = 0; i < 2; ++i) {
-        m.v += (w * w * ((m.on ? 1.f : 0.f) - m.k) - 2.f * damp * w * m.v) * h;
-        m.k += m.v * h;
-    }
-    if (!m.on && m.k < 0.002f && std::abs(m.v) < 0.02f) {
+    // One soft movement down and one up, without a bounce; turned back half way,
+    // it goes on from where it is and at the speed it had.
+    m.dt = std::min(dt, 1.f / 30.f);
+    spring(m.k, m.v, m.on ? 1.f : 0.f, 14.f, m.dt);
+    if (!m.on && m.k < 0.002f && std::abs(m.v) < 0.03f) {
         m.k = m.v = 0.f;
-        m.x.clear();
+        m.seats.clear();
     }
 }
 
-// A tab goes to its new place instead of jumping, while they are being moved.
-float CardsHomeActivity::tabX(int page, float to) {
-    auto& all = m_tabMove.x;
+// A tab goes to its new place instead of jumping, while one is being moved. In
+// the row's own measure: its scroll is another movement, and they do not add up.
+float CardsHomeActivity::tabSeat(int page, float to) {
+    auto& all = m_tabMove.seats;
     if (m_tabMove.k <= 0.f && !m_tabMove.on)
         return to;
-    const auto it = std::find_if(all.begin(), all.end(), [page](const auto& e) { return e.first == page; });
+    const auto it = std::find_if(all.begin(), all.end(), [page](const auto& e) { return e.page == page; });
     if (it == all.end()) {
-        all.emplace_back(page, to);
+        all.push_back({page, to, 0.f});
         return to;
     }
-    it->second += (to - it->second) * 0.24f;
-    return it->second;
+    spring(it->x, it->v, to, 19.f, m_tabMove.dt);
+    return it->x;
 }
 
-// The lifted one, and how it is carried. x0, x1: the room of the tabs.
-void CardsHomeActivity::drawTabMove(nxui::Renderer& ren, float x0, float x1, float y) {
-    const float k = std::clamp(m_tabMove.k, 0.f, 1.2f), a = std::min(1.f, k * 1.6f);
-    if (a <= 0.f)
+// The lifted one: its name, a little bigger, and its line; where it would go, a
+// quiet line in the row. x0, x1: the room of the tabs.
+void CardsHomeActivity::drawTabMove(nxui::Renderer& ren, float x0, float x1, float scroll, float y) {
+    const float k = std::clamp(m_tabMove.k, 0.f, 1.f);
+    if (k <= 0.f)
         return;
     auto& lf = m_chrome.labelFont();
     const std::string name = retro::pageName(m_page);
-    const float w = lf.measure(name).x;
-    const auto it = std::find_if(m_tabMove.x.begin(), m_tabMove.x.end(), [this](const auto& e) { return e.first == m_page; });
-    const float at = it == m_tabMove.x.end() ? x0 : std::clamp(it->second, x0, std::max(x0, x1 - w));
-    const float cy = y - 46.f * k;
-    const nxui::Rect box{at - 18.f, cy - 20.f, w + 36.f, 40.f};
-    ren.drawRoundedRect({box.x + 1.f, box.y + 5.f, box.width - 2.f, box.height}, {0.f, 0.f, 0.f, 0.30f * a}, 20.f);
-    ren.drawRoundedRect(box, CardsChrome::accent(0.92f * a), 20.f);
-    m_chrome.textMid(ren, lf, name, at, cy, CardsChrome::kWhite.withAlpha(a));
+    const auto size = lf.measure(name);
+    const auto it = std::find_if(m_tabMove.seats.begin(), m_tabMove.seats.end(), [this](const auto& e) { return e.page == m_page; });
+    if (it == m_tabMove.seats.end())
+        return;
+    const float zoom = 1.f + 0.14f * k, at = std::clamp(x0 + it->x - scroll, x0, std::max(x0, x1 - size.x));
+    const float mid = std::max(x0 + size.x * zoom * 0.5f, at + size.x * 0.5f), cy = y - 44.f * k;
+    const float quiet = std::clamp(1.f - std::abs(it->v) / 160.f, 0.f, 1.f); // not under the one that passes
+    ren.drawRoundedRect({at, y + 16.f, size.x, 3.f}, CardsChrome::kWhite.withAlpha(0.22f * k * quiet), 1.5f);
+    ren.drawText(name, {mid - size.x * zoom * 0.5f, cy - size.y * zoom * 0.5f}, &lf, CardsChrome::kWhite, zoom);
+    ren.drawRoundedRect({mid - size.x * zoom * 0.5f, cy + 16.f + 2.f * k, size.x * zoom, 3.f}, CardsChrome::kWhite, 1.5f);
+    // What the buttons do, in the room that opened at the right.
+    const float a = std::clamp((k - 0.45f) / 0.55f, 0.f, 1.f);
     auto& t = nxui::I18n::instance();
     namespace g = ui::glyph;
-    const std::string zl = g::button(nxui::Button::ZL), zr = g::button(nxui::Button::ZR);
-    g::drawHintBar(ren, m_fontIcons, m_chrome.smallFont(),
-                   {{zl + " " + zr, t.tr("cards.tab_carry", "Move")}, {zl + "+" + zr, t.tr("cards.tab_drop", "Place")}}, 1220.f, cy + 18.f, a);
+    g::drawHintBar(ren, m_fontIcons, m_chrome.smallFont(), {{g::dpad(), t.tr("cards.tab_carry", "Move")}, {g::button(nxui::Button::A), t.tr("cards.tab_drop", "Place")}},
+                   1220.f, cy + 18.f, a);
 }
 
 } // namespace cards

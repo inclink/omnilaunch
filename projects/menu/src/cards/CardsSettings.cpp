@@ -87,7 +87,7 @@ void CardsHomeActivity::pollSettingsFacts() {
     }
 }
 
-// Settings, sorted: ten places (settingsPlaces), each with a few pages of a few
+// Settings, sorted: eleven places (settingsPlaces), each with a few pages of a few
 // rows, shown one after another (settingsSections). Every add*Settings builds its rows where it likes; here they are
 // taken by their section and label and laid out from one table (kLayout). A
 // row the table does not name is never lost: it goes to the end of the page
@@ -267,30 +267,30 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
             {"internet", "cards.net_check", "Check connection"},
             {"internet", "cards.speed_test", "Speed test"},
             {"internet", "cards.internet_settings", "Open console network settings"}}},
-        {"bluetooth", 5, nullptr, "Bluetooth", {
+        {"bluetooth", 6, nullptr, "Bluetooth", {
             {"bluetooth", nullptr, "Bluetooth"},
             {"bluetooth", "cards.bt_audio", "Audio devices"}}},
-        {"devices", 5, "cards.pg_devices", "Other devices", {
+        {"devices", 6, "cards.pg_devices", "Other devices", {
             {"internet", "cards.friends_title", "Friends"},
             {"internet", nullptr, "LocalSend"},
             {"console", "cards.set_usb_mode", "When connected to a computer"},
             {"internet", "cards.nfc_row", "amiibo"}}},
-        {"console", 8, "cards.grp_language_time", "Language and time", {
+        {"console", 9, "cards.grp_language_time", "Language and time", {
             {"console", "cards.set_language", "Language"},
             {"look", "cards.set_clock24", "24-hour clock"},
             {"console", "cards.set_auto_time", "Set the time automatically"},
             {"console", "settings.system.manual_time", "Set Date and Time"},
             {"console", "settings.system.timezone", "Timezone"}}},
-        {"charge", 8, "cards.batt_title", "Battery", {
+        {"charge", 9, "cards.batt_title", "Battery", {
             {"battery", "*", ""}}},
-        {"power", 8, "cards.grp_power", "Power", {
+        {"power", 9, "cards.grp_power", "Power", {
             {"console", "cards.set_sleep_handheld", "Sleep in handheld mode"},
             {"console", "cards.set_sleep_tv", "Sleep on TV"}}},
-        {"games", 8, "cards.pg_cart_usb", "Game cards and USB", {
+        {"games", 9, "cards.pg_cart_usb", "Game cards and USB", {
             {"home", "cards.set_install_target", "Install game cards on"},
             {"console", "cards.usbmod", "USB module"},
             {"console", "cards.usb3", "USB 3.0"}}},
-        {"about", 8, "cards.set_about", "About", {
+        {"about", 9, "cards.set_about", "About", {
             {"console", "cards.guide", "Guide"},
             {"console", "cards.check", "Check the console"},
             {"about", "*", ""},
@@ -349,19 +349,19 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
     }
     // The pages with their own content.
     all["pads"] = padsSection();
-    all["pads"].category = 6;
+    all["pads"].category = 7;
     all["buttons"] = remapSection();
-    all["buttons"].category = 6;
+    all["buttons"].category = 7;
     CardsSheet::Section updates{i18n.tr("cards.set_updates", "Updates"), {}, "update", nxui::Color(0.5f, 0.5f, 0.5f)};
     updates.panel.draw = [this](nxui::Renderer& r, const nxui::Rect& area, float a, bool focus) { drawUpdates(r, area, a, focus); };
     updates.panel.input = [this](nxui::Input& in) { return handleUpdatesInput(in); };
-    updates.category = 9;
+    updates.category = 10;
     all["updates"] = std::move(updates);
 #ifdef SWITCHU_MENU
     CardsSheet::Section storage{i18n.tr("cards.grp_storage", "Storage"), {}, "drive", nxui::Color(0.5f, 0.5f, 0.5f)}; // 4.5: at once, not behind a row
     storage.panel.draw = [this](nxui::Renderer& r, const nxui::Rect& area, float a, bool focus) { drawStorage(r, area, a, focus); };
     storage.panel.input = [this](nxui::Input& in) { return handleStorageInput(in); };
-    storage.category = 7;
+    storage.category = 8;
     all["storage"] = std::move(storage);
 #endif
 }
@@ -433,6 +433,7 @@ std::vector<CardsSheet::Category> CardsHomeActivity::settingsPlaces() {
             {t.tr("cards.set_display", "Screen"), "monitor"},
             {t.tr("cards.set_sound", "Sound"), "speaker"},
             {t.tr("cards.set_notices", "Notifications"), "bell"},
+            {"Wi-Fi", "wifi"},
             {t.tr("cards.set_connections", "Connections"), "link"},
             {t.tr("cards.tile_controllers", "Controllers"), "pad"},
             {t.tr("cards.grp_storage", "Storage"), "drive"},

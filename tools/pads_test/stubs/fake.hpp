@@ -67,7 +67,7 @@ struct Input { uint64_t down = 0; bool up = false; float x = 0, y = 0;
     bool touchUp() const { return up; } float startX = 0; float touchStartX() const { return startX; } float touchX() const { return x; } float touchY() const { return y; } };
 struct ThreadPool { bool acceptingTasks() const { return false; } std::future<void> submit(std::function<void()>) { return {}; } };
 }
-namespace ui::glyph { struct ActionHint { std::string b, t; }; inline std::string button(nxui::Button) { return {}; }
+namespace ui::glyph { struct ActionHint { std::string b, t; }; inline std::string button(nxui::Button) { return {}; } inline std::string dpad() { return {}; }
 inline void drawHintBar(nxui::Renderer&, nxui::Font&, nxui::Font&, const std::vector<ActionHint>&, float, float, float) {} }
 namespace home { inline bool anyInputHeld(nxui::Input&) { return false; } }
 namespace settings::system_prefs { inline float vibrationVolume() { return 1.f; } }

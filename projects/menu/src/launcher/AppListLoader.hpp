@@ -1,6 +1,5 @@
 #pragma once
 #include "core/GridModel.hpp"
-#include "launcher/IconStreamer.hpp"
 #include <nxui/core/Texture.hpp>
 #include <nxui/core/GpuDevice.hpp>
 #include <nxui/core/Renderer.hpp>
@@ -28,15 +27,6 @@ struct PendingApp {
     uint8_t             startupUserAccountOption = 0;
     std::vector<uint8_t> iconData;
     GridEntryKind        kind = GridEntryKind::Application;
-    std::uint32_t        folderId = 0;
-    int                  folderPreviewCount = 0;
-    int                  folderColorIndex = 0;
-    std::uint64_t        folderCoverTitleId = 0;
-    std::uint32_t        widgetId = 0;
-    switchu::widgets::WidgetType widgetType = switchu::widgets::WidgetType::Clock;
-    int                  widgetColumns = 1;
-    int                  widgetRows = 1;
-    std::string          widgetAssetRef;
 };
 
 class AppListLoader {
@@ -54,7 +44,7 @@ public:
             m_future.wait();
     }
 
-    bool finalize(GridModel& model, IconStreamer& streamer);
+    bool finalize(GridModel& model);
 
     void setPendingTransform(PendingTransform transform) {
         m_pendingTransform = std::move(transform);

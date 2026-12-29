@@ -524,8 +524,6 @@
     "info_installed": "Installed",
     "set_lock_dim": "Darken the lock screen",
     "set_lock_dim_desc": "Darkens the art behind the clock",
-    "color_white": "White",
-    "color_green": "Green",
     "sort_library": "Game library order",
     "off": "Off",
     "on": "On",
@@ -813,7 +811,6 @@
     "usb_move_failed": "The game could not be copied.",
     "usb_move_failed_title": "The game is still on the console",
     "usb_eject": "Eject external storage",
-    "usb_eject_desc": "Before unplugging it",
     "usb_ejecting": "Ejecting...",
     "usb_ejected": "You can unplug the external storage now",
     "usb_eject_busy": "Close the game to eject the external storage",
@@ -845,8 +842,6 @@
     "usb_formatted": "Format complete",
     "usb_format_failed_title": "Format failed",
     "usb_format_failed": "Reconnect the device and try again, or format it on a computer.",
-    "usb_format_desc_unreadable": "Cannot be read. All contents will be deleted",
-    "usb_format_desc_fat32": "FAT32. All contents will be deleted",
     "usb_unreadable": "The external storage cannot be read. You can format it in Settings, Console",
     "usb3": "USB 3.0",
     "usb3_desc": "Faster in the dock. Applies after a restart",
@@ -1272,10 +1267,6 @@
     "clock_fixing": "Setting the date...",
     "clock_fixed": "Date set",
     "clock_not_fixed": "The date could not be set",
-    "sto_of": "of",
-    "row_view_icons": "Icons",
-    "row_view_covers": "Covers",
-    "row_view_list": "Vertical list",
     "tile_activity": "Activity",
     "activity_title": "Play activity",
     "activity_total": "Total time",
@@ -1633,6 +1624,7 @@
     "tab_games_first": "Games is always the first tab",
     "tab_carry": "Move",
     "tab_drop": "Place",
-    "sto_external": "External"
+    "sto_external": "External",
+    "usb_arrived": "External storage connected. Before unplugging it, eject it in Settings › Storage or by holding HOME"
   }
 }

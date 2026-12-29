@@ -1,68 +1,56 @@
 {
- "id": 125,
- "version": "4.5",
+ "id": 126,
+ "version": "4.6",
  "es": [
   [
    0,
    "drive",
-   "Almacenamiento renovado",
-   "Se abre al entrar en Ajustes › Almacenamiento. Permite seleccionar varios juegos, ROMs, homebrew o capturas para moverlos o eliminarlos juntos."
+   "Expulsar sin salir del juego",
+   "Al conectar un almacenamiento externo, Prisma recuerda cómo retirarlo. Expúlsalo en Ajustes › Almacenamiento o al mantener HOME, también dentro de un juego."
   ],
   [
    0,
-   "grid",
-   "Mover pestañas desde el inicio",
-   "Presiona ZL y ZR al mismo tiempo para levantar la pestaña, muévela y presiona los dos otra vez para colocarla."
-  ],
-  [
-   0,
-   "palette",
-   "Waves en más lugares",
-   "Disponibles en el reproductor, en su pantalla de reposo y en la pantalla de bloqueo."
-  ],
-  [
-   1,
-   "speaker",
-   "Sonido más claro",
-   "Un solo volumen para la música del menú y una opción para silenciarla sin afectar la app Música."
+   "wifi",
+   "Wi-Fi tiene su propio lugar",
+   "Aparece por separado en la lista de Ajustes."
   ],
   [
    1,
    "gear",
-   "Ajustes más simples",
-   "Menos opciones, cada una en su lugar. Oscurecer y Movimiento ya solo afectan los fondos de los juegos."
+   "Ajustes con más espacio",
+   "La lista de secciones se recoge al entrar en una y regresa al salir."
+  ],
+  [
+   1,
+   "arrows",
+   "Mover pestañas",
+   "Movimiento más fluido y con el estilo de Prisma. También responde al joystick y a los botones de dirección."
   ]
  ],
  "en": [
   [
    0,
    "drive",
-   "New storage page",
-   "It opens straight from Settings › Storage. Select several games, ROMs, homebrew or captures to move or delete them together."
+   "Eject without leaving the game",
+   "When an external drive is connected, Prisma reminds you how to remove it. Eject it in Settings › Storage or by holding HOME, also inside a game."
   ],
   [
    0,
-   "grid",
-   "Move tabs from HOME",
-   "Press ZL and ZR at the same time to lift the tab, move it, and press both again to place it."
-  ],
-  [
-   0,
-   "palette",
-   "Waves in more places",
-   "Available in the player, on its idle screen and on the lock screen."
-  ],
-  [
-   1,
-   "speaker",
-   "Clearer sound",
-   "One volume for the menu music and an option to mute it without touching the Music app."
+   "wifi",
+   "Wi-Fi has its own place",
+   "It appears separately in the Settings list."
   ],
   [
    1,
    "gear",
-   "Simpler settings",
-   "Fewer options, each in its place. Darken and Motion now only affect the game backgrounds."
+   "More room in Settings",
+   "The list of sections folds away when you enter one and returns when you leave."
+  ],
+  [
+   1,
+   "arrows",
+   "Moving tabs",
+   "Smoother, and in Prisma's own style. It also follows the stick and the D-pad."
   ]
  ]
 }

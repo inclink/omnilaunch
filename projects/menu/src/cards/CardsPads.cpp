@@ -1136,17 +1136,17 @@ void CardsHomeActivity::drawPads(nxui::Renderer& ren, const nxui::Rect& area, fl
         return;
     Pads& p = *m_pads;
     using Mode = Pads::Mode;
-    const float slide = area.x - p.frame.x; // the section coming in
+    p.frame.x = area.x; // as wide as the page is now
+    p.frame.width = area.width;
     auto& t = nxui::I18n::instance();
     auto& tf = m_chrome.titleFont();
     auto& lf = m_chrome.labelFont();
     auto& sf = m_chrome.smallFont();
     const nxui::Color white = CardsChrome::kWhite;
-    auto moved = [slide](nxui::Rect r) { r.x += slide; return r; };
     auto centred = [&](nxui::Font& f, const std::string& s, float cx, float cy, const nxui::Color& c) {
         m_chrome.textMid(ren, f, s, cx - f.measure(s).x * 0.5f, cy, c);
     };
-    const nxui::Rect frame = moved(p.frame);
+    const nxui::Rect frame = p.frame;
     const bool searching = p.mode == Mode::Search;
     const float sk = motion::step(p.searchIn, searching);
 
@@ -1182,7 +1182,7 @@ void CardsHomeActivity::drawPads(nxui::Renderer& ren, const nxui::Rect& area, fl
         const auto& s = p.slots[static_cast<std::size_t>(i)];
         if (s.in <= 0.f || !s.placed || shown <= 0.f)
             return;
-        const nxui::Rect place = moved(s.at);
+        const nxui::Rect place = s.at;
         const bool console = i == kConsole;
         const bool focused = inIt && s.here && p.focus == i && p.mode != Mode::Order;
         const bool carried = p.mode == Mode::Move && p.from == i;
@@ -1252,7 +1252,7 @@ void CardsHomeActivity::drawPads(nxui::Renderer& ren, const nxui::Rect& area, fl
     // The search, in the place of the controllers.
     if (sk > 0.f) {
         const float q = a * sk;
-        const nxui::Rect w = moved(p.places());
+        const nxui::Rect w = p.places();
         const float cx = w.x + w.width * 0.5f;
         ren.drawRoundedRect(w, {1.f, 1.f, 1.f, 0.05f * q}, 24.f);
         drawPairing(m_chrome, ren, cx, w.y + 150.f, m_time - p.searchAt, q);
@@ -1280,7 +1280,7 @@ void CardsHomeActivity::drawPads(nxui::Renderer& ren, const nxui::Rect& area, fl
     for (int i = 0; i < n; ++i)
         p.wide[static_cast<std::size_t>(i)] = std::clamp(sf.measure(labels[i]).x + 56.f, 130.f, 290.f);
     for (int i = 0; i < n; ++i) {
-        const nxui::Rect r = moved(p.button(i, n));
+        const nxui::Rect r = p.button(i, n);
         const bool sel = inIt && (searching || (!ordering && p.focus == kPlaces + i));
         // There is nothing to order with one, nor buttons to change with none.
         const bool idle = !searching && !ordering && ((i == 1 && here < 2) || (i == 2 && here < 1));
@@ -1295,7 +1295,7 @@ void CardsHomeActivity::drawPads(nxui::Renderer& ren, const nxui::Rect& area, fl
     const float q = motion::step(p.askIn, p.mode == Mode::Menu) * a;
     if (q > 0.f) {
         ren.drawRoundedRect(frame.expanded(8.f), {0.02f, 0.03f, 0.06f, 0.62f * q}, 24.f);
-        nxui::Rect w = moved(p.askWindow());
+        nxui::Rect w = p.askWindow();
         w.y += (1.f - q) * 16.f;
         ren.drawRoundedRect(w, {0.11f, 0.12f, 0.17f, 0.97f * q}, 28.f);
         ren.drawRoundedRectOutline(w, {1.f, 1.f, 1.f, 0.16f * q}, 28.f, 1.5f);

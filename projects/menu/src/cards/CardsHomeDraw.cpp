@@ -335,8 +335,7 @@ void CardsHomeActivity::drawCard(nxui::Renderer& ren, int index, const nxui::Rec
         (m_leavePreviewSuspendedTitleId != 0 && m_leavePreviewSuspendedTitleId == id)) {
         // Running (OmniLaunch-Mod): a soft glow around the tile that breathes
         // slowly, green or white (Settings). No dot, no bar.
-        const nxui::Color glow = m_core.config().cards.runGlowWhite ? nxui::Color(1.f, 1.f, 1.f, 1.f)
-                                                                    : CardsChrome::kGreen;
+        const nxui::Color glow = CardsChrome::kGreen;
         const float breathe = 0.6f + 0.4f * std::sin(driftTime() * 2.2f);
         for (int i = 0; i < 6; ++i) {
             const float grow = 4.f + i * 3.5f;
@@ -484,14 +483,18 @@ void CardsHomeActivity::drawHintChips(nxui::Renderer& ren, const std::string& /*
     const float tx0 = x - (total > room ? m_tabScroll : 0.f);
     float at = 0.f;
     for (std::size_t k = 0; k < shown.size(); ++k) {
+        const float px = tabX(shown[k], tx0 + at);
+        const bool lifted = shown[k] == m_page && m_tabMove.k > 0.f; // drawn over the row, not in it
         const float over = std::min(m_tabX + m_tabW, at + widths[k]) - std::max(m_tabX, at);
         const float lit = std::clamp(over / std::max(1.f, widths[k]), 0.f, 1.f);
         const float in = buildK(BuildPart::Tab, static_cast<int>(k) + 1); // 4.0: from left to right, once
-        m_chrome.textMid(ren, lf, labels[k], tx0 + at - 26.f * (1.f - in), y, CardsChrome::kWhite.withAlpha((0.50f + 0.50f * lit) * in));
+        m_chrome.textMid(ren, lf, labels[k], px - 26.f * (1.f - in), y,
+                         CardsChrome::kWhite.withAlpha((0.50f + 0.50f * lit) * in * (lifted ? std::max(0.f, 1.f - 1.6f * m_tabMove.k) : 1.f)));
         at += widths[k] + 26.f;
     }
     ren.drawRoundedRect({tx0 + m_tabX, y + 16.f, m_tabW, 3.f}, CardsChrome::kWhite.withAlpha(buildK(BuildPart::Focus)), 1.5f);
     ren.popClipRect();
+    drawTabMove(ren, x, x + visible, y);
     x += visible + 14.f;
     ren.drawText(zr, {x, y - gh * 0.5f}, &m_fontIcons, CardsChrome::kWhite.withAlpha(0.8f * buildK(BuildPart::Tab, static_cast<int>(shown.size()) + 1)), gs);
     // The status islands (top right) stop short of the tabs.
@@ -515,21 +518,20 @@ float CardsHomeActivity::framedArtFrame(std::uint64_t id, float out[3]) const {
 
 void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
     const auto& cfg = m_core.config();
-    const bool motion = m_framing ? false : cfg.cards.bgMotion;
+    const bool motion = !m_framing && cfg.cards.bgMotion;
     const float dt = std::clamp(m_time - m_bgLayerClock, 0.f, 0.1f);
     m_bgLayerClock = m_time;
     if (m_wallTex && m_wallTex->valid()) {
         // One picture for everything (Settings > Background picture).
         m_bgLayers.clear();
-        CardsChrome::drawBlueBackground(ren, driftTime(), motion); // under it: the wave would not be seen
-        CardsChrome::drawFramedArt(ren, m_wallTex.get(), nullptr, 1.f, nullptr, driftTime(), cfg.cards.haze, motion);
+        CardsChrome::drawBlueBackground(ren, driftTime(), false); // under it: the wave would not be seen
+        // As it is: "Darken" and "Motion" are for the art of the games (4.5).
+        CardsChrome::drawFramedArt(ren, m_wallTex.get(), nullptr, 1.f, nullptr, driftTime(), 0, false);
         CardsChrome::drawBackgroundScrims(ren);
         return;
     }
-    if (drawFixedBackground(ren, 1.f)) { // the same with the wave or the blue one; "Darken background" too
+    if (drawFixedBackground(ren, 1.f)) { // the waves
         m_bgLayers.clear();
-        if (cfg.cards.haze > 0)
-            ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, std::clamp(cfg.cards.haze, 0, 90) * 0.01f});
         CardsChrome::drawBackgroundScrims(ren);
         return;
     }
@@ -594,7 +596,7 @@ void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
         if (a <= 0.001f) continue;
         const nxui::Texture* tex = l.plain ? nullptr : m_art.background(l.id);
         if (!tex) {
-            CardsChrome::drawDefaultBackground(ren, driftTime(), motion, a);
+            CardsChrome::drawDefaultBackground(ren, driftTime(), !m_framing, a);
             continue;
         }
         float frame[3];
@@ -636,6 +638,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
                                   static_cast<float>(m_core.config().waveHeight), waveColor(),
                                   m_core.config().waveStyle, m_waveVis);
     }
+    ren.setBaseShift(0.f, 46.f * m_tabMove.k); // a tab is lifted: the screen makes room for it (4.5)
     const float homeA = homeShown();
     if (homeA > 0.f) {
         const float k = buildK(BuildPart::Bar);
@@ -814,6 +817,7 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
         ren.setOpacity(1.f);
         drawBuildShine(ren);
     }
+    ren.setBaseShift(0.f, 0.f);
     if (m_launching && m_leaveCapturePending)
         m_leaveKeep = ren.keepFrame(); // the HOME for the way back, under the black
     drawLaunch(ren);
@@ -838,7 +842,6 @@ void CardsHomeActivity::drawOverSheet(nxui::Renderer& ren) {
     drawWifi(ren);
     drawScreen(ren);
 #ifdef SWITCHU_MENU
-    drawStorage(ren);
     drawActivity(ren);
 #endif
     m_musicSheet.render(ren, m_chrome, m_core.audioServices());

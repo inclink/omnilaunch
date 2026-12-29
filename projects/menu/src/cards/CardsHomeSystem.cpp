@@ -204,11 +204,6 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             closeActivity();
             break;
         }
-        if (storageOpen()) {
-            closeStorage();
-            m_sheet.close();
-            break;
-        }
         if (wifiOpen()) {
             closeWifi();
             m_sheet.close();
@@ -249,6 +244,10 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
         if (m_newsSheet.isOpen()) {
             m_newsSheet.close();
             m_waitRelease = true;
+            break;
+        }
+        if (m_tabMove.on) {
+            dropTab();
             break;
         }
         if (m_moving) {

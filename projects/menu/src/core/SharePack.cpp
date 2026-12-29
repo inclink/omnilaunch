@@ -10,13 +10,13 @@ namespace sharepack {
 
 namespace {
 // What is copied to another console, by name: whatever is not here stays.
-const char* const kTop[] = {"clockUse12Hour", "waveEnabled", "waveOpacity", "waveColor", "waveHeight", "waveStyle",
+const char* const kTop[] = {"clockUse12Hour", "waveEnabled", "waveOpacity", "waveColor", "waveStyle",
                             "musicVolume", "sfxVolume", "playerVolume", "rumbleNotify", "receiveLed", "batteryNumber",
                             "batteryChargeColor", "steamGridDbEnabled"};
 const char* const kCards[] = {"pageOrder", "hiddenPages", "launchStyle", "panelButtonEnabled", "showNextendo", "showFree",
                               "showTemp", "lockScreen", "lockBoot", "lockMusic", "sounds", "ps3Shape", "ps3Colour", "ps3Flakes",
-                              "settingsOrder", "noticeLed", "noticesTop", "noticeSound", "musicScreen", "musicScene", "galleryCols", "placeMusic",
-                              "accent", "glass", "haze", "lockDim", "runGlowWhite", "rowView", "bgMotion", "motion", "boxArt", "titlePics"};
+                              "settingsOrder", "noticeLed", "noticesTop", "noticeSound", "musicScreen", "musicScene", "galleryCols",
+                              "accent", "haze", "lockDim", "bgMotion", "lockGround", "boxArt", "titlePics"};
 
 struct Directory { std::uint32_t at = 0; std::string bytes; unsigned count = 0; };
 

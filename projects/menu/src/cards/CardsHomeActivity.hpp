@@ -464,7 +464,8 @@ private:
     void drawGift(nxui::Renderer& ren, std::uint64_t id, const nxui::Rect& card);
     std::uint64_t m_giftTied = 0, m_giftOpen = 0;
     float m_giftTiedAt = -100.f, m_giftOpenAt = -100.f;
-    // Settings > System > Manage storage (CardsStorage.cpp).
+    // Settings > Storage (CardsStorage.cpp).
+    struct StorageItem;
     struct StorageView;
     std::shared_ptr<StorageView> m_storage;
     // Play activity (2.7, CardsActivity.cpp).
@@ -477,15 +478,24 @@ private:
     void updateActivity();
     void handleActivityInput(nxui::Input& in);
     void drawActivity(nxui::Renderer& ren);
-    bool storageOpen() const;
-    void openStorage();
-    void closeStorage(bool back = false);
+    bool storageShown() const; // it is the page of Settings on screen
     void updateStorage();
     void readStorage();
-    void handleStorageInput(nxui::Input& in);
-    void drawStorage(nxui::Renderer& ren);
-    void storageMenu(int row);
-    void storageDelete(int row);
+    bool handleStorageInput(nxui::Input& in);
+    void drawStorage(nxui::Renderer& ren, const nxui::Rect& area, float a, bool inIt);
+    void storageMenu();
+    void storageDelete();
+    // Files (ROMs, homebrew, captures) being deleted on a worker, and the games
+    // that wait: one at a time, for ns to delete or for the daemon to move (4.5).
+    struct FileSweep;
+    std::shared_ptr<FileSweep> m_sweep;
+    void startFileSweep(const std::vector<StorageItem>& items);
+    void pollFileSweep();
+    void showDeleteProgress(const std::string& title);
+    struct QueuedMove { std::uint64_t id; std::string title; int storage; };
+    std::vector<QueuedMove> m_moveQueue, m_deleteQueue;
+    int m_deleteMany = 1;                       // how many were asked for, for the notice at the end
+    std::vector<std::uint64_t> m_storageGone;   // deleted: not in the list any more
     float m_incomingEndedAt = -1.f;         // it arrived: its card waits for the console's list
     void openSendPanel(std::uint64_t titleId, const std::string& title);
     void closeSendPanel(bool cancel);
@@ -1174,7 +1184,7 @@ private:
     void openTimezonePicker(const std::string& filter);
     void readZoneOffsets(); ///< Ronda 76: each zone's UTC difference, once, in the background
     void openDateTimeEditor();
-    void startWallpaper(bool shuffle);
+    void startWallpaper();
     void pumpWallpaper();
     void waitWallpaper();
 
@@ -1286,6 +1296,22 @@ private:
     int m_pageDir = 1;
     // Move mode (E2).
     bool m_moving = false;
+    // 4.5: ZL + ZR lift the tab one is in; ZL / ZR carry it, and both again put
+    // it down (CardsTabMove.cpp). One alone waits a moment for the other.
+    struct TabMove {
+        bool on = false, changed = false;
+        float k = 0.f, v = 0.f;              // how far the screen has gone down
+        int ask = 0;                         // -1 ZL, 1 ZR, pressed and not done yet
+        float askAt = 0.f;
+        int from = -1, stepped = 0;          // the last tab change or step, to take it back
+        float doneAt = -10.f;
+        std::vector<std::pair<int, float>> x; // where each tab is drawn
+    } m_tabMove;
+    bool handleTabButtons();                 // true: the frame's input was for the tabs
+    void dropTab();
+    void updateTabMove(float dt);
+    float tabX(int page, float to);
+    void drawTabMove(nxui::Renderer& ren, float x0, float x1, float y);
     // "Adjust background" (OmniLaunch-Mod): pan and zoom the title's art.
     bool m_framing = false;
     std::uint64_t m_frameId = 0;
@@ -1504,16 +1530,15 @@ private:
     int m_settingsReturnRow = 0;
     bool m_btAudioSheet = false; // the Bluetooth audio sheet is open (live list)
     // Wallpaper (one picture behind everything). Decoded on the pool, uploaded
-    // here on the main thread; m_wallPath is what is shown (a shuffle pick is
-    // not written back to the settings).
+    // here on the main thread; m_wallPath is what is shown.
     std::string m_wallPath;
     std::unique_ptr<nxui::Texture> m_wallTex;
     // The one choice of background (3.3; it was two, that looked the same).
-    enum class Bg { Covers, Waves, Blue, Picture, Shuffle };
+    enum class Bg { Covers, Waves, Picture };
     Bg background() const;
     void chooseBackground(Bg which);
     bool wavesSeen() const;              // the wave shows somewhere: its form and colour can be chosen
-    bool drawFixedBackground(nxui::Renderer& ren, float a); // the wave or the blue one always behind; false: neither
+    bool drawFixedBackground(nxui::Renderer& ren, float a); // the waves always behind; false: not them
     bool previewBackground(nxui::Renderer& ren, float a);   // behind Settings while it is being chosen
     std::shared_ptr<nxui::DecodedImage> m_wallImage;
     std::shared_ptr<std::string> m_wallPending; // path the running job decodes

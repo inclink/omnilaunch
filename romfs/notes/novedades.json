@@ -1,68 +1,68 @@
 {
- "id": 124,
- "version": "4.4",
+ "id": 125,
+ "version": "4.5",
  "es": [
   [
    0,
-   "pad",
-   "NES y Game Boy",
-   "Dos pestañas nuevas; la de Game Boy incluye Game Boy Color. Las ROMs van en roms/nes y roms/gb, y el emulador se descarga al abrir el primer juego."
+   "drive",
+   "Almacenamiento renovado",
+   "Se abre al entrar en Ajustes › Almacenamiento. Permite seleccionar varios juegos, ROMs, homebrew o capturas para moverlos o eliminarlos juntos."
   ],
   [
-   1,
-   "bell",
-   "Avisos más claros",
-   "Aparecen al centro de la pantalla, más grandes, y solo se cierran con Entendido o Ver más."
-  ],
-  [
-   1,
+   0,
    "grid",
-   "Íconos completos",
-   "Los íconos de Sistema y Multimedia llenan su tarjeta."
+   "Mover pestañas desde el inicio",
+   "Presiona ZL y ZR al mismo tiempo para levantar la pestaña, muévela y presiona los dos otra vez para colocarla."
   ],
   [
-   2,
-   "pad",
-   "Juegos de Nintendo DS",
-   "Corregido un error que los cerraba al abrirlos cuando los avisos de logros estaban desactivados."
-  ],
-  [
-   2,
+   0,
    "palette",
-   "Fondo de olas",
-   "Ya no se ve blanco a ciertas horas."
+   "Waves en más lugares",
+   "Disponibles en el reproductor, en su pantalla de reposo y en la pantalla de bloqueo."
+  ],
+  [
+   1,
+   "speaker",
+   "Sonido más claro",
+   "Un solo volumen para la música del menú y una opción para silenciarla sin afectar la app Música."
+  ],
+  [
+   1,
+   "gear",
+   "Ajustes más simples",
+   "Menos opciones, cada una en su lugar. Oscurecer y Movimiento ya solo afectan los fondos de los juegos."
   ]
  ],
  "en": [
   [
    0,
-   "pad",
-   "NES and Game Boy",
-   "Two new tabs; the Game Boy one includes Game Boy Color. ROMs go in roms/nes and roms/gb, and the emulator is downloaded when the first game is opened."
+   "drive",
+   "New storage page",
+   "It opens straight from Settings › Storage. Select several games, ROMs, homebrew or captures to move or delete them together."
   ],
   [
-   1,
-   "bell",
-   "Clearer notices",
-   "They come up in the middle of the screen, bigger, and only close with Got it or Learn more."
-  ],
-  [
-   1,
+   0,
    "grid",
-   "Whole icons",
-   "The icons of System and Media fill their tile."
+   "Move tabs from HOME",
+   "Press ZL and ZR at the same time to lift the tab, move it, and press both again to place it."
   ],
   [
-   2,
-   "pad",
-   "Nintendo DS games",
-   "Fixed an error that closed them on opening when the achievement notices were turned off."
-  ],
-  [
-   2,
+   0,
    "palette",
-   "Wave background",
-   "It no longer looks white at certain hours."
+   "Waves in more places",
+   "Available in the player, on its idle screen and on the lock screen."
+  ],
+  [
+   1,
+   "speaker",
+   "Clearer sound",
+   "One volume for the menu music and an option to mute it without touching the Music app."
+  ],
+  [
+   1,
+   "gear",
+   "Simpler settings",
+   "Fewer options, each in its place. Darken and Motion now only affect the game backgrounds."
   ]
  ]
 }

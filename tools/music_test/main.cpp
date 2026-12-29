@@ -44,6 +44,8 @@ using B = nxui::Button;
 static int fails = 0;
 #define CHECK(x) do { if (!(x)) { std::printf("!! FAIL %s (line %d)\n", #x, __LINE__); ++fails; } } while (0)
 
+namespace cards::ps3bg { bool draw(nxui::Renderer& r, float a, bool) { r.drawRect({0, 0, 1280, 720}, {.10f, .30f, .62f, a}); return true; } }
+
 int main(int argc, char** argv) {
     const std::string out = argc > 1 ? argv[1] : "/tmp/music_test";
     const std::string sd = out + "/sd/Musica";
@@ -120,13 +122,11 @@ int main(int argc, char** argv) {
     settle(60);
     shot("04-reproduciendo");
     std::printf("  triangles of the background: %d corners in a frame\n", (ren.vertices = 0, frame({}), ren.vertices));
-    // The button beside Library: the cover's colours, and back.
+    // The button beside Library: the waves of the menu (4.5), and back.
     CHECK(cfg.cards.musicScene == 1);
-    press(B::DRight); press(B::A); settle(60); CHECK(cfg.cards.musicScene == 2); shot("04a-ondas"); press(B::A); settle(60); CHECK(cfg.cards.musicScene == 3); shot("04a-disco"); { nxui::Input in; in.down = static_cast<std::uint64_t>(B::A); frame(in); }
-    settle(16); cairo_surface_write_to_png(surf, (out + "/04b-cambiando.png").c_str());
-    shot("04c-colores-de-la-portada");
-    CHECK(cfg.cards.musicScene == 0);
+    press(B::DRight); press(B::A); settle(60); CHECK(cfg.cards.musicScene == 2); shot("04a-waves");
     { nxui::Input d; d.pressed = d.touching = true; d.x = 331; d.y = 653; frame(d); nxui::Input u; u.up = true; u.x = d.x; u.y = d.y; frame(u); }
+    settle(60);
     CHECK(cfg.cards.musicScene == 1);
     // The cover goes with the finger: to the left the next song, to the right the one before; a bit, and it comes back.
     {

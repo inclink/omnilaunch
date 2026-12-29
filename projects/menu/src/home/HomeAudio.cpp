@@ -300,7 +300,7 @@ bool HomeAudio::reloadMusicTracks(const AppConfig& config, const std::vector<The
     bool wasPaused = audio.isPaused();
     std::vector<TrackInfo> desired;
     audio.setShuffle(config.customBgmShuffle);
-    audio.setRepeat(config.bgmRepeat);
+    audio.setRepeat(queue == Queue::User && config.bgmRepeat); // the menu's list always goes round
 
     customBgmTracks = scanCustomBgmTracks(config);
     bool loaded = false;
@@ -317,10 +317,10 @@ bool HomeAudio::reloadMusicTracks(const AppConfig& config, const std::vector<The
     // OmniLaunch-Mod: the songs the owner chose as background music (Settings
     // or the player) come first, then the theme's, then the preset's own.
     {
-        std::error_code ec;
-        for (const auto& path : config.menuTracks)
-            if (std::filesystem::is_regular_file(path, ec))
-                desired.push_back({path, std::filesystem::path(path).stem().string()});
+        // Only the ones in the folder of the menu music (4.5).
+        for (const auto& song : config.menuTracks.empty() ? std::vector<TrackInfo>{} : menuMusicChoices())
+            if (std::find(config.menuTracks.begin(), config.menuTracks.end(), song.path) != config.menuTracks.end())
+                desired.push_back(song);
         loaded = !desired.empty();
     }
     if (!loaded && themeMusicAllowed) {
@@ -491,7 +491,7 @@ void HomeAudio::resumeAfterLock(const AppConfig& config) {
         audio.comeIn(1.5f);
         return;
     }
-    if (!config.musicEnabled)
+    if (!config.musicEnabled && queue != Queue::User) // "Mute menu music" is not for the owner's song (4.5)
         return;
     if (audio.resumeFromLifecycle())
         return;
@@ -501,16 +501,13 @@ void HomeAudio::resumeAfterLock(const AppConfig& config) {
     }
 }
 
-void HomeAudio::setMusicEnabled(AppConfig& config, bool enabled,
-                                const std::vector<ThemePreset>& themes) {
+void HomeAudio::setMusicEnabled(AppConfig& config, bool enabled) {
     waitForLoad();
     config.musicEnabled = enabled;
     if (!enabled) {
-        // The switch means "background music", not "this song": drop a user
-        // session now so switching back on can only start theme music.
-        if (queue == Queue::User)
-            finishUserSession(config, themes);   // music is off: prepares, never plays
-        else
+        // Only the menu's own music (4.5): the owner's song goes on, and when
+        // it ends finishUserSession prepares the menu's without playing it.
+        if (queue != Queue::User)
             audio.stop();
         return;
     }
@@ -763,7 +760,7 @@ void HomeAudio::adoptLibrary(const AppConfig& config, const std::vector<ThemePre
         reloadMusicTracks(config, themes); // seldom: the whole way, once
 }
 
-std::vector<TrackInfo> HomeAudio::menuMusicChoices(const AppConfig& config) {
+std::vector<TrackInfo> HomeAudio::menuMusicChoices() {
     std::vector<TrackInfo> out;
     for (const std::string& dir : {std::string(prisma::kMenuMusic), prisma::included(prisma::kMenuMusic)}) { // and the ones Prisma brings
     std::error_code ec;
@@ -778,12 +775,6 @@ std::vector<TrackInfo> HomeAudio::menuMusicChoices(const AppConfig& config) {
         if (!title.empty() && title[0] != '.' && (ext == ".mp3" || ext == ".ogg" || ext == ".wav"))
             out.push_back({it->path().string(), title});
     }
-    }
-    for (const auto& path : config.menuTracks) {
-        std::error_code e;
-        if (std::none_of(out.begin(), out.end(), [&](const TrackInfo& t) { return t.path == path; }) &&
-            std::filesystem::is_regular_file(path, e))
-            out.push_back({path, std::filesystem::path(path).stem().string()});
     }
     std::sort(out.begin(), out.end(), [](const TrackInfo& a, const TrackInfo& b) {
         return a.title != b.title ? a.title < b.title : a.path < b.path;

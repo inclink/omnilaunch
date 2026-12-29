@@ -199,28 +199,22 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
     };
     static const std::vector<Page> kLayout = {
         {"home", 0, "cards.grp_games", "Games", {
-            {"home", "cards.row_view", "Game view"},
-            {"home", "cards.ds_with", "Open Nintendo DS games with"},
             {"home", "cards.ask_user", "Ask who's playing"},
-            {"home", "cards.set_user_icon", "User icon"},
             {"home", "cards.sort_library", "Game library order"},
             {"home", "cards.set_reset_order", "Reset my order"},
-            {"look", "cards.set_run_color", "Game in progress glow"},
             {"home", "cards.set_hb_close", "Close homebrew when going back to HOME"},
             {"home", "cards.set_scan", "Look for new software"}}},
         {"tabs", 0, "cards.set_tabs", "Tabs", {
             {"tabs", "*", ""}}},
         {"look", 1, "cards.grp_colours", "Colours", {
-            {"look", "cards.set_accent", "Highlight colour"},
-            {"look", "cards.set_menu_bg", "Menu background"},
-            {"look", "cards.set_motion", "Motion"}}},
+            {"look", "cards.set_accent", "Highlight colour"}}},
         {"backgrounds", 1, "cards.grp_backgrounds", "Backgrounds", {
             {"look", "cards.set_wallpaper", "Background"},
             {"look", "cards.ps3_shape", "Waves: shape"},
             {"look", "cards.ps3_colour", "Waves: colour"},
             {"look", "cards.ps3_flakes", "Waves: sparkles"},
-            {"look", "cards.set_darken", "Darken background"},
-            {"look", "cards.set_bg_motion", "Background drift"}}},
+            {"look", "cards.set_darken", "Darken the game backgrounds"},
+            {"look", "cards.set_bg_motion", "Motion of the game backgrounds"}}},
         {"images", 1, "cards.pg_images", "Game pictures", {
             {"images", "cards.art_card_pictures", "Card pictures"},
             {"images", "cards.art_title_pictures", "Title logos"},
@@ -245,27 +239,22 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
             {"lock", "cards.set_pin_change", "Change PIN"},
             {"lock", "cards.set_lock_boot", "Show when turning on"},
             {"lock", "cards.set_wake_game", "Waking with a game open"},
+            {"look", "cards.set_lock_bg", "Lock screen background"},
             {"look", "cards.set_lock_dim", "Darken the lock screen"}}},
         {"sound", 3, "cards.pg_volume", "Volume", {
-            {"sound", "cards.set_music", "Music"},
-            {"sound", "cards.set_music_volume", "Music volume"},
-            {"sound", "cards.set_sounds", "Sounds"},
-            {"sound", "cards.set_sfx_volume", "Sound volume"}}},
+            {"sound", "cards.set_music_volume", "Menu music volume"},
+            {"sound", "cards.mute_menu_music", "Mute menu music"},
+            {"sound", "cards.set_sounds", "Sounds"}}},
         {"music", 3, "cards.set_menu_music", "Menu music", {
             {"sound", "cards.set_menu_music", "Menu music"},
-            {"sound", "cards.set_place_music", "Music for each place"},
-            {"sound", "cards.place_music_files", "Songs found"},
-            {"sound", "cards.set_shuffle", "Shuffle"},
-            {"sound", "cards.set_repeat", "Repeat song"}}},
+            {"sound", "cards.set_shuffle", "Shuffle"}}},
         {"visualizer", 3, "cards.grp_visualizer", "Visualizer", {
             {"look", "cards.set_music_bg", "Player background"},
             {"home", "cards.set_music_screen", "Music screen"},
-            {"home", "cards.set_music_screen_30fps", "30 FPS on music screen"},
             {"look", "cards.set_wave", "Music wave"},
             {"look", "cards.set_wave_style", "Wave style"},
             {"look", "cards.set_wave_color", "Wave colour"},
-            {"look", "cards.set_wave_opacity", "Wave opacity"},
-            {"look", "cards.set_wave_height", "Wave height"}}},
+            {"look", "cards.set_wave_opacity", "Wave opacity"}}},
         {"notices", 4, "cards.set_notices", "Notifications", {
             {"sound", "cards.set_notice_from", "How notices come in"},
             {"sound", "cards.set_notice_sound", "Notice sound"},
@@ -284,17 +273,8 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
         {"devices", 5, "cards.pg_devices", "Other devices", {
             {"internet", "cards.friends_title", "Friends"},
             {"internet", nullptr, "LocalSend"},
+            {"console", "cards.set_usb_mode", "When connected to a computer"},
             {"internet", "cards.nfc_row", "amiibo"}}},
-        {"storage", 7, "cards.pg_storage_console", "Console", {
-            {"console", "cards.sto_title", "Manage storage"},
-            {"home", "cards.set_install_target", "Install game cards on"},
-            {"console", "cards.set_usb_mode", "When connected to a computer"}}},
-        {"drive", 7, "cards.pg_storage_usb", "External drive", {
-            {"console", "cards.usb_storage", "External storage"},
-            {"console", "cards.usb_eject", "Eject external storage"},
-            {"console", "cards.usb_format", "Format external storage"},
-            {"console", "cards.usbmod", "USB module"},
-            {"console", "cards.usb3", "USB 3.0"}}},
         {"console", 8, "cards.grp_language_time", "Language and time", {
             {"console", "cards.set_language", "Language"},
             {"look", "cards.set_clock24", "24-hour clock"},
@@ -306,6 +286,10 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
         {"power", 8, "cards.grp_power", "Power", {
             {"console", "cards.set_sleep_handheld", "Sleep in handheld mode"},
             {"console", "cards.set_sleep_tv", "Sleep on TV"}}},
+        {"games", 8, "cards.pg_cart_usb", "Game cards and USB", {
+            {"home", "cards.set_install_target", "Install game cards on"},
+            {"console", "cards.usbmod", "USB module"},
+            {"console", "cards.usb3", "USB 3.0"}}},
         {"about", 8, "cards.set_about", "About", {
             {"console", "cards.guide", "Guide"},
             {"console", "cards.check", "Check the console"},
@@ -363,7 +347,7 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
     for (auto it = all.begin(); it != all.end();) {
         it = !it->second.rows.empty() ? std::next(it) : all.erase(it);
     }
-    // Three pages with their own content.
+    // The pages with their own content.
     all["pads"] = padsSection();
     all["pads"].category = 6;
     all["buttons"] = remapSection();
@@ -373,6 +357,13 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
     updates.panel.input = [this](nxui::Input& in) { return handleUpdatesInput(in); };
     updates.category = 9;
     all["updates"] = std::move(updates);
+#ifdef SWITCHU_MENU
+    CardsSheet::Section storage{i18n.tr("cards.grp_storage", "Storage"), {}, "drive", nxui::Color(0.5f, 0.5f, 0.5f)}; // 4.5: at once, not behind a row
+    storage.panel.draw = [this](nxui::Renderer& r, const nxui::Rect& area, float a, bool focus) { drawStorage(r, area, a, focus); };
+    storage.panel.input = [this](nxui::Input& in) { return handleStorageInput(in); };
+    storage.category = 7;
+    all["storage"] = std::move(storage);
+#endif
 }
 
 std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
@@ -404,7 +395,7 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
     // One fixed, tidy order (OmniLaunch-Mod), as a phone's settings.
     static const char* kKeys[] = {"home", "tabs", "look", "backgrounds", "images", "display", "battery", "lock", "sound", "music",
                                   "visualizer", "notices", "connections", "bluetooth", "devices", "pads", "buttons", "storage",
-                                  "drive", "console", "charge", "power", "about", "updates"};
+                                  "console", "charge", "power", "games", "about", "updates"};
     // One list for each place (2.3): its pages one after another, each under
     // its title. What has its own content stays apart.
     std::vector<CardsSheet::Section> out;
@@ -442,7 +433,7 @@ std::vector<CardsSheet::Category> CardsHomeActivity::settingsPlaces() {
             {t.tr("cards.set_display", "Screen"), "monitor"},
             {t.tr("cards.set_sound", "Sound"), "speaker"},
             {t.tr("cards.set_notices", "Notifications"), "bell"},
-            {t.tr("cards.set_connections", "Connections"), "wifi"},
+            {t.tr("cards.set_connections", "Connections"), "link"},
             {t.tr("cards.tile_controllers", "Controllers"), "pad"},
             {t.tr("cards.grp_storage", "Storage"), "drive"},
             {t.tr("cards.set_system", "System"), "gear"},

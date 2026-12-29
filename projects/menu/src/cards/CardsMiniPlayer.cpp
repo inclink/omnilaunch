@@ -5,6 +5,7 @@
 // the finger). ZL / ZR change the song, Y opens the Music app, B closes it.
 // While it is open the controller drives only it.
 
+#include "cards/Ps3Background.hpp"
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsMusicSheet.hpp"
 #include "cards/SongLibrary.hpp"
@@ -388,6 +389,9 @@ void CardsHomeActivity::drawMusicScreen(nxui::Renderer& ren) {
     const int mode = m_core.config().cards.musicScreen;
     // Fully black: nothing of the menu shows through (OmniLaunch-Mod).
     ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.f, 0.f, 0.f, a});
+    // Or the waves of the menu, a little darker where the song is (4.5).
+    if (mode == 3 && !m_core.config().safeMode() && ps3bg::draw(ren, a, true))
+        ren.drawGradientRect({0.f, 340.f, 1280.f, 380.f}, {0.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 0.45f * a});
     // The wave sits low; the song sits above it, the covers above that.
     const float waveH = 130.f;
     const float songY = 432.f; // under the pictures, above the wave

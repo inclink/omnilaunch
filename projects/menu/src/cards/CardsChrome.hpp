@@ -140,7 +140,6 @@ public:
     };
     static constexpr int kAccentCount = 7;
     static const AccentDef kAccents[kAccentCount];
-    static const char* const kGlassNames[3];
 
     static void setStyle(int accentIndex, int glassStyle);
     static int currentGlass();

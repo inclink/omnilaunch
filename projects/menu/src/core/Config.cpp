@@ -107,15 +107,13 @@ bool AppConfig::load() {
     readJsonOpt(j, "waveEnabled", waveEnabled);
     readJsonOpt(j, "waveOpacity", waveOpacity);
     readJsonOpt(j, "waveColor", waveColor);
-    readJsonOpt(j, "waveHeight", waveHeight);
     readJsonOpt(j, "waveStyle", waveStyle);
-    waveStyle = std::clamp(waveStyle, 0, 4);
+    waveStyle = std::clamp(waveStyle, 0, 3);
     readJsonOpt(j, "defaultBgPicture", defaultBgPicture);
     defaultBgPicture = prisma::movedPath(defaultBgPicture); // files moved to the Prisma HOME folder
     readJsonOpt(j, "romsBasePath", romsBasePath);
     waveOpacity = std::clamp(waveOpacity, 5, 100);
     waveColor = std::clamp(waveColor, 0, 5);
-    waveHeight = std::clamp(waveHeight, 30, 220);
     playerVolume = std::clamp(playerVolume, 0.f, 1.f);
     musicFavorites.clear();
     if (j.contains("musicFavorites") && j["musicFavorites"].is_array())
@@ -248,20 +246,17 @@ bool AppConfig::load() {
             readJsonOpt(c, "musicSynthwave", sunset);
             cards.musicScene = sunset ? 1 : 0;
             readJsonOpt(c, "musicScene", cards.musicScene);
-            cards.musicScene = std::clamp(cards.musicScene, 0, 3);
+            if (cards.musicScene != 2) cards.musicScene = 1; // 4.5: the sunset or the waves
         }
-        readJsonOpt(c, "placeMusic", cards.placeMusic);
-        // New name: the old one was saved as "true" on its own (it was the default).
-        readJsonOpt(c, "musicScreenSave30", cards.musicScreen30Fps);
+        cards.musicScreen = std::clamp(cards.musicScreen, 0, 3);
+        readJsonOpt(c, "lockGround", cards.lockGround);
+        cards.lockGround = std::clamp(cards.lockGround, 0, 2);
         readJsonOpt(c, "accent", cards.accent);
-        readJsonOpt(c, "glass", cards.glass);
         readJsonOpt(c, "haze", cards.haze);
         readJsonOpt(c, "lockDim", cards.lockDim);
-        readJsonOpt(c, "runGlowWhite", cards.runGlowWhite);
-        readJsonOpt(c, "rowView", cards.rowView);
-        cards.rowView = std::clamp(cards.rowView, 0, 2);
+        // 4.5: "rowView", "motion", "glass", "runGlowWhite" and "dsRetroArch" are no
+        // longer read: those options are gone and everybody has what is default.
         readJsonOpt(c, "bgMotion", cards.bgMotion);
-        readJsonOpt(c, "motion", cards.motion);
         readJsonOpt(c, "boxArt", cards.boxArt);
         readJsonOpt(c, "titlePics", cards.titlePics);
         auto readIds = [&c](const char* key, std::vector<std::uint64_t>& out) {
@@ -323,13 +318,13 @@ bool AppConfig::load() {
         readJsonOpt(c, "perfLog", cards.perfLog);
         readJsonOpt(c, "wallpaper", cards.wallpaper);
         cards.wallpaper = prisma::movedPath(cards.wallpaper);
-        readJsonOpt(c, "shuffleWall", cards.shuffleWall);
         readJsonOpt(c, "wallPicture", cards.wallPicture);
         cards.wallPicture = prisma::movedPath(cards.wallPicture);
+        if (cards.wallpaper == "blue") cards.wallpaper = "waves"; // 4.5: neither the blue one nor "at random" is there now
+        if (bool random = false; readJsonOpt(c, "shuffleWall", random), random && !cards.wallPicture.empty()) cards.wallpaper = cards.wallPicture;
         readJsonOpt(c, "ps3Shape", cards.ps3Shape);
         readJsonOpt(c, "ps3Colour", cards.ps3Colour);
         readJsonOpt(c, "ps3Flakes", cards.ps3Flakes);
-        readJsonOpt(c, "dsRetroArch", cards.dsRetroArch);
         cards.ps3Shape = std::clamp(cards.ps3Shape, 0, 6);
         cards.ps3Colour = std::clamp(cards.ps3Colour, 0, 12);
     }
@@ -538,7 +533,6 @@ bool AppConfig::save() const {
     j["waveEnabled"] = waveEnabled;
     j["waveOpacity"] = waveOpacity;
     j["waveColor"] = waveColor;
-    j["waveHeight"] = waveHeight;
     j["waveStyle"] = waveStyle;
     j["defaultBgPicture"] = defaultBgPicture;
     j["romsBasePath"] = romsBasePath;
@@ -634,12 +628,10 @@ bool AppConfig::save() const {
         c["sounds"] = cards.sounds;
         c["perfLog"] = cards.perfLog;
         c["wallpaper"] = cards.wallpaper;
-        c["shuffleWall"] = cards.shuffleWall;
         c["wallPicture"] = cards.wallPicture;
         c["ps3Shape"] = cards.ps3Shape;
         c["ps3Colour"] = cards.ps3Colour;
         c["ps3Flakes"] = cards.ps3Flakes;
-        c["dsRetroArch"] = cards.dsRetroArch;
         c["settingsOrder"] = cards.settingsOrder;
         c["tutorialDone"] = cards.tutorialDone;
         c["tourStep"] = cards.tourStep;
@@ -657,16 +649,11 @@ bool AppConfig::save() const {
         c["musicScreen"] = cards.musicScreen;
         c["musicScene"] = cards.musicScene;
         c["galleryCols"] = cards.galleryCols;
-        c["placeMusic"] = cards.placeMusic;
-        c["musicScreenSave30"] = cards.musicScreen30Fps;
+        c["lockGround"] = cards.lockGround;
         c["accent"] = cards.accent;
-        c["glass"] = cards.glass;
         c["haze"] = cards.haze;
         c["lockDim"] = cards.lockDim;
-        c["runGlowWhite"] = cards.runGlowWhite;
-        c["rowView"] = cards.rowView;
         c["bgMotion"] = cards.bgMotion;
-        c["motion"] = cards.motion;
         c["boxArt"] = cards.boxArt;
         c["titlePics"] = cards.titlePics;
         j["cards"] = std::move(c);
@@ -851,7 +838,6 @@ void AppConfig::CardsPrefs::normalize() {
     hiddenPages = std::move(hidden);
 
     if (accent < 0 || accent >= 7) accent = 1;
-    if (glass < 0 || glass >= 3) glass = 1;
     haze = std::clamp(haze, 0, 90);
     lockDim = std::clamp(lockDim, 0, 90);
 }

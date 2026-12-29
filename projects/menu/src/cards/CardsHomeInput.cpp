@@ -60,7 +60,7 @@ void CardsHomeActivity::routeInput(float dt) {
                                 m_core.audioServices().queue != home::HomeAudio::Queue::Home;
         const bool calm = !m_framing && !m_mini && !m_powerOpen && !m_dotsOpen && !m_installDlgOpen &&
                           !m_cardOptOpen && !m_sheet.isOpen() && !m_musicSheet.isOpen() &&
-                          !m_newsSheet.isOpen() && !m_shareOpen && !m_moving && !m_libraryOpen &&
+                          !m_newsSheet.isOpen() && !m_shareOpen && !m_moving && !m_tabMove.on && !m_libraryOpen &&
                           !overlayActive() && !m_launching && !m_leaving && m_switchFade < 0.f;
         if (m_musicIdle) {
             if (anyIn || !playerSong || !calm) {
@@ -128,8 +128,6 @@ void CardsHomeActivity::routeInput(float dt) {
 #ifdef SWITCHU_MENU
     } else if (activityOpen()) {
         handleActivityInput(app().input());
-    } else if (storageOpen()) {
-        handleStorageInput(app().input());
     } else if (m_send.open) {
         handleSendPanelInput(app().input());
     } else if (m_recv.open) {
@@ -183,8 +181,8 @@ void CardsHomeActivity::routeInput(float dt) {
         } else if (m_libraryOpen) {
             handleLibraryInput();
         } else {
-            rowInput = true;
-            if (!handleTouchInput())
+            rowInput = !m_tabMove.on;
+            if (m_tabMove.on || !handleTouchInput())
                 handleInput();
         }
     }
@@ -378,11 +376,8 @@ void CardsHomeActivity::handleInput() {
         return;
     }
     // Global shortcuts are available from every focus zone.
-    if (in.isDown(B::ZL) || in.isDown(B::ZR)) {
-        const int d = in.isDown(B::ZR) ? 1 : -1;
-        goToPage(pages::step(m_core.config().cards, m_page, d), d);
+    if (handleTabButtons())
         return;
-    }
     // OmniLaunch-Mod: the HOME row is always "recent"; sorting lives in the
     // Game library (Y there). On the row Y does nothing: the library opens
     // from its own tile at the end of the row.

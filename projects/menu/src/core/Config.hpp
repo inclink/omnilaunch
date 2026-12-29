@@ -54,8 +54,8 @@ struct AppConfig {
     bool waveEnabled = false;
     int waveOpacity = 55;  // %
     int waveColor = 0;     // 0 accent, 1 white, 2 green, 3 blue, 4 pink, 5 gold
-    int waveHeight = 90;   // px, tallest bar
-    int waveStyle = 0;     // 0 bars, 1 classic blocks, 2 rainbow blocks, 3 rounded, 4 dots
+    static constexpr int waveHeight = 220; // px, tallest bar (4.5: the owner's choice, no longer an option)
+    int waveStyle = 0;     // 0 bars, 1 classic blocks, 2 rainbow blocks, 3 rounded
     // Default background (titles without art): 0 deep blue, 1 picture.
     std::string defaultBgPicture;
     // Base folder for ROM and console NRO scans on the SD card.
@@ -146,11 +146,10 @@ struct AppConfig {
         bool tourBuild = false;     // 4.0: the HOME is still to come together (the welcome ended in a restart)
         int tips = -1;              // 4.1: the cards of the first time already seen, a bit each (CardsFirstTime.cpp); -1: none is shown
         int whatsNewSeen = 0;       // 3.2: the last notes shown on starting ("id" of romfs/notes/novedades.json)
-        int musicScreen = 1; // OmniLaunch-Mod: music idle screen: 0 off, 1 wave over game art, 2 wave on black
-        bool musicScreen30Fps = false; // OmniLaunch-Mod: present the music idle screen at 30 FPS
+        int musicScreen = 1; // OmniLaunch-Mod: music idle screen: 0 off, 1 the games' icons, 2 black, 3 the waves (4.5)
         int galleryCols = 4;  // 3.1: pictures in a row of the Gallery, 3 to 6
-        int musicScene = 1;  // 3.1: the player's background (cards::scene::Which): 0 the cover's colours, 1 sunset, 2 waves, 3 record (3.2; it was a city)
-        bool placeMusic = true;      // 3.0: a song of its own for each place (Prisma HOME/Musica por apartado)
+        int musicScene = 1;  // 3.1: the player's background (cards::scene::Which): 1 sunset, 2 the waves of the menu (4.5)
+        int lockGround = 0;          // 4.5: behind the lock screen: 0 as HOME, 1 the waves, 2 the games' art
         std::string friendCode;      // 2.5: this person's own code (core/Friends.hpp); made the first time
         std::vector<std::string> friends; // "K7Q2M8XD Name"
         bool friendNotices = true;   // say when a friend has a room open
@@ -198,13 +197,11 @@ struct AppConfig {
         std::vector<std::uint64_t> logoTitles; // local title logo when available
         // Appearance (HomeNX E8, C-SK-6/8).
         int accent = 1;       // 0 White, 1 Blue, 2 Green, 3 Pink, 4 Orange, 5 Purple, 6 Gold
-        int glass = 1;        // 0 Clear, 1 Frosted, 2 Dark
         int lockDim = 45;       // OmniLaunch-Mod: lock screen darkening 0..90 %
-        int rowView = 0;           // 2.7: the row as icons, box arts or a list (layout::View)
-        bool runGlowWhite = false; // OmniLaunch-Mod: glow of the open game: green / white
+        static constexpr int rowView = 0; // 2.7: the row as icons, box arts or a list (layout::View); 4.5: not offered for now
         int haze = 45;        // 0..90 %, darkening over the background art (OmniLaunch-Mod)
         bool bgMotion = true; // background zoom/pan drift
-        bool motion = true;   // UI animations enabled
+        static constexpr bool motion = true; // UI animations, always (4.5)
         // Picture preferences (HomeNX G2, C-NET-4).
         bool boxArt = true;   // prefer box covers over eShop banners
         bool titlePics = true;// enable title logos (SteamGridDB)
@@ -222,13 +219,11 @@ struct AppConfig {
         bool perfLog = true;      // sdmc:/config/OmniLaunch/perf.log
         // Background (HomeNX "Background" / "Shuffle background"): one picture
         // from sdmc:/config/OmniLaunch/backgrounds behind everything (empty =
-        // each game's art); shuffleWall picks another one at every Cards start.
+        // each game's art); "waves" = the waves.
         std::string wallpaper;
-        bool shuffleWall = false;
         std::string wallPicture; // 3.3: the last picture chosen, to come back to it with left and right
         int ps3Shape = 0;        // 3.3: the PlayStation 3's wave (Ps3Background.hpp): 0 by the hour, or one form for good
         int ps3Colour = 0;       // 0 by the month, or 1 to 12
-        bool dsRetroArch = false; // 3.5: Nintendo DS games with RetroArch, not with Prisma DS
         bool ps3Flakes = true;   // 3.4: the lights that the wave lets go
 
         bool pageHidden(int page) const {

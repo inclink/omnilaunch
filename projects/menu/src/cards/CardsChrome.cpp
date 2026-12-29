@@ -35,7 +35,6 @@ const CardsChrome::AccentDef CardsChrome::kAccents[kAccentCount] = {
     {"Purple", nxui::Color(0.72f, 0.55f, 1.f, 1.f)},
     {"Gold",   nxui::Color(1.f, 0.84f, 0.36f, 1.f)},
 };
-const char* const CardsChrome::kGlassNames[3] = {"Clear", "Frosted", "Dark"};
 
 namespace {
 // Top bar positions (CardsNX build 185) live in CardsLayout.hpp: touch uses them too.
@@ -555,19 +554,6 @@ void CardsChrome::drawWave(nxui::Renderer& r, const float* bands, const float* p
             const float h = std::max(bw, maxH * lv);
             const nxui::Rect b{i * step + (step - bw) * 0.5f, mid - h * 0.5f, bw, h};
             r.drawRoundedRect(b, color.withAlpha(opacity * (0.45f + 0.55f * lv)), bw * 0.5f);
-        }
-        return;
-    }
-    if (style == 4) {
-        // Dots riding the level, with a faint stem.
-        const float d = std::max(3.f, std::min(10.f, step * 0.55f));
-        for (int i = 0; i < count; ++i) {
-            const float lv = level(i);
-            if (lv <= 0.f) continue;
-            const float cx = i * step + step * 0.5f;
-            const float cy = 720.f - 8.f - maxH * lv;
-            r.drawRect({cx - 1.f, cy, 2.f, 720.f - cy}, color.withAlpha(opacity * 0.18f));
-            r.drawCircle({cx, cy}, d * 0.5f, color.withAlpha(opacity * (0.6f + 0.4f * lv)), 12);
         }
         return;
     }

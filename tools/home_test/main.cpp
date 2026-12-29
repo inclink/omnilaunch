@@ -14,12 +14,12 @@ int main(int, char** v) {
         if (!h.m_catalog.lib) { CardEntry e; e.app.titleId = pages::libraryId(); e.app.title = "Biblioteca"; e.icon = icon(0); h.m_catalog.e.push_back(std::move(e)); } };
     h.m_catalog.parked = icon(77);h.m_catalog.fill(0); h.m_calm = 5;
     const auto draw = [&](nxui::Renderer& r) { // as CardsHomeActivity::onRender
-        r.drawGradientRect({0, 0, 1280, 720}, {.13f, .27f, .50f, 1}, {.05f, .09f, .20f, 1}); const float a = h.homeShown();
+        r.drawGradientRect({0, 0, 1280, 720}, {.13f, .27f, .50f, 1}, {.05f, .09f, .20f, 1}); r.setBaseShift(0, 46.f * h.m_tabMove.k); const float a = h.homeShown();
         h.drawRowGhosts(r); if (!h.m_libraryOpen) { r.setOpacity(a * std::clamp(h.m_pageIn / .55f, 0.f, 1.f)); for (int k = h.m_catalog.count(); k-- > 0;) { const int i = k; nxui::Rect b; float c = 0; if (!layout::cardRect(i, h.m_scroll, b, c)) continue; b.x += h.pageSlideX(); h.libraryReturnRect(b); if (h.m_catalog.at(i).app.titleId == pages::libraryId()) h.drawLibraryTile(r, b, "Biblioteca"); else {
                 float wake = 1; const float here = h.cardPresence(h.m_catalog.at(i).app, &wake); float fall = 1; if (!h.buildCard(i, b, fall)) continue; const float was = r.op; r.op = was * fall * (.4f + .6f * here); h.drawCard(r, i, b, c * h.buildK(CardsHomeActivity::BuildPart::Focus)); r.op = was; float up = 0, ink = 0; if (h.cardFlight(h.m_catalog.at(i).app, &up, &ink)) { r.op = was * ink; b.y -= b.height * up; h.drawCard(r, i, b, 1); r.op = was; } } } }
         else h.drawLibrary(r);
-        r.setOpacity(1); if (a > 0) { r.setOpacity(a); h.drawHintChips(r, ""); if (!h.m_libraryOpen) { const float k = h.buildK(CardsHomeActivity::BuildPart::Info); r.setOpacity(a * k); r.setShift(0, 44 * (1 - k)); h.drawPanel(r); r.setShift(0, 0); } r.setOpacity(1); h.drawBuildShine(r); } h.drawEject(r); CHECK(r.op == 1.f); };
-    const auto tick = [&] { h.m_time += 1 / 60.f; h.m_calm += 1 / 60.f; if (h.m_pageIn < 1) h.m_pageIn = std::min(1.f, h.m_pageIn + 1 / 30.f); h.updateLibraryOut(); };
+        r.setOpacity(1); if (a > 0) { r.setOpacity(a); h.drawHintChips(r, ""); if (!h.m_libraryOpen) { const float k = h.buildK(CardsHomeActivity::BuildPart::Info); r.setOpacity(a * k); r.setShift(0, 44 * (1 - k)); h.drawPanel(r); r.setShift(0, 0); } r.setOpacity(1); h.drawBuildShine(r); } r.setBaseShift(0, 0); h.drawEject(r); CHECK(r.op == 1.f); };
+    const auto tick = [&] { h.m_time += 1 / 60.f; h.m_calm += 1 / 60.f; if (h.m_pageIn < 1) h.m_pageIn = std::min(1.f, h.m_pageIn + 1 / 30.f); h.updateLibraryOut(); h.updateTabMove(1 / 60.f); };
     // `n` pictures, one every `every` frames, in one sheet.
     const auto strip = [&](const std::string& name, int n, int every) { const int W = 640, H = 360, across = 3; auto* big = cairo_image_surface_create(CAIRO_FORMAT_RGB24, W * across, H * ((n + across - 1) / across)); auto* bc = cairo_create(big);
         for (int i = 0; i < n * every; ++i) { auto* s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1280, 720); nxui::Renderer r; r.c = cairo_create(s); draw(r); cairo_destroy(r.c); if (i % every == 0) { const int k = i / every; cairo_save(bc); cairo_translate(bc, k % across * W, k / across * H); cairo_scale(bc, .5, .5); cairo_set_source_surface(bc, s, 0, 0); cairo_paint(bc); cairo_restore(bc); } cairo_surface_destroy(s); tick(); }
@@ -33,6 +33,19 @@ int main(int, char** v) {
     // Tabs.
     h.leaveRow(1); h.m_page = 1; h.m_catalog.setPage(1, h.m_core.c); h.m_selected = 0; h.m_scroll = 0; h.m_pageIn = 0; h.m_pageDir = 1; h.m_detailChangedAt = h.m_time; strip("4-tab", 9, 4); CHECK(h.m_rowGhosts.empty() && h.pageSlideX() == 0.f);
     h.m_page = 0; h.m_catalog.setPage(0, h.m_core.c); strip("x", 1, 60);
+    // 4.5: ZL + ZR lift the tab, ZL / ZR carry it, both again put it down.
+    {
+        const auto tabs = [&](std::uint64_t down, std::uint64_t held, int frames) { h.in.down = down; h.in.holding = held; h.handleTabButtons(); h.in.down = 0; for (int i = 0; i < frames; ++i) { h.m_time += 1 / 60.f; h.updateTabMove(1 / 60.f); h.handleTabButtons(); } h.in.holding = 0; };
+        const auto L = static_cast<std::uint64_t>(B::ZL), R = static_cast<std::uint64_t>(B::ZR); auto& order = h.m_core.c.cards.order; using V = std::vector<int>;
+        h.m_time += 1; tabs(R, R, 3); CHECK(h.m_page == 0); tabs(0, 0, 3); CHECK(h.m_page == 1); // alone, a moment later
+        tabs(R, R, 0); tabs(R, R, 8); CHECK(h.m_page == 2); tabs(L, 0, 8); CHECK(h.m_page == 4); // two quick ones: none is lost
+        h.m_page = 0; tabs(L | R, L | R, 5); CHECK(!h.m_tabMove.on && !h.toast.empty()); // Games stays first
+        h.m_page = 4; h.m_time += 1; tabs(L, L, 2); tabs(R, L | R, 0); CHECK(h.m_tabMove.on && h.m_page == 4); strip("4b-lift", 6, 4); // two frames apart
+        tabs(R, 0, 6); CHECK((order == V{0, 1, 2, 4, 3})); strip("4c-carry", 6, 4); tabs(R, 0, 6); tabs(R, 0, 6); CHECK((order == V{0, 1, 2, 3, 4})); // the end: it stays
+        h.m_time += 1; tabs(L, L, 7); tabs(R, L | R, 0); CHECK(!h.m_tabMove.on && (order == V{0, 1, 2, 3, 4})); strip("4d-drop", 6, 4); // late: the step is undone
+        h.m_page = 1; h.m_time += 1; tabs(R, R, 7); CHECK(h.m_page == 2); tabs(L, L | R, 0); CHECK(h.m_tabMove.on && h.m_page == 1); h.in.down = static_cast<std::uint64_t>(B::B); h.handleTabButtons(); h.in.down = 0; CHECK(!h.m_tabMove.on);
+        strip("x", 1, 90); CHECK(h.m_tabMove.k == 0.f && h.m_tabMove.x.empty()); order = {0, 1, 4, 2, 3}; h.m_page = 0; h.m_waitRelease = false;
+    }
     // Into the library, its orders, and back.
     h.m_selected = 5; h.m_scroll = 5; h.openLibrary(false); strip("5-library-in", 9, 6); strip("x", 1, 30);
     nxui::Rect r; CHECK(h.libraryCellRect(0, r) && std::abs(h.m_libShown.front().second.width - layout::kLibTile) < .01f);

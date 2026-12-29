@@ -180,56 +180,8 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
         saveConfig("cards usb mode");
     };
     s.rows.push_back(std::move(mtp));
-#ifdef SWITCHU_MENU
-    Row manage;
-    manage.label = i18n.tr("cards.sto_title", "Manage storage");
-    manage.detail = i18n.tr("cards.sto_desc", "Move or delete games on the micro SD card and the console");
-    manage.opens = true;
-    manage.onA = [this]() { openStorage(); };
-    s.rows.push_back(std::move(manage));
-#endif
     const SettingsFacts& facts = settingsFacts();
-    const UsbDrive drive = facts.drive;
-    {
-        // Ronda 74: space, format and the rest in a screen of its own.
-        Row storage;
-        storage.label = i18n.tr("cards.usb_storage", "External storage");
-        storage.opens = true;
-        std::string v = i18n.tr("cards.usb_storage_none", "Not connected");
-        if (drive.count > 0) {
-            char free[48];
-            std::snprintf(free, sizeof(free), "%.1f GB ", static_cast<double>(drive.free) / (1024.0 * 1024.0 * 1024.0));
-            v = free + i18n.tr("cards.install_free", "free");
-        } else if (drive.needsFormat) {
-            v = drive.unreadable ? i18n.tr("cards.usb_storage_unreadable", "Cannot be read") : std::string("FAT32");
-        }
-        storage.value = [v]() { return v; };
-        storage.onA = [this]() { openScreen(SubScreenKind::Storage, true); };
-        s.rows.push_back(std::move(storage));
-    }
-    if (drive.count > 0) {
-        Row eject;
-        eject.label = i18n.tr("cards.usb_eject", "Eject external storage");
-        eject.detail = i18n.tr("cards.usb_eject_desc", "Before unplugging it");
-        char free[48];
-        std::snprintf(free, sizeof(free), "%.1f GB ", static_cast<double>(drive.free) / (1024.0 * 1024.0 * 1024.0));
-        eject.value = [text = free + i18n.tr("cards.install_free", "free")]() { return text; };
-        eject.onA = [this]() {
-            ejectUsb();
-        };
-        s.rows.push_back(std::move(eject));
-    }
-    if (drive.needsFormat) {
-        Row format;
-        format.label = i18n.tr("cards.usb_format", "Format external storage");
-        format.detail = drive.unreadable ? i18n.tr("cards.usb_format_desc_unreadable", "Cannot be read. All contents will be deleted")
-                                         : i18n.tr("cards.usb_format_desc_fat32", "FAT32. All contents will be deleted");
-        format.value = [name = drive.formatName]() { return name; };
-        format.onA = [this]() {
-            askFormatUsb();
-        };
-        s.rows.push_back(std::move(format));
-    }
+    const UsbDrive& drive = facts.drive;
     checkUsbModule();
     Row module;
     module.label = i18n.tr("cards.usbmod", "USB module");
@@ -241,15 +193,11 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     s.rows.push_back(std::move(module));
     if (drive.module < 2) {
         // Said, not hidden: what is missing and where it comes from.
-        for (const bool format : {true, false}) {
-            if (!format && facts.usb3)
-                continue;
+        if (!facts.usb3) {
             Row missing;
-            missing.label = format ? i18n.tr("cards.usb_format", "Format external storage") : i18n.tr("cards.usb3", "USB 3.0");
+            missing.label = i18n.tr("cards.usb3", "USB 3.0");
             missing.detail = i18n.tr("cards.usbmod_needed", "Requires the new USB module");
-            missing.onA = [this]() {
-                    askUsbModule();
-            };
+            missing.onA = [this]() { askUsbModule(); };
             s.rows.push_back(std::move(missing));
         }
     }

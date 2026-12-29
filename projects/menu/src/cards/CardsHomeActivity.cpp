@@ -161,7 +161,7 @@ bool CardsHomeActivity::onCreate() {
     }
 
     m_chrome.load(gpu, ren, kAssets);
-    CardsChrome::setStyle(m_core.config().cards.accent, m_core.config().cards.glass);
+    CardsChrome::setStyle(m_core.config().cards.accent, 1);
     loadAvatar();
     updateStatus(1.f);
 
@@ -178,7 +178,6 @@ bool CardsHomeActivity::onCreate() {
     // Lock screen (Classic's widget). The clock font loads on first lock.
     m_lock.setFonts(&m_fontClock, &m_fontSmall);
     layout::g_view = static_cast<layout::View>(m_core.config().cards.rowView);
-    retro::g_dsRetroArch = m_core.config().cards.dsRetroArch;
     m_lock.setPs5Fonts(&m_fontClock, &m_fontLockText);
     m_lock.setBattery({layout::kPillRight - battery_icon::kNub - battery_icon::kWidth, layout::kTopY}, &m_chrome.pillFont());
     m_lock.setTheme(&m_lockTheme);
@@ -186,28 +185,35 @@ bool CardsHomeActivity::onCreate() {
     // OmniLaunch-Mod: PS5-style lock screen on wake (no password): the focused
     // or running game's art, a large clock, battery and "now playing".
     m_lock.setBackdrop([this](nxui::Renderer& r, float alpha) {
-        // The default background first, then the art fading in over it once
-        // decoded (it never pops in after a wake). (OmniLaunch-Mod)
-        // While that picture is still being read, dark: not another background first (4.2).
-        const std::uint64_t artOf = lockArtId() ? lockArtId() : m_bgId;
-        if (background() == Bg::Covers && (artOf == 0 ? !m_listSeen && m_time < 8.f : !m_art.background(artOf) && !m_art.backgroundSettled(artOf) && m_time < 6.f))
+        const int ground = m_core.config().cards.lockGround; // 4.5: 0 as HOME, 1 the waves, 2 the games' art
+        const Bg behind = ground == 1 ? Bg::Waves : ground == 2 ? Bg::Covers : background();
+        if (behind == Bg::Waves) {
+            if (m_core.config().safeMode() || !ps3bg::draw(r, alpha, true))
+                CardsChrome::drawBlueBackground(r, driftTime(), true, alpha);
+            return;
+        }
+        if (behind == Bg::Picture && m_wallTex && m_wallTex->valid()) {
+            CardsChrome::drawDefaultBackground(r, driftTime(), true, alpha);
+            CardsChrome::drawArt(r, m_wallTex.get(), alpha);
+            return;
+        }
+        // The open game's art, or the one that was chosen in the row. The default
+        // background first, then the art fading in over it once decoded (it never
+        // pops in after a wake). While that picture is still being read, dark:
+        // not another background first (4.2).
+        const std::uint64_t running = lockArtId();
+        const std::uint64_t id = running ? running : m_bgId;
+        if (behind == Bg::Covers && (id == 0 ? !m_listSeen && m_time < 8.f : !m_art.background(id) && !m_art.backgroundSettled(id) && m_time < 6.f))
             r.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.02f, 0.03f, 0.06f, alpha});
         else
-            CardsChrome::drawDefaultBackground(r, driftTime(), m_core.config().cards.bgMotion, alpha);
-        const bool wall = m_wallTex && m_wallTex->valid();
-        if (wall) {
-            CardsChrome::drawArt(r, m_wallTex.get(), alpha);
-        } else if (!drawFixedBackground(r, alpha)) {
-            const std::uint64_t running = lockArtId();
-            const std::uint64_t id = running ? running : m_bgId;
-            if (const auto* bg = id ? m_art.background(id) : nullptr) {
-                const float in = id == m_splashBgId ? 1.f
-                    : std::clamp(m_art.backgroundAge(id, m_time) / 0.45f, 0.f, 1.f);
-                float frame[3];
-                const bool framed = framedArtFrame(id, frame) > 0.f; // the owner's framing here too
-                CardsChrome::drawFramedArt(r, bg, m_art.backgroundBlur(id), alpha * in, framed ? frame : nullptr, driftTime(),
-                                           0, m_core.config().cards.bgMotion);
-            }
+            CardsChrome::drawDefaultBackground(r, driftTime(), true, alpha);
+        if (const auto* bg = id ? m_art.background(id) : nullptr) {
+            const float in = id == m_splashBgId ? 1.f
+                : std::clamp(m_art.backgroundAge(id, m_time) / 0.45f, 0.f, 1.f);
+            float frame[3];
+            const bool framed = framedArtFrame(id, frame) > 0.f; // the owner's framing here too
+            CardsChrome::drawFramedArt(r, bg, m_art.backgroundBlur(id), alpha * in, framed ? frame : nullptr, driftTime(),
+                                       0, m_core.config().cards.bgMotion);
         }
     });
     m_lock.setDim(m_core.config().cards.lockDim / 100.f);
@@ -439,7 +445,7 @@ bool CardsHomeActivity::onCreate() {
         reopen(m_returnOrigin.page);
     m_art.setConfig(&m_core.config());
     if (!m_core.config().safeMode())
-        startWallpaper(m_core.config().cards.shuffleWall);
+        startWallpaper();
     m_catalog.setAssetsRoot(kAssets);
     m_catalog.setPage(m_page, m_core.config());
     if (!m_core.config().safeMode())
@@ -699,7 +705,7 @@ void CardsHomeActivity::finishAudioLoad() {
     m_audio.setVolume(config.musicVolume);
     m_audio.setSfxVolume(config.cards.sounds ? config.sfxVolume : 0.f);
     m_audio.setShuffle(config.customBgmShuffle); // one setting for both frontends
-    m_audio.setRepeat(config.bgmRepeat);
+    m_audio.setRepeat(false); // the menu's list goes round; the player sets its own
     if (!audio.userSessionReady(config.musicEnabled && !m_lock.isLocked() && !m_audio.isPaused())) // the rest of the menu goes on meanwhile
         return;
     if (m_time < 1.2f)
@@ -1310,6 +1316,7 @@ void CardsHomeActivity::onUpdate(float dt) {
             m_scroll = target;
     }
 
+    updateTabMove(dt);
     updateStatus(dt);
     watchStartSound();
     switchu::menu::frame_probe::mark("cards-status");
@@ -1342,7 +1349,6 @@ void CardsHomeActivity::onUpdate(float dt) {
     }
     ensureVisibleIcons();
     switchu::menu::frame_probe::mark("cards-images");
-    app().setPresent30Fps(m_musicIdle && m_core.config().cards.musicScreen30Fps);
 }
 
 void CardsHomeActivity::updateFrontendSwitch(float dt) {

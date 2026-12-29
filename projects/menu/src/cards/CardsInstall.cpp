@@ -326,6 +326,7 @@ void CardsHomeActivity::restoreCopyRoute() {
 }
 
 void CardsHomeActivity::cancelCartInstall() {
+    m_moveQueue.clear(); // and what waited behind it (4.5)
     if (FILE* f = std::fopen(kCancel, "w"))
         std::fclose(f);
     std::error_code ec;

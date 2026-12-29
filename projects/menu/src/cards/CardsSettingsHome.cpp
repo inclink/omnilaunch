@@ -78,83 +78,6 @@ void CardsHomeActivity::addHomeSettings(SettingsMap& all) {
     // Home: sort, ask user, HOME behaviour.
     CardsSheet::Section s{i18n.tr("cards.set_home", "Home"), {}, "home", nxui::Color(0.5f, 0.5f, 0.5f)};
     {
-        Row view; // 2.7
-        view.label = i18n.tr("cards.row_view", "Game view");
-        view.detail = i18n.tr("cards.row_view_desc", "How games are shown on the HOME screen");
-        view.value = [this]() {
-            auto& t = nxui::I18n::instance();
-            const int v = m_core.config().cards.rowView;
-            return v == 1 ? t.tr("cards.row_view_covers", "Covers") : v == 2 ? t.tr("cards.row_view_list", "Vertical list") : t.tr("cards.row_view_icons", "Icons");
-        };
-        view.onChange = [this](int d) {
-            int& v = m_core.config().cards.rowView;
-            v = (v + (d < 0 ? 2 : 1)) % 3;
-            layout::g_view = static_cast<layout::View>(v);
-            saveConfig("cards row view");
-        };
-        s.rows.push_back(std::move(view));
-    }
-    {
-        Row ds; // 3.5: what opens the Nintendo DS games
-        ds.label = i18n.tr("cards.ds_with", "Open Nintendo DS games with");
-        ds.detail = i18n.tr("cards.ds_with_desc", "Prisma DS is much faster and turns with the console. RetroArch, if a game does not work well");
-        ds.value = [this]() { return std::string(m_core.config().cards.dsRetroArch ? "RetroArch" : "Prisma DS"); };
-        ds.onChange = [this](int) {
-            bool& v = m_core.config().cards.dsRetroArch;
-            v = !v;
-            retro::g_dsRetroArch = v;
-            saveConfig("cards DS emulator");
-        };
-        s.rows.push_back(std::move(ds));
-    }
-    {
-        // The top bar's user icon (OmniLaunch-Mod): decorative, chosen here.
-        Row user;
-        user.label = i18n.tr("cards.set_user_icon", "User icon");
-        user.value = [this]() {
-            auto& t = nxui::I18n::instance();
-            const int v = m_core.config().cards.topUser;
-            if (v == 100) return t.tr("cards.user_icon_sd", "My picture (micro SD)");
-            if (v < 0) return t.tr("cards.user_icon_last", "Last player");
-#ifdef SWITCHU_MENU
-            AccountUid uids[8]{};
-            s32 n = 0;
-            if (R_SUCCEEDED(accountListAllUsers(uids, 8, &n)) && v < n) {
-                AccountProfile prof{};
-                if (R_SUCCEEDED(accountGetProfile(&prof, uids[v]))) {
-                    AccountProfileBase base{};
-                    std::string name;
-                    if (R_SUCCEEDED(accountProfileGet(&prof, nullptr, &base))) name = base.nickname;
-                    accountProfileClose(&prof);
-                    if (!name.empty()) return name;
-                }
-            }
-#endif
-            return t.tr("cards.user_icon_last", "Last player");
-        };
-        user.detail = i18n.tr("cards.set_user_icon_desc", "Your picture: config/OmniLaunch/user_icon.png");
-        user.onChange = [this](int d) {
-            int count = 0;
-#ifdef SWITCHU_MENU
-            AccountUid uids[8]{};
-            s32 n = 0;
-            if (R_SUCCEEDED(accountListAllUsers(uids, 8, &n))) count = n;
-#endif
-            std::vector<int> steps = {-1};
-            for (int i = 0; i < count; ++i) steps.push_back(i);
-            steps.push_back(100);
-            int& v = m_core.config().cards.topUser;
-            int at = 0;
-            for (std::size_t i = 0; i < steps.size(); ++i) if (steps[i] == v) at = static_cast<int>(i);
-            at = (at + (d < 0 ? static_cast<int>(steps.size()) - 1 : 1)) % static_cast<int>(steps.size());
-            v = steps[static_cast<std::size_t>(at)];
-            saveConfig("cards top user");
-            m_avatar.reset();
-            loadAvatar();
-        };
-        s.rows.push_back(std::move(user));
-    }
-    {
         // Music screen (OmniLaunch-Mod): with music and no input for a
         // while, the menu steps aside for the wave.
         Row idle;
@@ -163,29 +86,17 @@ void CardsHomeActivity::addHomeSettings(SettingsMap& all) {
             auto& t = nxui::I18n::instance();
             const int v = m_core.config().cards.musicScreen;
             return v == 0 ? t.tr("cards.off", "Off")
-                 : v == 1 ? t.tr("cards.music_screen_art", "Wave with covers")
-                          : t.tr("cards.music_screen_black", "Wave on black");
+                 : v == 1 ? t.tr("cards.music_screen_art", "Game icons")
+                 : v == 3 ? t.tr("cards.bg_waves", "Waves (PlayStation style)")
+                          : t.tr("cards.music_screen_black", "Black");
         };
         idle.detail = i18n.tr("cards.set_music_screen_desc", "Appears after 30 seconds of inactivity");
         idle.onChange = [this](int d) {
             int& v = m_core.config().cards.musicScreen;
-            v = (v + (d < 0 ? 2 : 1)) % 3;
+            v = (v + (d < 0 ? 3 : 1)) % 4;
             saveConfig("cards music screen");
         };
         s.rows.push_back(std::move(idle));
-    }
-    {
-        Row fps;
-        fps.label = i18n.tr("cards.set_music_screen_30fps", "30 FPS on music screen");
-        fps.value = [this]() { return onOff(m_core.config().cards.musicScreen30Fps); };
-        fps.toggle = [this]() { return m_core.config().cards.musicScreen30Fps; };
-        fps.detail = i18n.tr("cards.set_music_screen_30fps_desc", "Saves battery");
-        fps.onChange = [this](int) {
-            auto& c = m_core.config();
-            c.cards.musicScreen30Fps = !c.cards.musicScreen30Fps;
-            saveConfig("cards music screen 30 fps");
-        };
-        s.rows.push_back(std::move(fps));
     }
     Row sort;
     sort.label = i18n.tr("cards.sort_library", "Game library order");

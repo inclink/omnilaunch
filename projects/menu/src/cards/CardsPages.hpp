@@ -24,6 +24,8 @@ int first(const Prefs& prefs);
 int step(const Prefs& prefs, int current, int dir);
 /// Moves `page` one place earlier (dir < 0) or later in the order.
 bool movePage(Prefs& prefs, int page, int dir);
+/// The same among the tabs that show: past the hidden and empty ones between them.
+bool moveShown(Prefs& prefs, int page, int dir);
 /// Shows or hides `page`. Refuses to hide the last shown page.
 bool togglePage(Prefs& prefs, int page);
 /// Updates the runtime availability of optional non-retro pages.

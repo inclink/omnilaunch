@@ -698,7 +698,7 @@ void CardsHomeActivity::drawLaunch(nxui::Renderer& ren) {
             // It starts as dark as on the HOME and brightens to the full art
             // as it pushes in, as the PS5 does.
             const float lift = nxui::Easing::inOutCubic(std::clamp(t / 0.5f, 0.f, 1.f));
-            const int hazeNow = static_cast<int>(std::lround(static_cast<float>(m_core.config().cards.haze) * (1.f - lift)));
+            const int hazeNow = static_cast<int>(std::lround(static_cast<float>(background() == Bg::Covers ? m_core.config().cards.haze : 0) * (1.f - lift)));
             CardsChrome::drawFramedArt(ren, bg, m_art.backgroundBlur(m_leaveTitleId), artIn, framed ? frame : nullptr,
                                        driftTime(), hazeNow, m_core.config().cards.bgMotion, 1.f + 0.06f * push);
         }

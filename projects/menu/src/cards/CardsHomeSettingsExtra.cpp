@@ -6,6 +6,7 @@
 // Same class and thread (main) rules as CardsHomeSheets.cpp.
 
 #include "cards/Ps3Background.hpp"
+#include "cards/CardsScenes.hpp"
 #include "cards/CardsHomeActivity.hpp"
 #include "bluetooth/BluetoothManager.hpp"
 #include "core/DebugLog.hpp"
@@ -33,28 +34,7 @@ namespace cards {
 
 namespace {
 
-constexpr const char* kWallDir = "sdmc:/config/OmniLaunch/backgrounds";
 constexpr int kWallMaxSide = 1280;     // drawn full screen at 720p
-
-bool isPicture(const std::filesystem::path& p) {
-    std::string ext = p.extension().string();
-    for (char& c : ext)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return ext == ".jpg" || ext == ".jpeg" || ext == ".png";
-}
-
-std::vector<std::string> listWallpapers() {
-    std::vector<std::string> out;
-    std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator(kWallDir, ec)) {
-        if (e.is_regular_file(ec) && isPicture(e.path()))
-            out.push_back(e.path().string());
-        if (out.size() >= 512)
-            break;
-    }
-    std::sort(out.begin(), out.end());
-    return out;
-}
 
 } // namespace
 
@@ -106,7 +86,7 @@ void CardsHomeActivity::openMenuMusicSheet() {
         changed();
     };
     s.rows.push_back(std::move(def));
-    const auto songs = home::HomeAudio::menuMusicChoices(m_core.config());
+    const auto songs = home::HomeAudio::menuMusicChoices();
     for (const auto& song : songs) {
         Row r;
         r.label = song.title;
@@ -162,67 +142,63 @@ void CardsHomeActivity::waitWallpaper() {
         m_wallJob.wait();
 }
 
-namespace {
-constexpr const char* kBlue = "blue"; // as ps3bg::kPs3Waves, where the path of a picture would be
-}
-
 CardsHomeActivity::Bg CardsHomeActivity::background() const {
     const auto& c = m_core.config().cards;
-    return c.shuffleWall ? Bg::Shuffle : c.wallpaper.empty() ? Bg::Covers : c.wallpaper == ps3bg::kPs3Waves ? Bg::Waves
-         : c.wallpaper == kBlue ? Bg::Blue : Bg::Picture;
+    return c.wallpaper.empty() ? Bg::Covers : c.wallpaper == ps3bg::kPs3Waves ? Bg::Waves : Bg::Picture;
 }
 
 void CardsHomeActivity::chooseBackground(Bg which) {
     auto& c = m_core.config();
     // What was chosen before is not lost: "My picture" comes back to it. Also
-    // under "at random", and what was apart for the games without a picture.
+    // what was apart for the games without a picture.
     for (const std::string& had : {c.cards.wallpaper, c.cards.wallPicture.empty() ? c.defaultBgPicture : std::string()})
-        if (!had.empty() && had != ps3bg::kPs3Waves && had != kBlue) c.cards.wallPicture = had;
-    c.cards.shuffleWall = which == Bg::Shuffle;
-    c.cards.wallpaper = which == Bg::Waves ? ps3bg::kPs3Waves : which == Bg::Blue ? kBlue : which == Bg::Picture ? c.cards.wallPicture : std::string();
+        if (!had.empty() && had != ps3bg::kPs3Waves) c.cards.wallPicture = had;
+    c.cards.wallpaper = which == Bg::Waves ? ps3bg::kPs3Waves : which == Bg::Picture ? c.cards.wallPicture : std::string();
     c.defaultBgPicture.clear(); // a second choice, that is no longer apart
     saveConfig("cards background");
-    startWallpaper(c.cards.shuffleWall);
+    startWallpaper();
     loadDefaultBackground();
 }
 
 bool CardsHomeActivity::wavesSeen() const {
     const Bg now = background();
     const auto& other = m_core.config().defaultBgPicture;
+    const auto& c = m_core.config().cards;
+    if (c.musicScene == scene::Waves || c.musicScreen == 3 || c.lockGround == 1)
+        return true; // the player, the music screen or the lock screen (4.5)
     return now == Bg::Waves || (now == Bg::Covers && (other.empty() || other == ps3bg::kPs3Waves));
 }
 
 bool CardsHomeActivity::drawFixedBackground(nxui::Renderer& ren, float a) {
-    const Bg now = background();
-    if (now != Bg::Waves && now != Bg::Blue)
+    if (background() != Bg::Waves)
         return false;
-    const bool motion = m_core.config().cards.bgMotion && !m_framing;
-    if (now == Bg::Blue || m_core.config().safeMode() || !ps3bg::draw(ren, a, motion))
+    const bool motion = !m_framing; // "Motion of the game backgrounds" is not for the waves (4.5)
+    if (m_core.config().safeMode() || !ps3bg::draw(ren, a, motion))
         CardsChrome::drawBlueBackground(ren, driftTime(), motion, a);
     return true;
 }
 
 bool CardsHomeActivity::previewBackground(nxui::Renderer& ren, float a) {
-    if (background() == Bg::Picture || background() == Bg::Shuffle) {
+    if (background() == Bg::Picture) {
         if (!m_wallTex || !m_wallTex->valid())
             return false;
         CardsChrome::drawArt(ren, m_wallTex.get(), a);
     } else if (!drawFixedBackground(ren, a)) {
-        CardsChrome::drawDefaultBackground(ren, driftTime(), m_core.config().cards.bgMotion, a);
+        CardsChrome::drawDefaultBackground(ren, driftTime(), true, a);
     }
     ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.02f, 0.03f, 0.06f, 0.30f * a}); // the words are read over it
     return true;
 }
 
-void CardsHomeActivity::startWallpaper(bool shuffle) {
+void CardsHomeActivity::startWallpaper() {
     // Recovery avoids optional GPU artwork even if a preference is changed;
     // the player's selected wallpaper remains saved for normal startup.
     if (m_core.config().safeMode())
         return;
     waitWallpaper();
     auto& c = m_core.config().cards;
-    const std::string chosen = c.wallpaper == ps3bg::kPs3Waves || c.wallpaper == kBlue ? std::string() : c.wallpaper; // drawn: no file
-    if (!shuffle && chosen.empty()) {
+    const std::string chosen = c.wallpaper == ps3bg::kPs3Waves ? std::string() : c.wallpaper; // drawn: no file
+    if (chosen.empty()) {
         m_wallImage.reset();
         m_wallTex.reset(); // retired by the renderer after the GPU is done
         m_wallPath.clear();
@@ -230,19 +206,9 @@ void CardsHomeActivity::startWallpaper(bool shuffle) {
     }
     auto image = std::make_shared<nxui::DecodedImage>();
     auto path = std::make_shared<std::string>(chosen);
-    const std::string previous = m_wallPath;
     m_wallImage = image;
     try {
-        m_wallJob = m_core.threadPool().submit([image, path, shuffle, previous]() {
-            if (shuffle) {
-                // Another of the owner's pictures at every start (HomeNX
-                // "Shuffle background"); the saved choice is left alone.
-                std::vector<std::string> all = listWallpapers();
-                if (all.size() > 1)
-                    all.erase(std::remove(all.begin(), all.end(), previous), all.end());
-                if (!all.empty())
-                    *path = all[armGetSystemTick() % all.size()];
-            }
+        m_wallJob = m_core.threadPool().submit([image, path]() {
             if (!path->empty())
                 *image = nxui::Texture::decodeFile(*path, kWallMaxSide);
         });

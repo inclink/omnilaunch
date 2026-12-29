@@ -100,6 +100,20 @@ public:
             for (const auto& r : list) out.emplace_back(retro::romId(r.path), r.title, r.path);
         return out;
     }
+    /// Every homebrew of the last scan: name and path.
+    std::vector<std::pair<std::string, std::string>> programList() const {
+        std::vector<std::pair<std::string, std::string>> out;
+        for (const auto* list : {&m_files.homebrew, &m_files.threeDs})
+            for (const auto& h : *list)
+                if (std::none_of(out.begin(), out.end(), [&](const auto& o) { return o.second == h.path; }))
+                    out.emplace_back(h.name.empty() ? h.path : h.name, h.path);
+        return out;
+    }
+    /// One of them deleted from the SD card leaves its page now.
+    void forgetProgram(const std::string& path) {
+        for (auto* list : {&m_files.homebrew, &m_files.threeDs, &m_files.psVita})
+            std::erase_if(*list, [&](const HomebrewApp& h) { return h.path == path; });
+    }
     /// The icon that Vista runs from, among the installed titles; 0: there is none.
     std::uint64_t vistaIcon() const;
     /// What was left of an installed PS Vita game's package is no longer there.

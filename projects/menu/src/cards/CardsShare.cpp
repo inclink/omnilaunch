@@ -361,7 +361,6 @@ void CardsHomeActivity::pickBackground(int index) {
     const std::string path = index >= 0 ? m_shots[static_cast<std::size_t>(index)].path : std::string();
     if (!path.empty()) {
         m_core.config().cards.wallpaper = path; // chooseBackground keeps it as "My picture"
-        m_core.config().cards.shuffleWall = false;
     }
     chooseBackground(path.empty() ? Bg::Covers : Bg::Picture);
     DebugLog::log("[gallery] background %d: %s", m_sharePickBg, path.empty() ? "(none)" : path.c_str());

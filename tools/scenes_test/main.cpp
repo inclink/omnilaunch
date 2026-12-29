@@ -18,8 +18,8 @@ void nxui::Renderer::drawMesh(const Vec2* p, const Color* k, int n) {
 static float g_bands[48];
 static cards::scene::Look look(float t) { const float hit = std::exp(-std::fmod(t, .5f) * 6.f); for (int i = 0; i < 48; ++i) g_bands[i] = std::clamp((i < 9 ? .35f + .6f * hit : .5f - i * .008f) * (.6f + .4f * std::sin(i * 1.9f + t * 5.f)), 0.f, 1.f);
     return {t * .9f, t, .3f + .5f * hit, hit, .4f, g_bands}; }
-int main(int, char** v) { nxui::Renderer r; int bad = 0; static const char* names[] = {"", "atardecer", "ondas", "disco"}; const auto draw = [&](int s, float t) { cards::scene::draw(r, s, look(t), 1); };
-    for (int s = 1; s <= 3; ++s) { int most = 0; g_draw = false; const auto t0 = std::chrono::steady_clock::now(); for (int f = 0; f < 3000; ++f) { g_corners = 0; const float t = f * .11f; draw(s, t); most = std::max(most, g_corners); }
+int main(int, char** v) { nxui::Renderer r; int bad = 0; static const char* names[] = {"", "atardecer", "ondas", "disco"}; const auto draw = [&](int s, float t) { (void)s; cards::scene::drawSunset(r, look(t), 1); };
+    for (int s = 1; s <= 1; ++s) { int most = 0; g_draw = false; const auto t0 = std::chrono::steady_clock::now(); for (int f = 0; f < 3000; ++f) { g_corners = 0; const float t = f * .11f; draw(s, t); most = std::max(most, g_corners); }
         std::printf("%s: %d corners at most, %.2f ms here\n", names[s], most, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 3000); if (most > 21000) ++bad; g_draw = true;
         for (int f = 0; f < 3; ++f) { std::fill(g_px.begin(), g_px.end(), 0.f); const float t = f * 2.47f + 21.3f; draw(s, t); const std::string n = std::string(v[1]) + "/" + names[s] + std::to_string(f) + ".ppm"; std::FILE* o = std::fopen(n.c_str(), "wb"); std::fprintf(o, "P6 1280 720 255\n"); std::vector<unsigned char> b(g_px.size()); for (std::size_t i = 0; i < b.size(); ++i) b[i] = (unsigned char)(std::clamp(g_px[i], 0.f, 1.f) * 255 + .5f); std::fwrite(b.data(), 1, b.size(), o); std::fclose(o); } }
     std::printf(bad ? "too many corners\n" : "all good\n"); return bad; }

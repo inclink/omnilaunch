@@ -66,6 +66,16 @@ bool movePage(Prefs& prefs, int page, int dir) {
     return false;
 }
 
+bool moveShown(Prefs& prefs, int page, int dir) {
+    const auto before = prefs.pageOrder;
+    const auto was = shown(prefs);
+    while (movePage(prefs, page, dir))
+        if (shown(prefs) != was)
+            return true;
+    prefs.pageOrder = before;
+    return false;
+}
+
 bool togglePage(Prefs& prefs, int page) {
     if (std::find(prefs.pageOrder.begin(), prefs.pageOrder.end(), page) == prefs.pageOrder.end())
         return false;

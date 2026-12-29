@@ -47,7 +47,6 @@ void CardsMusicSheet::controlAction(int col, home::HomeAudio& service, AppConfig
                 // On an album or artist: the first song of the library.
                 const auto rows = homeQueueRows(service);
                 if (!rows.empty()) {
-                    config.musicEnabled = true;
                     service.playHomeTrackSoon(rows.front());
                 }
             }
@@ -90,15 +89,14 @@ void CardsMusicSheet::controlAction(int col, home::HomeAudio& service, AppConfig
         m_row = now;
 }
 
-// The button beside "Library": the next background, and after the last the
-// colours of the cover.
+// The button beside "Library": the other background.
 void CardsMusicSheet::nextScene() {
     if (!m_cfg)
         return;
     int& now = m_cfg->cards.musicScene;
-    now = (now + 1) % scene::Count;
+    now = now == scene::Sunset ? scene::Waves : scene::Sunset;
     m_dirty = true; // saved when the player closes
-    sfx(now != scene::Cover ? Sfx::ThemeToggle : Sfx::ToggleOff);
+    sfx(Sfx::ThemeToggle);
     m_toast = sceneName(now);
     m_toastTime = 1.6f;
 }
@@ -134,7 +132,7 @@ bool CardsMusicSheet::handleInput(const nxui::Input& in, home::HomeAudio& servic
             m_trackAction = std::max(0, m_trackAction - 1);
             sfx(Sfx::Navigate);
         } else if (in.isStep(B::DDown) || in.isStep(B::LStickD)) {
-            m_trackAction = std::min(4, m_trackAction + 1);
+            m_trackAction = std::min(3, m_trackAction + 1);
             sfx(Sfx::Navigate);
         } else if (in.isDown(B::A)) {
             const auto& tracks = listTracks(service);
@@ -144,11 +142,9 @@ bool CardsMusicSheet::handleInput(const nxui::Input& in, home::HomeAudio& servic
                 if (m_trackAction == 0) {
                     toggleFavorite(m_row, service);
                 } else if (m_trackAction == 1) {
-                    toggleMenuTrack(m_row, service);
-                } else if (m_trackAction == 2) {
                     if (m_onShare)
                         m_onShare({tracks[static_cast<std::size_t>(m_row)].path});
-                } else if (m_trackAction == 3) {
+                } else if (m_trackAction == 2) {
                     m_multiShareSelection.clear();
                     m_multiShareOpen = true;
                     m_multiShareK = 0.f;
@@ -439,7 +435,7 @@ bool CardsMusicSheet::handleInput(const nxui::Input& in, home::HomeAudio& servic
 // past its ends with resistance and springs back, and a flick keeps it going.
 bool CardsMusicSheet::handleTouch(const nxui::Input& in, home::HomeAudio& service, AppConfig& config) {
     const float x = in.touchX(), y = in.touchY();
-    const Player p = playerAt(m_neonK);
+    const Player p = playerAt(1.f);
     const bool list = m_listOpen;
     const bool local = service.queue != home::HomeAudio::Queue::Home;
     const double length = local ? service.audio.trackDurationSeconds() : 0.0;

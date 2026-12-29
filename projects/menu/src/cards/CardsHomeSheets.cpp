@@ -39,7 +39,7 @@ bool CardsHomeActivity::overlayActive(bool ignoreFetch) const {
            (m_deleteProgress && m_deleteProgress->isActive()) ||
            (!ignoreFetch && m_fetchProgress && m_fetchProgress->isActive()) ||
            (m_picker && m_picker->isActive()) || (m_padTest && m_padTest->isActive()) || m_installDlgOpen || m_send.open ||
-           m_recv.open || m_whatsNew.open || m_guide.open || m_tip.open || m_tour.open || tourBuilding() || activityOpen() || storageOpen() || wifiOpen() || screenOpen();
+           m_recv.open || m_whatsNew.open || m_guide.open || m_tip.open || m_tour.open || tourBuilding() || activityOpen() || wifiOpen() || screenOpen();
 }
 
 namespace {
@@ -190,16 +190,6 @@ void CardsHomeActivity::openMusicSheet() {
     });
     m_musicSheet.onSfx([this](Sfx s) { m_audio.playSfx(s); });
     m_musicSheet.onSave([this]() { saveConfig("cards music player"); });
-    m_musicSheet.onMenuTracks([this]() {
-        // The menu's background songs changed: rebuild that queue now (it
-        // plays again only when the owner's own music is not on).
-        auto& svc = m_core.audioServices();
-        if (svc.queue == home::HomeAudio::Queue::Home) {
-            svc.reloadMusicTracks(m_core.config(), {});
-            if (m_core.config().musicEnabled && !m_audio.isPlaying())
-                m_audio.play();
-        }
-    });
     m_musicSheet.onShare([this](const std::vector<std::string>& paths) { openMusicShare(paths); });
     m_musicSheet.setLibrary(&m_songs); // tags, lengths and small covers (Ronda 78)
     m_musicSheet.open(m_core.audioServices(), m_core.config(), &m_core.threadPool());

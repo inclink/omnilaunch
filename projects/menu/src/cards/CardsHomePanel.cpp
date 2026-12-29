@@ -246,7 +246,7 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
         ren.drawRoundedRect(pill, nxui::Color(1.f, 1.f, 1.f, 0.14f * d), 16.f);
         ren.drawRoundedRectOutline(pill, nxui::Color(1.f, 1.f, 1.f, 0.22f * d), 16.f, 1.f);
         const float pulse = 0.7f + 0.3f * std::sin(driftTime() * 3.f);
-        const nxui::Color dot = m_core.config().cards.runGlowWhite ? nxui::Color(1.f, 1.f, 1.f, 1.f) : CardsChrome::kGreen;
+        const nxui::Color dot = CardsChrome::kGreen;
         ren.drawCircle({pill.x + 17.f, pill.y + 16.f}, 5.f, dot.withAlpha(pulse * d), 20);
         m_chrome.textMid(ren, sf, tag, pill.x + 30.f, pill.y + 16.f, white);
         ren.setOpacity(was);

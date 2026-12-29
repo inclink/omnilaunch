@@ -58,8 +58,8 @@ public:
     bool hasParked() const { return m_parked.any; }
     /// Puts the set-aside song back in the mixer, playing or still paused.
     bool unpark(const AppConfig& config, bool play);
-    /// Songs of the menu-music folder plus any chosen from elsewhere, by title.
-    static std::vector<TrackInfo> menuMusicChoices(const AppConfig& config);
+    /// Songs of the menu-music folder, by title.
+    static std::vector<TrackInfo> menuMusicChoices();
     /// Loads the notice sound again when the file in the folder is another one.
     void refreshNotice(nxui::ThreadPool& pool);
     std::string noticePath() const;
@@ -72,15 +72,13 @@ public:
     void setPlace(const Places& names) { m_placeNames = names; }
     /// Reads the folder again, off this thread.
     void refreshPlaces(nxui::ThreadPool& pool);
-    std::size_t placeSongCount() const;
     // Unlock/wake restoration: resume what lock suspended, or restart only the
     // automatic theme queue. A stopped user session is never restarted here.
     void resumeAfterLock(const AppConfig& config);
-    // The "background music" switch. Off silences the mixer and ends any user
-    // session (no theme restart while off); On starts only the automatic queue.
+    // The "background music" switch. Off silences the menu's own music and
+    // leaves the owner's song alone; On starts only the automatic queue.
     // It never resumes or restarts a downloaded song.
-    void setMusicEnabled(AppConfig& config, bool enabled,
-                         const std::vector<ThemePreset>& themes);
+    void setMusicEnabled(AppConfig& config, bool enabled);
     // Removes a downloaded song (and its cover) from the SD music folder;
     // refuses anything outside it. The caller reloads the playlist.
     // OmniLaunch-Mod: the player's song survives a game. The menu process is

@@ -234,7 +234,10 @@ public:
     float opacity() const { return m_opacity; }
     /// Everything drawn from here on goes this much to the right and down, clips
     /// too (4.0: the parts of the HOME coming to their place). Back to 0 by itself each frame.
-    void setShift(float x, float y) { m_shiftX = x; m_shiftY = y; }
+    void setShift(float x, float y) { m_shiftX = x + m_baseX; m_shiftY = y + m_baseY; }
+    /// Under every setShift that comes after: for a whole screen that moves (4.5).
+    /// Back to 0 by whoever set it.
+    void setBaseShift(float x, float y) { m_baseX = x; m_baseY = y; setShift(0.f, 0.f); }
     void drawRect(const Rect& r, const Color& c);
     void drawRectOutline(const Rect& r, const Color& c, float thickness = 1.f);
     void drawRoundedRect(const Rect& r, const Color& c, float radius);
@@ -472,7 +475,7 @@ private:
 
     void addVertex(float x, float y, float u, float v, const Color& c);
     float m_opacity = 1.f;
-    float    m_shiftX = 0.f, m_shiftY = 0.f;
+    float    m_shiftX = 0.f, m_shiftY = 0.f, m_baseX = 0.f, m_baseY = 0.f;
     void addQuad(float x0, float y0, float x1, float y1,
                  float u0, float v0, float u1, float v1, const Color& c);
     void addQuadGrad(float x0, float y0, float x1, float y1,

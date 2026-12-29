@@ -22,7 +22,6 @@ int main() {
         svc.startClassic(pool, cfg, {});
         svc.waitForLoad();
         svc.started = true;
-        CHECK(svc.placeSongCount() == 4);
         svc.audio.setExternalSource([](Sint16* s, int n) { std::lock_guard<std::mutex> lk(ear.m); for (int i = 0; i < n; ++i) ear.mono.push_back(s[i * 2]); });
         svc.audio.setVolume(1.f);
         svc.audio.play();
@@ -111,8 +110,13 @@ int main() {
         for (int i = 0; i < 200 && !svc.userSessionReady(true); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         CHECK(svc.restoreUserSession(cfg)); stay({nullptr, nullptr, nullptr}, 0.6f); CHECK(near(700)); CHECK(svc.audio.trackPositionSeconds() > 40.0);
         svc.finishUserSession(cfg, {}); stay({nullptr, "Ajustes", nullptr}, 3.0f); CHECK(near(600));
-        // Switched off: the menu's everywhere.
-        cfg.cards.placeMusic = false; stay({nullptr, "Ajustes", nullptr}, 3.0f); CHECK(near(450));
+        // 4.5: the owner's song is not muted with the menu's; when it ends, silence.
+        CHECK(svc.playHomeTrack(int(std::find_if(svc.homeTracks.begin(), svc.homeTracks.end(), [](const auto& t) { return t.path.ends_with("mia.mp3"); }) - svc.homeTracks.begin()), cfg));
+        svc.setMusicEnabled(cfg, false); stay({nullptr, nullptr, nullptr}, 0.6f); CHECK(near(1500)); CHECK(svc.queue == home::HomeAudio::Queue::User);
+        svc.finishUserSession(cfg, {}); stay({nullptr, nullptr, nullptr}, 0.8f); CHECK(low < 0.01f); CHECK(!svc.audio.isPlaying());
+        // Not a song from another folder, though it was chosen before.
+        cfg.menuTracks = {"sdmc:/Prisma HOME/Musica/mia.mp3"}; svc.setMusicEnabled(cfg, true); svc.reloadMusicTracks(cfg, {});
+        for (const auto& t : svc.audio.tracks()) CHECK(t.path != cfg.menuTracks.front());
         svc.audio.setExternalSource({});
         svc.shutdown();
     }

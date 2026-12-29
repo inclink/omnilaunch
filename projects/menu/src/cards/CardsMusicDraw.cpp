@@ -1,4 +1,5 @@
 // The Music app: drawing it (the background, now playing, the library).
+#include "cards/Ps3Background.hpp"
 #include "cards/CardsMusicSheet.hpp"
 #include "cards/CardsMusicLayout.hpp"
 #include "cards/CardsScenes.hpp"
@@ -17,49 +18,6 @@ namespace cards {
 using namespace music;
 
 namespace {
-// The colours behind the player (Ronda 78): a 6x6 picture of the cover, each
-// cell the average of a wide window around it (so the picture is already
-// soft), a little more vivid and never bright enough to fight the text.
-constexpr int kBlobN = 6;
-nxui::DecodedImage makeBlob(const nxui::DecodedImage& src) {
-    nxui::DecodedImage out;
-    if (!src.valid())
-        return out;
-    out.width = out.height = kBlobN;
-    out.rgba.assign(static_cast<std::size_t>(kBlobN * kBlobN * 4), 255);
-    out.status = nxui::DecodeStatus::Ok;
-    const int w = src.width, h = src.height;
-    const int rx = std::max(1, static_cast<int>(w * 0.32f)), ry = std::max(1, static_cast<int>(h * 0.32f));
-    const int step = std::max(1, std::min(w, h) / 64);
-    for (int cy = 0; cy < kBlobN; ++cy)
-        for (int cx = 0; cx < kBlobN; ++cx) {
-            const int px = static_cast<int>((cx + 0.5f) / kBlobN * w), py = static_cast<int>((cy + 0.5f) / kBlobN * h);
-            double sr = 0, sg = 0, sb = 0, sw = 0;
-            for (int y = std::max(0, py - ry); y < std::min(h, py + ry); y += step)
-                for (int x = std::max(0, px - rx); x < std::min(w, px + rx); x += step) {
-                    const std::uint8_t* p = &src.rgba[(static_cast<std::size_t>(y) * w + x) * 4];
-                    const float r = p[0] / 255.f, g = p[1] / 255.f, b = p[2] / 255.f;
-                    const float mx = std::max({r, g, b}), mn = std::min({r, g, b});
-                    const float wgt = 0.2f + (mx - mn) * 1.6f;
-                    sr += r * wgt; sg += g * wgt; sb += b * wgt; sw += wgt;
-                }
-            float r = sw > 0 ? static_cast<float>(sr / sw) : 0.2f;
-            float g = sw > 0 ? static_cast<float>(sg / sw) : 0.2f;
-            float b = sw > 0 ? static_cast<float>(sb / sw) : 0.25f;
-            const float lum = 0.3f * r + 0.59f * g + 0.11f * b;
-            r = std::clamp(lum + (r - lum) * 1.45f, 0.f, 1.f);
-            g = std::clamp(lum + (g - lum) * 1.45f, 0.f, 1.f);
-            b = std::clamp(lum + (b - lum) * 1.45f, 0.f, 1.f);
-            const float mx = std::max({r, g, b, 0.001f});
-            const float k = std::min(1.f, 0.70f / mx) * 0.88f;
-            std::uint8_t* o = &out.rgba[static_cast<std::size_t>(cy * kBlobN + cx) * 4];
-            o[0] = static_cast<std::uint8_t>(std::clamp(r * k, 0.f, 1.f) * 255.f);
-            o[1] = static_cast<std::uint8_t>(std::clamp(g * k, 0.f, 1.f) * 255.f);
-            o[2] = static_cast<std::uint8_t>(std::clamp(b * k, 0.f, 1.f) * 255.f);
-            o[3] = 255;
-        }
-    return out;
-}
 } // namespace
 
 void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const home::HomeAudio& service) const {
@@ -86,33 +44,10 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
         m_coverJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         m_coverUploaded = true;
         if (m_coverPending->valid()) {
-            // The cover's colour (OmniLaunch-Mod): an average that leans to
-            // the vivid pixels, under the drifting colours.
-            const auto& px = m_coverPending->rgba;
-            double sr = 0, sg = 0, sb = 0, sw = 0;
-            for (std::size_t i = 0; i + 3 < px.size(); i += 4 * 7) {
-                const float r = px[i] / 255.f, g = px[i + 1] / 255.f, b = px[i + 2] / 255.f;
-                const float mx = std::max({r, g, b}), mn = std::min({r, g, b});
-                const float wgt = 0.15f + (mx - mn) * 2.f + mx * 0.3f;
-                sr += r * wgt; sg += g * wgt; sb += b * wgt; sw += wgt;
-            }
-            if (sw > 0.0)
-                m_bgTarget = nxui::Color(static_cast<float>(sr / sw), static_cast<float>(sg / sw),
-                                         static_cast<float>(sb / sw), 1.f);
             auto tex = std::make_unique<nxui::Texture>();
             if (tex->loadFromDecoded(ren.gpu(), ren, *m_coverPending)) {
                 m_cover = std::move(tex);
                 m_coverShownAt = m_time;
-            }
-            const nxui::DecodedImage blob = makeBlob(*m_coverPending);
-            auto btex = std::make_unique<nxui::Texture>();
-            if (blob.valid() && btex->loadFromDecoded(ren.gpu(), ren, blob)) {
-                if (m_blob) {
-                    m_blobOld = std::move(m_blob);
-                    m_blobOldAt = m_time;
-                }
-                m_blob = std::move(btex);
-                m_blobAt = m_time;
             }
         }
     }
@@ -121,46 +56,16 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
         ? easeOut(std::clamp((m_time - m_coverShownAt) / 0.35f, 0.f, 1.f)) : 0.f;
     const bool hasCover = m_cover && m_cover->valid();
 
-    // ── Backdrop: the song's colours, drifting slowly (Ronda 78) ──
-    if (m_neonK < 1.f) {
-        const nxui::Color want = hasCover ? m_bgTarget : nxui::Color(0.16f, 0.18f, 0.24f, 1.f);
-        const float e = 0.06f;
-        m_bgColor = nxui::Color(m_bgColor.r + (want.r - m_bgColor.r) * e, m_bgColor.g + (want.g - m_bgColor.g) * e,
-                                m_bgColor.b + (want.b - m_bgColor.b) * e, 1.f);
-        const nxui::Color c = m_bgColor;
-        auto shade = [&](float f, float al) { return nxui::Color(c.r * f + 0.02f, c.g * f + 0.02f, c.b * f + 0.03f, al); };
-        ren.drawGradientRect(kCard, shade(0.55f, a), shade(0.24f, a));
-        const float t = motion ? m_time : 0.f;
-        auto layers = [&](const nxui::Texture* tex, float al) {
-            if (!tex || !tex->valid() || al <= 0.f) return;
-            constexpr float n = static_cast<float>(kBlobN);
-            // Two windows into the tiny picture, wandering on slow, different
-            // paths; stretched over the screen they read as soft colour.
-            const float wA = n - 2.2f, wB = n - 3.f;
-            const float ax = 0.5f + (n - 1.f - wA) * (0.5f + 0.5f * std::sin(t * 0.11f));
-            const float ay = 0.5f + (n - 1.f - wA) * (0.5f + 0.5f * std::sin(t * 0.083f + 1.3f));
-            const float bx = 0.5f + (n - 1.f - wB) * (0.5f + 0.5f * std::sin(t * 0.067f + 2.4f));
-            const float by = 0.5f + (n - 1.f - wB) * (0.5f + 0.5f * std::cos(t * 0.091f + 0.7f));
-            ren.drawTextureSub(tex, {ax, ay, wA, wA}, kCard, white.withAlpha(al));
-            ren.drawTextureSub(tex, {bx, by, wB, wB}, kCard, white.withAlpha(al * 0.5f));
-        };
-        const float blobIn = std::clamp((m_time - m_blobAt) / 0.8f, 0.f, 1.f);
-        const float blobOut = m_blobOld ? 1.f - std::clamp((m_time - m_blobOldAt) / 0.8f, 0.f, 1.f) : 0.f;
-        if (m_blobOld && blobOut > 0.f) layers(m_blobOld.get(), a * blobOut);
-        if (hasCover) layers(m_blob.get(), a * blobIn);
-        // Darker towards the bottom, and more so in the library (the text
-        // stays easy to read on any cover).
-        ren.drawGradientRect(kCard, {0.f, 0.f, 0.f, (0.16f + 0.22f * m_listK) * a},
-                             {0.f, 0.f, 0.f, (0.40f + 0.18f * m_listK) * a});
-    }
-    // Or a scene (3.0), darker behind the library's lists. From one to another
-    // it goes through the dark.
-    if (m_neonK > 0.f) {
-        scene::draw(ren, m_scene, {m_neonTravel, m_neonTime, std::clamp(m_bass * 1.3f, 0.f, 1.f), m_beat, std::clamp(m_treble * 1.6f, 0.f, 1.f), m_viz}, a * m_neonK);
-        if (m_sceneDip > 0.f)
-            ren.drawRect(kCard, {0.01f, 0.005f, 0.03f, smooth(m_sceneDip) * a * m_neonK});
-        ren.drawRect(kCard, {0.03f, 0.01f, 0.07f, 0.72f * m_listK * a * m_neonK});
-    }
+    // ── Backdrop: the sunset, or the waves as they are set in Appearance (4.5) ──
+    // Darker behind the library's lists. From one to the other it goes through the dark.
+    const bool waves = m_scene == scene::Waves && ps3bg::draw(ren, a, true);
+    if (waves)
+        ren.drawRect(kCard, {0.02f, 0.03f, 0.06f, 0.26f * a}); // the words are read over it
+    else
+        scene::drawSunset(ren, {m_neonTravel, m_neonTime, std::clamp(m_bass * 1.3f, 0.f, 1.f), m_beat, std::clamp(m_treble * 1.6f, 0.f, 1.f), m_viz}, a);
+    if (m_sceneDip > 0.f)
+        ren.drawRect(kCard, {0.01f, 0.005f, 0.03f, smooth(m_sceneDip) * a});
+    ren.drawRect(kCard, {0.03f, 0.01f, 0.07f, 0.72f * m_listK * a});
 
     // What plays.
     const auto queueTracks = audio.tracks();
@@ -229,7 +134,7 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
 
     // ── Now playing ──
     if (playerA > 0.f) {
-        const Player p = playerAt(m_neonK);
+        const Player p = playerAt(1.f);
         const float al = a * playerA;
         const float lift = -24.f * k; // it steps back as the library comes
         // The cover: full size while it plays, smaller while paused.
@@ -275,7 +180,7 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
         }
         chrome.textMarquee(ren, lf, sub, p.infoX, p.artistY + y0, p.infoW, muted.withAlpha(al));
         if (!count.empty())
-            chrome.textMid(ren, sf, count, p.infoX, p.countY + y0, white.withAlpha((0.38f + 0.24f * m_neonK) * al));
+            chrome.textMid(ren, sf, count, p.infoX, p.countY + y0, white.withAlpha(0.62f * al));
 
         // Progress: thin; thicker while chosen or dragged.
         {
@@ -346,16 +251,13 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
             chrome.icon(ren, "playlist", b.x + 30.f, b.y + b.height * 0.5f, 26.f, white.withAlpha(0.95f * al));
             const std::string label = chrome.fit(pf, i18n.tr("cards.music_library", "Library"), b.width - 64.f);
             chrome.textMid(ren, pf, label, b.x + 52.f, b.y + b.height * 0.5f, white.withAlpha(0.95f * al));
-            // The background: its light has the colour of the scene.
+            // The background.
             const nxui::Rect g{kLookButton.x, kLookButton.y + y0, kLookButton.width, kLookButton.height};
             const bool here = m_zone == 3 && m_col == 1 && !m_listOpen;
             ren.drawRoundedRect(g, {1.f, 1.f, 1.f, (here ? 0.20f : 0.12f) * al}, g.height * 0.5f);
             if (here)
                 ren.drawRoundedRectOutline(g.expanded(3.f), CardsChrome::accent(ring * al), g.height * 0.5f + 3.f, 2.f);
-            const nxui::Color lit = m_scene == scene::Waves ? nxui::Color{0.80f, 0.50f, 1.f, 1.f}
-                                  : m_scene == scene::Record ? nxui::Color{0.40f, 0.90f, 1.f, 1.f} : nxui::Color{1.f, 0.70f, 0.38f, 1.f};
-            chrome.icon(ren, "sun", g.x + g.width * 0.5f, g.y + g.height * 0.5f, 26.f,
-                        nxui::Color{1.f - (1.f - lit.r) * m_neonK, 1.f - (1.f - lit.g) * m_neonK, 1.f - (1.f - lit.b) * m_neonK, (0.70f + 0.25f * m_neonK) * al});
+            chrome.icon(ren, "palette", g.x + g.width * 0.5f, g.y + g.height * 0.5f, 26.f, white.withAlpha(0.95f * al)); // the sun looked like the brightness
         }
     }
 
@@ -626,8 +528,6 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
             const std::string actions[] = {
                 i18n.tr(isFavorite(songPath) ? "cards.music_action_unfavorite" : "cards.music_action_favorite",
                         isFavorite(songPath) ? "Remove from favourites" : "Add to favourites"),
-                i18n.tr(isMenuTrack(songPath) ? "cards.music_action_menu_off" : "cards.music_action_menu_on",
-                        isMenuTrack(songPath) ? "Stop using as menu music" : "Use as menu music"),
                 i18n.tr("cards.music_action_share", "Share this song"),
                 i18n.tr("cards.music_action_share_many", "Choose multiple songs"),
                 i18n.tr("cards.music_action_delete", "Delete song"),
@@ -635,16 +535,16 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
             ren.drawRect(kCard, {0.f, 0.f, 0.f, 0.35f * al * menuK});
             ren.drawRoundedRect(menu, {0.10f, 0.11f, 0.14f, 0.97f * al * menuK}, 20.f);
             ren.drawRoundedRectOutline(menu, {1.f, 1.f, 1.f, 0.14f * al * menuK}, 20.f, 1.f);
-            for (int i = 0; i < 5; ++i) {
+            for (int i = 0; i < 4; ++i) {
                 const nxui::Rect item{menu.x + 10.f * scale, menu.y + 8.f * scale + 55.f * scale * i,
                                       menu.width - 20.f * scale, 50.f * scale};
                 if (i == m_trackAction)
                     ren.drawRoundedRect(item, CardsChrome::accent(0.23f * al * menuK), 12.f);
                 else if (i > 0)
                     ren.drawRect({item.x + 12.f, item.y - 3.f, item.width - 24.f, 1.f}, {1.f, 1.f, 1.f, 0.07f * al * menuK});
-                const bool disabled = i == 4 && !home::HomeAudio::isCustomTrack(songPath);
+                const bool disabled = i == 3 && !home::HomeAudio::isCustomTrack(songPath);
                 const nxui::Color ink = disabled ? muted.withAlpha(0.45f * al * menuK)
-                                      : i == 4 ? nxui::Color{1.f, 0.42f, 0.42f, al * menuK} : white.withAlpha(al * menuK);
+                                      : i == 3 ? nxui::Color{1.f, 0.42f, 0.42f, al * menuK} : white.withAlpha(al * menuK);
                 chrome.textMarquee(ren, sf, actions[i], item.x + 16.f, item.y + item.height * 0.5f, item.width - 32.f, ink);
             }
         }

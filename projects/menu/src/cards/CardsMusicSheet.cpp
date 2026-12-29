@@ -1,3 +1,4 @@
+#include "cards/CardsScenes.hpp"
 #include "cards/CardsMusicSheet.hpp"
 #include "cards/CardsMusicLayout.hpp"
 #include "cards/SongLibrary.hpp"
@@ -50,8 +51,7 @@ void CardsMusicSheet::open(home::HomeAudio& service, AppConfig& config, nxui::Th
     m_scrub = -1.0;
     m_scrubDrag = false;
     m_tagsAsked = false;
-    m_neonT = m_neonK = config.cards.musicScene != 0 ? 1.f : 0.f;
-    if (config.cards.musicScene != 0) m_scene = config.cards.musicScene;
+    m_scene = config.cards.musicScene;
     m_sceneDip = 0.f;
     m_playK = service.queue != home::HomeAudio::Queue::Home && service.audio.isPlaying() && !service.audio.isPaused() ? 1.f : 0.f;
     m_lastPlayed = service.queue == home::HomeAudio::Queue::User ? service.audio.currentTrackPath() : std::string();
@@ -233,11 +233,6 @@ bool CardsMusicSheet::isFavorite(const std::string& path) const {
     return m_cfg && favoriteSong(*m_cfg, path);
 }
 
-bool CardsMusicSheet::isMenuTrack(const std::string& path) const {
-    if (!m_cfg) return false;
-    return std::find(m_cfg->menuTracks.begin(), m_cfg->menuTracks.end(), path) != m_cfg->menuTracks.end();
-}
-
 int CardsMusicSheet::playsOf(const std::string& path) const {
     if (!m_cfg) return 0;
     const auto it = m_cfg->musicPlays.find(fileKey(path));
@@ -267,30 +262,6 @@ void CardsMusicSheet::toggleFavoritePath(const std::string& path) {
     }
     m_toastTime = 1.6f;
     m_dirty = true;
-}
-
-void CardsMusicSheet::toggleMenuTrack(int row, const home::HomeAudio& service) {
-    const auto tracks = listTracks(service);
-    if (!m_cfg || row < 0 || row >= static_cast<int>(tracks.size()))
-        return;
-    const std::string path = tracks[static_cast<std::size_t>(row)].path;
-    auto& v = m_cfg->menuTracks;
-    const auto it = std::find(v.begin(), v.end(), path);
-    auto& i18n = nxui::I18n::instance();
-    if (it != v.end()) {
-        v.erase(it);
-        m_toast = v.empty() ? i18n.tr("cards.music_menu_default", "Menu music reset")
-                            : i18n.tr("cards.music_menu_removed", "Removed from the menu music");
-        sfx(Sfx::ToggleOff);
-    } else {
-        v.push_back(path);
-        m_toast = i18n.tr("cards.music_menu_added", "Added to the menu music");
-        sfx(Sfx::ThemeToggle);
-    }
-    m_toastTime = 2.2f;
-    m_dirty = true;
-    if (m_onMenuTracks)
-        m_onMenuTracks();
 }
 
 int CardsMusicSheet::playingRow(const home::HomeAudio& service) const {
@@ -333,7 +304,6 @@ void CardsMusicSheet::playRow(int row, home::HomeAudio& service, AppConfig& conf
     const std::string path = tracks[static_cast<std::size_t>(row)].path;
     for (std::size_t i = 0; i < service.homeTracks.size(); ++i)
         if (service.homeTracks[i].path == path) {
-            config.musicEnabled = true;
             service.playHomeTrackSoon(static_cast<int>(i));
             return;
         }
@@ -472,17 +442,13 @@ void CardsMusicSheet::update(float dt, home::HomeAudio& service) {
         m_artX *= std::exp(-dt * 13.f);
         if (std::abs(m_artX) < 0.5f) m_artX = 0.f;
     }
-    const int wanted = m_cfg ? m_cfg->cards.musicScene : 0;
-    if (wanted != 0 && m_neonT <= 0.f) m_scene = wanted; // from the cover's colours: straight in
-    if (wanted != 0 && wanted != m_scene) { // dark, the other one, and light again
+    if (const int wanted = m_cfg ? m_cfg->cards.musicScene : m_scene; wanted != m_scene) { // dark, the other one, and light again
         m_sceneDip = std::min(1.f, m_sceneDip + dt / 0.22f);
         if (m_sceneDip >= 1.f) m_scene = wanted;
     } else {
         m_sceneDip = std::max(0.f, m_sceneDip - dt / 0.35f);
     }
-    m_neonT = std::clamp(m_neonT + (wanted != 0 ? dt : -dt) / 0.5f, 0.f, 1.f);
-    m_neonK = smooth(m_neonT);
-    if (!m_cfg || m_cfg->cards.bgMotion) {
+    {
         // The road slows down to a crawl while nothing plays.
         const float step = std::min(dt, 1.f / 30.f);
         m_neonTime += step;
@@ -626,17 +592,13 @@ void CardsMusicSheet::requestCover(const std::string& path) {
     // Sent away with the finger: the old one goes on that way, the new one comes in behind it.
     m_artOldX = m_artX;
     m_artOldDir = m_artAsk;
-    if (m_artAsk != 0) m_artX = -static_cast<float>(m_artAsk) * playerAt(m_neonK).art.width * 0.55f;
+    if (m_artAsk != 0) m_artX = -static_cast<float>(m_artAsk) * playerAt(1.f).art.width * 0.55f;
     m_artAsk = 0;
     if (m_cover && m_cover->valid()) {
         m_coverOld = std::move(m_cover); // fades out while the next one loads
         m_coverOldAt = m_time;
     }
     m_cover.reset();
-    if (m_blob) { // the colours behind fade out while the next cover loads
-        m_blobOld = std::move(m_blob);
-        m_blobOldAt = m_time;
-    }
     m_coverUploaded = false;
     m_coverPending.reset();
     if (path.empty() || !m_pool)
@@ -656,12 +618,7 @@ void CardsMusicSheet::requestCover(const std::string& path) {
 
 std::string CardsMusicSheet::sceneName(int which) {
     auto& t = nxui::I18n::instance();
-    switch (which) {
-    case 1: return t.tr("cards.music_bg_synthwave", "Sunset");
-    case 2: return t.tr("cards.music_bg_waves", "Neon waves");
-    case 3: return t.tr("cards.music_bg_record", "Record of light");
-    default: return t.tr("cards.music_bg_cover", "Cover colours");
-    }
+    return which == scene::Waves ? t.tr("cards.bg_waves", "Waves (PlayStation style)") : t.tr("cards.music_bg_synthwave", "Sunset");
 }
 
 } // namespace cards

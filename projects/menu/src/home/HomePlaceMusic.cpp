@@ -32,11 +32,6 @@ void HomeAudio::refreshPlaces(nxui::ThreadPool& pool) {
     }
 }
 
-std::size_t HomeAudio::placeSongCount() const {
-    std::lock_guard<std::mutex> lk(m_placesMutex);
-    return m_places.size();
-}
-
 std::string HomeAudio::placeSong() const {
     std::lock_guard<std::mutex> lk(m_placesMutex);
     if (m_places.empty())
@@ -100,7 +95,7 @@ void HomeAudio::updatePlace(const AppConfig& config, bool mayPlay) {
     m_placeClock = now;
     if (!mayPlay || queue != Queue::Home || !config.musicEnabled || audio.isPaused())
         return;
-    const std::string want = config.cards.placeMusic ? placeSong() : std::string();
+    const std::string want = placeSong();
     if (want != m_placeWant) {
         m_placeWant = want;
         m_placeWantAt = now;

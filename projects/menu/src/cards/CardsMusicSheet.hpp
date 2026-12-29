@@ -57,7 +57,6 @@ public:
     // Favourites, play counts or the menu music changed: the owner saves.
     void onSave(std::function<void()> cb) { m_onSave = std::move(cb); }
     // The menu's background songs changed: the owner rebuilds that queue.
-    void onMenuTracks(std::function<void()> cb) { m_onMenuTracks = std::move(cb); }
     void onShare(std::function<void(const std::vector<std::string>&)> cb) { m_onShare = std::move(cb); }
     // Classic draws the card as its own clear glass panels (theme panel tint,
     // settings glass tuning) instead of the darker Cards sheet. Null = Cards.
@@ -127,7 +126,7 @@ private:
     float m_playK = 1.f;     // 1 playing, 0 paused (the cover shrinks)
     // The synthwave background (3.0): how much of it is in (linear and eased;
     // the player gets smaller with it), its clock and how far the road went.
-    float m_neonT = 0.f, m_neonK = 0.f, m_neonTime = 0.f, m_neonTravel = 0.f;
+    float m_neonTime = 0.f, m_neonTravel = 0.f;
     void nextScene();
 public:
     /// What a background is called, on its button and in Settings.
@@ -141,12 +140,8 @@ private:
     void finishScrub(home::HomeAudio& service);
     // The colours behind the player: a tiny picture made from the cover,
     // stretched and drifting (Ronda 78).
-    mutable std::unique_ptr<nxui::Texture> m_blob, m_blobOld;
-    mutable float m_blobAt = 0.f, m_blobOldAt = 0.f;
     float m_progK = 0.f, m_volK = 0.f; // the bars grow while chosen
     bool m_closing = false;
-    mutable nxui::Color m_bgTarget{0.16f, 0.18f, 0.24f, 1.f};
-    mutable nxui::Color m_bgColor{0.16f, 0.18f, 0.24f, 1.f};
     float m_touchY0 = 0.f, m_touchScroll0 = 0.f;
     bool m_touchDragged = false, m_scrollHeld = false, m_touching = false;
     int m_col = 2;    // default Play/Pause
@@ -189,9 +184,7 @@ private:
     float m_flingV = 0.f;         // px/s left by a flick
     float m_lastTouchX = 0.f, m_lastTouchY = 0.f, m_lastTouchT = 0.f, m_touchV = 0.f;
     void startSwap(int dir) { m_swapAt = m_time; m_swapDir = dir; m_hlValid = false; m_flingV = 0.f; }
-    void toggleMenuTrack(int row, const home::HomeAudio& service);
     bool isFavorite(const std::string& path) const;
-    bool isMenuTrack(const std::string& path) const;
     int playsOf(const std::string& path) const;
     // Cover art of the song (ID3 picture or a picture next to the file).
     void requestCover(const std::string& path);
@@ -204,7 +197,6 @@ private:
     std::unique_ptr<nxui::Texture> m_coverOld; // fading out
     float m_coverOldAt = 0.f;
     std::function<void()> m_onSave;
-    std::function<void()> m_onMenuTracks;
     nxui::ThreadPool* m_pool = nullptr;
     mutable bool m_backdropCacheValid = false;
     const nxui::Theme* m_classicTheme = nullptr;

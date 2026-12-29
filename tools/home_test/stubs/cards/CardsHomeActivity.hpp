@@ -18,15 +18,17 @@
 #include <ctime>
 #include <optional>
 #include <unordered_map>
-enum class Sfx { Navigate, ModalShow, ModalHide, SpaceChange, Activate };
-struct AppConfig { struct CardsPrefs { static constexpr int kGames = 0, kHomebrew = 1, kNintendo = 2, kMedia = 3; bool motion = true, titlePics = false, runGlowWhite = false; std::vector<std::uint64_t> logoTitles; } cards;
+enum class Sfx { Navigate, ModalShow, ModalHide, SpaceChange, Activate, ToggleOff, ConfirmPositive };
+struct AppConfig { struct CardsPrefs { static constexpr int kGames = 0, kHomebrew = 1, kNintendo = 2, kMedia = 3; bool motion = true, titlePics = false; std::vector<int> order = {0, 1, 4, 2, 3}; std::vector<std::uint64_t> logoTitles; } cards;
     int cardsSort = 0; std::uint64_t playtimeOf(std::uint64_t id) const { return id == 3 ? 5700 : 0; } };
 struct AppEntry { std::uint64_t titleId = 0; std::string title; bool cart = false, in = true, opens = true; bool isGameCard() const { return cart; } bool isGameCardInserted() const { return in; } bool canLaunch() const { return opens; } };
 namespace retro { inline std::string pageName(int p) { static const char* n[] = {"Juegos", "Homebrew", "Sistema", "Multimedia", "Super Nintendo"}; return n[p]; } }
 namespace switchu::menu::playtime { inline std::string format(std::uint64_t) { return "1 h 35 min"; } }
 namespace hbupdate { struct Offer { std::string latest; }; struct Installed { std::string a, b, c; }; inline const Offer* pendingOffer(int, Installed) { return nullptr; } }
 namespace cards {
-namespace pages { inline std::uint64_t libraryId() { return 0xFF00000000000099ULL; } inline std::vector<int> shown(const AppConfig::CardsPrefs&) { return {0, 1, 4, 2, 3}; } }
+namespace pages { inline std::uint64_t libraryId() { return 0xFF00000000000099ULL; } inline std::vector<int> shown(const AppConfig::CardsPrefs& p) { return p.order; }
+    inline bool moveShown(AppConfig::CardsPrefs& p, int page, int d) { const auto i = std::find(p.order.begin(), p.order.end(), page) - p.order.begin(); if (i + d < 1 || i + d >= int(p.order.size())) return false; std::swap(p.order[i], p.order[i + d]); return true; }
+    inline int step(const AppConfig::CardsPrefs& p, int page, int d) { const int n = int(p.order.size()), i = int(std::find(p.order.begin(), p.order.end(), page) - p.order.begin()); return p.order[(i + d + n) % n]; } }
 struct CardsChrome : PadsChrome { static inline const nxui::Color kGreen{.3f, .85f, .4f, 1};
     static void drawCover(nxui::Renderer& r, const nxui::Texture* t, const nxui::Rect& d, float rad, const nxui::Color& k) { r.drawTextureRounded(t, d, rad, k); }
     void glassCircle(nxui::Renderer& r, float x, float y, float d, bool focus, const char* n, float s, float) { r.drawCircle({x, y}, d / 2, {1, 1, 1, focus ? .26f : .12f}); if (n) icon(r, n, x, y, s, kWhite); }
@@ -51,6 +53,8 @@ struct CardsHomeActivity {
     void saveReturnState(); void loadReturnState(); void showLibraryCard(int); int findCard(std::uint64_t); void resumeLibrary(std::uint64_t); void openLibrary(bool); void closeLibrary(); bool libraryCellRect(int, nxui::Rect&) const; void handleLibraryInput(); void drawLibrary(nxui::Renderer&);
     void drawPanel(nxui::Renderer&); void drawHintChips(nxui::Renderer&, const std::string&); void leaveLibrary(); void updateLibraryOut(); float cardPresence(const AppEntry&, float*);
 #include "state.inc"
+    bool m_pageQuiet = false; std::string toast; void showToast(const std::string& s) { toast = s; } void goToPage(int p, int) { m_page = p; }
+#include "tabs.inc"
     enum class BuildPart { Ground, Bar, Tab, Focus, Info, Shine }; struct { float buildAt = -1; int buildCards = 9; } m_tour; float buildFocusAt() const; float buildK(BuildPart, int = 0) const; bool buildCard(int, nxui::Rect&, float&) const; void drawBuildShine(nxui::Renderer&);
 };
 }

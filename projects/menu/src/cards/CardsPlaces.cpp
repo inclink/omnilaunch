@@ -17,8 +17,6 @@ void CardsHomeActivity::tellPlace() {
 #ifdef SWITCHU_MENU
     } else if (m_send.open || m_recv.open) {
         at[0] = "Enviar y recibir";
-    } else if (storageOpen()) {
-        at = {"Almacenamiento", "Ajustes", tab};
     } else if (activityOpen()) {
         at[0] = "Actividad";
 #endif
@@ -31,7 +29,7 @@ void CardsHomeActivity::tellPlace() {
         const std::string key = m_sheet.sectionKey();
         if (key == "pads" || key == "buttons") at[0] = "Mandos";
         else if (key == "updates") at[0] = "Actualizaciones";
-        else if (key == "storage" || key == "drive") at[0] = "Almacenamiento";
+        else if (key == "storage") at[0] = "Almacenamiento";
         else if (key == "connections" || key == "bluetooth" || key == "devices") at[0] = "Internet";
     } else if (sheet && onlineSheetOpen()) {
         at[0] = "Jugar en linea";

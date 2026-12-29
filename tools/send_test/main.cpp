@@ -65,17 +65,7 @@ int main(int, char** v) {
         for (float s : {.18f, .40f, .60f, .75f, 2.f}) one(t0 + s, 40.f + 245.f * k++, 50, 164); one(t0 + 2, 1100, 480, 112); h.m_time = t0 + 3; CHECK(h.openGift(5)); CHECK(!h.hasGift(5) && h.openGift(5)); k = 0;
         for (float s : {.12f, .27f, .36f, .46f, .58f}) one(t0 + 3 + s, 40.f + 245.f * k++, 280, 164); k = 0; for (float s : {.72f, .9f, 1.1f, 1.4f}) one(t0 + 3 + s, 40.f + 245.f * k++, 510, 164); });
       h.m_time = t0 + 5; CHECK(!h.openGift(5)); }
-    // Storage: the biggest first, filters, move and delete.
-    { h.m_catalog.list.clear(); const char* names[] = {"Aventura en la Montaña", "Carreras Nocturnas", "The Legend of the Long Mountain: Definitive Edition and Friends of the North", "Fútbol 26", "Granja Feliz", "Borrado", "Cartucho"};
-      for (int i = 0; i < 7; ++i) h.m_catalog.list.push_back({std::uint64_t(i + 1), names[i]}); std::FILE* f = std::fopen((out + "/uno.zip").c_str(), "w"); std::fputs("rom", f); std::fclose(f); h.m_catalog.roms = {{77, "Metal Slug X", out + "/uno.zip"}};
-      h.commands.clear(); h.m_send = {}; h.m_waitRelease = false; h.openStorage(); const auto show = [&](const char* n) { picture(n, [&](auto& r) { h.drawStorage(r); }); }; const auto wait = [&](float s) { for (int i = 0; i < s * 60; ++i) { h.m_time += 1 / 60.f; h.updateStorage(); show("scratch"); } };
-      const auto key = [&](nxui::Button b) { h.updateStorage(); nxui::Input none; h.handleStorageInput(none); nxui::Input in; in.down = static_cast<std::uint64_t>(b); h.handleStorageInput(in); };
-      wait(.6f); show("sto1"); key(B::DDown); key(B::A); CHECK(h.m_userSelect->up && h.m_userSelect->buttons.size() == 3); // game 4, only on the micro SD
-      h.m_userSelect->press(1); CHECK(h.toast == "Espacio insuficiente" || !h.toast.empty()); CHECK(h.commands.empty());
-      key(B::R); wait(.3f); show("sto2-memory"); key(B::A); CHECK(h.m_userSelect->buttons.size() == 4); h.m_userSelect->press(2); CHECK(h.commands.back() == "copy 3 5 9"); wait(.3f); show("sto3-moving");
-      key(B::A); h.m_userSelect->press(1); CHECK(h.canceled > 0); h.m_cartInstall.id = 0; wait(.1f); key(B::A); h.m_userSelect->press(3); CHECK(h.m_userSelect->up); h.m_userSelect->press(1); CHECK(h.commands.back() == "delete 3");
-      key(B::R); key(B::R); wait(.2f); key(B::A); CHECK(h.m_userSelect->buttons.size() == 2); h.m_userSelect->press(1); h.m_userSelect->press(1); CHECK(h.m_catalog.roms.empty()); wait(.2f); show("sto4-empty"); key(B::B); CHECK(!h.storageOpen()); wait(.4f); CHECK(!h.m_storage);
-      h.m_catalog.list = {{1}, {2}, {3}}; h.m_catalog.rebuild(0); }
+    h.m_catalog.list = {{1}, {2}, {3}}; h.m_catalog.rebuild(0); h.commands.clear(); h.m_send = {}; h.m_waitRelease = false; // the storage page: tools/storage_test
     // The one that arrives takes the first place, with the focus on it.
     auto& t = h.m_transfer; t = {}; t.way = "receive"; t.phase = "asking"; t.title = 9; t.total = 1000; t.with = "Sala"; t.name = "Juego";
     h.m_selected = 2; h.showIncomingCard(); CHECK(h.m_catalog.count() == 3);

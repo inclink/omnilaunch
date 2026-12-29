@@ -297,7 +297,12 @@
     {
      "scene": "look",
      "title": "Fondos y portadas",
-     "text": "Cambia el fondo, los colores y la vista de los juegos en Ajustes › Apariencia. Para cambiar la portada de un juego, presiona + y abre Imágenes."
+     "text": "Cambia el fondo y el color de selección en Ajustes › Apariencia. Para cambiar la portada de un juego, presiona + y abre Imágenes."
+    },
+    {
+     "scene": "look",
+     "title": "Orden de las pestañas",
+     "text": "En el inicio, presiona ZL y ZR al mismo tiempo para levantar la pestaña abierta. Muévela con ZL o ZR y presiona los dos otra vez para colocarla. Juegos siempre es la primera."
     },
     {
      "scene": "music",
@@ -610,7 +615,12 @@
     {
      "scene": "look",
      "title": "Backgrounds and covers",
-     "text": "Change the background, the colours and the game view in Settings › Appearance. To change the cover of a game, press + and open Pictures."
+     "text": "Change the background and the highlight colour in Settings › Appearance. To change the cover of a game, press + and open Pictures."
+    },
+    {
+     "scene": "look",
+     "title": "Order of the tabs",
+     "text": "On HOME, press ZL and ZR at the same time to lift the open tab. Move it with ZL or ZR and press both again to place it. Games is always the first one."
     },
     {
      "scene": "music",

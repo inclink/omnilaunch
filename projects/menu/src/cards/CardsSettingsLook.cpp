@@ -1,6 +1,7 @@
 // CardsHomeActivity, Settings: appearance, sound and pictures.
 
 #include "cards/Ps3Background.hpp"
+#include "cards/CardsScenes.hpp"
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsHomeShared.hpp"
 #include "home/HomeCore.hpp"
@@ -38,29 +39,13 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
     acc.onChange = [this](int d) {
         auto& c = m_core.config();
         c.cards.accent = (c.cards.accent + d + CardsChrome::kAccentCount) % CardsChrome::kAccentCount;
-        CardsChrome::setStyle(c.cards.accent, c.cards.glass);
+        CardsChrome::setStyle(c.cards.accent, 1);
         saveConfig("cards accent");
     };
     s.rows.push_back(std::move(acc));
 
-    Row gl;
-    gl.label = i18n.tr("cards.set_menu_bg", "Menu background");
-    gl.value = [this]() {
-        auto& t = nxui::I18n::instance();
-        const int idx = std::clamp(m_core.config().cards.glass, 0, 2);
-        return t.tr(std::string("cards.glass_") + std::to_string(idx), CardsChrome::kGlassNames[idx]);
-    };
-    gl.detail = i18n.tr("cards.set_menu_bg_desc", "Visibility of the HOME behind the menus");
-    gl.onChange = [this](int d) {
-        auto& c = m_core.config();
-        c.cards.glass = (c.cards.glass + d + 3) % 3;
-        CardsChrome::setStyle(c.cards.accent, c.cards.glass);
-        saveConfig("cards glass");
-    };
-    s.rows.push_back(std::move(gl));
-
     Row hz;
-    hz.label = i18n.tr("cards.set_darken", "Darken background");
+    hz.label = i18n.tr("cards.set_darken", "Darken the game backgrounds");
     hz.value = [this]() { return std::to_string(m_core.config().cards.haze) + "%"; };
     hz.slider = [this]() { return m_core.config().cards.haze / 90.f; };
     hz.detail = i18n.tr("cards.set_darken_desc", "Makes the icons stand out");
@@ -69,9 +54,27 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
         c.cards.haze = std::clamp(c.cards.haze + d * 5, 0, 90);
         saveConfig("cards haze");
     };
+    hz.active = [this]() { return background() == Bg::Covers; }; // 4.5: only over the games' own art
     hz.setSlider = [this](float v) { m_core.config().cards.haze = static_cast<int>(std::lround(v * 90.f)); };
     hz.sliderDone = [this]() { saveConfig("cards haze"); };
     s.rows.push_back(std::move(hz));
+
+    Row lockBg; // 4.5: its own, whatever is behind HOME
+    lockBg.label = i18n.tr("cards.set_lock_bg", "Lock screen background");
+    lockBg.value = [this]() {
+        auto& t = nxui::I18n::instance();
+        switch (m_core.config().cards.lockGround) {
+        case 1: return t.tr("cards.bg_waves", "Waves (PlayStation style)");
+        case 2: return t.tr("cards.lock_bg_games", "Game backgrounds");
+        default: return t.tr("cards.lock_bg_same", "Same as HOME");
+        }
+    };
+    lockBg.onChange = [this](int d) {
+        int& v = m_core.config().cards.lockGround;
+        v = (v + (d < 0 ? 2 : 1)) % 3;
+        saveConfig("cards lock background");
+    };
+    s.rows.push_back(std::move(lockBg));
 
     Row lockDim;
     lockDim.label = i18n.tr("cards.set_lock_dim", "Darken the lock screen");
@@ -92,21 +95,6 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
     lockDim.sliderDone = [this]() { saveConfig("cards lock dim"); };
     s.rows.push_back(std::move(lockDim));
 
-    Row runColor;
-    runColor.label = i18n.tr("cards.set_run_color", "Game in progress glow");
-    runColor.detail = i18n.tr("cards.set_run_color_desc", "Light around the open game");
-    runColor.value = [this]() {
-        auto& t = nxui::I18n::instance();
-        return m_core.config().cards.runGlowWhite ? t.tr("cards.color_white", "White")
-                                                  : t.tr("cards.color_green", "Green");
-    };
-    runColor.onChange = [this](int) {
-        auto& c = m_core.config();
-        c.cards.runGlowWhite = !c.cards.runGlowWhite;
-        saveConfig("cards run glow");
-    };
-    s.rows.push_back(std::move(runColor));
-
     Row wave;
     wave.label = i18n.tr("cards.set_wave", "Music wave");
     wave.detail = i18n.tr("cards.set_wave_desc", "Bars that move with the music");
@@ -120,13 +108,14 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
 
     Row player; // 3.0
     player.label = i18n.tr("cards.set_music_bg", "Player background");
-    player.detail = i18n.tr("cards.set_music_bg_desc", "An animated retro sunset, or the colours of each cover");
+    player.detail = i18n.tr("cards.set_music_bg_desc", "The sunset, or the waves chosen in Appearance");
     player.value = [this]() {
         return CardsMusicSheet::sceneName(m_core.config().cards.musicScene);
     };
     player.onChange = [this](int dir) {
         int& scene = m_core.config().cards.musicScene; // cards::scene::Which
-        scene = (scene + (dir < 0 ? 3 : 1)) % 4;
+        (void)dir; // there are two
+        scene = scene == scene::Sunset ? scene::Waves : scene::Sunset;
         saveConfig("cards player background");
     };
     s.rows.push_back(std::move(player));
@@ -136,14 +125,14 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
     waveS.detail = i18n.tr("cards.set_wave_style_desc", "Classic and Rainbow use their own colours");
     waveS.value = [this]() {
         auto& t = nxui::I18n::instance();
-        static const char* kKeys[] = {"cards.wave_s0", "cards.wave_s1", "cards.wave_s2", "cards.wave_s3", "cards.wave_s4"};
-        static const char* kNames[] = {"Bars", "Classic blocks", "Rainbow", "Rounded", "Dots"};
-        const int i = std::clamp(m_core.config().waveStyle, 0, 4);
+        static const char* kKeys[] = {"cards.wave_s0", "cards.wave_s1", "cards.wave_s2", "cards.wave_s3"};
+        static const char* kNames[] = {"Bars", "Classic blocks", "Rainbow", "Rounded"};
+        const int i = std::clamp(m_core.config().waveStyle, 0, 3);
         return t.tr(kKeys[i], kNames[i]);
     };
     waveS.onChange = [this](int d) {
         auto& c = m_core.config();
-        c.waveStyle = (c.waveStyle + d + 5) % 5;
+        c.waveStyle = (c.waveStyle + d + 4) % 4;
         saveConfig("cards wave style");
     };
     waveS.active = [this]() { return m_core.config().waveEnabled; }; // Ronda 73: dim while the wave is off
@@ -165,22 +154,6 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
     waveOp.active = [this]() { return m_core.config().waveEnabled; }; // Ronda 73: dim while the wave is off
     s.rows.push_back(std::move(waveOp));
 
-    Row waveH;
-    waveH.label = i18n.tr("cards.set_wave_height", "Wave height");
-    waveH.value = [this]() { return std::to_string(m_core.config().waveHeight) + " px"; };
-    waveH.slider = [this]() { return (m_core.config().waveHeight - 30) / 190.f; };
-    waveH.onChange = [this](int d) {
-        auto& c = m_core.config();
-        c.waveHeight = std::clamp(c.waveHeight + d * 10, 30, 220);
-        saveConfig("cards wave height");
-    };
-    waveH.setSlider = [this](float v) {
-        m_core.config().waveHeight = 30 + static_cast<int>(std::lround(v * 190.f));
-    };
-    waveH.sliderDone = [this]() { saveConfig("cards wave height"); };
-    waveH.active = [this]() { return m_core.config().waveEnabled; }; // Ronda 73: dim while the wave is off
-    s.rows.push_back(std::move(waveH));
-
     Row waveC;
     waveC.label = i18n.tr("cards.set_wave_color", "Wave colour");
     waveC.value = [this]() {
@@ -199,28 +172,17 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
     s.rows.push_back(std::move(waveC));
 
     Row bgm;
-    bgm.label = i18n.tr("cards.set_bg_motion", "Background drift");
+    bgm.label = i18n.tr("cards.set_bg_motion", "Motion of the game backgrounds");
     bgm.value = [this]() { return onOff(m_core.config().cards.bgMotion); };
     bgm.toggle = [this]() { return m_core.config().cards.bgMotion; };
-    bgm.detail = i18n.tr("cards.set_bg_motion_desc", "Gentle motion");
+    bgm.active = [this]() { return background() == Bg::Covers; }; // the waves always move
+    bgm.detail = i18n.tr("cards.set_bg_motion_desc", "The art of each game drifts slowly");
     bgm.onChange = [this](int) {
         auto& c = m_core.config();
         c.cards.bgMotion = !c.cards.bgMotion;
         saveConfig("cards bg motion");
     };
     s.rows.push_back(std::move(bgm));
-
-    Row mot;
-    mot.label = i18n.tr("cards.set_motion", "Motion");
-    mot.value = [this]() { return onOff(m_core.config().cards.motion); };
-    mot.toggle = [this]() { return m_core.config().cards.motion; };
-    mot.detail = i18n.tr("cards.set_motion_desc", "Smooth sliding animations");
-    mot.onChange = [this](int) {
-        auto& c = m_core.config();
-        c.cards.motion = !c.cards.motion;
-        saveConfig("cards motion");
-    };
-    s.rows.push_back(std::move(mot));
 
     Row clock;
     clock.label = i18n.tr("cards.set_clock24", "24-hour clock");
@@ -243,24 +205,27 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
     wallRow.value = [this]() {
         auto& t = nxui::I18n::instance();
         switch (background()) {
-        case Bg::Waves: return t.tr("cards.bg_waves", "PS3 waves");
-        case Bg::Blue: return t.tr("cards.default_bg_blue", "Deep blue");
+        case Bg::Waves: return t.tr("cards.bg_waves", "Waves (PlayStation style)");
         case Bg::Picture: return t.tr("cards.bg_picture", "My picture");
-        case Bg::Shuffle: return t.tr("cards.set_shuffle_wall", "My pictures, at random");
-        default: return t.tr("cards.wall_game_art", "Each game's art");
+        default: return t.tr("cards.wall_game_art", "Background art of each game");
         }
     };
     wallRow.onChange = [this](int dir) {
         // "My picture" only once there is one to go back to: A chooses it.
-        std::vector<Bg> all = {Bg::Covers, Bg::Waves, Bg::Blue};
+        std::vector<Bg> all = {Bg::Covers, Bg::Waves};
         if (background() == Bg::Picture || !m_core.config().cards.wallPicture.empty()) all.push_back(Bg::Picture);
-        all.push_back(Bg::Shuffle);
         const int n = static_cast<int>(all.size()), at = static_cast<int>(std::find(all.begin(), all.end(), background()) - all.begin());
         chooseBackground(all[static_cast<std::size_t>((at + dir + n) % n)]);
     };
     wallRow.onA = [this]() { openBackgroundGallery(1); }; // Ronda 75: in the Gallery
     wallRow.ground = preview;
     s.rows.push_back(std::move(wallRow));
+    // The waves themselves, also when they are only in the player or the lock screen.
+    const auto wavesPreview = [this](nxui::Renderer& r, float a) {
+        if (m_core.config().safeMode() || !ps3bg::draw(r, a, true)) return previewBackground(r, a);
+        r.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.02f, 0.03f, 0.06f, 0.30f * a});
+        return true;
+    };
     // The wave's form, and its colour (Ps3Background.hpp): the console's own.
     Row shape;
     shape.label = i18n.tr("cards.ps3_shape", "Waves: shape");
@@ -286,7 +251,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
         saveConfig("ps3 shape");
     };
     shape.active = [this]() { return wavesSeen(); };
-    shape.ground = preview;
+    shape.ground = wavesPreview;
     s.rows.push_back(std::move(shape));
     Row tone;
     tone.label = i18n.tr("cards.ps3_colour", "Waves: colour");
@@ -309,7 +274,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
         saveConfig("ps3 colour");
     };
     tone.active = [this]() { return wavesSeen() && m_core.config().cards.ps3Shape != ps3bg::ShapeMusic; };
-    tone.ground = preview;
+    tone.ground = wavesPreview;
     s.rows.push_back(std::move(tone));
     Row lights;
     lights.label = i18n.tr("cards.ps3_flakes", "Waves: sparkles");
@@ -322,7 +287,7 @@ void CardsHomeActivity::addLookSettings(SettingsMap& all) {
         saveConfig("ps3 flakes");
     };
     lights.active = [this]() { return wavesSeen(); };
-    lights.ground = preview;
+    lights.ground = wavesPreview;
     s.rows.push_back(std::move(lights));
     Row batt;
     batt.label = i18n.tr("cards.set_batt_color", "Battery colour while charging");
@@ -357,50 +322,38 @@ void CardsHomeActivity::addSoundSettings(SettingsMap& all) {
     // Sound: shared with Classic, stored once at the top level.
     CardsSheet::Section s{i18n.tr("cards.set_sound", "Sound"), {}, "speaker", nxui::Color(0.94f, 0.27f, 0.27f)};
     Row music;
-    music.label = i18n.tr("cards.set_music", "Music");
-    music.value = [this]() { return onOff(m_core.config().musicEnabled); };
-    music.toggle = [this]() { return m_core.config().musicEnabled; };
+    music.label = i18n.tr("cards.mute_menu_music", "Mute menu music");
+    music.detail = i18n.tr("cards.mute_menu_music_desc", "Your songs in the Music app still play");
+    music.value = [this]() { return onOff(!m_core.config().musicEnabled); };
+    music.toggle = [this]() { return !m_core.config().musicEnabled; };
     music.onChange = [this](int) {
         auto& c = m_core.config();
         const bool enable = !c.musicEnabled;
         if (m_audioStarted || !enable)
-            m_core.audioServices().setMusicEnabled(c, enable, {});
+            m_core.audioServices().setMusicEnabled(c, enable);
         else
             c.musicEnabled = enable;
         saveConfig("cards music");
     };
     s.rows.push_back(std::move(music));
-    for (const bool sfx : {false, true}) {
-        Row r;
-        r.label = sfx ? i18n.tr("cards.set_sfx_volume", "Sound volume")
-                      : i18n.tr("cards.set_music_volume", "Music volume");
-        r.value = [this, sfx]() {
-            const float v = sfx ? m_core.config().sfxVolume : m_core.config().musicVolume;
-            return std::to_string(static_cast<int>(std::lround(v * 100.f))) + "%";
-        };
-        r.slider = [this, sfx]() { return sfx ? m_core.config().sfxVolume : m_core.config().musicVolume; };
-        r.onChange = [this, sfx](int d) {
-            auto& c = m_core.config();
-            float& v = sfx ? c.sfxVolume : c.musicVolume;
-            v = std::clamp(v + 0.05f * static_cast<float>(d), 0.f, 1.f);
-            if (sfx)
-                m_audio.setSfxVolume(c.cards.sounds ? v : 0.f);
-            else
-                m_audio.setVolume(v);
-            saveConfig("cards volume");
-        };
-        r.setSlider = [this, sfx](float nv) {
-            auto& c = m_core.config();
-            float& v = sfx ? c.sfxVolume : c.musicVolume;
-            v = std::clamp(std::round(nv * 100.f) / 100.f, 0.f, 1.f);
-            if (sfx)
-                m_audio.setSfxVolume(c.cards.sounds ? v : 0.f);
-            else
-                m_audio.setVolume(v);
-        };
-        r.sliderDone = [this]() { saveConfig("cards volume"); };
-        s.rows.push_back(std::move(r));
-    }
+    // One volume (4.5): the menu's own music. The Music app has another, its own.
+    Row volume;
+    volume.label = i18n.tr("cards.set_music_volume", "Menu music volume");
+    volume.value = [this]() { return std::to_string(static_cast<int>(std::lround(m_core.config().musicVolume * 100.f))) + "%"; };
+    volume.slider = [this]() { return m_core.config().musicVolume; };
+    const auto apply = [this](float v) {
+        m_core.config().musicVolume = v;
+        if (m_core.audioServices().queue == home::HomeAudio::Queue::Home)
+            m_audio.setVolume(v);
+    };
+    volume.onChange = [this, apply](int d) {
+        apply(std::clamp(m_core.config().musicVolume + 0.05f * static_cast<float>(d), 0.f, 1.f));
+        saveConfig("cards volume");
+    };
+    volume.setSlider = [apply](float v) { apply(std::clamp(std::round(v * 100.f) / 100.f, 0.f, 1.f)); };
+    volume.sliderDone = [this]() { saveConfig("cards volume"); };
+    volume.active = [this]() { return m_core.config().musicEnabled; };
+    s.rows.push_back(std::move(volume));
     Row shuffle;
     shuffle.label = i18n.tr("cards.set_shuffle", "Shuffle");
     // Shared with Classic's Media Center: one shuffle setting, so a
@@ -414,17 +367,6 @@ void CardsHomeActivity::addSoundSettings(SettingsMap& all) {
         saveConfig("shuffle");
     };
     s.rows.push_back(std::move(shuffle));
-    Row repeat; // HomeNX "Repeat song"
-    repeat.label = i18n.tr("cards.set_repeat", "Repeat song");
-    repeat.detail = i18n.tr("cards.set_repeat_desc", "Repeats the current song");
-    repeat.toggle = [this]() { return m_audio.isRepeat(); };
-    repeat.onChange = [this](int) {
-        auto& c = m_core.config();
-        c.bgmRepeat = !m_audio.isRepeat();
-        m_audio.setRepeat(c.bgmRepeat);
-        saveConfig("cards repeat");
-    };
-    s.rows.push_back(std::move(repeat));
     Row sounds;
     sounds.label = i18n.tr("cards.set_sounds", "Sounds");
     sounds.detail = i18n.tr("cards.set_sounds_desc", "Interface sound effects");
@@ -523,25 +465,6 @@ void CardsHomeActivity::addSoundSettings(SettingsMap& all) {
     bgm.opens = true; // Ronda 73: drawn with ›
     bgm.onA = [this]() { openMenuMusicSheet(); };
     s.rows.push_back(std::move(bgm));
-    Row place; // 3.0: a song of its own for each place
-    place.label = i18n.tr("cards.set_place_music", "Music for each place");
-    place.detail = i18n.tr("cards.set_place_music_desc", "Settings, Gallery and each tab with a song of its own");
-    place.toggle = [this]() { return m_core.config().cards.placeMusic; };
-    place.onChange = [this](int) {
-        auto& c = m_core.config().cards;
-        c.placeMusic = !c.placeMusic;
-        saveConfig("cards place music");
-    };
-    s.rows.push_back(std::move(place));
-    Row songs;
-    songs.label = i18n.tr("cards.place_music_files", "Songs found");
-    songs.detail = i18n.tr("cards.place_music_files_desc",
-                           "Copy them to Prisma HOME/Musica por apartado. The names are in LEEME.txt");
-    songs.value = [this]() {
-        const auto n = m_core.audioServices().placeSongCount();
-        return n == 0 ? nxui::I18n::instance().tr("cards.place_music_none", "None") : std::to_string(n);
-    };
-    s.rows.push_back(std::move(songs));
     all["sound"] = std::move(s);
 }
 

@@ -1,56 +1,56 @@
 {
- "id": 126,
- "version": "4.6",
+ "id": 127,
+ "version": "4.7",
  "es": [
   [
    0,
-   "drive",
-   "Expulsar sin salir del juego",
-   "Al conectar un almacenamiento externo, Prisma recuerda cómo retirarlo. Expúlsalo en Ajustes › Almacenamiento o al mantener HOME, también dentro de un juego."
+   "bluetooth",
+   "Bluetooth en un solo lugar",
+   "Ajustes › Bluetooth muestra la búsqueda, los dispositivos cercanos y los vinculados en la misma página."
   ],
   [
    0,
-   "wifi",
-   "Wi-Fi tiene su propio lugar",
-   "Aparece por separado en la lista de Ajustes."
-  ],
-  [
-   1,
-   "gear",
-   "Ajustes con más espacio",
-   "La lista de secciones se recoge al entrar en una y regresa al salir."
+   "grid",
+   "Almacenamiento con íconos",
+   "Presiona el botón − para cambiar entre lista e íconos. Con el dedo, la lista se desliza como en un teléfono."
   ],
   [
    1,
    "arrows",
-   "Mover pestañas",
-   "Movimiento más fluido y con el estilo de Prisma. También responde al joystick y a los botones de dirección."
+   "Pestañas con más vida",
+   "Al levantar una pestaña, las demás se juntan y le abren lugar cuando regresa."
+  ],
+  [
+   1,
+   "home",
+   "De Ajustes al inicio",
+   "El botón HOME sale de Ajustes con una transición suave."
   ]
  ],
  "en": [
   [
    0,
-   "drive",
-   "Eject without leaving the game",
-   "When an external drive is connected, Prisma reminds you how to remove it. Eject it in Settings › Storage or by holding HOME, also inside a game."
+   "bluetooth",
+   "Bluetooth in one place",
+   "Settings › Bluetooth shows the search, the nearby devices and the paired ones on the same page."
   ],
   [
    0,
-   "wifi",
-   "Wi-Fi has its own place",
-   "It appears separately in the Settings list."
-  ],
-  [
-   1,
-   "gear",
-   "More room in Settings",
-   "The list of sections folds away when you enter one and returns when you leave."
+   "grid",
+   "Storage with icons",
+   "Press the − button to change between list and icons. With a finger, the list glides as on a phone."
   ],
   [
    1,
    "arrows",
-   "Moving tabs",
-   "Smoother, and in Prisma's own style. It also follows the stick and the D-pad."
+   "Livelier tabs",
+   "When a tab is lifted the others close in, and they make room for it when it returns."
+  ],
+  [
+   1,
+   "home",
+   "From Settings to HOME",
+   "The HOME button leaves Settings with a soft transition."
   ]
  ]
 }

@@ -28,9 +28,13 @@ Result DisconnectAudioDevice(const BtmAudioDevice& device);
 Result UnpairAudioDevice(const BtmAudioDevice& device);
 std::string DeviceName(const BtmAudioDevice& device);
 
+/// Looks for audio devices for half a minute. The console ends each of its own
+/// searches after some seconds, so it is started again until the time is over;
+/// what was found stays in the list. `Failed` is read once per start.
 void StartDiscovery();
 void StopDiscovery();
 bool IsDiscovering();
+bool DiscoveryFailed();
 
 /// Looking for new controllers (the sync button). btm calls can block, so it
 /// runs on the worker; `Failed` is read once per start.

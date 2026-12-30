@@ -176,6 +176,7 @@ bool AppConfig::load() {
         readJsonOpt(c, "lockGround", cards.lockGround);
         cards.lockGround = std::clamp(cards.lockGround, 0, 2);
         readJsonOpt(c, "accent", cards.accent);
+        readJsonOpt(c, "storageGrid", cards.storageGrid);
         readJsonOpt(c, "haze", cards.haze);
         readJsonOpt(c, "lockDim", cards.lockDim);
         // 4.5: "rowView", "motion", "glass", "runGlowWhite" and "dsRetroArch" are no
@@ -450,6 +451,7 @@ bool AppConfig::save() const {
         c["galleryCols"] = cards.galleryCols;
         c["lockGround"] = cards.lockGround;
         c["accent"] = cards.accent;
+        c["storageGrid"] = cards.storageGrid;
         c["haze"] = cards.haze;
         c["lockDim"] = cards.lockDim;
         c["bgMotion"] = cards.bgMotion;
@@ -570,7 +572,7 @@ void AppConfig::CardsPrefs::normalize() {
         hidden.erase(std::remove(hidden.begin(), hidden.end(), pageOrder.front()), hidden.end());
     hiddenPages = std::move(hidden);
 
-    if (accent < 0 || accent >= 7) accent = 1;
+    accent = 1; // 4.7: always blue, the choice is off; still written, the panel reads it too
     haze = std::clamp(haze, 0, 90);
     lockDim = std::clamp(lockDim, 0, 90);
 }

@@ -366,14 +366,11 @@ bool CardsHomeActivity::onCreate() {
         m_audio.playSfx(Sfx::ModalHide);
         // B on a sub-sheet opened from Settings goes back to that Settings row.
         if (!m_subSheetTitle.empty() && m_sheet.title() == m_subSheetTitle) {
-            if (m_btAudioSheet && bluetooth::IsDiscovering())
-                bluetooth::StopDiscovery();
             openSettingsAt(m_settingsReturnSection, m_settingsReturnRow);
             m_sheet.enterPage();
             return;
         }
         m_subSheetTitle.clear();
-        m_btAudioSheet = false;
         if (m_sheetBack.run && m_sheet.title() == m_sheetBack.title) {
             const auto run = std::move(m_sheetBack.run);
             m_sheetBack = {};
@@ -1088,7 +1085,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     updateUpdates(dt);
     pumpWallpaper();
     pumpSongInfo();
-    pumpBluetoothAudioSheet();
+    pumpBluetoothPage();
     switchu::menu::frame_probe::mark("cards-overlays");
     if (m_pageIn < 1.f)
         m_pageIn = std::min(1.f, m_pageIn + std::min(dt, 1.f / 30.f) / 0.50f); // OmniLaunch-Mod: a softer page change

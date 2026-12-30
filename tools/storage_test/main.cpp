@@ -21,7 +21,7 @@ int main(int, char** v) {
     file(sw + "Repro/ajustes.ini", 5); file(sw + "DBI/dbi.config", 5);
     const std::string al = "sdmc:/Nintendo/Album/2026/12/24/"; for (int i = 10; i < 30; ++i) file(al + "202612241325" + std::to_string(i) + "00-0123456789ABCDEF0123456789ABCDEF." + (i % 5 ? "jpg" : "mp4"), i * 9);
     const auto run = [&](int n = 40) { for (int i = 0; i < n; ++i) { h.m_time += 1 / 60.f; h.updateStorage(); std::this_thread::sleep_for(std::chrono::milliseconds(2)); } };
-    const nxui::Rect area{139, 96, 1090, 548}; /* the places shrunk */ const auto press = [&](B b) { nxui::Input in; in.down = std::uint64_t(b); const bool r = h.handleStorageInput(in); run(3); return r; };
+    const nxui::Rect area{353, 96, 876, 548}; const auto press = [&](B b) { nxui::Input in; in.down = std::uint64_t(b); const bool r = h.handleStorageInput(in); run(3); return r; };
     const auto shot = [&](const char* n) { run(30); auto* s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1280, 720); nxui::Renderer r; r.c = cairo_create(s); r.drawRect({0, 0, 1280, 720}, {.07f, .09f, .15f, 1}); h.drawStorage(r, area, 1, true); cairo_surface_write_to_png(s, (out + "/" + n + ".png").c_str()); cairo_destroy(r.c); cairo_surface_destroy(s); };
     run(60); shot("1-juegos"); CHECK(!press(B::DLeft)); CHECK(!press(B::B)); // out, to the places
     // The open one is not touched; two at once are moved one after another, and only where they are not yet.
@@ -39,5 +39,13 @@ int main(int, char** v) {
     press(B::A); h.m_userSelect->press("Eliminar"); h.m_userSelect->press("Eliminar"); run(60); CHECK(!fs::exists(sw + "Repro") && fs::exists("sdmc:/switch")); shot("6-vacio");
     // Captures, the newest first.
     press(B::DRight); shot("7-capturas"); press(B::Y); press(B::A); h.m_userSelect->press("Eliminar"); h.m_userSelect->press("Eliminar"); run(60); CHECK(!fs::exists(al + "20261224132529" "00-0123456789ABCDEF0123456789ABCDEF.jpg") && std::distance(fs::directory_iterator(al), {}) == 19);
+    // 4.7: as icons, and the finger: it follows, glides, comes back from an end, and a tap after it is a tap.
+    const auto finger = [&](float y, bool down, bool up) { nxui::Input in; in.x = 700; in.y = y; in.pressed = down; in.touching = !up; in.up = up; h.handleStorageInput(in); run(1); };
+    const auto drag = [&](float from, float by) { finger(from, true, false); for (int i = 1; i <= 8; ++i) finger(from + by * i, false, false); finger(from + by * 8, false, true); };
+    drag(560, -30); shot("7b-arrastrado"); drag(300, 60); run(90); shot("7c-de-vuelta");
+    CHECK(press(B::Minus) && h.m_core.c.cards.storageGrid); shot("7d-iconos"); drag(560, -16); shot("7e-iconos-arrastrados"); CHECK(press(B::Y)); CHECK(press(B::B)); for (int i = 0; i < 6; ++i) press(B::DUp); press(B::DDown);
+    press(B::DDown); press(B::DRight); press(B::DRight); shot("7f-iconos-elegido"); CHECK(press(B::DLeft)); CHECK(press(B::DLeft));
+    for (int i = 0; i < 3; ++i) press(B::DLeft); shot("1b-juegos-iconos"); press(B::Y); press(B::Y); h.m_cartInstall.id = 6; h.copy = .4f; shot("1c-iconos-marcados"); h.copy = -1; h.m_cartInstall.id = 0; press(B::B); CHECK(!press(B::DLeft)); // out, to the places
+    CHECK(press(B::Minus) && !h.m_core.c.cards.storageGrid); for (int i = 0; i < 3; ++i) press(B::DRight);
     press(B::DUp); press(B::DUp); h.m_facts.drive = {1, 700ll << 30, 931ll << 30, 2}; shot("8-externo"); press(B::A); CHECK(h.opened == 1); press(B::X); CHECK(h.ejects == 1);
     std::printf(bad ? "%d wrong\n" : "all good\n", bad); return bad ? 1 : 0; }

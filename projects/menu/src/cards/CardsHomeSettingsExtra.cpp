@@ -1,6 +1,6 @@
 // CardsHomeActivity: the Settings rows that open something of their own
 // (HomeNX E7, C-ST): the background picture (shown, the choice is in the
-// Gallery: CardsShare.cpp), the menu music, Bluetooth audio devices, the
+// Gallery: CardsShare.cpp), the menu music, the
 // controller test, the time zone and the manual date/time. Console settings
 // go through settings::system_prefs, the same calls Classic Settings uses.
 // Same class and thread (main) rules as CardsHomeSheets.cpp.
@@ -8,7 +8,6 @@
 #include "cards/Ps3Background.hpp"
 #include "cards/CardsScenes.hpp"
 #include "cards/CardsHomeActivity.hpp"
-#include "bluetooth/BluetoothManager.hpp"
 #include "core/DebugLog.hpp"
 #include "core/PrismaFolder.hpp"
 #include "core/SongInfo.hpp"
@@ -41,7 +40,6 @@ constexpr int kWallMaxSide = 1280;     // drawn full screen at 720p
 // ── Sub-sheets opened from Settings ─────────────────────────────────────────
 void CardsHomeActivity::openSettingsAt(int section, int row) {
     m_subSheetTitle.clear();
-    m_btAudioSheet = false;
     const auto began = std::chrono::steady_clock::now();
     if (m_factsKnown) refreshSettingsFacts(); // shown as they were; if one changed, a moment later
     m_sheet.open(nxui::I18n::instance().tr("sidebar.settings", "Settings"), settingsSections(), section, row);
@@ -242,121 +240,6 @@ void CardsHomeActivity::pumpWallpaper() {
         DebugLog::log("[cards] wallpaper unreadable: %s", path->c_str());
         showToast(nxui::I18n::instance().tr("cards.wall_failed", "That picture could not be read"));
     }
-}
-
-// ── Bluetooth audio devices (Classic BluetoothTab) ──────────────────────────
-std::vector<CardsSheet::Section> CardsHomeActivity::bluetoothAudioSections() {
-    using Row = CardsSheet::Row;
-    auto& tr = nxui::I18n::instance();
-    CardsSheet::Section paired{tr.tr("settings.bluetooth.paired_devices", "Paired Devices"), {}, "bluetooth",
-                               nxui::Color(0.05f, 0.65f, 0.91f)};
-    CardsSheet::Section found{tr.tr("settings.bluetooth.discover_devices", "Discover Devices"), {}, "wifi",
-                              nxui::Color(0.08f, 0.72f, 0.65f)};
-    if (!bluetooth::IsAvailable()) {
-        Row r;
-        r.label = "Bluetooth";
-        r.value = []() { return std::string("..."); };
-        r.enabled = false;
-        paired.rows.push_back(r);
-        found.rows.push_back(std::move(r));
-    } else {
-        const auto connected = bluetooth::GetConnectedAudioDevice();
-        const auto list = bluetooth::ListPairedAudioDevices();
-        if (list.empty()) {
-            Row r;
-            r.label = tr.tr("settings.bluetooth.no_paired_devices", "No paired devices");
-            r.enabled = false;
-            paired.rows.push_back(std::move(r));
-        }
-        for (const auto& device : list) {
-            const bool isConnected = bluetooth::IsDeviceValid(connected) &&
-                                     bluetooth::AddressesEqual(connected.addr, device.addr);
-            Row r;
-            r.label = bluetooth::DeviceName(device);
-            r.value = [isConnected]() {
-                auto& t = nxui::I18n::instance();
-                return isConnected ? t.tr("settings.bluetooth.connected", "Connected")
-                                   : t.tr("settings.bluetooth.not_connected", "Not connected");
-            };
-            r.onA = [this, device, isConnected]() {
-                auto& t = nxui::I18n::instance();
-                std::vector<OverlayDialog::ButtonDef> buttons;
-                if (isConnected)
-                    buttons.push_back({t.tr("settings.bluetooth.disconnect", "Disconnect"),
-                                       [device]() { bluetooth::DisconnectAudioDevice(device); }, true});
-                else
-                    buttons.push_back({t.tr("settings.bluetooth.connect", "Connect"),
-                                       [device]() { bluetooth::ConnectAudioDevice(device); }, true});
-                buttons.push_back({t.tr("settings.bluetooth.unpair", "Unpair"),
-                                   [device]() { bluetooth::UnpairAudioDevice(device); }, true});
-                buttons.push_back({t.tr("button.cancel", "Cancel"), []() {}, true});
-                m_audio.playSfx(Sfx::ModalShow);
-                m_userSelect->show(t.tr("settings.bluetooth.device_actions", "Device Actions"),
-                                   bluetooth::DeviceName(device), std::move(buttons), 0, {});
-                focusManager().setFocus(m_userSelect.get());
-            };
-            paired.rows.push_back(std::move(r));
-        }
-        Row search;
-        search.label = tr.tr("settings.bluetooth.search_inactive", "Device search");
-        search.toggle = []() { return bluetooth::IsDiscovering(); };
-        search.onA = []() {
-            if (bluetooth::IsDiscovering())
-                bluetooth::StopDiscovery();
-            else
-                bluetooth::StartDiscovery();
-        };
-        found.rows.push_back(std::move(search));
-        for (const auto& device : bluetooth::ListDiscoveredAudioDevices()) {
-            Row r;
-            r.label = bluetooth::DeviceName(device);
-            r.onA = [this, device]() {
-                auto& t = nxui::I18n::instance();
-                m_audio.playSfx(Sfx::ModalShow);
-                m_userSelect->show(t.tr("settings.bluetooth.device_actions", "Device Actions"),
-                                   bluetooth::DeviceName(device),
-                                   {{t.tr("settings.bluetooth.pair_connect", "Pair & Connect"),
-                                     [device]() { bluetooth::ConnectAudioDevice(device); }, true},
-                                    {t.tr("button.cancel", "Cancel"), []() {}, true}},
-                                   0, {});
-                focusManager().setFocus(m_userSelect.get());
-            };
-            found.rows.push_back(std::move(r));
-        }
-    }
-    std::vector<CardsSheet::Section> out;
-    out.push_back(std::move(paired));
-    out.push_back(std::move(found));
-    return out;
-}
-
-void CardsHomeActivity::openBluetoothAudioSheet() {
-    m_core.startBluetooth();
-    // Drop stale change flags: the sheet is built from the current lists.
-    bluetooth::HasPairedChanges();
-    bluetooth::HasConnectedChanges();
-    bluetooth::HasDiscoveredChanges();
-    openSubSheet(nxui::I18n::instance().tr("cards.bt_audio", "Audio devices"), bluetoothAudioSections());
-    m_btAudioSheet = true;
-}
-
-void CardsHomeActivity::pumpBluetoothAudioSheet() {
-    if (!m_btAudioSheet)
-        return;
-    if (!m_sheet.isOpen() || m_sheet.title() != m_subSheetTitle) {
-        m_btAudioSheet = false;
-        if (bluetooth::IsDiscovering())
-            bluetooth::StopDiscovery();
-        return;
-    }
-    bool changed = false;
-    if (bluetooth::IsAvailable()) {
-        changed |= bluetooth::HasPairedChanges();
-        changed |= bluetooth::HasConnectedChanges();
-        changed |= bluetooth::HasDiscoveredChanges();
-    }
-    if (changed)
-        m_sheet.open(m_sheet.title(), bluetoothAudioSections(), m_sheet.section(), m_sheet.row());
 }
 
 // ── Controller test (Classic ControllerTestScreen) ──────────────────────────

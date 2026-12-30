@@ -8,6 +8,7 @@
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsArt.hpp"
 #include "cards/CardsPages.hpp"
+#include "cards/TouchScroll.hpp"
 #include "core/ButtonGlyph.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
@@ -43,7 +44,8 @@ std::vector<std::string> romFiles(const std::string& rom); // CardsSendGame.cpp
 namespace {
 constexpr const char* kAlbumDir = "sdmc:/Nintendo/Album";
 constexpr float kPlaceH = 80.f, kTabsY = 96.f, kListY = 146.f, kRowH = 58.f, kStep = 65.f;
-constexpr int kRows = 6;
+constexpr float kListH = kStep * 6.f;
+constexpr float kCellGap = 14.f, kCellText = 40.f; // as icons (4.7): between them, and the name under each
 constexpr int kTabs = 4; // games, ROMs, homebrew, captures
 constexpr float kMarkW = 46.f; // the circle at the left of a row
 
@@ -128,9 +130,11 @@ struct CardsHomeActivity::StorageView {
     float seenAt = 0.f, hiddenAt = -1.f, driveAt = -10.f;
     int ready = 0;
     int tab = 0, sel = 0, place = -1; // place: the external storage, over the list (2)
-    float scroll = 0.f, drawn = 0.f;  // in rows: where it goes and where it is
-    bool touching = false, dragging = false;
-    float touchY = 0.f, touchScroll = 0.f;
+    bool grid = false;                // 4.7: as icons, or one under another
+    float scroll = 0.f, drawn = 0.f;  // in pixels: where it goes and where it is
+    TouchScroll finger;               // it follows the finger and glides after it, as every list (4.7)
+    bool touching = false;            // the finger began on the list
+    nxui::Rect views[2];              // the two ways to see it, as drawn last
     std::vector<Item> items, shown;
     std::set<std::uint64_t> marked;
     Room sd, memory;
@@ -159,17 +163,30 @@ struct CardsHomeActivity::StorageView {
         if (out.empty() && sel >= 0 && sel < static_cast<int>(shown.size())) out.push_back(shown[static_cast<std::size_t>(sel)]);
         return out;
     }
-    float most() const { return std::max(0.f, static_cast<float>(static_cast<int>(shown.size()) - kRows)); }
-    void follow() {
-        scroll = std::clamp(scroll, static_cast<float>(sel - kRows + 1), static_cast<float>(sel));
+    int cols() const { return !grid ? 1 : tab == Capture ? 4 : 6; }
+    float cellW() const { return (area.width - kCellGap * static_cast<float>(cols() - 1)) / static_cast<float>(cols()); }
+    float pictureH() const { return tab == Capture ? cellW() * 9.f / 16.f : cellW(); }
+    float step() const { return grid ? pictureH() + kCellText + 10.f : kStep; }
+    float most() const {
+        const int lines = (static_cast<int>(shown.size()) + cols() - 1) / cols();
+        return std::max(0.f, static_cast<float>(lines) * step() - (grid ? 10.f : kStep - kRowH) - kListH);
+    }
+    void follow() { // the chosen one, all of it in sight
+        const float top = static_cast<float>(sel / cols()) * step(), tall = grid ? pictureH() + kCellText : kRowH;
+        scroll = std::clamp(scroll, top + tall - kListH, std::max(top, top + tall - kListH));
         scroll = std::clamp(scroll, 0.f, most());
+        finger.stop();
     }
     nxui::Rect placeRect(int i) const {
         const float w = (area.width - 24.f) / 3.f;
         return {area.x + static_cast<float>(i) * (w + 12.f), area.y, w, kPlaceH};
     }
-    nxui::Rect list() const { return {area.x, area.y + kListY, area.width, kStep * kRows}; }
-    nxui::Rect row(int i) const { return {area.x, area.y + kListY + (static_cast<float>(i) - drawn) * kStep, area.width, kRowH}; }
+    nxui::Rect list() const { return {area.x, area.y + kListY, area.width, kListH}; }
+    nxui::Rect row(int i) const {
+        const float y = area.y + kListY - drawn;
+        if (!grid) return {area.x, y + static_cast<float>(i) * kStep, area.width, kRowH};
+        return {area.x + static_cast<float>(i % cols()) * (cellW() + kCellGap), y + static_cast<float>(i / cols()) * step(), cellW(), pictureH() + kCellText};
+    }
 };
 
 // Files on their way out: what is going, and how it went.
@@ -323,6 +340,7 @@ void CardsHomeActivity::updateStorage() {
             return;
         m_storage = std::make_shared<StorageView>();
         m_storage->seenAt = m_time;
+        m_storage->grid = m_core.config().cards.storageGrid;
     }
     auto& s = *m_storage;
     if (shown) {
@@ -367,9 +385,13 @@ void CardsHomeActivity::updateStorage() {
         s.again = false;
         readStorage();
     }
-    s.drawn += (s.scroll - s.drawn) * (s.dragging ? 1.f : 0.28f);
-    if (std::abs(s.scroll - s.drawn) < 0.002f)
-        s.drawn = s.scroll;
+    if (!s.touching && s.finger.glide(1.f / 60.f, s.drawn, s.most())) {
+        s.scroll = s.drawn;
+    } else if (!s.finger.moved()) {
+        s.drawn += (s.scroll - s.drawn) * 0.28f;
+        if (std::abs(s.scroll - s.drawn) < 0.4f)
+            s.drawn = s.scroll;
+    }
 
     // The pictures of the rows on screen, a few kept.
     int uploads = 0;
@@ -387,8 +409,9 @@ void CardsHomeActivity::updateStorage() {
         icon.decoded.reset();
         icon.image.reset();
     }
-    const int first = std::max(0, static_cast<int>(s.scroll) - 1);
-    for (int i = first; i < std::min(first + kRows + 3, static_cast<int>(s.shown.size())); ++i) {
+    const int first = std::max(0, static_cast<int>(s.drawn / s.step()) - 1) * s.cols();
+    const int many = (static_cast<int>(kListH / s.step()) + 3) * s.cols();
+    for (int i = first; i < std::min(first + many, static_cast<int>(s.shown.size())); ++i) {
         const auto& item = s.shown[static_cast<std::size_t>(i)];
         auto& icon = s.icons[item.id];
         icon.usedAt = m_time;
@@ -397,7 +420,7 @@ void CardsHomeActivity::updateStorage() {
         try {
             if (item.kind == StorageView::Capture) {
                 icon.image = std::make_shared<nxui::DecodedImage>();
-                icon.job = m_core.threadPool().submit([out = icon.image, path = item.path]() { *out = nxui::Texture::decodeFile(path, 128); });
+                icon.job = m_core.threadPool().submit([out = icon.image, path = item.path]() { *out = nxui::Texture::decodeFile(path, 256); });
             } else {
                 icon.decoded = std::make_shared<IconStreamer::DecodedIcon>();
                 icon.job = m_core.threadPool().submit([out = icon.decoded, id = item.id, nro = item.kind == StorageView::Homebrew ? item.path : std::string()]() {
@@ -408,7 +431,7 @@ void CardsHomeActivity::updateStorage() {
             icon.failed = true;
         }
     }
-    if (s.icons.size() > 28)
+    if (s.icons.size() > 36)
         std::erase_if(s.icons, [this](const auto& e) { return m_time - e.second.usedAt > 1.f && !e.second.job.valid(); });
 }
 
@@ -621,6 +644,17 @@ bool CardsHomeActivity::handleStorageInput(nxui::Input& in) {
         s.filter();
         m_audio.playSfx(Sfx::PageChange);
     };
+    const auto toView = [&](bool grid) {
+        if (grid == s.grid)
+            return;
+        s.grid = grid;
+        s.scroll = 0.f;
+        s.follow();
+        s.drawn = s.scroll;
+        m_core.config().cards.storageGrid = grid;
+        saveConfig("cards storage view");
+        m_audio.playSfx(Sfx::PageChange);
+    };
     const int n = static_cast<int>(s.shown.size());
     const auto mark = [&](int i) {
         const std::uint64_t id = s.shown[static_cast<std::size_t>(i)].id;
@@ -632,26 +666,29 @@ bool CardsHomeActivity::handleStorageInput(nxui::Input& in) {
     const nxui::Rect list = s.list();
     if (in.touchDown()) {
         s.touching = list.contains(tx, ty);
-        s.dragging = false;
-        s.touchY = ty;
-        s.touchScroll = s.scroll;
+        if (s.touching) s.finger.down(ty, m_time);
+        else s.finger.stop();
         return true;
     }
     if (in.isTouching()) {
-        if (s.touching && std::abs(ty - s.touchY) > 12.f)
-            s.dragging = true;
-        if (s.dragging)
-            s.scroll = std::clamp(s.touchScroll + (s.touchY - ty) / kStep, 0.f, s.most());
+        if (s.touching && s.finger.drag(ty, m_time, s.drawn, s.most()))
+            s.scroll = s.drawn;
         return true;
     }
     if (in.touchUp()) {
-        const bool dragged = s.dragging;
-        s.touching = s.dragging = false;
-        if (dragged) {
-            s.scroll = std::round(s.scroll);
-            s.sel = std::clamp(s.sel, static_cast<int>(s.scroll), std::max(static_cast<int>(s.scroll), std::min(n - 1, static_cast<int>(s.scroll) + kRows - 1)));
+        const bool dragged = s.touching && s.finger.up(m_time);
+        s.touching = false;
+        if (dragged) { // the chosen one stays in sight, for the buttons after
+            const int top = static_cast<int>(std::ceil(std::max(0.f, s.scroll) / s.step())) * s.cols();
+            const int end = std::max(top, static_cast<int>((std::max(0.f, s.scroll) + kListH) / s.step()) * s.cols() - 1);
+            s.sel = std::clamp(std::clamp(s.sel, top, end), 0, std::max(0, n - 1));
             return true;
         }
+        for (int i = 0; i < 2; ++i)
+            if (s.views[i].contains(tx, ty)) {
+                toView(i == 1);
+                return true;
+            }
         for (int i = 0; i < kTabs; ++i)
             if (s.tabs[i].contains(tx, ty)) {
                 toTab(i);
@@ -666,12 +703,31 @@ bool CardsHomeActivity::handleStorageInput(nxui::Input& in) {
                     s.place = -1;
                     s.follow();
                     // With some marked, a tap marks; the circle always does.
-                    if (!s.marked.empty() || tx < list.x + kMarkW + 8.f) mark(i);
+                    const nxui::Rect r = s.row(i);
+                    const bool circle = s.grid ? tx < r.x + 48.f && ty < r.y + 48.f : tx < list.x + kMarkW + 8.f;
+                    if (!s.marked.empty() || circle) mark(i);
                     else storageMenu();
                     break;
                 }
         }
         return true;
+    }
+    if (in.isDown(B::Minus)) {
+        toView(!s.grid);
+        return true;
+    }
+    // As icons, left and right go along a line first; past its ends, as before.
+    if (s.grid && s.place < 0 && n > 0) {
+        const int d = in.isStep(B::DLeft) || in.isStep(B::LStickL) ? -1 : in.isStep(B::DRight) || in.isStep(B::LStickR) ? 1 : 0;
+        const int to = s.sel + d;
+        if (d != 0 && to >= 0 && to < n && to / s.cols() == s.sel / s.cols()) {
+            s.sel = to;
+            s.follow();
+            m_audio.playSfx(Sfx::Navigate);
+            return true;
+        }
+        if (d != 0 && in.isRepeating())
+            return true; // held: it stops at the end of the line
     }
     if (in.isStep(B::DLeft) || in.isStep(B::LStickL)) {
         if (s.place >= 0 || s.tab == 0)
@@ -688,10 +744,12 @@ bool CardsHomeActivity::handleStorageInput(nxui::Input& in) {
         const int was = s.sel, place = s.place;
         if (s.place >= 0) {
             if (dir > 0) s.place = -1;
-        } else if (dir < 0 && (s.sel == 0 || n == 0)) {
+        } else if (dir < 0 && (s.sel < s.cols() || n == 0)) {
             if (!in.isRepeating()) s.place = 2;
         } else {
-            s.sel = std::clamp(s.sel + dir, 0, std::max(0, n - 1));
+            const int to = s.sel + dir * s.cols(), last = std::max(0, n - 1);
+            if (to <= last) s.sel = std::max(0, to);
+            else if (last / s.cols() > s.sel / s.cols()) s.sel = last; // a shorter line at the end
             s.follow();
         }
         if (was != s.sel || place != s.place) m_audio.playSfx(Sfx::Navigate);
@@ -729,6 +787,71 @@ bool CardsHomeActivity::handleStorageInput(nxui::Input& in) {
     return true;
 }
 
+// One of them as an icon (4.7): its picture, how much it takes over it, its name
+// under it, and the circle at its corner once some are marked.
+void CardsHomeActivity::drawStorageCell(nxui::Renderer& ren, int i, const nxui::Rect& r, float a, float pulse, bool inIt) {
+    using V = StorageView;
+    auto& s = *m_storage;
+    auto& sf = m_chrome.smallFont();
+    const auto white = [&](float k) { return CardsChrome::kWhite.withAlpha(k * a); };
+    const auto& item = s.shown[static_cast<std::size_t>(i)];
+    const bool chosen = i == s.sel && s.place < 0 && inIt, on = s.marked.count(item.id) != 0;
+    const nxui::Rect pic{r.x, r.y, r.width, s.pictureH()};
+    const auto icon = s.icons.find(item.id);
+    if (icon != s.icons.end() && icon->second.tex) {
+        ren.drawTextureRounded(icon->second.tex.get(), pic, 16.f, white(1.f));
+    } else {
+        ren.drawRoundedRect(pic, white(0.10f), 16.f);
+        if (item.video) m_chrome.icon(ren, "play", pic.x + pic.width * 0.5f, pic.y + pic.height * 0.5f, 34.f, white(0.85f));
+    }
+    if (on) ren.drawRoundedRect(pic, CardsChrome::accent(0.30f * a), 16.f);
+    if (chosen || on)
+        ren.drawRoundedRectOutline(pic.expanded(chosen ? 2.f : 0.f), CardsChrome::accent((chosen ? pulse : 0.9f) * a), chosen ? 18.f : 16.f, chosen ? 3.f : 2.f);
+    if (on || chosen || !s.marked.empty()) {
+        const nxui::Vec2 dot{pic.x + 22.f, pic.y + 22.f};
+        ren.drawCircle(dot, 13.f, {0.04f, 0.06f, 0.12f, 0.60f * a}, 28);
+        if (on) {
+            ren.drawCircle(dot, 10.f, CardsChrome::accent(a), 28);
+            ren.drawCircle(dot, 4.f, white(1.f), 20);
+        } else {
+            ren.drawRoundedRectOutline({dot.x - 10.f, dot.y - 10.f, 20.f, 20.f}, white(0.85f), 10.f, 2.f);
+        }
+    }
+    // Being moved: how far it is, in the place of its size.
+    const bool busy = cartInstallActive() && m_cartInstall.id == item.id;
+    const bool waits = !busy && std::any_of(m_moveQueue.begin(), m_moveQueue.end(), [&](const auto& q) { return q.id == item.id; });
+    const std::string size = waits ? std::string("...") : sizeText(item.size());
+    if (busy) {
+        const float p = std::clamp(cartInstallFraction(), 0.f, 1.f);
+        const nxui::Rect bar{pic.x + 12.f, pic.bottom() - 18.f, pic.width - 24.f, 6.f};
+        ren.drawRoundedRect(bar.expanded(5.f), {0.04f, 0.06f, 0.12f, 0.72f * a}, 8.f);
+        ren.drawRoundedRect(bar, white(0.25f), 3.f);
+        ren.drawRoundedRect({bar.x, bar.y, std::max(6.f, bar.width * p), 6.f}, CardsChrome::kInstallInk.withAlpha(a), 3.f);
+    } else {
+        const float w = sf.measure(size).x + 18.f;
+        const nxui::Rect pill{pic.right() - w - 8.f, pic.bottom() - 34.f, w, 26.f};
+        ren.drawRoundedRect(pill, {0.04f, 0.06f, 0.12f, 0.76f * a}, 13.f);
+        m_chrome.textMid(ren, sf, size, pill.x + 9.f, pill.y + 13.f, white(1.f));
+        if (item.kind == V::Game) { // where it is
+            const bool both = item.memory > 0 && item.sd > 0, card = item.sd > 0;
+            const float iw = (item.memory > 0 ? 34.f : 0.f) + (card ? 16.f : 0.f) + (both ? 6.f : 0.f) + 14.f;
+            const nxui::Rect box{pic.x + 8.f, pic.bottom() - 34.f, iw, 26.f};
+            if (box.right() < pill.x - 4.f) {
+                ren.drawRoundedRect(box, {0.04f, 0.06f, 0.12f, 0.76f * a}, 13.f);
+                if (item.memory > 0) m_chrome.drawConsoleIcon(ren, box.x + 24.f, box.y + 13.f, 14.f, -1.f, 0.95f * a);
+                if (card) m_chrome.drawMicroSdIcon(ren, box.right() - 15.f, box.y + 13.f, 19.f, 0.95f * a);
+            }
+        }
+    }
+    const float cy = pic.bottom() + 21.f;
+    if (chosen && sf.measure(item.title).x > r.width - 4.f) { // the whole name, going by
+        m_chrome.textMarquee(ren, sf, item.title, r.x + 2.f, cy, r.width - 4.f, white(1.f));
+    } else {
+        const std::string name = m_chrome.fit(sf, item.title, r.width - 4.f);
+        m_chrome.textMid(ren, sf, name, r.x + (r.width - sf.measure(name).x) * 0.5f, cy, white(chosen ? 1.f : 0.80f));
+    }
+}
+
 void CardsHomeActivity::drawStorage(nxui::Renderer& ren, const nxui::Rect& area, float a, bool inIt) {
     if (!m_storage || a <= 0.f)
         return;
@@ -755,10 +878,10 @@ void CardsHomeActivity::drawStorage(nxui::Renderer& ren, const nxui::Rect& area,
         ren.drawRoundedRect(r, white(chosen ? 0.18f : 0.07f), 18.f);
         if (chosen)
             ren.drawRoundedRectOutline(r.expanded(2.f), CardsChrome::accent(pulse * a), 20.f, 2.5f);
-        if (k == 0) m_chrome.drawConsoleIcon(ren, r.x + 34.f, r.y + 30.f, 21.f, -1.f, a);
+        if (k == 0) m_chrome.drawConsoleIcon(ren, r.x + 43.f, r.y + 30.f, 21.f, -1.f, a);
         else if (k == 1) m_chrome.drawMicroSdIcon(ren, r.x + 34.f, r.y + 30.f, 34.f, a);
         else m_chrome.icon(ren, "drive", r.x + 34.f, r.y + 30.f, 32.f, white(0.95f));
-        const float x0 = r.x + 62.f, x1 = r.right() - 12.f;
+        const float x0 = r.x + (k == 0 ? 84.f : 62.f), x1 = r.right() - 12.f; // the console is the wide one
         if (k == 2)
             rightText(lf, "\u203A", r.right() - 18.f, r.y + 41.f, white(0.6f));
         m_chrome.textMid(ren, sf, m_chrome.fit(sf, k == 0 ? t.tr("cards.install_nand", "System memory") : k == 1 ? t.tr("cards.install_sd", "micro SD card")
@@ -788,6 +911,18 @@ void CardsHomeActivity::drawStorage(nxui::Renderer& ren, const nxui::Rect& area,
         m_chrome.textMid(ren, sf, names[i], r.x + 18.f, r.y + 18.f, white(i == s.tab ? 1.f : 0.75f));
         tx += w + 8.f;
     }
+    // As a list or as icons.
+    float right = area.right();
+    for (int i = 1; i >= 0; --i) {
+        s.views[i] = {right - 44.f, area.y + kTabsY, 44.f, 36.f};
+        const nxui::Rect r = lowered(s.views[i]);
+        const bool on = s.grid == (i == 1);
+        ren.drawRoundedRect(r, on ? CardsChrome::accent(0.9f * a) : white(0.08f), 12.f);
+        if (i == 1) m_chrome.icon(ren, "grid", r.x + 22.f, r.y + 18.f, 20.f, white(on ? 1.f : 0.7f));
+        else
+            for (int k = -1; k <= 1; ++k) ren.drawRoundedRect({r.x + 13.f, r.y + 16.75f + 6.f * static_cast<float>(k), 18.f, 2.5f}, white(on ? 1.f : 0.7f), 1.25f);
+        right -= 50.f;
+    }
     if (!s.shown.empty()) {
         long long sum = 0;
         for (const auto& i : s.shown)
@@ -795,7 +930,7 @@ void CardsHomeActivity::drawStorage(nxui::Renderer& ren, const nxui::Rect& area,
         const std::string says = (s.marked.empty() ? std::to_string(s.shown.size())
                                                    : replaced(t.tr("cards.sto_marked", "{n} selected"), "{n}", std::to_string(s.marked.size()))) +
                                  "  \u00B7  " + sizeText(sum);
-        rightText(sf, says, area.right() - 6.f, area.y + kTabsY + 18.f, s.marked.empty() ? white(0.65f) : CardsChrome::accent(a));
+        rightText(sf, says, right - 8.f, area.y + kTabsY + 18.f, s.marked.empty() ? white(0.65f) : CardsChrome::accent(a));
     }
 
     const nxui::Rect list = lowered(s.list());
@@ -813,10 +948,14 @@ void CardsHomeActivity::drawStorage(nxui::Renderer& ren, const nxui::Rect& area,
         middle(lf, t.tr("cards.sto_empty", "Nothing here"), 0.f, 0.6f);
     }
     ren.pushClipRect({list.x - 5.f, list.y - 5.f, list.width + 10.f, list.height + 3.f});
-    for (int i = std::max(0, static_cast<int>(s.drawn) - 1); i < static_cast<int>(s.shown.size()); ++i) {
+    for (int i = std::max(0, static_cast<int>(s.drawn / s.step()) - 1) * s.cols(); i < static_cast<int>(s.shown.size()); ++i) {
         const nxui::Rect r = lowered(s.row(i));
         if (r.y > list.bottom())
             break;
+        if (s.grid) {
+            drawStorageCell(ren, i, r, a, pulse, inIt);
+            continue;
+        }
         const auto& item = s.shown[static_cast<std::size_t>(i)];
         const bool chosen = i == s.sel && s.place < 0 && inIt, on = s.marked.count(item.id) != 0;
         ren.drawRoundedRect(r, on ? CardsChrome::accent((chosen ? 0.36f : 0.24f) * a) : white(chosen ? 0.18f : 0.06f), 16.f);
@@ -870,7 +1009,7 @@ void CardsHomeActivity::drawStorage(nxui::Renderer& ren, const nxui::Rect& area,
     }
     ren.popClipRect();
     if (s.most() > 0.f) {
-        const float h = list.height - 8.f, part = static_cast<float>(kRows) / static_cast<float>(s.shown.size());
+        const float h = list.height - 8.f, part = kListH / (kListH + s.most());
         const float bar = std::max(30.f, h * part);
         ren.drawRoundedRect({area.right() + 6.f, list.y + (h - bar) * std::clamp(s.drawn / s.most(), 0.f, 1.f), 4.f, bar}, white(0.35f), 2.f);
     }
@@ -882,6 +1021,7 @@ void CardsHomeActivity::drawStorage(nxui::Renderer& ren, const nxui::Rect& area,
             hints.push_back({ui::glyph::button(nxui::Button::X), t.tr("cards.usb_eject_short", "Eject")});
         hints.push_back({ui::glyph::button(nxui::Button::A), t.tr("cards.open", "Open")});
     } else if (!s.shown.empty()) {
+        hints.push_back({ui::glyph::button(nxui::Button::Minus), s.grid ? t.tr("cards.sto_view_list", "List") : t.tr("cards.sto_view_icons", "Icons")});
         hints.push_back({ui::glyph::button(nxui::Button::Y), t.tr("cards.sto_mark", "Select")});
         hints.push_back({ui::glyph::button(nxui::Button::X), s.marked.size() < s.shown.size() ? t.tr("cards.sto_mark_all", "All") : t.tr("cards.sto_mark_none", "None")});
         hints.push_back({ui::glyph::button(nxui::Button::A), t.tr("cards.options_btn", "Options")});

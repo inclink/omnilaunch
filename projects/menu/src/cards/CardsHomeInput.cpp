@@ -123,6 +123,8 @@ void CardsHomeActivity::routeInput(float dt) {
         handleGuideInput(app().input());
     } else if (m_tip.open) {
         handleTipInput(app().input());
+    } else if (m_egg.open) {
+        handleEggInput(app().input());
     } else if (m_whatsNew.open) {
         handleWhatsNewInput(app().input());
 #ifdef SWITCHU_MENU

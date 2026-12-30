@@ -27,7 +27,7 @@ enum class Mode {
 constexpr float kNoticeInTime = 0.42f;
 constexpr float kNoticeOutTime = 0.75f;
 /// One breath (Breathing), in seconds.
-constexpr float kBreath = 3.025f;
+constexpr float kBreath = 3.0375f;
 
 class Controller {
 public:

@@ -355,26 +355,37 @@ void CardsHomeActivity::addAboutSettings(SettingsMap& all) {
     using Row = CardsSheet::Row;
     // About, with the section order (C-UI-14).
     CardsSheet::Section s{i18n.tr("cards.set_about", "About"), {}, "dots", nxui::Color(0.58f, 0.64f, 0.72f)};
+    const auto title = [&](const std::string& text) {
+        Row r;
+        r.label = text;
+        r.header = true;
+        r.enabled = false;
+        s.rows.push_back(std::move(r));
+    };
+    const auto info = [&](const std::string& label, const std::string& value, const std::string& detail) {
+        Row r;
+        r.label = label;
+        r.value = [value]() { return value; };
+        r.detail = detail;
+        r.enabled = false;
+        s.rows.push_back(std::move(r));
+    };
     Row ver;
-    // OmniLaunch-Mod: the mod has its own name; the project it comes from
-    // (and its licence) stay credited under it.
     ver.label = "Prisma HOME";
     ver.value = []() { const std::string v = localVersion(); return v.empty() ? std::string("\u2014") : v; };
-    ver.detail = i18n.tr("cards.about_based", "Based on OmniLaunch (GPL-3.0)") + " " + SWITCHU_VERSION;
-    ver.enabled = false;
+    ver.detail = i18n.tr("cards.about_prisma", "A HOME for Nintendo Switch with Atmosph\u00E8re");
+    ver.onA = [this]() { knockEgg(); }; // seven times: CardsEgg.cpp
     s.rows.push_back(std::move(ver));
-    Row waves; // their MIT notice is in Ps3Wave.hpp and THIRD_PARTY_NOTICES.md
-    waves.label = i18n.tr("cards.about_waves", "PS3 waves");
-    waves.value = []() { return std::string("Mart, Fran (Nagare)"); };
-    waves.detail = i18n.tr("cards.about_waves_desc", "Ported from the open Nagare project, MIT licence");
-    waves.enabled = false;
-    s.rows.push_back(std::move(waves));
-    Row ds; // projects/ds and THIRD_PARTY_NOTICES.md
-    ds.label = "Prisma DS";
-    ds.value = []() { return std::string("melonDS"); };
-    ds.detail = i18n.tr("cards.about_ds_desc", "By Arisotura, Hydr8gon, RSDuck and Gheovgos, GPL-3.0 licence");
-    ds.enabled = false;
-    s.rows.push_back(std::move(ds));
+    info(i18n.tr("cards.about_by", "Made by"), "Mart\u00EDn Armenta  \u00B7  x_X-Luther_X_x", i18n.tr("cards.about_by_desc", "Design and development of Prisma HOME"));
+    // The projects it stands on (THIRD_PARTY_NOTICES.md has all of them, with
+    // their licences: melonDS and the waves too, off this page until its last version).
+    title(i18n.tr("cards.about_credits", "Credits"));
+    info("OmniLaunch " + std::string(SWITCHU_VERSION), "ncarvalho99", i18n.tr("cards.about_based", "The project Prisma HOME is based on, GPL-3.0 licence"));
+    info("SwitchU", "PoloNX", i18n.tr("cards.about_switchu", "The project OmniLaunch comes from"));
+    info("Atmosph\u00E8re", "Atmosph\u00E8re-NX", i18n.tr("cards.about_ams", "The system that makes all this possible"));
+    info("Xenosphere  \u00B7  Vista", "aks796", i18n.tr("cards.about_xeno", "PS Vita games on Nintendo Switch"));
+    info("libnx  \u00B7  deko3d", "switchbrew  \u00B7  devkitPro", i18n.tr("cards.about_tools", "The tools it is built with"));
+    title(i18n.tr("cards.about_console", "This console"));
     Row games;
     games.label = i18n.tr("cards.set_installed", "Installed software");
     games.value = [this]() { return std::to_string(m_catalog.installedCount()); };
@@ -400,7 +411,7 @@ void CardsHomeActivity::addAboutSettings(SettingsMap& all) {
     fwRow.enabled = false;
     s.rows.push_back(std::move(fwRow));
     Row amsRow;
-    amsRow.label = "Atmosphere";
+    amsRow.label = i18n.tr("cards.about_ams_version", "Atmosph\u00E8re version");
     amsRow.value = [amsText]() { return amsText; };
     amsRow.enabled = false;
     s.rows.push_back(std::move(amsRow));
@@ -533,40 +544,13 @@ void CardsHomeActivity::addInternetSettings(SettingsMap& all) {
     s.rows.push_back(std::move(localsend));
     Row pals; // 2.5
     pals.label = i18n.tr("cards.friends_title", "Friends");
+    pals.badge = "Beta";
     pals.detail = i18n.tr("cards.friends_desc", "Know when they play retro games and join them");
     pals.value = [this]() { const auto n = m_core.config().cards.friends.size(); return n ? std::to_string(n) : std::string(); };
     pals.opens = true;
     pals.onA = [this]() { openFriendsSheet(true); };
     s.rows.push_back(std::move(pals));
     all["internet"] = std::move(s);
-}
-
-// Bluetooth for Connections, and Settings › Controllers (Ronda 76): the
-// controllers themselves, one row each (A: their options), then what can be
-// done with them. No row only opens the Controllers screen as it is.
-void CardsHomeActivity::addBluetoothSettings(SettingsMap& all) {
-    auto& i18n = nxui::I18n::instance();
-    using Row = CardsSheet::Row;
-    CardsSheet::Section s{"Bluetooth", {}, "bluetooth", nxui::Color(0.05f, 0.65f, 0.91f)};
-    Row r;
-    r.label = "Bluetooth";
-    r.value = []() { return bluetooth::IsAvailable() ? onOff(bluetooth::IsRadioEnabled()) : std::string("..."); };
-    r.toggle = []() { return bluetooth::IsAvailable() && bluetooth::IsRadioEnabled(); };
-    r.onChange = [this](int) {
-        m_core.startBluetooth();
-        const Result rc = bluetooth::SetRadioEnabled(!bluetooth::IsRadioEnabled());
-        if (R_FAILED(rc)) showToast(nxui::I18n::instance().tr("cards.bluetooth_failed", "Bluetooth change failed"));
-    };
-    s.rows.push_back(std::move(r));
-#ifdef SWITCHU_MENU
-    Row btAudio;
-    btAudio.label = i18n.tr("cards.bt_audio", "Audio devices");
-    btAudio.detail = i18n.tr("cards.bt_audio_desc", "Pair and connect Bluetooth headphones and speakers");
-    btAudio.opens = true; // Ronda 73: drawn with ›
-    btAudio.onA = [this]() { openBluetoothAudioSheet(); };
-    s.rows.push_back(std::move(btAudio));
-#endif
-    all["bluetooth"] = std::move(s);
 }
 
 } // namespace cards

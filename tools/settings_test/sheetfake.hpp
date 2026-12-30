@@ -43,9 +43,10 @@ struct Renderer {
     void drawLine(const Vec2& a, const Vec2& b, const Color& k, float t = 1.f) { cairo_new_path(c); cairo_move_to(c, a.x, a.y); cairo_line_to(c, b.x, b.y); ink(k); cairo_set_line_width(c, t); cairo_stroke(c); }
     void drawGradientRect(const Rect& r, const Color& a, const Color& b) { auto* p = cairo_pattern_create_linear(0, r.y, 0, r.bottom()); cairo_pattern_add_color_stop_rgba(p, 0, a.r, a.g, a.b, a.a); cairo_pattern_add_color_stop_rgba(p, 1, b.r, b.g, b.b, b.a); cairo_rectangle(c, r.x, r.y, r.width, r.height); cairo_set_source(c, p); cairo_fill(c); cairo_pattern_destroy(p); }
     void drawTextureRounded(const Texture*, const Rect&, float, const Color&) {}
+    void drawMesh(const Vec2* p, const Color* k, int n); // tools/bluetooth_test
     void drawTriangle(const Vec2& a, const Vec2& b, const Vec2& d, const Color& k) { cairo_move_to(c, a.x, a.y); cairo_line_to(c, b.x, b.y); cairo_line_to(c, d.x, d.y); cairo_close_path(c); ink(k); cairo_fill(c); }
 };
-enum class Button { A, B, X, Y, L, R, ZL, ZR, DLeft, DRight, DUp, DDown, LStickL, LStickR, LStickU, LStickD };
+enum class Button { A, B, X, Y, L, R, ZL, ZR, DLeft, DRight, DUp, DDown, LStickL, LStickR, LStickU, LStickD, Plus };
 struct Input {
     int down = -1; // one button pressed this frame (and held)
     bool isDown(Button b) const { return down == static_cast<int>(b); }

@@ -552,6 +552,8 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             // (progress dialog), then opens it.
             CardEntry& c = fileCard(pg::homebrewId(home::kBrowserNro), i18n.tr("cards.tile_browser", "Browser"));
             c.isHomebrew = true;
+            // Always Prisma's own tile (4.7): the program's picture is of another style.
+            c.iconFile = m_assetsRoot + "/icons/cards/browser.png";
             if (!m_files.browser.empty()) {
                 c.homebrewPath = m_files.browser;
                 c.author = "ad3333m";
@@ -560,7 +562,6 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
                 c.homebrewPath = m_files.browserDest;
                 c.downloadUrl = home::kBrowserUrl;
                 c.author = i18n.tr("cards.download_from_github", "Download from GitHub");
-                c.iconFile = m_assetsRoot + "/icons/cards/browser.png";
             }
         }
     }

@@ -26,24 +26,8 @@ namespace cards {
 void CardsHomeActivity::addLookSettings(SettingsMap& all) {
     auto& i18n = nxui::I18n::instance();
     using Row = CardsSheet::Row;
-    // Appearance (HomeNX E8, C-SK-6/8: accent, glass, haze, motion).
+    // Appearance (HomeNX E8, C-SK-6/8: glass, haze, motion).
     CardsSheet::Section s{i18n.tr("cards.set_look", "Appearance"), {}, "sun", nxui::Color(0.66f, 0.33f, 0.97f)};
-    Row acc;
-    acc.label = i18n.tr("cards.set_accent", "Highlight colour");
-    acc.value = [this]() {
-        auto& t = nxui::I18n::instance();
-        const int idx = std::clamp(m_core.config().cards.accent, 0, CardsChrome::kAccentCount - 1);
-        return t.tr(std::string("cards.accent_") + std::to_string(idx), CardsChrome::kAccents[idx].name);
-    };
-    acc.detail = i18n.tr("cards.set_accent_desc", "The ring around what is chosen");
-    acc.onChange = [this](int d) {
-        auto& c = m_core.config();
-        c.cards.accent = (c.cards.accent + d + CardsChrome::kAccentCount) % CardsChrome::kAccentCount;
-        CardsChrome::setStyle(c.cards.accent, 1);
-        saveConfig("cards accent");
-    };
-    s.rows.push_back(std::move(acc));
-
     Row hz;
     hz.label = i18n.tr("cards.set_darken", "Darken the game backgrounds");
     hz.value = [this]() { return std::to_string(m_core.config().cards.haze) + "%"; };

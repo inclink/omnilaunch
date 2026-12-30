@@ -59,6 +59,8 @@ public:
         // 3.3: while the row is chosen, what it is about is seen behind Settings
         // (a background). Draws it with this alpha; false: nothing to show now.
         std::function<bool(nxui::Renderer&, float)> ground;
+        std::function<bool()> busy; // 4.7: true: three dots that breathe, in the place of the value
+        std::string badge; // 4.7: a word in a small pill after the label ("Beta")
     };
     // Who and which console, beside the title of a two-column sheet
     // (Ronda 73). Read when drawn; empty name: not drawn.
@@ -113,6 +115,9 @@ public:
     /// Coming in or going out right now.
     bool moving() const { return m_open && (m_closing || m_in < 1.f); }
     void close();
+    /// HOME pressed: out to it from wherever this is, softly (4.7). Nothing is
+    /// opened in its place, unlike B.
+    void leaveHome();
     bool isOpen() const { return m_open; }
     /// True while the close animation plays (still drawn, takes no input).
     bool isSettings() const { return m_open && !m_onGround && twoColumns(); } ///< itself, no sheet of its own over it
@@ -126,6 +131,9 @@ public:
     void onToggle(std::function<void(bool)> cb) { m_toggled = std::move(cb); }
     void onStep(std::function<void(int)> cb) { m_stepped = std::move(cb); }
 
+    /// Other rows for a section, in place: the chosen one stays the same if it is
+    /// still there. False: not now (a finger is on them).
+    bool setRows(const std::string& key, std::vector<Row> rows);
     /// To a section with `inside`, in the place of the one on screen.
     void goInside(const std::string& key);
     /// On screen at once, without coming in (back from a full screen).
@@ -182,12 +190,6 @@ private:
     int places() const;                    // how many there are
     std::vector<int> pages() const;        // the sections of the place one is in
     void showPlace(int place);
-    // 1: the places with their names; 0: only their icons, for a wider page (4.6).
-    float m_sideK = 1.f, m_sideV = 0.f;
-    void updateSide(float dt);
-    float sideW() const;
-    float pageX() const;
-    float pageW() const;
     void showPage(int section);
     void jumpGroup(int dir);               // to the title before or after
     void renderSide(nxui::Renderer& ren, CardsChrome& chrome, float a) const;
@@ -223,6 +225,7 @@ private:
     std::function<void(bool)> m_toggled;
     std::function<void(int)> m_stepped;
     bool m_closing = false;
+    bool m_goHome = false; // closing because of HOME: all of it leaves, also the ground
     void beginClose();
     void changeRow(const Row& row, int dir);
     // Touch, as on a phone (OmniLaunch-Mod): a tap acts at once, a drag

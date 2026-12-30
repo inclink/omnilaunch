@@ -41,6 +41,10 @@ std::atomic_int g_pendingOps = 0;
 std::atomic_bool g_discovering = false;
 std::atomic_bool g_initialized = false;
 std::atomic_uint g_discoveryPollCount = 0;
+std::atomic_bool g_discoveryStarted = false; // the console took the order
+std::atomic_bool g_discoveryFailed = false;
+std::atomic<u64> g_discoveryUntil = 0;       // system tick
+constexpr u64 kDiscoverySeconds = 30;
 
 Thread g_thread;
 alignas(0x1000) u8 g_threadStack[32 * 1024];
@@ -175,7 +179,14 @@ s32 ReloadDiscovered() {
         return -1;
     }
     count = std::clamp(count, 0, kMaxDiscovered);
-    std::vector<BtmAudioDevice> list(buf, buf + count);
+    // Each search of the console begins with an empty list: the ones of the
+    // search before stay (a name that came late replaces the empty one).
+    std::vector<BtmAudioDevice> list = g_discoveredDevices;
+    for (s32 i = 0; i < count; ++i) {
+        const auto known = std::find_if(list.begin(), list.end(), [&](const BtmAudioDevice& d) { return AddressesEqual(d.addr, buf[i].addr); });
+        if (known == list.end()) list.push_back(buf[i]);
+        else if (buf[i].name[0] != '\0') *known = buf[i];
+    }
     if (UpdateList(g_discoveredDevices, list, g_discoveredChanged))
         DebugLog::log("[bt] Discovered devices changed (%d)", count);
     return count;
@@ -270,7 +281,7 @@ void ThreadFunc(void*) {
         } else {
             ReloadConnected();
             ReloadPaired();
-            if (g_discovering) {
+            if (g_discovering && g_discoveryStarted) {
                 bool serviceDiscovering = true;
                 const Result stateRc = btmsysIsDiscoveryingAudioDevice(&serviceDiscovering);
                 const s32 count = ReloadDiscovered();
@@ -279,10 +290,14 @@ void ThreadFunc(void*) {
                     DebugLog::log("[bt] Discovery poll active=%d results=%d status=0x%x",
                                   serviceDiscovering ? 1 : 0, count, stateRc);
                 }
-                if (R_SUCCEEDED(stateRc) && !serviceDiscovering) {
+                if (armGetSystemTick() >= g_discoveryUntil) {
+                    btmsysStopAudioDeviceDiscovery();
                     g_discovering = false;
                     g_discoveredChanged.store(true, std::memory_order_release);
-                    DebugLog::log("[bt] Discovery completed (%d result(s))", count);
+                    DebugLog::log("[bt] Discovery completed (%zu result(s))", ListDiscoveredAudioDevices().size());
+                } else if (R_SUCCEEDED(stateRc) && !serviceDiscovering && g_discovering) {
+                    const Result againRc = btmsysStartAudioDeviceDiscovery();
+                    DebugLog::log("[bt] Discovery goes on (%d so far) rc=0x%x", count, againRc);
                 }
             }
         }
@@ -432,6 +447,7 @@ Result ConnectAudioDevice(const BtmAudioDevice& device) {
     g_connectedChanged = true;
     g_discoveredChanged = true;
     g_pairedChanged = true;
+    StopDiscovery(); // the radio cannot look around and connect at once
     const BtdrvAddress addr = device.addr;
     RunAsync("connect", [addr]() { return btmsysConnectAudioDevice(addr); });
     return 0;
@@ -461,61 +477,58 @@ std::string DeviceName(const BtmAudioDevice& device) {
 }
 
 void StartDiscovery() {
-    if (!g_initialized)
+    if (!g_initialized || g_discovering.exchange(true))
         return;
-
-    bool radioEnabled = false;
-    Result rc = btmsysGetRadioOnOff(&radioEnabled);
-    if (R_FAILED(rc)) {
-        DebugLog::log("[bt] Discovery radio query failed: 0x%x", rc);
-        return;
-    }
-    if (!radioEnabled) {
-        bool configuredEnabled = false;
-        Result configuredRc = setsysGetBluetoothEnableFlag(&configuredEnabled);
-        if (R_FAILED(configuredRc) || !configuredEnabled) {
-            DebugLog::log("[bt] Discovery blocked: radio disabled configured=%d status=0x%x",
-                          configuredEnabled ? 1 : 0, configuredRc);
-            return;
-        }
-        rc = btmsysEnableRadio();
-        if (R_FAILED(rc)) {
-            DebugLog::log("[bt] Discovery radio enable failed: 0x%x", rc);
-            return;
-        }
-        radioEnabled = true;
-    }
-
+    g_discoveryStarted = false;
+    g_discoveryFailed = false;
     {
         std::lock_guard<std::recursive_mutex> lk(g_discoveredLock);
-        if (!g_discoveredDevices.empty()) {
-            g_discoveredDevices.clear();
-            g_discoveredChanged.store(true, std::memory_order_release);
-        }
-    }
-
-    rc = btmsysStartAudioDeviceDiscovery();
-    if (R_FAILED(rc))
-        DebugLog::log("[bt] StartDiscovery failed: 0x%x", rc);
-    else {
-        g_discovering = true;
-        g_discoveryPollCount = 0;
+        g_discoveredDevices.clear();
         g_discoveredChanged.store(true, std::memory_order_release);
-        const s32 count = ReloadDiscovered();
-        DebugLog::log("[bt] Discovery started radio=%d initial_results=%d",
-                      radioEnabled ? 1 : 0, count);
     }
+    RunAsync("discovery start", []() -> Result {
+        if (!g_discovering)
+            return 0; // already left
+        bool radioEnabled = false;
+        Result rc = btmsysGetRadioOnOff(&radioEnabled);
+        if (R_SUCCEEDED(rc) && !radioEnabled) {
+            bool configuredEnabled = false;
+            rc = setsysGetBluetoothEnableFlag(&configuredEnabled);
+            if (R_SUCCEEDED(rc) && configuredEnabled)
+                rc = btmsysEnableRadio();
+            else if (R_SUCCEEDED(rc)) {
+                DebugLog::log("[bt] Discovery: Bluetooth is off");
+                g_discovering = false;
+                return 0;
+            }
+        }
+        if (R_SUCCEEDED(rc))
+            rc = btmsysStartAudioDeviceDiscovery();
+        if (R_FAILED(rc)) {
+            g_discovering = false;
+            g_discoveryFailed = true;
+            return rc;
+        }
+        g_discoveryPollCount = 0;
+        g_discoveryUntil = armGetSystemTick() + armGetSystemTickFreq() * kDiscoverySeconds;
+        g_discoveryStarted = true;
+        if (!g_discovering) // left while it was starting
+            btmsysStopAudioDeviceDiscovery();
+        return 0;
+    });
 }
 
 void StopDiscovery() {
-    Result rc = btmsysStopAudioDeviceDiscovery();
-    if (R_FAILED(rc))
-        DebugLog::log("[bt] StopDiscovery failed: 0x%x", rc);
-    else
-        DebugLog::log("[bt] Discovery stopped");
-    g_discovering = false;
+    if (!g_discovering.exchange(false))
+        return;
+    if (g_discoveryStarted) {
+        const Result rc = btmsysStopAudioDeviceDiscovery();
+        DebugLog::log("[bt] Discovery stopped rc=0x%x", rc);
+    }
     g_discoveredChanged.store(true, std::memory_order_release);
 }
+
+bool DiscoveryFailed() { return g_discoveryFailed.exchange(false); }
 
 bool IsDiscovering() { return g_discovering; }
 
@@ -583,6 +596,7 @@ std::string DeviceName(const BtmAudioDevice&) { return {}; }
 void StartDiscovery() {}
 void StopDiscovery() {}
 bool IsDiscovering() { return false; }
+bool DiscoveryFailed() { return false; }
 void StartGamepadPairing() {}
 void StopGamepadPairing() {}
 void KeepGamepadPairing() {}

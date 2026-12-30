@@ -297,7 +297,7 @@
     {
      "scene": "look",
      "title": "Fondos y portadas",
-     "text": "Cambia el fondo y el color de selección en Ajustes › Apariencia. Para cambiar la portada de un juego, presiona + y abre Imágenes."
+     "text": "Cambia el fondo en Ajustes › Apariencia. Para cambiar la portada de un juego, presiona + y abre Imágenes."
     },
     {
      "scene": "look",
@@ -615,7 +615,7 @@
     {
      "scene": "look",
      "title": "Backgrounds and covers",
-     "text": "Change the background and the highlight colour in Settings › Appearance. To change the cover of a game, press + and open Pictures."
+     "text": "Change the background in Settings › Appearance. To change the cover of a game, press + and open Pictures."
     },
     {
      "scene": "look",

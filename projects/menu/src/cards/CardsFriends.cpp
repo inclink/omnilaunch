@@ -68,6 +68,11 @@ void CardsHomeActivity::openFriendsSheet(bool fromSettings, int row) {
     auto& t = nxui::I18n::instance();
     const std::string mine = myFriendCode();
     std::vector<Row> rows;
+    Row beta; // the rows after it count from 1
+    beta.header = true;
+    beta.enabled = false;
+    beta.label = t.tr("cards.friends_beta", "Beta: still being tested, it may fail or change");
+    rows.push_back(std::move(beta));
     Row code;
     code.label = t.tr("cards.friends_mine", "My code");
     code.detail = t.tr("cards.friends_mine_desc", "Give it to your friends");
@@ -145,7 +150,7 @@ void CardsHomeActivity::nameFriend(const std::string& code) {
                     showToast(nxui::I18n::instance().tr("cards.friends_added", "Friend added"), "friends");
                     m_online.watchAt = m_time + 5.f;
                     if (m_sheet.isOpen())
-                        openFriendsSheet(false, 3 + static_cast<int>(m_core.config().cards.friends.size()));
+                        openFriendsSheet(false, 4 + static_cast<int>(m_core.config().cards.friends.size()));
                 }, 30);
 }
 
@@ -163,7 +168,7 @@ void CardsHomeActivity::askForgetFriend(const std::string& code) {
                              auto& list = m_core.config().cards.friends;
                              std::erase_if(list, [&code](const std::string& s) { return s.compare(0, code.size(), code) == 0; });
                              saveConfig("friend removed");
-                             if (m_sheet.isOpen()) openFriendsSheet(false, 2);
+                             if (m_sheet.isOpen()) openFriendsSheet(false, 3);
                          }, true}},
                        0, {});
     focusManager().setFocus(m_userSelect.get());
@@ -180,7 +185,7 @@ void CardsHomeActivity::askNewCode() {
                         {t.tr("cards.friends_new", "Change the code"), [this]() {
                              m_core.config().cards.friendCode.clear();
                              myFriendCode();
-                             if (m_sheet.isOpen()) openFriendsSheet(false, 0);
+                             if (m_sheet.isOpen()) openFriendsSheet(false, 1);
                          }, true}},
                        0, {});
     focusManager().setFocus(m_userSelect.get());

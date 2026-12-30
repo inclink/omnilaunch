@@ -8,16 +8,7 @@
 #include "sheetfake.hpp"
 #include <cassert>
 
-static cairo_t* scratch() { static cairo_t* c = cairo_create(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 8, 8)); return c; }
-static void font(cairo_t* c, float s) { cairo_select_font_face(c, "DejaVu Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL) /* the menu font */; cairo_set_font_size(c, s); }
-nxui::Vec2 nxui::Font::measure(const std::string& s) { font(scratch(), size); cairo_text_extents_t e; cairo_text_extents(scratch(), s.c_str(), &e); return {static_cast<float>(e.x_advance), size * 1.2f}; }
-void cards::CardsChrome::textMid(nxui::Renderer& r, nxui::Font& f, const std::string& s, float x, float y, const nxui::Color& k) { font(r.c, f.size); r.ink(k); cairo_move_to(r.c, x, y + f.size * 0.36f); cairo_show_text(r.c, s.c_str()); cairo_new_path(r.c); }
-std::vector<std::string> cards::CardsChrome::wrap(nxui::Font& f, const std::string& s, float w, int) { std::vector<std::string> o{""}; std::string word; for (char ch : s + " ") { if (ch != ' ') { word += ch; continue; } const std::string t = o.back().empty() ? word : o.back() + " " + word; if (f.measure(t).x > w) o.push_back(word); else o.back() = t; word.clear(); } return o; }
-void cards::CardsChrome::icon(nxui::Renderer& r, const char* n, float cx, float cy, float s, const nxui::Color& k) {
-    cairo_surface_t* p = cairo_image_surface_create_from_png(("romfs/icons/cards/" + std::string(n) + ".png").c_str());
-    if (cairo_surface_status(p)) { std::printf("!! no icon %s\n", n); return; }
-    const int w = cairo_image_surface_get_width(p); cairo_save(r.c); const double z = s / w; cairo_translate(r.c, cx - s / 2, cy - s / 2); cairo_scale(r.c, z, z);
-    r.ink(k); cairo_mask_surface(r.c, p, 0, 0); cairo_restore(r.c); cairo_surface_destroy(p); }
+#include "chrome.hpp"
 
 using cards::CardsSheet;
 static CardsSheet::Row title(const char* t) { CardsSheet::Row r; r.header = true; r.enabled = false; r.label = t; return r; }
@@ -174,7 +165,7 @@ int main(int argc, char** argv) {
         const auto R = [&](const char* k, int kind) { auto r = row(tr(k).c_str(), kind); r.detail = "Lo que hace esta opción"; return r; };
         { std::vector<CardsSheet::Row> v{T("grp_games"), R("ask_user", 1), R("set_user_icon", 2), R("sort_library", 2), R("set_reset_order", 4), R("set_run_color", 2), R("set_hb_close", 1), R("set_scan", 4), T("set_tabs")};
           for (int i = 0; i < 12; ++i) { auto r = row("Pestaña", 1); r.onMove = [](int) { return false; }; r.detail = tr("set_tabs_how"); v.push_back(r); } place("home", 0, v); }
-        place("look", 1, {R("set_accent", 2)});
+        place("look", 1, {R("set_clock24", 2)});
         place("display", 2, {T("grp_tv"), R("tv_size", 4), R("tv_sound", 2), R("tv_cec", 1), R("tv_burn_in", 1), T("pg_handheld"), R("set_auto_brightness", 1), R("set_batt_number", 1), R("set_batt_color", 2), T("pg_lock"), R("set_pin", 1), R("set_pin_change", 4), R("set_lock_boot", 1), R("set_lock_dim", 3)});
         place("sound", 3, {T("pg_volume"), R("set_music", 1), R("set_music_volume", 3), R("set_sounds", 1), R("set_sfx_volume", 3), T("set_menu_music"), R("set_menu_music", 4), R("set_shuffle", 1), R("set_repeat", 1)});
         place("notices", 4, {R("set_notice_sound", 1), R("set_rumble", 1), R("set_notice_led", 1)}); place("connections", 5, {R("net_ip", 0)});
@@ -204,7 +195,7 @@ int main(int argc, char** argv) {
             auto bg = R("set_wallpaper", 2); bg.detail = tr("set_wallpaper_desc"); bg.value = [=] { return tr(names[which]); }; bg.onChange = [](int d) { which = (which + d + 5) % 5; }; bg.onA = [] {};
             bg.ground = [](nxui::Renderer& r, float a) { ++ground; r.wave(pic, a); return true; };
             auto shape = R("ps3_shape", 2), tone = R("ps3_colour", 2); shape.value = [=] { return tr("ps3_auto"); }; tone.value = [=] { return tr("ps3_month"); }; shape.active = [] { return which == 1; }; shape.ground = bg.ground;
-            const auto before = all[1]; all[1].rows = {T("grp_colours"), R("set_accent", 2), T("grp_backgrounds"), bg, shape, tone, R("set_darken", 3), R("set_bg_motion", 1)};
+            const auto before = all[1]; all[1].rows = {T("pg_images"), R("set_clock24", 2), T("grp_backgrounds"), bg, shape, tone, R("set_darken", 3), R("set_bg_motion", 1)};
             open(1); picture("fondo-lista"); assert(ground == 0); press(nxui::Button::A); picture("fondo-otra"); assert(ground == 0); press(nxui::Button::DDown); picture("fondo"); assert(ground > 0);
             press(nxui::Button::DRight); assert(which == 2 && sheet.isOpen()); picture("fondo-azul"); press(nxui::Button::DLeft); press(nxui::Button::DLeft); assert(which == 0);
             press(nxui::Button::DUp); picture("fondo-se-va"); ground = 0; picture("fondo-se-fue"); assert(ground == 0); all[1] = before;
@@ -241,25 +232,16 @@ int main(int argc, char** argv) {
         friends(0, 0); picture("amigos-vacio"); friends(2, 5); assert(sheet.row() == 5); picture("amigos");
         press(nxui::Button::B); assert(sheet.isClosing());
     }
-    // 4.6: in a page the places shrink to their icons, and open again on leaving;
-    // the page never overlaps them and ends where it did. Not under a finger.
+    // 4.7: the page keeps its place and size, also from inside; HOME takes all of
+    // it out without opening anything; rows changed in place keep the chosen one.
     {
-        auto two = secs;
-        std::vector<CardsSheet::Category> cats; for (int i = 0; i < 11; ++i) { cats.push_back({names[i], icons[i]}); two[static_cast<std::size_t>(i)].category = i; }
-        two.resize(11);
-        sheet.open("Otra", two, 5, 0); sheet.setCategories(cats); sheet.setProfile({"Martín", "", {}});
-        for (int i = 0; i < 60; ++i) sheet.update(0.016f);
-        const float open = sheet.panelArea().x; assert(open == 353.f && sheet.panelArea().right() == 1229.f);
-        nxui::Input in; in.down = static_cast<int>(nxui::Button::A); sheet.handleInput(in, 0.016f);
-        cairo_surface_t* big = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1920, 720); cairo_t* bc = cairo_create(big); float last = open; int shown = 0;
-        for (int f = 0; f < 60; ++f) {
-            cairo_surface_t* q = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1280, 720); nxui::Renderer r; r.c = cairo_create(q); sheet.render(r, chrome);
-            if (f == 0 || f == 4 || f == 8 || f == 12 || f == 20 || f == 59) { cairo_save(bc); cairo_translate(bc, shown % 3 * 640, shown / 3 * 360); cairo_scale(bc, .5, .5); cairo_set_source_surface(bc, q, 0, 0); cairo_paint(bc); cairo_restore(bc); ++shown; }
-            cairo_destroy(r.c); cairo_surface_destroy(q); sheet.update(0.016f); assert(sheet.panelArea().x <= last + 0.01f); last = sheet.panelArea().x; }
-        cairo_surface_write_to_png(big, (out + "/plegado.png").c_str());
-        assert(last == 139.f && sheet.panelArea().right() == 1229.f);
-        press(nxui::Button::B); for (int i = 0; i < 60; ++i) sheet.update(0.016f); assert(sheet.panelArea().x == open);
-        sheet.enterPage(); assert(sheet.panelArea().x == 139.f); // back from a screen of a row: as it was left
+        auto one = secs; one[0].key = "a"; one[1].key = "b"; one[0].rows = {row("uno", 4), row("dos", 4), row("tres", 4)}; one[0].rows[0].badge = "Beta"; one[0].rows[1].busy = [] { return true; };
+        int left = 0; sheet.close(); sheet.onClosed([&] { ++left; }); sheet.open("Ajustes", one, 0, 0);
+        const auto was = sheet.panelArea(); assert(was.x == 353.f && was.width == 876.f); press(nxui::Button::A); picture("marcas"); assert(sheet.panelArea().x == was.x && sheet.panelArea().width == was.width);
+        press(nxui::Button::DDown); press(nxui::Button::DDown); assert(sheet.row() == 2);
+        assert(sheet.setRows("a", {row("nuevo", 4), row("uno", 4), row("dos", 4), row("tres", 4)}) && sheet.row() == 3); assert(sheet.setRows("a", {row("uno", 4)}) && sheet.row() == 0); assert(sheet.setRows("b", {row("x", 4)}) && sheet.setRows("nada", {}));
+        assert(sheet.covers()); sheet.leaveHome(); assert(sheet.isClosing() && !sheet.covers() && left == 0 && !sheet.setRows("a", {})); for (int i = 0; i < 30; ++i) sheet.update(0.016f); assert(!sheet.isOpen());
+        sheet.open("Ajustes", one, 0, 0); sheet.open("Encima", {{"", {row("a", 4)}}}); sheet.leaveHome(); for (int i = 0; i < 30; ++i) sheet.update(0.016f); assert(!sheet.isOpen() && left == 0);
     }
     std::printf("OK\n");
 }

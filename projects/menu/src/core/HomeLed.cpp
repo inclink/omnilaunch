@@ -18,10 +18,19 @@ HidsysNotificationLedPattern pattern(Mode mode) {
     // PWM steps. A single 0 -> peak -> 0 cycle read as "on, off, on".
     HidsysNotificationLedPattern p;
     std::memset(&p, 0, sizeof(p));
-    auto ramp = [&p](const u8* levels, int n, u8 steps, u8 hold) {
-        for (int k = 0; k < n && k < 16; ++k)
+    // The controller cuts the last mini cycle of a pattern to one instant (4.7:
+    // libnx's own example says "Last one 12.5ms" and leaves one to spare). The
+    // way down of the breath was that last one: it rose little by little and
+    // dropped at once. So each pattern ends with one more that only stays there.
+    auto end = [&p](int n) {
+        n = std::clamp(n, 1, 15);
+        p.miniCycles[n] = {p.miniCycles[n - 1].ledIntensity, 0, 0, 0};
+        p.totalMiniCycles = static_cast<u8>(n);
+    };
+    auto ramp = [&p, &end](const u8* levels, int n, u8 steps, u8 hold) {
+        for (int k = 0; k < n && k < 15; ++k)
             p.miniCycles[k] = {levels[k], steps, hold, 0};
-        p.totalMiniCycles = static_cast<u8>(std::max(0, std::min(15, n - 1)));
+        end(n);
     };
     switch (mode) {
     case Mode::Breathing: {
@@ -33,7 +42,7 @@ HidsysNotificationLedPattern pattern(Mode mode) {
         p.startIntensity = 0x2;
         p.miniCycles[0] = {0xF, 0xF, 0x0, 0};
         p.miniCycles[1] = {0x2, 0xF, 0x0, 0};
-        p.totalMiniCycles = 0x1;
+        end(2);
         break;
     }
     case Mode::Busy: {
@@ -64,7 +73,7 @@ HidsysNotificationLedPattern pattern(Mode mode) {
         p.startIntensity = 0x0;
         for (int k = 0; k < 4; ++k)
             p.miniCycles[k] = {lv[k], steps[k], static_cast<u8>(k == 3 ? 0xF : 0x0), 0};
-        p.totalMiniCycles = 0x3;
+        end(4);
         break;
     }
     case Mode::NoticeHold: {
@@ -77,7 +86,7 @@ HidsysNotificationLedPattern pattern(Mode mode) {
         p.startIntensity = 0xC;
         p.miniCycles[0] = {0xC, 0x0, 0xF, 0};
         p.miniCycles[1] = {0xC, 0x0, 0xF, 0};
-        p.totalMiniCycles = 0x1;
+        end(2);
         break;
     }
     case Mode::Unseen: {
@@ -88,7 +97,7 @@ HidsysNotificationLedPattern pattern(Mode mode) {
         p.miniCycles[0] = {0xC, 0x3, 0x1, 0};
         p.miniCycles[1] = {0x0, 0x5, 0xF, 0};
         p.miniCycles[2] = {0x0, 0x0, 0xF, 0};
-        p.totalMiniCycles = 0x2;
+        end(3);
         break;
     }
     case Mode::NoticeOut: {

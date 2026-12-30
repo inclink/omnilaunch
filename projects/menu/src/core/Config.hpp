@@ -133,6 +133,7 @@ struct AppConfig {
         int tips = -1;              // 4.1: the cards of the first time already seen, a bit each (CardsFirstTime.cpp); -1: none is shown
         int whatsNewSeen = 0;       // 3.2: the last notes shown on starting ("id" of romfs/notes/novedades.json)
         int musicScreen = 1; // OmniLaunch-Mod: music idle screen: 0 off, 1 the games' icons, 2 black, 3 the waves (4.5)
+        bool storageGrid = false; // 4.7: Settings > Storage as icons
         int galleryCols = 4;  // 3.1: pictures in a row of the Gallery, 3 to 6
         int musicScene = 1;  // 3.1: the player's background (cards::scene::Which): 1 sunset, 2 the waves of the menu (4.5)
         int lockGround = 0;          // 4.5: behind the lock screen: 0 as HOME, 1 the waves, 2 the games' art
@@ -182,7 +183,7 @@ struct AppConfig {
         }
         std::vector<std::uint64_t> logoTitles; // local title logo when available
         // Appearance (HomeNX E8, C-SK-6/8).
-        int accent = 1;       // 0 White, 1 Blue, 2 Green, 3 Pink, 4 Orange, 5 Purple, 6 Gold
+        int accent = 1;       // always 1 since 4.7: 0 White, 1 Blue, 2 Green, 3 Pink, 4 Orange, 5 Purple, 6 Gold
         int lockDim = 45;       // OmniLaunch-Mod: lock screen darkening 0..90 %
         static constexpr int rowView = 0; // 2.7: the row as icons, box arts or a list (layout::View); 4.5: not offered for now
         int haze = 45;        // 0..90 %, darkening over the background art (OmniLaunch-Mod)

@@ -39,14 +39,14 @@ int main(int, char** v) {
         const auto L = static_cast<std::uint64_t>(B::ZL), R = static_cast<std::uint64_t>(B::ZR); auto& order = h.m_core.c.cards.order; using V = std::vector<int>;
         h.m_time += 1; tabs(R, R, 3); CHECK(h.m_page == 0); tabs(0, 0, 3); CHECK(h.m_page == 1); // alone, a moment later
         tabs(R, R, 0); tabs(R, R, 8); CHECK(h.m_page == 2); tabs(L, 0, 8); CHECK(h.m_page == 4); // two quick ones: none is lost
-        h.m_page = 0; tabs(L | R, L | R, 5); CHECK(!h.m_tabMove.on && !h.toast.empty()); // Games stays first
-        h.m_page = 4; h.m_time += 1; tabs(L, L, 2); tabs(R, L | R, 0); CHECK(h.m_tabMove.on && h.m_page == 4); strip("4b-lift", 6, 4); // two frames apart
-        tabs(R, 0, 6); CHECK((order == V{0, 1, 2, 4, 3})); strip("4c-carry", 6, 4); tabs(R, 0, 6); tabs(R, 0, 6); CHECK((order == V{0, 1, 2, 3, 4})); // the end: it stays
+        h.m_page = 0; tabs(L | R, L | R, 5); CHECK(!h.m_tabMove.on && !h.toast.empty()); strip("4a-no", 6, 3); CHECK(std::abs(h.tabShake()) < 7.f); // Games stays first
+        h.m_page = 4; h.m_time += 1; tabs(L, L, 2); tabs(R, L | R, 0); CHECK(h.m_tabMove.on && h.m_page == 4); strip("4b-lift", 12, 3); // two frames apart
+        tabs(R, 0, 6); CHECK((order == V{0, 1, 2, 4, 3})); strip("4c-carry", 9, 3); tabs(R, 0, 6); tabs(R, 0, 6); CHECK((order == V{0, 1, 2, 3, 4})); // the end: it stays
         const auto step = [&](B b) { h.in.down = static_cast<std::uint64_t>(b); h.handleTabButtons(); h.in.down = 0; for (int i = 0; i < 6; ++i) { h.m_time += 1 / 60.f; h.updateTabMove(1 / 60.f); } };
         step(B::DLeft); CHECK((order == V{0, 1, 2, 4, 3})); step(B::LStickR); CHECK((order == V{0, 1, 2, 3, 4})); // the D-pad and the stick too
-        h.m_time += 1; tabs(L, L, 7); tabs(R, L | R, 0); CHECK(!h.m_tabMove.on && (order == V{0, 1, 2, 3, 4})); strip("4d-drop", 6, 4); // late: the step is undone
+        h.m_time += 1; tabs(L, L, 7); tabs(R, L | R, 0); CHECK(!h.m_tabMove.on && (order == V{0, 1, 2, 3, 4})); strip("4d-drop", 12, 3); // late: the step is undone
         h.m_page = 1; h.m_time += 1; tabs(R, R, 7); CHECK(h.m_page == 2); tabs(L, L | R, 0); CHECK(h.m_tabMove.on && h.m_page == 1); h.in.down = static_cast<std::uint64_t>(B::B); h.handleTabButtons(); h.in.down = 0; CHECK(!h.m_tabMove.on);
-        strip("x", 1, 90); CHECK(h.m_tabMove.k == 0.f && h.m_tabMove.seats.empty()); order = {0, 1, 4, 2, 3}; h.m_page = 0; h.m_waitRelease = false;
+        strip("x", 1, 90); CHECK(h.m_tabMove.k == 0.f && h.m_tabMove.seats.empty() && h.m_tabMove.up == 0.f && h.tabRoom(80.f, true) == 80.f); order = {0, 1, 4, 2, 3}; h.m_page = 0; h.m_waitRelease = false;
     }
     // Into the library, its orders, and back.
     h.m_selected = 5; h.m_scroll = 5; h.openLibrary(false); strip("5-library-in", 9, 6); strip("x", 1, 30);

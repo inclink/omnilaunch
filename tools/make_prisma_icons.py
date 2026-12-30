@@ -6,7 +6,7 @@ navy glass with the sign in Prisma's own colours, violet to blue.
 
   users, activity, receive, guide, updates, tv, album, music_player, controller,
   mii_editor, network, cards/browser      the tiles of System and Media (256 px)
-  cards/{palette,monitor,drive,update,send,windows,warning}   white, tinted (96)
+  cards/{headphones,palette,monitor,drive,update,send,windows,warning}   white, tinted (96)
   cards/tour/{phone,drive,folder,game_N,mini_N}                  the welcome
 """
 import os
@@ -36,6 +36,7 @@ def lg(a, b, vert=False):
 
 
 SYM={
+'headphones':'<path d="M36 156v-22a92 92 0 0 1 184 0v22"/><rect x="30" y="140" width="46" height="74" rx="20"/><rect x="180" y="140" width="46" height="74" rx="20"/>',
 'users':'<circle cx="98" cy="96" r="40"/><path d="M28 200c6-36 34-56 70-56s64 20 70 56"/><path d="M160 58a40 40 0 0 1 4 77"/><path d="M190 152c22 8 36 25 40 48"/>',
 'chart-bar':'<rect x="34" y="136" width="44" height="78" rx="16"/><rect x="106" y="88" width="44" height="126" rx="16"/><rect x="178" y="42" width="44" height="172" rx="16"/>',
 'download-simple':'<path d="M128 36v112"/><path d="M84 106l36.500 36.500q7.500 7.500 15 0L172 106"/><path d="M36 156v28a30 30 0 0 0 30 30h124a30 30 0 0 0 30-30v-28"/>',
@@ -118,7 +119,7 @@ def save(name, size, box):
 
 TILES = {"users": "users", "activity": "chart-bar", "receive": "download-simple", "guide": "book-open", "updates": "arrows-clockwise", "tv": "monitor-play",
          "album": "image", "music_player": "music-notes", "controller": "game-controller", "mii_editor": "smiley", "network": "wifi-high", "cards/browser": "globe-simple"}
-WHITE = {"palette": "palette", "monitor": "monitor", "drive": "hard-drive", "update": "arrows-clockwise", "send": "paper-plane-tilt", "windows": "browsers", "warning": "warning"}
+WHITE = {"headphones": "headphones", "palette": "palette", "monitor": "monitor", "drive": "hard-drive", "update": "arrows-clockwise", "send": "paper-plane-tilt", "windows": "browsers", "warning": "warning"}
 for name, sign in TILES.items():
     o.append(f'<rect width="256" height="256" fill="{lg("#26345A", "#18223F", True)}"/>')
     sym(sign, 128, 128, 133, 13, "url(#pr)")

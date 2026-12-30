@@ -484,6 +484,7 @@ private:
     void readStorage();
     bool handleStorageInput(nxui::Input& in);
     void drawStorage(nxui::Renderer& ren, const nxui::Rect& area, float a, bool inIt);
+    void drawStorageCell(nxui::Renderer& ren, int i, const nxui::Rect& r, float a, float pulse, bool inIt);
     void storageMenu();
     void storageDelete();
     // Files (ROMs, homebrew, captures) being deleted on a worker, and the games
@@ -1157,6 +1158,12 @@ private:
     void reopenSettings();
     // Settings rows shared with Classic Settings layout.
     void openSettingsAt(int section, int row);
+    // Seven presses on the version in About (4.7, CardsEgg.cpp).
+    void knockEgg();
+    void handleEggInput(nxui::Input& in);
+    void drawEgg(nxui::Renderer& ren);
+    struct Egg { int knocks = 0; float knockedAt = -10.f, at = 0.f, in = 0.f; bool open = false; } m_egg;
+    void leaveSheetHome(); ///< HOME pressed with a sheet open
     std::vector<CardsSheet::Category> settingsPlaces(); ///< the start screen of Settings
     CardsSheet::Profile settingsProfile(); // who and which console, above the sections (Ronda 73)
     void openSubSheet(std::string title, std::vector<CardsSheet::Section> sections);
@@ -1177,9 +1184,20 @@ private:
     void leaveBackgroundGallery();
     std::string pickedBackground() const;
     bool pickable(const ShareShot& shot) const;
-    void openBluetoothAudioSheet();
-    std::vector<CardsSheet::Section> bluetoothAudioSections();
-    void pumpBluetoothAudioSheet();
+    // Settings › Bluetooth (CardsBluetooth.cpp): the switch, the search and the
+    // devices, all in the page; its rows follow what the console says.
+    std::vector<CardsSheet::Row> bluetoothRows();
+    void pumpBluetoothPage();
+    void bluetoothMenu(int index, bool paired);
+    struct BluetoothPage {
+        struct Device { std::array<std::uint8_t, 6> address{}; std::string name; bool connected = false; };
+        bool ready = false, on = false, searching = false, searched = false, shown = false;
+        std::vector<Device> paired, found;
+        std::array<std::uint8_t, 6> joining{}; // asked to connect, not there yet
+        float joinAt = -100.f, lookAt = -10.f;
+        std::string said;                      // what the rows on screen were made from
+    } m_bt;
+    void readBluetooth();
     void openPadTest();
     void openTimezonePicker(const std::string& filter);
     void readZoneOffsets(); ///< Ronda 76: each zone's UTC difference, once, in the background
@@ -1299,7 +1317,12 @@ private:
         float askAt = 0.f;
         int from = -1, stepped = 0;          // the last tab change or step, to take it back
         float doneAt = -10.f;
-        struct Seat { int page; float x, v; };
+        float up = 0.f, upV = 0.f;           // how far the name itself is up: livelier than the screen
+        float width = 0.f;                   // its name's
+        float gap = -1.f, gapV = 0.f;        // the width of its place in the row; -1: its name's
+        float shakeAt = -10.f;               // it cannot go there
+        int page = -1;                       // the lifted one
+        struct Seat { int page; float x, v, to; };
         std::vector<Seat> seats;             // where each tab is in the row (without its scroll)
         float dt = 1.f / 60.f;
     } m_tabMove;
@@ -1307,7 +1330,9 @@ private:
     void dropTab();
     void updateTabMove(float dt);
     float tabSeat(int page, float to);
-    void drawTabMove(nxui::Renderer& ren, float x0, float x1, float scroll, float y);
+    float tabRoom(float width, bool eased);
+    float tabShake() const;
+    void drawTabMove(nxui::Renderer& ren, float x0, float x1, float scroll, float y, float gap);
     // "Adjust background" (OmniLaunch-Mod): pan and zoom the title's art.
     bool m_framing = false;
     std::uint64_t m_frameId = 0;
@@ -1523,7 +1548,6 @@ private:
     std::string m_subSheetTitle;
     int m_settingsReturnSection = 0;
     int m_settingsReturnRow = 0;
-    bool m_btAudioSheet = false; // the Bluetooth audio sheet is open (live list)
     // Wallpaper (one picture behind everything). Decoded on the pool, uploaded
     // here on the main thread; m_wallPath is what is shown.
     std::string m_wallPath;

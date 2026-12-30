@@ -127,6 +127,21 @@ void CardsHomeActivity::pollDaemonNotifications() {
 #endif
 }
 
+// HOME pressed with Settings (or another sheet) open: it fades as it goes and the
+// HOME comes up from below, as from the library. It was cut from one to the other.
+void CardsHomeActivity::leaveSheetHome() {
+    if (!m_sheet.isOpen() || m_sheet.isClosing())
+        return;
+    const bool covered = m_sheet.covers();
+    m_sheet.leaveHome();
+    m_subSheetTitle.clear();
+    m_sheetBack = {};
+    m_cardOptReturn.valid = false;
+    if (m_achievementsCancel) m_achievementsCancel->store(true);
+    m_audio.playSfx(Sfx::ModalHide);
+    if (covered && !m_libraryOpen) m_libraryClosedAt = m_calm;
+}
+
 #ifdef SWITCHU_MENU
 void CardsHomeActivity::handleSystemAction(SysAction action) {
     switch (action) {
@@ -188,6 +203,11 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             m_overlayLatch = true;
             break;
         }
+        if (m_egg.open) {
+            m_egg.open = false;
+            m_waitRelease = true;
+            break;
+        }
         if (m_whatsNew.open) {
             closeWhatsNew();
             break;
@@ -206,7 +226,7 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
         }
         if (wifiOpen()) {
             closeWifi();
-            m_sheet.close();
+            leaveSheetHome();
             break;
         }
         if (tourCovers() || tourBuilding())
@@ -215,12 +235,12 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             break; // it stays until one of its buttons
         if (m_guide.open) {
             closeGuide();
-            m_sheet.close();
+            leaveSheetHome();
             break;
         }
         if (screenOpen()) {
             closeScreen();
-            m_sheet.close(); // HOME goes home, also past the Settings behind
+            leaveSheetHome(); // HOME goes home, also past the Settings behind
             m_waitRelease = true;
             break;
         }
@@ -232,7 +252,7 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             break;
         }
         if (m_sheet.isOpen()) {
-            m_sheet.close();
+            leaveSheetHome();
             m_waitRelease = true;
             break;
         }

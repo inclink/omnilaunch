@@ -23,7 +23,7 @@ struct ThreadPool { std::vector<std::thread> all; bool acceptingTasks() const { 
 #include <cstring>
 #include <set>
 #include <mutex>
-struct AppConfig { struct CardsPrefs {} cards; std::string customTitle(std::uint64_t, const std::string& t) const { return t; } };
+struct AppConfig { struct CardsPrefs { bool storageGrid = false; } cards; std::string customTitle(std::uint64_t, const std::string& t) const { return t; } };
 struct AppEntry { std::uint64_t titleId; std::string title; bool isUsbGame() const { return false; } };
 struct OverlayDialog { struct ButtonDef { std::string t; std::function<void()> f; bool on = true; }; std::string title, body; std::vector<ButtonDef> b; bool isActive() const { return false; }
     void show(std::string t, std::string s, std::vector<ButtonDef> k, int, std::function<void()>) { title = t; body = s; b = std::move(k); std::printf("    [%s] %s\n", t.c_str(), s.c_str()); for (auto& x : b) std::printf("       (%s)\n", x.t.c_str()); }

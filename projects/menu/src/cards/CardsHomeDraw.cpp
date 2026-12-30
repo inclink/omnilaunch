@@ -455,11 +455,18 @@ void CardsHomeActivity::drawHintChips(nxui::Renderer& ren, const std::string& /*
     const auto shown = pages::shown(m_core.config().cards);
     std::vector<std::string> labels;
     std::vector<float> widths;
-    float total = 0.f, curStart = 0.f, curW = 0.f;
+    float total = 0.f, curStart = 0.f, curW = 0.f, gap = 0.f;
     for (int page : shown) {
         labels.push_back(retro::pageName(page));
         widths.push_back(lf.measure(labels.back()).x);
-        if (page == m_page) { curStart = total; curW = widths.back(); }
+        if (page == m_page) { // lifted, the others close in on its place
+            curStart = total;
+            curW = widths.back();
+            gap = tabRoom(curW, true);
+            widths.back() = tabRoom(curW, false);
+            total += gap + 26.f;
+            continue;
+        }
         total += widths.back() + 26.f;
     }
     total -= 26.f;
@@ -468,11 +475,12 @@ void CardsHomeActivity::drawHintChips(nxui::Renderer& ren, const std::string& /*
     // Scroll: keep the current tab inside the room, cut off at the ends.
     float want = 0.f;
     if (total > room)
-        want = std::clamp(curStart + curW * 0.5f - room * 0.5f, 0.f, total - room);
+        want = std::clamp(curStart + gap * 0.5f - room * 0.5f, 0.f, total - room);
     if (m_tabScroll < 0.f) m_tabScroll = want;
     m_tabScroll += (want - m_tabScroll) * 0.2f;
     const float visible = std::min(total, room);
-    ren.pushClipRect({x - 2.f, y - 26.f, visible + 4.f, 52.f});
+    const float side = tabShake() != 0.f ? 9.f : 2.f; // shaking, its first letter is not cut
+    ren.pushClipRect({x - side, y - 26.f, visible + 2.f * side, 52.f});
     // The line slides to the tab, and each name lights up as it gets there (2.9).
     if (m_tabX < 0.f || !m_core.config().cards.motion) {
         m_tabX = curStart;
@@ -481,8 +489,8 @@ void CardsHomeActivity::drawHintChips(nxui::Renderer& ren, const std::string& /*
     m_tabX += (curStart - m_tabX) * 0.19f;
     m_tabW += (curW - m_tabW) * 0.19f;
     const float tx0 = x - (total > room ? m_tabScroll : 0.f);
-    const bool lifted = m_tabMove.k > 0.f;
-    const float lift = std::min(1.f, m_tabMove.k);
+    const bool lifted = m_tabMove.on || !m_tabMove.seats.empty();
+    const float lift = std::clamp(m_tabMove.up, 0.f, 1.f), no = lifted ? 0.f : tabShake();
     float at = 0.f;
     for (std::size_t k = 0; k < shown.size(); ++k) {
         const float px = tx0 + tabSeat(shown[k], at);
@@ -493,14 +501,14 @@ void CardsHomeActivity::drawHintChips(nxui::Renderer& ren, const std::string& /*
         const float over = std::min(m_tabX + m_tabW, at + widths[k]) - std::max(m_tabX, at);
         const float lit = std::clamp(over / std::max(1.f, widths[k]), 0.f, 1.f);
         const float in = buildK(BuildPart::Tab, static_cast<int>(k) + 1); // 4.0: from left to right, once
-        m_chrome.textMid(ren, lf, labels[k], px - 26.f * (1.f - in), y,
+        m_chrome.textMid(ren, lf, labels[k], px - 26.f * (1.f - in) + (shown[k] == m_page ? no : 0.f), y,
                          CardsChrome::kWhite.withAlpha((0.50f + 0.50f * lit * (1.f - lift)) * in));
         at += widths[k] + 26.f;
     }
     if (!lifted) // it goes up with the name
-        ren.drawRoundedRect({tx0 + m_tabX, y + 16.f, m_tabW, 3.f}, CardsChrome::kWhite.withAlpha(buildK(BuildPart::Focus)), 1.5f);
+        ren.drawRoundedRect({tx0 + m_tabX + no, y + 16.f, m_tabW, 3.f}, CardsChrome::kWhite.withAlpha(buildK(BuildPart::Focus)), 1.5f);
     ren.popClipRect();
-    drawTabMove(ren, x, x + visible, x - tx0, y);
+    drawTabMove(ren, x, x + visible, x - tx0, y, lifted ? gap : curW);
     x += visible + 14.f;
     ren.drawText(zr, {x, y - gh * 0.5f}, &m_fontIcons, CardsChrome::kWhite.withAlpha(0.8f * buildK(BuildPart::Tab, static_cast<int>(shown.size()) + 1)), gs);
     // The status islands (top right) stop short of the tabs.
@@ -870,6 +878,7 @@ void CardsHomeActivity::drawOverSheet(nxui::Renderer& ren) {
     if (m_fetchProgress && m_fetchProgress->isActive())
         m_fetchProgress->render(ren);
     drawWhatsNew(ren);
+    drawEgg(ren);
 #ifdef SWITCHU_MENU
     drawReceivePanel(ren); // comes up on its own, wherever the owner is
 #endif

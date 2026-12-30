@@ -466,6 +466,8 @@ void CardsHomeActivity::drawWifiList(nxui::Renderer& ren, float a, float rise) {
     m_chrome.textMid(ren, tf, "Wi-Fi", kList.x, panel.y + 48.f, white.withAlpha(a));
     const std::string line = m_time - w.noteAt < kNoteFor ? w.note
                            : searching ? t.tr("cards.wifi_searching", "Searching for networks...")
+                           : std::none_of(w.snap.networks.begin(), w.snap.networks.end(), [](const auto& net) { return net.on5; })
+                               ? t.tr("cards.wifi_hint_5", "Missing a 5 GHz network? On the router, use a channel from 36 to 48")
                                        : t.tr("cards.wifi_hint", "Select a network");
     if (w.count() == 0 && w.snap.searched && !searching && m_time - w.noteAt >= kNoteFor) {
         // the middle of the screen already says it

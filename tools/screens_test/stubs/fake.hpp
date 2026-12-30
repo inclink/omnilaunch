@@ -126,7 +126,8 @@ struct CardsHomeActivity {
     static UsbDrive usbDrive() { return s_drive; }
     static bool usb3Enabled() { return s_usb3; }
     enum class SysUpdateState { Idle, Checking, Checked, Downloading, Ready, Failed };
-    enum class SubScreenKind { Storage, SteamGridDb, LocalSend, Nfc, TvSize };
+    enum class SubScreenKind { Storage, SteamGridDb, LocalSend, Nfc, TvSize, Faces };
+    std::shared_ptr<int> m_faces; void openFaces() {} void stopFaces() {} void updateFaces() {} void handleFacesInput(nxui::Input&) {} void drawFaces(nxui::Renderer&, float) {}
     struct SubScreen; struct ScreenItem; std::shared_ptr<SubScreen> m_screen;
     bool screenOpen() const; bool screenShows(SubScreenKind) const; void openScreen(SubScreenKind, bool); void closeScreen(bool = false);
     void updateScreen(float); void handleScreenInput(nxui::Input&); void drawScreen(nxui::Renderer&);

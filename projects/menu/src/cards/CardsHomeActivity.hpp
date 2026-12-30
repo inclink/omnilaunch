@@ -114,10 +114,9 @@ private:
     void drawChargeAnim(nxui::Renderer& ren);
     void handleUsbHost(int chargerType);
     void runPowerAction(int sel);
-    // Shortcuts next to Play (OmniLaunch-Mod).
-    int pinCount() const;
-    void activatePanelSlot(int index); // 2 Settings, 3 Power (OmniLaunch-Mod)
-    const nxui::Texture* pinIcon(int i);
+    // The row under the cards: 0 Play, 1 Options, then one place each for
+    // Settings, Power and what the owner left there, and Close (4.9).
+    void activatePanelSlot(int index);
     static const char* systemTileIcon(std::uint64_t id);
     std::map<std::uint64_t, std::unique_ptr<nxui::Texture>> m_pinIcons;
     // Shortcut icons from other pages decode on the pool (they were decoded
@@ -915,7 +914,7 @@ private:
     std::future<void> m_sendFuture;
     std::string m_sendPeer;
     void openShare(bool albumMode = false, int pickBg = 0);
-    int m_sharePickBg = 0; // the Gallery chooses a background (Ronda 75): 1 picture, 2 default
+    int m_sharePickBg = 0; // the Gallery chooses a background (Ronda 75): 1 picture, 2 default; 3 the picture of the person (4.9)
     int m_pickReturnSection = 0, m_pickReturnRow = 0; // the Settings row it came from
     // `report`: the ZIP of CardsReport.cpp, with the same window.
     void openMusicShare(const std::vector<std::string>& paths, bool report = false);
@@ -1010,7 +1009,6 @@ private:
 
     // HomeNX batch 1 (E1-E11): pages, move mode, sheets.
     void goToPage(int page, int dir);
-    void drawPanelButton(nxui::Renderer& ren, float cy);
     void drawMoveHint(nxui::Renderer& ren);
     void openSystemTile(std::uint64_t id, bool nintendo = false); ///< nintendo: its own screen, if there are two
     // Controllers (CardsPads.cpp): who plays as whom, finding new ones, order.
@@ -1062,7 +1060,7 @@ private:
     // external storage, SteamGridDB and updates.
     // Ronda 76: LocalSend and NFC (Settings › Connections), and the screen
     // size on the TV (Settings › Screen), drawn over the whole screen.
-    enum class SubScreenKind { Storage, SteamGridDb, LocalSend, Nfc, TvSize };
+    enum class SubScreenKind { Storage, SteamGridDb, LocalSend, Nfc, TvSize, Faces };
     struct SubScreen;
     struct ScreenItem;
     std::shared_ptr<SubScreen> m_screen;
@@ -1260,6 +1258,33 @@ private:
     std::shared_ptr<std::atomic<bool>> m_netStateResult;
     StatusSnapshot m_status;
     std::unique_ptr<nxui::Texture> m_avatar;
+    // The person, big, at the start of Settings > Home (4.9, CardsProfile.cpp): who
+    // it is, what has been played, and the picture, which can be changed for one of
+    // the Gallery or one of those of the console.
+    struct ProfileFacts { std::string name, console, total, week, games, top, topTime; };
+    struct FaceJob { std::atomic<bool> done{false}; std::vector<std::uint8_t> pixels; bool saved = false; };
+    CardsSheet::Profile m_who; // as it was last asked
+    float m_whoAt = -10.f;
+    std::unique_ptr<nxui::Texture> m_face;      // m_avatar, 256 on a side
+    std::vector<std::uint8_t> m_faceData;       // the file it comes from, for that
+    std::string m_facePath;
+    std::shared_ptr<FaceJob> m_faceLoad, m_faceMake;
+    bool m_faceStale = true;
+    float m_faceAt = -10.f;
+    CardsSheet::Row profileRow();
+    void drawProfile(nxui::Renderer& ren, const nxui::Rect& r, float a, bool focus, const ProfileFacts& facts);
+    const nxui::Texture* bigFace();
+    void askFace();
+    void useAccountFace();
+    void makeFace(std::function<std::vector<std::uint8_t>()> picture);
+    void pumpFace();
+    struct FaceView;
+    std::shared_ptr<FaceView> m_faces;
+    void openFaces();
+    void stopFaces();
+    void updateFaces();
+    void handleFacesInput(nxui::Input& in);
+    void drawFaces(nxui::Renderer& ren, float a);
     float m_statusTimer = 0.f;
     static constexpr int kKeepAllCoversUpTo = 48;
     // Focus zone: the card row, the top bar (UP from the row) or the panel
@@ -1358,6 +1383,52 @@ private:
     float tabRoom(float width, bool eased);
     float tabShake() const;
     void drawTabMove(nxui::Renderer& ren, float x0, float x1, float scroll, float y, float gap);
+    // 4.9: what the owner leaves in the row under the cards (CardsDock.cpp). Y, or
+    // a finger that stays, lifts an icon; a place opens below for it.
+    struct Dock {
+        enum class Phase { Rest, Held, Landing, Back, Gone } phase = Phase::Rest;
+        AppConfig::CardsPrefs::DockItem item;   // the lifted one
+        int was = -1;                           // its place among `units`; -1: it comes from the row above
+        std::vector<std::uint64_t> units;       // the others in their order; 0: Settings and Power
+        int at = 0;                             // before which of them it would go
+        bool finger = false, travelled = false; // a finger has it, and has taken it somewhere
+        bool out = false;                       // let go here it leaves the row
+        nxui::Rect home;                        // where it was lifted from
+        float x = 0.f, y = 0.f, side = 0.f, vx = 0.f, vy = 0.f, vs = 0.f;
+        float k = 0.f, kv = 0.f;                // how much of all this shows
+        float phaseAt = -10.f, landAt = -10.f, shakeAt = -10.f, fullAt = -10.f;
+        std::uint64_t landId = 0;
+        float pressAt = -1.f;                   // a finger is still on an icon since then
+        int pressCard = -1, pressPlace = -1;
+        struct Seat { std::uint64_t key; float x, v, to; };
+        std::vector<Seat> seats;                // while they make room; empty: each in its place
+    } m_dock;
+    bool dockHeld() const { return m_dock.phase == Dock::Phase::Held; }
+    int pinCount() const;
+    int pinAtPlace(int place) const;            // which one of them is there; -1: Settings or Power
+    bool liftCard(int index, bool finger = false);
+    bool liftPin(int pin, bool finger = false);
+    void liftDock(AppConfig::CardsPrefs::DockItem item, const nxui::Rect& from, int was, bool finger);
+    void dropDock();
+    void cancelDock();
+    void removeDock();
+    void handleDockInput();
+    bool watchDockFinger(const nxui::Input& in, int card, int place, bool still);
+    void updateDock(float dt);
+    std::vector<std::uint64_t> dockUnits() const;
+    std::vector<std::pair<std::uint64_t, float>> dockPlaces(float* gap, float* end) const;
+    float dockSeat(std::uint64_t key, float to) const;
+    float dockCloseX() const;
+    float dockShake() const;
+    void drawDock(nxui::Renderer& ren);
+    void drawDockIcon(nxui::Renderer& ren, const AppConfig::CardsPrefs::DockItem& item, const nxui::Rect& r, float a);
+    void drawDockLift(nxui::Renderer& ren);
+    AppConfig::CardsPrefs::DockItem dockItemOf(const CardEntry& card) const;
+    const nxui::Texture* dockIcon(const AppConfig::CardsPrefs::DockItem& item);
+    // The rest of the dock: opening one, its small menu and its line in the + menu.
+    void activateDock(int pin);
+    void openDockMenu(int pin);
+    void addDockOption();
     // "Adjust background" (OmniLaunch-Mod): pan and zoom the title's art.
     bool m_framing = false;
     std::uint64_t m_frameId = 0;

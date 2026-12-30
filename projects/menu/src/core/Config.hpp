@@ -144,13 +144,18 @@ struct AppConfig {
         bool noticesTop = false;     // 4.1: every notice from the island at the top (the panel reads it too)
         bool noticeLed = true;       // OmniLaunch-Mod: the HOME button light swells with a notice
         bool autoUpdateCheck = true; // OmniLaunch-Mod: look for a Prisma HOME update at start
-        int topUser = -1; // OmniLaunch-Mod: top bar icon: -1 last player, 0..7 an account, 100 your picture
-        bool panelButtonEnabled = true; // right panel button enabled (default News, or pinned app)
-        std::uint64_t panelTitleId = 0; // right panel shortcut, 0 = News default, >0 = pinned title
-        // OmniLaunch-Mod: up to 3 shortcuts next to Play (panelTitleId = the first),
-        // with how to draw each one's icon: "" title icon, "file:<png>", "hb:<nro>".
-        std::vector<std::uint64_t> panelPins;
-        std::vector<std::string> panelPinIcons;
+        int topUser = -1; // OmniLaunch-Mod: top bar icon: -1 last player, 0..7 an account, 100 your picture, 101 the one chosen in Settings (4.9)
+        // 4.9: what the owner left in the row under the cards, next to Settings
+        // and Power (CardsDock.cpp), from left to right.
+        struct DockItem {
+            std::uint64_t id = 0;
+            std::string name;
+            std::string icon; // "" the title's, "file:<png>", "tile:<png>" with air around, "hb:<nro>"
+            int page = 0;     // the tab its card was on
+        };
+        static constexpr int kDockMost = 5;
+        std::vector<DockItem> dock;
+        int dockPair = 0; // how many of them are before Settings and Power, which go together
         std::vector<std::uint64_t> iconTitles; // use the installed icon, not a cover
         std::vector<std::uint64_t> coverBackgroundTitles; // cover instead of hero
         std::vector<std::uint64_t> plainBackgroundTitles; // no game background

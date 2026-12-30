@@ -13,7 +13,7 @@ namespace {
 const char* const kTop[] = {"clockUse12Hour", "waveEnabled", "waveOpacity", "waveColor", "waveStyle",
                             "musicVolume", "sfxVolume", "playerVolume", "rumbleNotify", "receiveLed", "batteryNumber",
                             "batteryChargeColor", "steamGridDbEnabled"};
-const char* const kCards[] = {"pageOrder", "hiddenPages", "launchStyle", "panelButtonEnabled", "showNextendo", "showFree",
+const char* const kCards[] = {"pageOrder", "hiddenPages", "launchStyle", "showNextendo", "showFree",
                               "showTemp", "lockScreen", "lockBoot", "lockMusic", "sounds", "ps3Shape", "ps3Colour", "ps3Flakes",
                               "settingsOrder", "noticeLed", "noticesTop", "noticeSound", "musicScreen", "musicScene", "galleryCols",
                               "accent", "haze", "lockDim", "bgMotion", "lockGround", "boxArt", "titlePics"};

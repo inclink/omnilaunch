@@ -198,6 +198,8 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
         std::vector<Pick> rows;
     };
     static const std::vector<Page> kLayout = {
+        {"profile", 0, "cards.profile", "Profile", {
+            {"home", "cards.profile_picture", "Profile picture"}}},
         {"home", 0, "cards.grp_games", "Games", {
             {"home", "cards.ask_user", "Ask who's playing"},
             {"home", "cards.sort_library", "Game library order"},
@@ -391,7 +393,7 @@ std::vector<CardsSheet::Section> CardsHomeActivity::settingsSections() {
     if (!slow.empty()) DebugLog::log("[settings] ms:%s", slow.c_str());
     arrangeSettings(all);
     // One fixed, tidy order (OmniLaunch-Mod), as a phone's settings.
-    static const char* kKeys[] = {"home", "tabs", "backgrounds", "images", "display", "battery", "lock", "sound", "music",
+    static const char* kKeys[] = {"profile", "home", "tabs", "backgrounds", "images", "display", "battery", "lock", "sound", "music",
                                   "visualizer", "notices", "connections", "bluetooth", "devices", "pads", "buttons", "storage",
                                   "console", "charge", "power", "games", "help", "about", "updates"};
     // One list for each place (2.3): its pages one after another, each under
@@ -443,6 +445,8 @@ std::vector<CardsSheet::Category> CardsHomeActivity::settingsPlaces() {
 // Above the sections (Ronda 73): the user of the icon at the top of HOME
 // (the same pick as loadAvatar) and the console's name.
 CardsSheet::Profile CardsHomeActivity::settingsProfile() {
+    if (!m_who.name.empty() && m_time - m_whoAt < 1.f)
+        return m_who; // its rows and its corner ask in the same moment (4.9)
     CardsSheet::Profile p;
     p.avatar = [this]() -> const nxui::Texture* { return m_avatar.get(); };
 #ifdef SWITCHU_MENU
@@ -477,6 +481,8 @@ CardsSheet::Profile CardsHomeActivity::settingsProfile() {
         p.name = "Prisma HOME";
     if (p.console.empty())
         p.console = "Nintendo Switch";
+    m_who = p;
+    m_whoAt = m_time;
     return p;
 }
 

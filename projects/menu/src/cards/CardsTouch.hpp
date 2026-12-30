@@ -20,8 +20,7 @@ struct Context {
     int count = 0;              // cards on the page
     int selected = 0;
     float scroll = 0.f;         // row position in cards (animated)
-    bool panelButtonEnabled = false;
-    int panelPins = 0;          // shortcuts next to Play (OmniLaunch-Mod)
+    int dock = 0;               // how many the owner left in the row under the cards (4.9)
     bool interactive = true;    // false while the page slides in or the row is moving
     bool showPlayers = false;   // Nextendo pill entry is drawn
     nxui::Rect musicHit;        // mini player (empty when hidden)

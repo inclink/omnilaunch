@@ -1,5 +1,6 @@
 #include "core/PadImagesProbe.hpp"
 #include "core/DebugLog.hpp"
+#include "core/Yaz0.hpp"
 
 #include <switch.h>
 
@@ -52,48 +53,6 @@ bool readFile(const std::string& path, Bytes& out) {
     return ok;
 }
 
-bool unpackYaz0(const Bytes& in, Bytes& out) {
-    if (!magicAt(in, 0, "Yaz0") || in.size() < 16)
-        return false;
-    const std::size_t size = (std::size_t{in[4]} << 24) | (std::size_t{in[5]} << 16) | (std::size_t{in[6]} << 8) | in[7];
-    if (size == 0 || size > kMaxPlain)
-        return false;
-    out.clear();
-    out.reserve(size);
-    std::size_t at = 16;
-    while (out.size() < size) {
-        if (at >= in.size())
-            return false;
-        const std::uint8_t code = in[at++];
-        for (int bit = 7; bit >= 0 && out.size() < size; --bit) {
-            if (code & (1 << bit)) {
-                if (at >= in.size())
-                    return false;
-                out.push_back(in[at++]);
-                continue;
-            }
-            if (at + 2 > in.size())
-                return false;
-            const unsigned b1 = in[at], b2 = in[at + 1];
-            at += 2;
-            const std::size_t back = (((b1 & 0x0F) << 8) | b2) + 1;
-            std::size_t n = b1 >> 4;
-            if (n == 0) {
-                if (at >= in.size())
-                    return false;
-                n = std::size_t{in[at++]} + 0x12;
-            } else {
-                n += 2;
-            }
-            if (back > out.size())
-                return false;
-            for (; n > 0 && out.size() < size; --n)
-                out.push_back(out[out.size() - back]);
-        }
-    }
-    return true;
-}
-
 void listTextures(std::FILE* out, const Bytes& b) {
     for (std::uint64_t at = 0; at + 4 <= b.size(); at += 8) {
         if (!magicAt(b, at, "BNTX"))
@@ -123,7 +82,7 @@ void listTextures(std::FILE* out, const Bytes& b) {
 void listArchive(std::FILE* out, const Bytes& raw) {
     Bytes plain;
     const bool packed = magicAt(raw, 0, "Yaz0");
-    if (packed && !unpackYaz0(raw, plain)) {
+    if (packed && !yaz0::unpack(raw, plain, kMaxPlain)) {
         std::fprintf(out, "    (cannot unpack)\n");
         return;
     }

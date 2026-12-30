@@ -60,6 +60,9 @@ public:
         // (a background). Draws it with this alpha; false: nothing to show now.
         std::function<bool(nxui::Renderer&, float)> ground;
         std::function<bool()> busy; // 4.7: true: three dots that breathe, in the place of the value
+        // 4.9: a tall row that draws itself (the person, in Settings > Home): in its
+        // place, with this alpha, and whether it is the chosen one.
+        std::function<void(nxui::Renderer&, const nxui::Rect&, float a, bool focus)> hero;
         std::string badge; // 4.7: a word in a small pill after the label ("Beta")
     };
     // Who and which console, beside the title of a two-column sheet

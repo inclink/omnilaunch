@@ -127,6 +127,8 @@ void CardsHomeActivity::openCardOptions() {
             renameSelected();
         });
         m_cardOptItems.back().about = i18n.tr("cards.opt_rename_desc", "Changes the name that is shown");
+        if (titleId != pages::libraryId())
+            addDockOption();
         m_optGroup = 3;
         if (titleId == pages::systemId(pages::SystemTile::Receive))
             addReceiveOptions(m_cardOptItems);
@@ -262,6 +264,7 @@ void CardsHomeActivity::openCardOptions() {
         renameSelected();
     });
     m_cardOptItems.back().about = i18n.tr("cards.opt_rename_desc", "Changes the name that is shown");
+    addDockOption();
 
     // Pictures: the same list for every game, whatever its tab
     // (OmniLaunch-Mod). Only where they come from changes (artOnline).
@@ -351,18 +354,7 @@ void CardsHomeActivity::openCardOptions() {
                               showToast(tt.tr("cards.hb_delete_failed", "The homebrew could not be deleted"));
                               return;
                           }
-                          if (m_core.config().cards.panelTitleId == titleId)
-                              m_core.config().cards.panelTitleId = 0;
-                          {
-                              auto& c = m_core.config().cards;
-                              c.panelPinIcons.resize(c.panelPins.size());
-                              for (std::size_t k = 0; k < c.panelPins.size(); ++k)
-                                  if (c.panelPins[k] == titleId) {
-                                      c.panelPins.erase(c.panelPins.begin() + static_cast<std::ptrdiff_t>(k));
-                                      c.panelPinIcons.erase(c.panelPinIcons.begin() + static_cast<std::ptrdiff_t>(k));
-                                      break;
-                                  }
-                          }
+                          pages::forgetDock(m_core.config().cards, titleId);
                           m_catalog.setPage(m_page, m_core.config());
                           m_selected = std::clamp(m_selected, 0, std::max(0, m_catalog.count() - 1));
                           m_scroll = static_cast<float>(m_selected);

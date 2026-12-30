@@ -24,13 +24,13 @@ struct Input { std::uint64_t down = 0, holding = 0; float x2 = 0, y2 = 0; bool t
     bool touchDown() const { return pressed; } bool isTouching() const { return touching; } bool touchUp() const { return up; } float touchX() const { return x; } float touchY() const { return y; } float startX = 0; float touchStartX() const { return startX; } };
 }
 #include "../video/VideoPlayer.hpp"
-struct AppConfig { float playerVolume = 1.f; struct CardsPrefs { static constexpr int kNintendo = 2; int galleryCols = 4; } cards; };
+struct AppConfig { float playerVolume = 1.f; struct CardsPrefs { int topUser = -1; static constexpr int kNintendo = 2; int galleryCols = 4; } cards; };
 #include "cards/TouchScroll.hpp"
 #include <set>
 namespace cards {
 struct CardsChrome : PadsChrome { static void drawCover(nxui::Renderer& r, const nxui::Texture* t, const nxui::Rect& d, float rad, const nxui::Color& k);
     void textWords(nxui::Renderer& r, nxui::Font& f, const std::string& s, float x, float y, const nxui::Color& c) { textMid(r, f, s, x, y, c); } };
-struct CardsHomeActivity {
+struct CardsHomeActivity { bool dockHeld() const { return false; }
     float m_time = 1, m_inputDt = 1 / 60.f; CardsChrome m_chrome;
     struct App { nxui::Input in; nxui::Input& input() { return in; } } m_app; App& app() { return m_app; }
     struct Pool { std::future<void> submit(std::function<void()>) { return {}; } };

@@ -1,6 +1,7 @@
 // CardsHomeActivity: what the top bar and the line under the cards say (clock,
 // network, user, hours played).
 #include "cards/CardsHomeActivity.hpp"
+#include "core/FacePicture.hpp"
 #include "cards/CardsHomeShared.hpp"
 #include "localsend/LocalSendServer.hpp"
 #include "usb/Mtp.hpp"
@@ -176,6 +177,18 @@ void CardsHomeActivity::updateStatus(float dt) {
 
 void CardsHomeActivity::loadAvatar() {
 #ifdef SWITCHU_MENU
+    m_faceStale = true; // the big one is made again when it is seen
+    m_faceData.clear();
+    m_facePath.clear();
+    if (m_core.config().cards.topUser == 101) { // chosen in Settings > Home (4.9)
+        const auto small = face::load(true);
+        auto tex = std::make_unique<nxui::Texture>();
+        if (!small.empty() && tex->loadFromPixels(app().gpu(), app().renderer(), small.data(), face::kSmall, face::kSmall)) {
+            m_avatar = std::move(tex);
+            m_facePath = face::kFile;
+            return;
+        }
+    }
     // The icon chosen in Settings (OmniLaunch-Mod): your own picture, one of
     // the accounts, or (by default) the last one that played.
     const int pick = m_core.config().cards.topUser;
@@ -184,6 +197,7 @@ void CardsHomeActivity::loadAvatar() {
             auto tex = std::make_unique<nxui::Texture>();
             if (tex->loadFromFile(app().gpu(), app().renderer(), p, 128)) {
                 m_avatar = std::move(tex);
+                m_facePath = p;
                 return;
             }
         }
@@ -213,8 +227,11 @@ void CardsHomeActivity::loadAvatar() {
         u32 real = 0;
         if (R_SUCCEEDED(accountProfileLoadImage(&profile, data.data(), size, &real)) && real > 0) {
             auto tex = std::make_unique<nxui::Texture>();
-            if (tex->loadFromMemory(app().gpu(), app().renderer(), data.data(), real, 128))
+            if (tex->loadFromMemory(app().gpu(), app().renderer(), data.data(), real, 128)) {
                 m_avatar = std::move(tex);
+                data.resize(real);
+                m_faceData = std::move(data);
+            }
         }
     }
     accountProfileClose(&profile);

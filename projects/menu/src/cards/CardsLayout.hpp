@@ -47,19 +47,19 @@ inline constexpr float kInfoLineY = 510.f; // centre of the playtime line
 inline constexpr float kBtnTop = 542.f;   // the buttons (a little lower since 2.9, clear of the edge)
 inline const nxui::Rect kPlay{kInfoX, kBtnTop, 230.f, 60.f};
 inline constexpr float kBtnCy = kBtnTop + 30.f;
-inline constexpr float kDotsCx = kInfoX + 230.f + 44.f;
-inline constexpr float kPanelBtnCx = kDotsCx + 66.f;
-inline constexpr float kPinPitch = 66.f; // OmniLaunch-Mod: up to 3 shortcuts in a row
 inline constexpr float kBtnD = 60.f;       // round buttons next to Play
 // OmniLaunch-Mod: next to Play, an "Options" pill (the + menu), then
 // Settings and Power (moved down from the top bar).
 inline const nxui::Rect kOptBtn{kInfoX + 230.f + 14.f, kBtnTop, 176.f, 60.f};
 inline constexpr float kGearCx = kInfoX + 230.f + 14.f + 176.f + 14.f + kBtnD * 0.5f;
-inline constexpr float kPowerCx = kGearCx + kBtnD + 12.f;
+// 4.9: from there on it is a row of places: Settings and Power, always together,
+// and what the owner left there, before or after them.
+inline constexpr float kDockPitch = kBtnD + 12.f;
+inline constexpr float dockCx(int place) { return kGearCx + kDockPitch * static_cast<float>(place); }
 // Touch / focus region of the info area.
 inline const nxui::Rect kPanel{40.f, 348.f, 720.f, 290.f};
-// "Close", after Power, while the chosen one is open (2.9). How wide, its words say.
-inline constexpr float kCloseX = kPowerCx + kBtnD * 0.5f + 12.f;
+// "Close", after all of them, while the chosen one is open (2.9). How wide, its words say.
+inline constexpr float closeX(int pins) { return dockCx(pins + 2) - kBtnD * 0.5f; }
 
 /// How the row is shown (2.7, Settings > Home): the square icons, the box arts,
 /// or a list at the right that goes up and down, as a PSP's.

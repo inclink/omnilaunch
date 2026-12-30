@@ -214,20 +214,17 @@ bool forgetTitle(Prefs& prefs, std::uint64_t id) {
             changed = true;
         }
     }
-    if (prefs.panelTitleId == id) {
-        prefs.panelTitleId = 0;
-        changed = true;
-    }
-    prefs.panelPinIcons.resize(prefs.panelPins.size());
-    for (std::size_t k = 0; k < prefs.panelPins.size(); ++k)
-        if (prefs.panelPins[k] == id) {
-            prefs.panelPins.erase(prefs.panelPins.begin() + static_cast<std::ptrdiff_t>(k));
-            prefs.panelPinIcons.erase(prefs.panelPinIcons.begin() + static_cast<std::ptrdiff_t>(k));
-            prefs.panelTitleId = prefs.panelPins.empty() ? 0 : prefs.panelPins.front();
-            changed = true;
-            break;
-        }
-    return changed;
+    return forgetDock(prefs, id) || changed;
+}
+
+bool forgetDock(Prefs& prefs, std::uint64_t id) {
+    const auto it = std::find_if(prefs.dock.begin(), prefs.dock.end(), [id](const auto& d) { return d.id == id; });
+    if (it == prefs.dock.end())
+        return false;
+    if (it - prefs.dock.begin() < prefs.dockPair)
+        --prefs.dockPair;
+    prefs.dock.erase(it);
+    return true;
 }
 
 } // namespace cards::pages

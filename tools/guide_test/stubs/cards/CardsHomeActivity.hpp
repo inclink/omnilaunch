@@ -7,7 +7,7 @@ namespace cards { struct GuideChrome : CardsChrome { static void drawBlueBackgro
 #define CardsChrome GuideChrome
 namespace pages { enum class SystemTile { LiveTv = 18 }; inline std::uint64_t systemId(SystemTile t) { return 900 + int(t); } }
 struct CardEntry { struct { std::uint64_t titleId = 0; bool cart = false; bool isGameCardInserted() const { return cart; } } app; bool isRom = false; int romPage = 0; };
-struct CardsHomeActivity {
+struct CardsHomeActivity { bool dockHeld() const { return false; }
     struct App { nxui::Input in; nxui::Input& input() { return in; } } m_app; float m_time = 20, m_inputDt = 1 / 60.f; CardsChrome m_chrome; nxui::Font m_fontIcons{22}, m_fontLockText{34}; int saved = 0, sfx = 0, toasts = 0, tours = 0; bool locked = false, sheet = false, musicOpen = false;
     struct Cfg { struct { int tips = -1; bool bgMotion = true; } cards; bool receiveInBackground = false; }; struct { Cfg c; Cfg& config() { return c; } } m_core;
     struct { CardsHomeActivity* o; void playSfx(Sfx) { ++o->sfx; } } m_audio{this}; struct { CardsHomeActivity* o; bool isLocked() const { return o->locked; } } m_lock{this};

@@ -220,17 +220,27 @@ bool AppConfig::load() {
             for (const auto& v : c["artFraming"])
                 if (v.is_string()) cards.artFraming.push_back(v.get<std::string>());
         readIds("logoTitles", cards.logoTitles);
-        std::vector<std::uint64_t> panel;
-        readIds("panelTitle", panel);
-        if (panel.size() > 3) panel.resize(3);
-        cards.panelPins = panel;
-        cards.panelTitleId = panel.empty() ? 0 : panel.front();
-        cards.panelPinIcons.clear();
-        if (c.contains("panelPinIcons") && c["panelPinIcons"].is_array())
-            for (const auto& v : c["panelPinIcons"])
-                cards.panelPinIcons.push_back(v.is_string() ? v.get<std::string>() : std::string());
-        cards.panelPinIcons.resize(cards.panelPins.size());
-        readJsonOpt(c, "panelButtonEnabled", cards.panelButtonEnabled);
+        // 4.9. Until then "panelTitle" and "panelPinIcons" kept shortcuts that had
+        // not been drawn for long: they are not brought back.
+        cards.dock.clear();
+        if (c.contains("dock") && c["dock"].is_array())
+            for (const auto& v : c["dock"]) {
+                if (!v.is_object() || cards.dock.size() >= static_cast<std::size_t>(AppConfig::CardsPrefs::kDockMost))
+                    continue;
+                AppConfig::CardsPrefs::DockItem item;
+                std::string id;
+                readJsonOpt(v, "id", id);
+                readJsonOpt(v, "name", item.name);
+                readJsonOpt(v, "icon", item.icon);
+                readJsonOpt(v, "page", item.page);
+                if (id.size() != 16 || id.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
+                    continue;
+                item.id = std::strtoull(id.c_str(), nullptr, 16);
+                if (item.id != 0 && std::none_of(cards.dock.begin(), cards.dock.end(), [&](const auto& o) { return o.id == item.id; }))
+                    cards.dock.push_back(std::move(item));
+            }
+        readJsonOpt(c, "dockPair", cards.dockPair);
+        cards.dockPair = std::clamp(cards.dockPair, 0, static_cast<int>(cards.dock.size()));
         readJsonOpt(c, "showNextendo", cards.showNextendo);
         readJsonOpt(c, "showFree", cards.showFree);
         readJsonOpt(c, "showTemp", cards.showTemp);
@@ -410,13 +420,13 @@ bool AppConfig::save() const {
         c["artFraming"] = cards.artFraming;
         c["pageMoves"] = cards.pageMoves;
         c["logoTitles"] = ids(cards.logoTitles);
-        {
-            std::vector<std::uint64_t> pins = cards.panelPins;
-            if (pins.empty() && cards.panelTitleId) pins.push_back(cards.panelTitleId);
-            c["panelTitle"] = ids(pins);
-            c["panelPinIcons"] = cards.panelPinIcons;
+        c["dock"] = nlohmann::json::array();
+        for (const auto& item : cards.dock) {
+            char id[24];
+            std::snprintf(id, sizeof(id), "%016llX", static_cast<unsigned long long>(item.id));
+            c["dock"].push_back({{"id", id}, {"name", item.name}, {"icon", item.icon}, {"page", item.page}});
         }
-        c["panelButtonEnabled"] = cards.panelButtonEnabled;
+        c["dockPair"] = cards.dockPair;
         c["showNextendo"] = cards.showNextendo;
         c["showFree"] = cards.showFree;
         c["showTemp"] = cards.showTemp;

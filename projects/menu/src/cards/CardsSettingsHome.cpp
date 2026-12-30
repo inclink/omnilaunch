@@ -77,6 +77,7 @@ void CardsHomeActivity::addHomeSettings(SettingsMap& all) {
     using Row = CardsSheet::Row;
     // Home: sort, ask user, HOME behaviour.
     CardsSheet::Section s{i18n.tr("cards.set_home", "Home"), {}, "home", nxui::Color(0.5f, 0.5f, 0.5f)};
+    s.rows.push_back(profileRow());
     {
         // Music screen (OmniLaunch-Mod): with music and no input for a
         // while, the menu steps aside for the wave.

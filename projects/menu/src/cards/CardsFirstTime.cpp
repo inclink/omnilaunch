@@ -99,7 +99,7 @@ void CardsHomeActivity::pumpTips() {
     if (prefs.tips < 0 || prefs.tips == (1 << kTipCount) - 1 || s.open)
         return;
     if (m_time - s.closedAt < kApart || leaveSplashActive() || m_lock.isLocked() || overlayActive() || m_launching || m_leaving || m_sheet.isOpen() ||
-        m_newsSheet.isOpen() || m_mini || m_powerOpen || m_dotsOpen || m_cardOptOpen || m_tutorialCard > 0 || m_moving || m_framing || m_catalog.loading() ||
+        m_newsSheet.isOpen() || m_mini || m_powerOpen || m_dotsOpen || m_cardOptOpen || m_tutorialCard > 0 || m_moving || dockHeld() || m_framing || m_catalog.loading() ||
         m_musicIdle || m_switchFade >= 0.f || !m_whatsNew.checked) {
         s.kind = -1;
         return;

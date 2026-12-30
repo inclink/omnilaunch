@@ -1,4 +1,5 @@
-// CardsHomeActivity, the row under the cards: Play, options and pinned shortcuts.
+// CardsHomeActivity, what is under the cards: the logo, a line about it, Play and
+// Options. The rest of that row is CardsDock.cpp.
 
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsHomeShared.hpp"
@@ -27,39 +28,21 @@
 
 namespace cards {
 
-// The panel's right button (C-SK-5): News by default, a pinned title's icon, or nothing.
-void CardsHomeActivity::drawPanelButton(nxui::Renderer& ren, float cy) {
-    // Shortcuts next to Play (OmniLaunch-Mod): up to three apps, each with its
-    // own icon, wherever its card lives.
-    const int n = pinCount();
-    for (int i = 0; i < n; ++i) {
-        const bool focus = m_panelZone && m_panelIndex == 2 + i;
-        const float cx = layout::kPanelBtnCx + layout::kPinPitch * static_cast<float>(i);
-        const nxui::Texture* pic = pinIcon(i);
-        m_chrome.glassCircle(ren, cx, cy, layout::kBtnD, focus, pic ? nullptr : "play", 24.f, m_time);
-        if (pic) {
-            const float s = 36.f;
-            ren.drawTextureRounded(pic, {cx - s * 0.5f, cy - s * 0.5f, s, s}, 10.f, CardsChrome::kWhite);
-        }
-    }
-}
-
-int CardsHomeActivity::pinCount() const {
-    // OmniLaunch-Mod: the shortcuts next to Play gave their place to Settings
-    // and Power.
-    return 0;
-}
-
 void CardsHomeActivity::activatePanelSlot(int index) {
-    if (index == 2) {
+    const int place = index - 2, pins = pinCount();
+    if (place < 0)
+        return;
+    if (place >= pins + 2) {
+#ifdef SWITCHU_MENU
+        if (canCloseChosen()) confirmCloseSuspended();
+#endif
+    } else if (const int pin = pinAtPlace(place); pin >= 0) {
+        activateDock(pin);
+    } else if (place == m_core.config().cards.dockPair) {
         openSettingsSheet();
-    } else if (index == 3) {
+    } else {
         m_topIndex = static_cast<int>(TopButton::Power);
         openPowerMenu();
-    } else if (index == 4 && canCloseChosen()) {
-#ifdef SWITCHU_MENU
-        confirmCloseSuspended();
-#endif
     }
 }
 
@@ -69,67 +52,6 @@ bool CardsHomeActivity::canCloseChosen() const {
 #else
     return false;
 #endif
-}
-
-const nxui::Texture* CardsHomeActivity::pinIcon(int i) {
-    const auto& c = m_core.config().cards;
-    if (i < 0 || i >= static_cast<int>(c.panelPins.size()))
-        return nullptr;
-    const std::uint64_t id = c.panelPins[static_cast<std::size_t>(i)];
-    // On this page: its card's icon.
-    const int idx = m_catalog.indexOf(id);
-    if (idx >= 0 && m_catalog.at(idx).icon && m_catalog.at(idx).icon->valid())
-        return m_catalog.at(idx).icon.get();
-    auto it = m_pinIcons.find(id);
-    if (it != m_pinIcons.end())
-        return it->second && it->second->valid() ? it->second.get() : nullptr;
-    // Elsewhere: decode it once (small: 256 px) on the pool, then keep it.
-    auto job = m_pinJobs.find(id);
-    if (job == m_pinJobs.end()) {
-        const std::string how = i < static_cast<int>(c.panelPinIcons.size())
-                                    ? c.panelPinIcons[static_cast<std::size_t>(i)] : std::string();
-        std::string file, hb;
-        bool plainTitle = false;
-        if (how.rfind("file:", 0) == 0)
-            file = how.substr(5);
-        else if (how.rfind("hb:", 0) == 0)
-            hb = how.substr(3);
-        else if (pages::isSystemId(id) && !CardsCatalog::customTileIcon(id).empty())
-            file = CardsCatalog::customTileIcon(id);
-        else if (pages::isSystemId(id)) {
-            if (const char* rel = systemTileIcon(id))
-                file = iconpack::resolve(rel, std::string(kAssets) + "/icons/" + rel);
-        } else if (!pages::isHomebrewId(id)) {
-            plainTitle = true;
-        }
-        if (file.empty() && hb.empty() && !plainTitle) {
-            m_pinIcons[id] = nullptr;
-            return nullptr;
-        }
-        PinJob pj;
-        pj.icon = std::make_shared<IconStreamer::DecodedIcon>();
-        auto out = pj.icon;
-        try {
-            pj.done = m_core.threadPool().submit([out, id, file, hb]() {
-                CardsCatalog::decodeCardIcon(*out, id, file, hb);
-            });
-        } catch (...) {
-            m_pinIcons[id] = nullptr;
-            return nullptr;
-        }
-        m_pinJobs.emplace(id, std::move(pj));
-        return nullptr;
-    }
-    if (job->second.done.valid() && job->second.done.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-        return nullptr;
-    const auto icon = job->second.icon;
-    m_pinJobs.erase(job);
-    auto tex = std::make_unique<nxui::Texture>();
-    if (!icon || icon->w <= 0 || !tex->loadFromPixels(app().gpu(), app().renderer(), icon->rgba.data(), icon->w, icon->h))
-        tex.reset();
-    auto& slot = m_pinIcons[id];
-    slot = std::move(tex);
-    return slot ? slot.get() : nullptr;
 }
 
 // Icon file of a System page tile (and the other built-in tiles).
@@ -163,7 +85,8 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
                                                     : i18n.tr("cards.empty", "No software installed");
         m_chrome.textMid(ren, m_chrome.titleFont(), msg, x0, layout::kLogoTop + layout::kLogoMaxH * 0.5f,
                          CardsChrome::kWhite);
-        drawPanelButton(ren, layout::kBtnCy);
+        drawDock(ren);
+        drawDockLift(ren);
         return;
     }
     const auto& entry = m_catalog.at(m_selected);
@@ -357,14 +280,13 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
         const std::string optLabel = i18n.tr("cards.options_btn", "Options");
         m_chrome.textMarquee(ren, lf, optLabel, ob.x + 52.f, cy, ob.width - 66.f, CardsChrome::kWhite);
     }
-    m_chrome.glassCircle(ren, layout::kGearCx, cy, layout::kBtnD, m_panelZone && m_panelIndex == 2, "gear", 36.f, m_time);
-    m_chrome.glassCircle(ren, layout::kPowerCx, cy, layout::kBtnD, m_panelZone && m_panelIndex == 3, "power", 34.f, m_time);
+    drawDock(ren);
     m_closeHit = {};
     if (m_closeK > 0.f) {
         // Close (2.9): a red button like the others, with X on it; it grows out
-        // of Power and goes back the same way. Short in the list view, where
+        // of the last one and goes back the same way. Short in the list view, where
         // the names begin at its right.
-        const bool list = layout::isList(), focus = m_panelZone && m_panelIndex == 4;
+        const bool list = layout::isList(), focus = m_panelZone && m_panelIndex == 4 + pinCount();
         auto& f = list ? m_chrome.smallFont() : lf;
         const std::string word = i18n.tr("button.close", "Close");
         const std::string key = ui::glyph::button(nxui::Button::X);
@@ -372,9 +294,9 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
         const float pad = list ? 12.f : 24.f, gap = list ? 7.f : 11.f;
         const float whole = std::min(list ? 112.f : 240.f, pad * 2.f + ks.x + gap + f.measure(word).x);
         const float e = m_closeK * m_closeK * (3.f - 2.f * m_closeK);
-        const nxui::Rect b{layout::kCloseX - 16.f * (1.f - e), layout::kBtnTop, layout::kBtnD + (whole - layout::kBtnD) * e, layout::kBtnD};
+        const nxui::Rect b{dockCloseX() - 16.f * (1.f - e), layout::kBtnTop, layout::kBtnD + (whole - layout::kBtnD) * e, layout::kBtnD};
         if (suspended)
-            m_closeHit = {layout::kCloseX, b.y, whole, b.height};
+            m_closeHit = {layout::closeX(pinCount()), b.y, whole, b.height};
         const float was = ren.opacity();
         ren.setOpacity(was * e);
         const float round = b.height * 0.5f;
@@ -388,6 +310,7 @@ void CardsHomeActivity::drawPanel(nxui::Renderer& ren) {
         ren.popClipRect();
         ren.setOpacity(was);
     }
+    drawDockLift(ren);
 }
 
 } // namespace cards

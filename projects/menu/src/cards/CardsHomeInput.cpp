@@ -60,7 +60,7 @@ void CardsHomeActivity::routeInput(float dt) {
                                 m_core.audioServices().queue != home::HomeAudio::Queue::Home;
         const bool calm = !m_framing && !m_mini && !m_powerOpen && !m_dotsOpen && !m_installDlgOpen &&
                           !m_cardOptOpen && !m_sheet.isOpen() && !m_musicSheet.isOpen() &&
-                          !m_newsSheet.isOpen() && !m_shareOpen && !m_moving && !m_tabMove.on && !m_libraryOpen &&
+                          !m_newsSheet.isOpen() && !m_shareOpen && !m_moving && !m_tabMove.on && !dockHeld() && !m_libraryOpen &&
                           !overlayActive() && !m_launching && !m_leaving && m_switchFade < 0.f;
         if (m_musicIdle) {
             if (anyIn || !playerSong || !calm) {
@@ -183,8 +183,10 @@ void CardsHomeActivity::routeInput(float dt) {
         } else if (m_libraryOpen) {
             handleLibraryInput();
         } else {
-            rowInput = !m_tabMove.on;
-            if (m_tabMove.on || !handleTouchInput())
+            rowInput = !m_tabMove.on && !dockHeld();
+            if (dockHeld())
+                handleDockInput();
+            else if (m_tabMove.on || !handleTouchInput())
                 handleInput();
         }
     }
@@ -273,14 +275,24 @@ bool CardsHomeActivity::handleTouchInput() {
     c.count = m_catalog.count();
     c.selected = m_selected;
     c.scroll = m_scroll;
-    c.panelButtonEnabled = pinCount() > 0;
-    c.panelPins = pinCount();
+    c.dock = pinCount();
     c.interactive = m_pageIn >= 0.7f; // it is all but there
     if (canCloseChosen())
         c.closeHit = m_closeHit;
     c.musicHit = m_chrome.musicHit();
     c.playersHit = m_chrome.playersHit();
     const touch::Result r = m_touch.update(p, c);
+    { // a finger that stays on an icon lifts it (4.9); not the pointer, whose A is a finger that stays
+        touch::Result on;
+        if (p.down && c.interactive && !in.virtualPointerEnabled()) on = touch::hitTest(p.x, p.y, c);
+        const bool card = on.act == touch::Act::SelectCard || on.act == touch::Act::ActivateCard;
+        if (watchDockFinger(in, card ? on.index : -1, on.act == touch::Act::PanelButton ? on.index - 2 : -1, !m_touch.dragging())) {
+            m_touch.cancel();
+            m_rowFinger.stop();
+            m_rowGlide = false;
+            return true;
+        }
+    }
     // The row goes with the finger, point by point, and glides to a stop on a
     // card (3.1); it went one card at a time.
     if (m_core.config().cards.motion && c.count > 0) {
@@ -381,10 +393,17 @@ void CardsHomeActivity::handleInput() {
     if (handleTabButtons())
         return;
     // OmniLaunch-Mod: the HOME row is always "recent"; sorting lives in the
-    // Game library (Y there). On the row Y does nothing: the library opens
-    // from its own tile at the end of the row.
+    // Game library (Y there), which opens from its own tile at the end of the row.
+    // Y lifts an icon, to leave it in the row below (4.9).
+    const int pin = m_panelZone ? pinAtPlace(m_panelIndex - 2) : -1;
     if (in.isDown(B::Plus)) {
-        openCardOptions();
+        if (pin >= 0) openDockMenu(pin);
+        else openCardOptions();
+        return;
+    }
+    if (in.isDown(B::Y) && !m_topZone) {
+        if (pin >= 0) liftPin(pin);
+        else if (!m_panelZone || m_panelIndex < 2) liftCard(m_selected);
         return;
     }
     if (m_topZone) {
@@ -430,13 +449,13 @@ void CardsHomeActivity::handleInput() {
         return;
     }
     if (m_panelZone) {
-        // Play, Options, Settings, Power (OmniLaunch-Mod) and, with it open, Close.
+        // Play, Options, Settings and Power with what is next to them and, with it open, Close.
         const bool empty = m_catalog.count() == 0;
-        const int last = canCloseChosen() ? 4 : 3;
+        const int last = pinCount() + (canCloseChosen() ? 4 : 3);
         if (m_panelIndex > last)
             m_panelIndex = 0; // it closed
         if (empty && m_panelIndex < 2)
-            m_panelIndex = 2; // no card: only Settings and Power
+            m_panelIndex = 2; // no card: only what is after them
         const bool l = in.isDown(B::DLeft) || (in.isDown(B::LStickL) || in.isDown(B::RStickL));
         const bool r = in.isDown(B::DRight) || (in.isDown(B::LStickR) || in.isDown(B::RStickR));
         if (l && m_panelIndex > (empty ? 2 : 0)) { --m_panelIndex; m_audio.playSfx(Sfx::Navigate); }

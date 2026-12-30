@@ -274,6 +274,7 @@ bool CardsHomeActivity::onCreate() {
         closeScreen();
         if (m_moving)
             finishMove(false);
+        cancelDock();
         m_closeConfirmQueued = false;
         m_switchQueued = false;
         m_switchFade = -1.f;
@@ -607,6 +608,9 @@ void CardsHomeActivity::onDestroy() {
     m_chrome.release();
     ps3bg::release(app().gpu());
     m_avatar.reset();
+    stopFaces();
+    m_faces.reset();
+    m_face.reset();
     flushPerfLog();
     if (m_perfWrite.valid()) { try { m_perfWrite.get(); } catch (...) {} }
 }
@@ -864,7 +868,7 @@ void CardsHomeActivity::onUpdate(float dt) {
             resumeLibrary(want);
         // Launched from a bottom-bar shortcut: focus it again.
         if (previousId == 0 && m_returnOrigin.valid && m_returnOrigin.panel >= 0 && !m_libraryOpen &&
-            m_returnOrigin.panel <= 1 + pinCount()) {
+            m_returnOrigin.panel <= 3 + pinCount()) {
             m_panelZone = true;
             m_topZone = false;
             m_panelIndex = m_returnOrigin.panel;
@@ -1078,6 +1082,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     pumpOverlayAsk();
     updateWifi(dt);
     updateScreen(dt);
+    pumpFace();
 #ifdef SWITCHU_MENU
     updateStorage();
     updateActivity();
@@ -1315,6 +1320,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     }
 
     updateTabMove(dt);
+    updateDock(dt);
     updateSwipe(dt);
     updateStatus(dt);
     watchStartSound();

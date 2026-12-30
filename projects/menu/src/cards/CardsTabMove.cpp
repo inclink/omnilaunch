@@ -7,6 +7,7 @@
 // jelly. Two arrows at each side say where it can go; there are no words.
 
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/CardsMotion.hpp"
 #include "cards/CardsPages.hpp"
 #include "cards/RetroSystems.hpp"
 #include "home/HomeCore.hpp"
@@ -23,20 +24,6 @@ constexpr float kBothWait = 0.07f;
 // ...and if the other comes only this much later, what the first did is undone.
 constexpr float kBothLate = 0.30f;
 
-// Towards `to` and to a stop, without going past it.
-void spring(float& x, float& v, float to, float w, float dt) {
-    for (int i = 0; i < 2; ++i) {
-        v += (w * w * (to - x) - 2.f * w * v) * dt * 0.5f;
-        x += v * dt * 0.5f;
-    }
-}
-// The same, but it goes a little past and comes back: jelly. `soft` 1 does not.
-void jelly(float& x, float& v, float to, float w, float soft, float dt) {
-    for (int i = 0; i < 4; ++i) {
-        v += (w * w * (to - x) - 2.f * soft * w * v) * dt * 0.25f;
-        x += v * dt * 0.25f;
-    }
-}
 constexpr float kGap = 34.f; // what stays open in the row for the lifted one
 } // namespace
 
@@ -146,7 +133,7 @@ void CardsHomeActivity::updateTabMove(float dt) {
     m.dt = std::min(dt, 1.f / 30.f);
     // Put down, it waits until the others have made most of its place.
     const bool up = m.on || (m.gap >= 0.f && m.gap < kGap + (m.width - kGap) * 0.62f && m.up > 0.5f);
-    spring(m.k, m.v, up ? 1.f : 0.f, 14.f, m.dt);
+    motion::spring(m.k, m.v, up ? 1.f : 0.f, 14.f, m.dt);
     if (!up && m.k < 0.002f && std::abs(m.v) < 0.03f)
         m.k = m.v = 0.f;
     if (m.seats.empty())
@@ -158,7 +145,7 @@ void CardsHomeActivity::updateTabMove(float dt) {
         return;
     }
     // The name goes on its own, livelier than the screen: up, and back into its place.
-    jelly(m.up, m.upV, up ? 1.f : 0.f, up ? 17.f : 19.f, up ? 0.72f : 0.62f, m.dt);
+    motion::wobble(m.up, m.upV, up ? 1.f : 0.f, up ? 17.f : 19.f, up ? 0.72f : 0.62f, m.dt);
     const bool rest = std::all_of(m.seats.begin(), m.seats.end(), [](const auto& e) { return std::abs(e.to - e.x) < 0.3f && std::abs(e.v) < 4.f; });
     if (!m.on && m.k == 0.f && rest && std::abs(m.up) < 0.006f && std::abs(m.upV) < 0.1f) {
         m.up = m.upV = 0.f;
@@ -180,7 +167,7 @@ float CardsHomeActivity::tabRoom(float width, bool eased) {
         m.gapV = 0.f;
     }
     m.width = std::max(width, kGap);
-    if (eased) spring(m.gap, m.gapV, to, m.on ? 15.f : 22.f, m.dt);
+    if (eased) motion::spring(m.gap, m.gapV, to, m.on ? 15.f : 22.f, m.dt);
     return eased ? m.gap : to;
 }
 
@@ -197,7 +184,7 @@ float CardsHomeActivity::tabSeat(int page, float to) {
         return to;
     }
     it->to = to;
-    jelly(it->x, it->v, to, 18.f, page == m_page ? 0.85f : 0.60f, m_tabMove.dt);
+    motion::wobble(it->x, it->v, to, 18.f, page == m_page ? 0.85f : 0.60f, m_tabMove.dt);
     return it->x;
 }
 

@@ -41,7 +41,7 @@ void CardsHomeActivity::updateSwipe(float dt) {
     bool sides = false, bottom = false;
 #ifdef SWITCHU_MENU
     const bool nobody = m_lock.isLocked() || m_launching || m_leaving || poweringOut() || m_switchFade >= 0.f || m_musicIdle || m_framing ||
-                        m_tabMove.on || leaveSplashActive() || tourCovers() || tourBuilding() || m_tip.open || m_tutorialCard > 0 ||
+                        m_tabMove.on || dockHeld() || leaveSplashActive() || tourCovers() || tourBuilding() || m_tip.open || m_tutorialCard > 0 ||
                         deleteRunning() || (m_fetchProgress && m_fetchProgress->isActive()) || (m_padTest && m_padTest->isActive()) || s.awayAt >= 0.f;
     if (!nobody) {
         const bool bare = onBareHome();

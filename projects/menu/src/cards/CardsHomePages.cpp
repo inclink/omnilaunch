@@ -481,6 +481,7 @@ void CardsHomeActivity::goToPage(int page, int dir) {
         return;
     if (m_moving)
         finishMove(true);
+    cancelDock();
     if (dir == 0) {
         const auto list = pages::shown(m_core.config().cards);
         const auto a = std::find(list.begin(), list.end(), m_page);

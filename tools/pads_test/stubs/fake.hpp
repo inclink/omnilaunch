@@ -30,7 +30,11 @@ struct I18n {
         return n->get<std::string>();
     }
 };
+#ifdef FAKE_TEXTURE // a test that makes them itself (tools/profile_test)
+struct Texture FAKE_TEXTURE;
+#else
 struct Texture { cairo_surface_t* s = nullptr; int width() const { return cairo_image_surface_get_width(s); } int height() const { return cairo_image_surface_get_height(s); } bool valid() const { return s != nullptr; } template <class... A> bool loadFromPixels(A...) { return false; } };
+#endif
 struct Font { float size; Vec2 measure(const std::string& s); };
 struct Renderer {
     cairo_t* c = nullptr; float op = 1.f; void setOpacity(float a) { op = a; } float opacity() const { return op; } float bx = 0, by = 0; void setBaseShift(float x, float y) { bx = x; by = y; setShift(0, 0); } void setShift(float x, float y) { cairo_matrix_t m; cairo_matrix_init_translate(&m, x + bx, y + by); cairo_set_matrix(c, &m); }
@@ -68,7 +72,8 @@ struct Input { uint64_t down = 0; bool up = false; float x = 0, y = 0;
     uint64_t holding = 0; bool isHeld(Button b) const { return (holding | down) & static_cast<uint64_t>(b); }
     bool pressed = false, touching = false; bool touchDown() const { return pressed; } bool isTouching() const { return touching; }
     bool slid = false; bool tapped() const { return up && !slid; } // tapped: it came down there too
-    bool touchUp() const { return up; } float startX = 0; float touchStartX() const { return startX; } float touchX() const { return x; } float touchY() const { return y; } };
+    bool touchUp() const { return up; } float startX = 0; float touchStartX() const { return startX; } float touchX() const { return x; } float touchY() const { return y; }
+    float startY = 0; float touchDeltaX() const { return x - startX; } float touchDeltaY() const { return y - startY; } bool twoFingers() const { return false; } };
 struct ThreadPool { bool acceptingTasks() const { return false; } std::future<void> submit(std::function<void()>) { return {}; } };
 }
 namespace ui::glyph { struct ActionHint { std::string b, t; }; inline std::string button(nxui::Button) { return {}; } inline std::string dpad() { return {}; }

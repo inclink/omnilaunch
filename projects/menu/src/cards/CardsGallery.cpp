@@ -596,7 +596,8 @@ void CardsHomeActivity::drawGallery(nxui::Renderer& ren, float a) {
     }
 
     // ── The top ──
-    const std::string title = m_sharePickBg == 1 ? t.tr("cards.set_wallpaper", "Background picture")
+    const std::string title = m_sharePickBg == 3 ? t.tr("cards.profile_picture", "Profile picture")
+                            : m_sharePickBg == 1 ? t.tr("cards.set_wallpaper", "Background picture")
                             : m_shareReport ? t.tr("cards.report", "Save report")
                             : m_shareMusicMode ? t.tr("cards.music_share_title", "Share songs")
                             : m_shareAlbumMode ? t.tr("cards.tile_album", "Album") : t.tr("cards.share_title", "Send captures");
@@ -638,8 +639,9 @@ void CardsHomeActivity::drawGallery(nxui::Renderer& ren, float a) {
     }
     if (m_sharePickBg) { // no picture
         const nxui::Rect b = kNoPicture;
-        pill(b, pickedBackground().empty());
-        const std::string what = t.tr("cards.wall_game_art", "Each game's art");
+        const bool person = m_sharePickBg == 3;
+        pill(b, person ? m_core.config().cards.topUser < 100 : pickedBackground().empty());
+        const std::string what = person ? t.tr("cards.face_account", "The user's own") : t.tr("cards.wall_game_art", "Each game's art");
         centred(sf, m_chrome.fit(sf, (m_shareRing ? "X: " : "") + what, b.width - 24.f), b.x + b.width * 0.5f, b.y + b.height * 0.5f, white);
     } else if (!m_shareMusicMode) {
         if (m_shareAlbumMode && !m_albumGames.empty()) {

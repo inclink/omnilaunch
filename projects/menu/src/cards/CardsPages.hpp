@@ -57,6 +57,8 @@ bool setMedia(Prefs& prefs, std::uint64_t id, bool media);
 /// image choices, the panel shortcut), after the title was deleted (E4).
 /// Returns true when anything changed.
 bool forgetTitle(Prefs& prefs, std::uint64_t id);
+/// Out of the row under the cards (4.9). False: it was not there.
+bool forgetDock(Prefs& prefs, std::uint64_t id);
 
 /// Synthetic ids for the Nintendo page tiles (0xFF) and Homebrew cards (0xFE).
 /// Real application ids never use top bytes 0xFE or 0xFF.

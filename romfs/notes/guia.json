@@ -305,6 +305,16 @@
      "text": "En el inicio, presiona ZL y ZR al mismo tiempo para levantar la pestaña abierta. Muévela con el joystick, los botones de dirección, ZL o ZR y presiona A para colocarla. Juegos siempre es la primera."
     },
     {
+     "scene": "look",
+     "title": "Fila de abajo",
+     "text": "En el inicio, presiona Y sobre un ícono, o mantén el dedo en él, para dejarlo junto a Ajustes y Apagado. Izquierda y derecha eligen el lugar y A lo coloca. Caben cinco.\nPara moverlo o quitarlo, presiona Y sobre él en la fila."
+    },
+    {
+     "scene": "look",
+     "title": "Imagen de perfil",
+     "text": "Está en Ajustes › Inicio. Se cambia por una captura o imagen de la Galería, o por una de las que trae la consola."
+    },
+    {
      "scene": "music",
      "title": "Música",
      "text": "Copia canciones en Prisma HOME/Musica o envíalas con LocalSend. L + R abre el reproductor desde cualquier pantalla del menú."
@@ -621,6 +631,16 @@
      "scene": "look",
      "title": "Order of the tabs",
      "text": "On HOME, press ZL and ZR at the same time to lift the open tab. Move it with the stick, the D-pad, ZL or ZR and press A to place it. Games is always the first one."
+    },
+    {
+     "scene": "look",
+     "title": "The row below",
+     "text": "On HOME, press Y on an icon, or keep your finger on it, to leave it next to Settings and Power. Left and right choose the place and A puts it there. Five fit.\nTo move it or take it out, press Y on it in the row."
+    },
+    {
+     "scene": "look",
+     "title": "Profile picture",
+     "text": "It is in Settings › Home. Change it for a capture or picture of the Gallery, or for one of those the console brings."
     },
     {
      "scene": "music",

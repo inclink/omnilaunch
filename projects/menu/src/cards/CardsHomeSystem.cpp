@@ -270,6 +270,11 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             dropTab();
             break;
         }
+        if (dockHeld()) {
+            cancelDock();
+            m_waitRelease = true;
+            break;
+        }
         if (m_moving) {
             finishMove(false);
             m_waitRelease = true;

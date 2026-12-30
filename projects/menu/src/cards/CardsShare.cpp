@@ -11,6 +11,7 @@
 // the transfer runs on its own worker (localsend::sendFiles).
 
 #include "cards/CardsHomeActivity.hpp"
+#include "core/FacePicture.hpp"
 #include "cards/CardsGalleryWindows.hpp"
 #include "cards/CardsMotion.hpp"
 #include "core/DebugLog.hpp"
@@ -215,7 +216,7 @@ void CardsHomeActivity::openShare(bool albumMode, int pickBg) {
     m_shareSel.clear();
     m_shots.clear();
     m_albumShots.clear();
-    m_albumFilter = m_sharePickBg ? AlbumFilter::Received : AlbumFilter::Captures;
+    m_albumFilter = m_sharePickBg && m_sharePickBg != 3 ? AlbumFilter::Received : AlbumFilter::Captures;
     m_albumGame = 0;
     m_albumGames.clear();
     m_albumGameNames.clear();
@@ -342,7 +343,7 @@ bool CardsHomeActivity::pickable(const ShareShot& shot) const {
 
 std::string CardsHomeActivity::pickedBackground() const {
     const auto& c = m_core.config();
-    return m_sharePickBg ? c.cards.wallpaper : std::string();
+    return m_sharePickBg && m_sharePickBg != 3 ? c.cards.wallpaper : std::string();
 }
 
 void CardsHomeActivity::openBackgroundGallery(int which) {
@@ -359,6 +360,17 @@ void CardsHomeActivity::pickBackground(int index) {
     if (!m_sharePickBg || index >= static_cast<int>(m_shots.size()))
         return;
     const std::string path = index >= 0 ? m_shots[static_cast<std::size_t>(index)].path : std::string();
+    if (m_sharePickBg == 3) { // for the person, not for the background (4.9)
+        if (path.empty())
+            useAccountFace();
+        else
+            makeFace([path]() {
+                const nxui::DecodedImage img = nxui::Texture::decodeFile(path, 720);
+                return img.valid() ? face::square(img.rgba.data(), img.width, img.height, face::kSide) : face::Pixels{};
+            });
+        leaveBackgroundGallery();
+        return;
+    }
     if (!path.empty()) {
         m_core.config().cards.wallpaper = path; // chooseBackground keeps it as "My picture"
     }
@@ -691,7 +703,7 @@ void CardsHomeActivity::pollShare() {
                 if (m_sharePickBg) {
                     // Nothing of its own among the pictures: all of them. Then
                     // the one in use, if it is there.
-                    if (std::none_of(m_albumShots.begin(), m_albumShots.end(), [this](const ShareShot& shot) {
+                    if (m_sharePickBg != 3 && std::none_of(m_albumShots.begin(), m_albumShots.end(), [this](const ShareShot& shot) {
                             return shot.received && pickable(shot);
                         }))
                         m_albumFilter = AlbumFilter::All;

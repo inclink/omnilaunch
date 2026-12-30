@@ -4,7 +4,7 @@
 #define CardsHomeActivity TourActivity
 namespace cards { struct TourChrome : CardsChrome { const nxui::Texture* picture(const char* n) { static std::map<std::string, nxui::Texture> all; auto& t = all[n]; if (!t.s) t.s = cairo_image_surface_create_from_png(("romfs/icons/cards/" + std::string(n) + ".png").c_str()); return &t; } static void drawBlueBackground(nxui::Renderer&, float, bool) {} };
 #define CardsChrome TourChrome
-struct CardsHomeActivity {
+struct CardsHomeActivity { bool dockHeld() const { return false; }
     float m_time = 2, m_inputDt = 1 / 60.f; struct Chrome : CardsChrome {  } m_chrome; nxui::Font m_fontIcons{22}; int saved = 0, sfx = 0, wifi = 0, reboots = 0, ended = 0; bool locked = false, trial = false, wifiShown = false;
     struct App { nxui::Input in; nxui::Input& input() { return in; } } m_app; App& app() { return m_app; }
     struct Cfg { struct { int tips = -1, whatsNewSeen = 0, tourStep = 0; bool tutorialDone = false, tourBuild = false, bgMotion = true, noticesTop = false; } cards; }; struct Launcher { int* n; void reboot() { ++*n; } };

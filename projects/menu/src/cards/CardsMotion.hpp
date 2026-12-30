@@ -39,4 +39,20 @@ inline void jelly(R& r, float t, float amount) {
     r = {r.x + (r.width - w) * 0.5f, r.y + (r.height - h) * 0.5f, w, h};
 }
 
+/// Towards `to` and to a stop, without going past it. `v` is its speed, `w` how quick.
+inline void spring(float& x, float& v, float to, float w, float dt) {
+    for (int i = 0; i < 2; ++i) {
+        v += (w * w * (to - x) - 2.f * w * v) * dt * 0.5f;
+        x += v * dt * 0.5f;
+    }
+}
+
+/// The same, but it goes a little past and comes back. `soft` 1 does not.
+inline void wobble(float& x, float& v, float to, float w, float soft, float dt) {
+    for (int i = 0; i < 4; ++i) {
+        v += (w * w * (to - x) - 2.f * soft * w * v) * dt * 0.25f;
+        x += v * dt * 0.25f;
+    }
+}
+
 } // namespace cards::motion

@@ -9,7 +9,7 @@
 struct Edges : nxui::EdgeSwipe { bool s = true, b = true; void allow(bool, bool) { EdgeSwipe::allow(s, b); } }; // which ones, the test says
 struct FakeInput { Edges e; Edges& edges() { return e; } void setBackAs(nxui::Button) {} };
 namespace cards {
-struct CardsHomeActivity {
+struct CardsHomeActivity { bool dockHeld() const { return false; }
     struct App { FakeInput in; FakeInput& input() { return in; } } m_app; App& app() { return m_app; }
     struct Text { bool isActive() const { return false; } } *m_text = nullptr;
     cairo_surface_t *home = nullptr, *now = nullptr; bool m_libraryOpen = false, bare = false; int kept = 0;

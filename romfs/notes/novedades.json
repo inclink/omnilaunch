@@ -1,56 +1,56 @@
 {
- "id": 128,
- "version": "4.8",
+ "id": 129,
+ "version": "4.9",
  "es": [
   [
    0,
    "home",
-   "Desliza desde abajo para ir al inicio",
-   "Lo que está abierto se hace pequeño con el dedo. Al soltarlo se cierra; si regresas el dedo, se queda como estaba."
+   "Deja tus íconos abajo",
+   "Presiona Y sobre un ícono, o mantén el dedo en él, para dejarlo junto a Ajustes y Apagado. Caben cinco y se ven en todas las pestañas."
   ],
   [
    0,
    "arrows",
-   "Desliza desde un lado para regresar",
-   "Funciona desde la orilla izquierda o la derecha, en cualquier ventana. Es lo mismo que el botón B."
+   "Ajustes y Apagado cambian de lado",
+   "Pasa un ícono a su derecha y ellos se recorren a la izquierda, o al revés."
   ],
   [
-   1,
-   "grid",
-   "Listas que siguen al dedo",
-   "Actividad, Actualizaciones, Noticias, Enviar, el menú + y las ventanas pequeñas se deslizan como en un teléfono."
+   0,
+   "friends",
+   "Tu perfil en Ajustes › Inicio",
+   "Tu imagen en grande, con tu tiempo de juego, los últimos 7 días y tu juego más jugado."
   ],
   [
-   1,
-   "dots",
-   "Guía con páginas que se deslizan",
-   "La página siguiente aparece junto a la actual mientras mueves el dedo."
+   0,
+   "copy",
+   "Cambia tu imagen de perfil",
+   "Usa una de la Galería o una de las que trae la consola, con el color de fondo que prefieras."
   ]
  ],
  "en": [
   [
    0,
    "home",
-   "Swipe up to go to HOME",
-   "What is open gets smaller under your finger. Let go and it closes; bring your finger back and it stays."
+   "Leave your icons below",
+   "Press Y on an icon, or keep your finger on it, to leave it next to Settings and Power. Five fit, and they are there in every tab."
   ],
   [
    0,
    "arrows",
-   "Swipe from a side to go back",
-   "It works from the left or the right edge, in any window. It is the same as the B button."
+   "Settings and Power change sides",
+   "Take an icon past them to the right and they move to the left, or the other way round."
   ],
   [
-   1,
-   "grid",
-   "Lists that follow your finger",
-   "Activity, Updates, News, Send, the + menu and the small windows glide as on a phone."
+   0,
+   "friends",
+   "Your profile in Settings › Home",
+   "Your picture, big, with your time played, the last 7 days and your most played game."
   ],
   [
-   1,
-   "dots",
-   "Guide pages that slide",
-   "The next page shows beside the current one as you move your finger."
+   0,
+   "copy",
+   "Change your profile picture",
+   "Use one from the Gallery or one of those the console brings, with the background colour you like."
   ]
  ]
 }

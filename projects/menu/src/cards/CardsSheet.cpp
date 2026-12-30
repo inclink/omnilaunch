@@ -24,6 +24,7 @@ constexpr float kSideX = 24.f, kSideY = 24.f, kSideW = 290.f, kSideH = 672.f, kS
 constexpr float kPageX = 338.f, kPageW = 906.f; // the page keeps its size: the list of places that shrank (4.6) made it too wide
 constexpr float kPageTop = 94.f, kPageBottom = 624.f, kHeadY = 62.f, kAboutY = 650.f;
 constexpr float kSetRowH = 60.f, kSetHeadH = 44.f, kSetGap = 14.f; // a row, a group's title, and the air after a group
+constexpr float kHeroH = 214.f; // Row::hero
 constexpr float kSwitchW = 150.f; // one of the pages of a place that has their own content
 constexpr float kRowH = 62.f; // OmniLaunch-Mod: air between a label and its description
 constexpr int kVisibleRows = 7;
@@ -136,6 +137,8 @@ void CardsSheet::enterPage() {
 }
 
 float CardsSheet::rowHeight(int i) const {
+    if (const auto& rows = m_sections[static_cast<std::size_t>(m_section)].rows; i >= 0 && i < static_cast<int>(rows.size()) && rows[static_cast<std::size_t>(i)].hero)
+        return kHeroH;
     if (twoColumns()) // what it does is said under the list
         return isHeader(i) ? kSetHeadH + (i > 0 ? kSetGap : 0.f) : kSetRowH;
     if (isHeader(i))
@@ -955,6 +958,18 @@ void CardsSheet::drawRow(nxui::Renderer& ren, CardsChrome& chrome, int i, float 
         chrome.textMarquee(ren, sf, row.label, x + 12.f, y + 28.f, w - 24.f, dim.withAlpha(0.7f * a));
         return;
     }
+    if (row.hero) {
+        m_detailLines[static_cast<std::size_t>(i)] = 1;
+        const nxui::Rect all{x, y, w, rowHeight(i)};
+        m_hits.push_back({i, all, {}, {}});
+        const bool focus = i == m_row && (!settings || m_focusInContent);
+        if (focus) {
+            ren.drawRoundedRect(all, CardsChrome::accent(palette::kChosen * 0.55f * a), 16.f);
+            ren.drawRoundedRectOutline(all.shrunk(1.f), CardsChrome::accent(0.9f * a), 16.f, 2.f);
+        }
+        row.hero(ren, all, a, focus);
+        return;
+    }
     const float pad = settings ? 22.f : 16.f;
     std::string value = (row.value && !row.toggle) ? row.value() : std::string();
     const bool stepper = isStepper(row, value);
@@ -1124,11 +1139,12 @@ void CardsSheet::renderPage(nxui::Renderer& ren, CardsChrome& chrome, float a) c
             }
             int end = i;
             while (end < n && !isHeader(end)) ++end;
-            const float tall = kSetRowH * static_cast<float>(end - i);
+            float tall = 0.f;
+            for (int j = i; j < end; ++j) tall += rowHeight(j);
             if (y + tall > kPageTop && y < bottom)
                 ren.drawRoundedRect({left, y, width, tall}, palette::row(ca * (1.f - 0.30f * m_groundK)), 18.f);
-            for (const int first = i; i < end; ++i, y += kSetRowH) {
-                if (y + kSetRowH <= kPageTop || y >= bottom) continue;
+            for (const int first = i; i < end; y += rowHeight(i++)) {
+                if (y + rowHeight(i) <= kPageTop || y >= bottom) continue;
                 const bool near = m_focusInContent && (i == m_row || i - 1 == m_row); // no line against the chosen one
                 if (i > first && !near) ren.drawRect({left + 22.f, y, width - 44.f, 1.f}, {1.f, 1.f, 1.f, 0.06f * ca});
                 drawRow(ren, chrome, i, left, y, width, true, ca);

@@ -43,19 +43,12 @@ Result hitTest(float x, float y, const Context& ctx) {
         }
         return none;
     }
-    if (ctx.closeHit.width > 0.f && ctx.closeHit.contains(x, y)) return {Act::PanelButton, 4};
-    if (L::kPanel.contains(x, y)) {
-        const float cy = L::kBtnCy;
-        const float r = L::kBtnD * 0.5f + 4.f;
-        for (int i = 0; i < ctx.panelPins; ++i)
-            if (inCircle(x, y, L::kPanelBtnCx + L::kPinPitch * static_cast<float>(i), cy, r))
-                return {Act::PanelButton, 2 + i};
-        if (ctx.count > 0) {
-            if (L::kPlay.contains(x, y)) return {Act::PanelPlay, 0};
-            if (L::kOptBtn.contains(x, y)) return {Act::PanelDots, 1};
-        }
-        if (inCircle(x, y, L::kGearCx, cy, r)) return {Act::PanelButton, 2};
-        if (inCircle(x, y, L::kPowerCx, cy, r)) return {Act::PanelButton, 3};
+    if (ctx.closeHit.width > 0.f && ctx.closeHit.contains(x, y)) return {Act::PanelButton, 4 + ctx.dock};
+    for (int i = 0; i < ctx.dock + 2; ++i) // Settings, Power and what is next to them, as they are seen
+        if (inCircle(x, y, L::dockCx(i), L::kBtnCy, L::kBtnD * 0.5f + 4.f)) return {Act::PanelButton, 2 + i};
+    if (ctx.count > 0 && L::kPanel.contains(x, y)) {
+        if (L::kPlay.contains(x, y)) return {Act::PanelPlay, 0};
+        if (L::kOptBtn.contains(x, y)) return {Act::PanelDots, 1};
     }
     return none;
 }

@@ -271,6 +271,9 @@ void CardsHomeActivity::openScreen(SubScreenKind kind, bool fromSettings) {
     case SubScreenKind::TvSize:
         s.tvStart = s.tvNow = tvUnderscan();
         break;
+    case SubScreenKind::Faces:
+        openFaces();
+        break;
     }
 }
 
@@ -280,6 +283,7 @@ void CardsHomeActivity::closeScreen(bool back) {
     SubScreen& s = *m_screen;
     s.open = false;
     s.shared->nfcCancel = true; // a reader waiting for an amiibo lets go
+    stopFaces();
     m_waitRelease = true;
     if (back) {
         m_audio.playSfx(Sfx::ModalHide);
@@ -322,7 +326,10 @@ void CardsHomeActivity::updateScreen(float /*dt*/) {
     SubScreen& s = *m_screen;
     if (!s.open) {
         if (s.in <= 0.f)
+        {
             m_screen.reset(); // faded out
+            m_faces.reset();
+        }
         return;
     }
     const bool dialog = (m_userSelect && m_userSelect->isActive()) || (m_text && m_text->isActive());
@@ -332,6 +339,9 @@ void CardsHomeActivity::updateScreen(float /*dt*/) {
     }
     auto& shared = *s.shared;
     switch (s.kind) {
+    case SubScreenKind::Faces:
+        updateFaces();
+        break;
     case SubScreenKind::Storage:
         // Read away from the frame, now and then: it changes when the drive comes or goes.
         if (!shared.driveBusy && m_time - s.readAt >= kRefreshEvery && m_core.threadPool().acceptingTasks()) {
@@ -854,6 +864,10 @@ void CardsHomeActivity::handleScreenInput(nxui::Input& in) {
         handleTvSizeInput(in);
         return;
     }
+    if (s.kind == SubScreenKind::Faces) {
+        handleFacesInput(in);
+        return;
+    }
     std::vector<ScreenItem> items;
     screenItems(items);
     const int n = static_cast<int>(items.size());
@@ -921,6 +935,10 @@ void CardsHomeActivity::drawScreen(nxui::Renderer& ren) {
     };
     if (s.kind == SubScreenKind::TvSize) {
         drawTvSize(ren, a);
+        return;
+    }
+    if (s.kind == SubScreenKind::Faces) {
+        drawFaces(ren, a);
         return;
     }
     const nxui::Rect panel = lowered(kPanel);

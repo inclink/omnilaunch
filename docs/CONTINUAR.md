@@ -102,7 +102,14 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 130 — hecha** (Prisma HOME 5.0, build 192, compiló bien; 2026-12-30). Solo menú (un reinicio). **Sin probar en su consola.** Siguiente: no hay ronda aprobada; esperar lo que diga de la 4.7 a la 5.0.
+- **Ronda 131 — siguiente, ya aprobada: preparar PS Vita con una sola pregunta** (Prisma HOME 5.0.1, 2026-12-30). El dueño no quiere molestar ni confundir a la persona con preguntas. Se le propuso esto y aceptó:
+  1. Con el primer juego de PS Vita, una sola ventana: «Para jugar PS Vita hay que preparar la consola. Se reiniciará una vez», con **Preparar** y **Más tarde**. Sin nombrar Xenosphere (solo se nombra en Ajustes › Sistema › PS Vita, donde se puede quitar).
+  2. Al aceptar se descarga todo (Xenosphere y Vista) y la consola se reinicia a la prueba, sin más preguntas. Si ya tiene Xenosphere, solo se descarga Vista y no hay reinicio.
+  3. Si la prueba arrancó bien, **se conserva sola** (hoy pregunta `askKeepXenosphere`) y avisa «PS Vita está listo». Si no arrancó, se explica como ahora (`xeno_not_started`). El aviso de quitarlo antes de actualizar Atmosphère debe seguir diciéndose en algún lugar visible.
+  4. **No ponérselo a todos desde el principio:** solo a quien agrega un juego de PS Vita. Ya se le explicó por qué (al actualizar Atmosphère la consola podría no arrancar) y estuvo de acuerdo.
+  5. 3DS: el port que usa Xenosphere sigue en desarrollo; cuando salga, la misma preparación. No hacer nada todavía.
+  - En la consola del dueño no debe cambiar nada: ya tiene Xenosphere. Todo está en `CardsVitaSetup.cpp`.
+- **Ronda 130 — hecha** (Prisma HOME 5.0, build 192, compiló bien; 2026-12-30). Solo menú (un reinicio). **Sin probar en su consola.** No ha dicho nada de la 4.7 a la 5.0.
   1. **Preparar PS Vita** (`CardsVitaSetup.cpp`): se ofrece una vez con el primer juego si no está Vista (`cards.vitaSaid`, bit 1), al abrir un juego, y en Ajustes › Sistema › PS Vita. Orden: Xenosphere, luego Vista (`vista.nro` de la RC13, 54 MB, con su huella fija; después Vista se actualiza sola).
   2. **Xenosphere** (`core/Xenosphere`, sin nada de dibujo): se descarga de la página de su autor, no viaja en el ZIP. Solo sobre un Atmosphère **oficial byte por byte** y solo el de esa misma versión, también byte por byte (`kBuilds`, de 1.9.1 a 1.12.2). Un paquete que lo modifica, o una entrada con `kernel=` o `kip1=`, se rechaza y se explica.
      - `atmosphere/package3` nunca se toca. El nuevo queda como `package3-prisma-vita-<huella>`; se prueba desde una **copia de la entrada de Hekate en uso** (`entryInUse`, `entryLike`), así que sirve con emuMMC y con Hekate esperando en su menú. Archivo: `bootloader/ini/zz-prisma-vita.ini`. Al conservar cambia una sola línea de `hekate_ipl.ini`.

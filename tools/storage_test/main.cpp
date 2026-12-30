@@ -45,7 +45,7 @@ int main(int, char** v) {
     drag(560, -30); shot("7b-arrastrado"); drag(300, 60); run(90); shot("7c-de-vuelta");
     CHECK(press(B::Minus) && h.m_core.c.cards.storageGrid); shot("7d-iconos"); drag(560, -16); shot("7e-iconos-arrastrados"); CHECK(press(B::Y)); CHECK(press(B::B)); for (int i = 0; i < 6; ++i) press(B::DUp); press(B::DDown);
     press(B::DDown); press(B::DRight); press(B::DRight); shot("7f-iconos-elegido"); CHECK(press(B::DLeft)); CHECK(press(B::DLeft));
-    for (int i = 0; i < 3; ++i) press(B::DLeft); shot("1b-juegos-iconos"); press(B::Y); press(B::Y); h.m_cartInstall.id = 6; h.copy = .4f; shot("1c-iconos-marcados"); h.copy = -1; h.m_cartInstall.id = 0; press(B::B); CHECK(!press(B::DLeft)); // out, to the places
+    for (int i = 0; i < 4; ++i) press(B::DLeft); shot("1b-juegos-iconos"); press(B::Y); press(B::Y); h.m_cartInstall.id = 6; h.copy = .4f; shot("1c-iconos-marcados"); h.copy = -1; h.m_cartInstall.id = 0; press(B::B); press(B::DLeft); press(B::DLeft); CHECK(!press(B::DLeft)); // out, to the places
     CHECK(press(B::Minus) && !h.m_core.c.cards.storageGrid); for (int i = 0; i < 3; ++i) press(B::DRight);
     press(B::DUp); press(B::DUp); h.m_facts.drive = {1, 700ll << 30, 931ll << 30, 2}; shot("8-externo"); press(B::A); CHECK(h.opened == 1); press(B::X); CHECK(h.ejects == 1);
     std::printf(bad ? "%d wrong\n" : "all good\n", bad); return bad ? 1 : 0; }

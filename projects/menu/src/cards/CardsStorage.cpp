@@ -832,16 +832,14 @@ void CardsHomeActivity::drawStorageCell(nxui::Renderer& ren, int i, const nxui::
         const nxui::Rect pill{pic.right() - w - 8.f, pic.bottom() - 34.f, w, 26.f};
         ren.drawRoundedRect(pill, {0.04f, 0.06f, 0.12f, 0.76f * a}, 13.f);
         m_chrome.textMid(ren, sf, size, pill.x + 9.f, pill.y + 13.f, white(1.f));
-        if (item.kind == V::Game) { // where it is
-            const bool both = item.memory > 0 && item.sd > 0, card = item.sd > 0;
-            const float iw = (item.memory > 0 ? 34.f : 0.f) + (card ? 16.f : 0.f) + (both ? 6.f : 0.f) + 14.f;
-            const nxui::Rect box{pic.x + 8.f, pic.bottom() - 34.f, iw, 26.f};
-            if (box.right() < pill.x - 4.f) {
-                ren.drawRoundedRect(box, {0.04f, 0.06f, 0.12f, 0.76f * a}, 13.f);
-                if (item.memory > 0) m_chrome.drawConsoleIcon(ren, box.x + 24.f, box.y + 13.f, 14.f, -1.f, 0.95f * a);
-                if (card) m_chrome.drawMicroSdIcon(ren, box.right() - 15.f, box.y + 13.f, 19.f, 0.95f * a);
-            }
-        }
+    }
+    if (item.kind == V::Game && item.size() > 0) { // where it is, at the other corner
+        const bool both = item.memory > 0 && item.sd > 0;
+        const float wide = (item.memory > 0 ? 34.f : 0.f) + (item.sd > 0 ? 16.f : 0.f) + (both ? 6.f : 0.f) + 14.f;
+        const nxui::Rect box{pic.right() - wide - 8.f, pic.y + 9.f, wide, 26.f};
+        ren.drawRoundedRect(box, {0.04f, 0.06f, 0.12f, 0.76f * a}, 13.f);
+        if (item.memory > 0) m_chrome.drawConsoleIcon(ren, box.x + 24.f, box.y + 13.f, 14.f, -1.f, 0.95f * a);
+        if (item.sd > 0) m_chrome.drawMicroSdIcon(ren, box.right() - 15.f, box.y + 13.f, 19.f, 0.95f * a);
     }
     const float cy = pic.bottom() + 21.f;
     if (chosen && sf.measure(item.title).x > r.width - 4.f) { // the whole name, going by

@@ -44,9 +44,9 @@ public:
     /// Starts the download of `url` to `dest` (through `dest`.part, checked to
     /// be an NRO before it replaces anything). A `url` that ends in .zip brings
     /// the NRO inside (4.3, the emulators). False when one is running or the
-    /// pool refuses work.
+    /// pool refuses work. `sha256`: what is downloaded has to be exactly that (5.0).
     bool start(net::NetService& net, nxui::ThreadPool& pool, const std::string& url,
-               const std::string& dest, const std::string& name);
+               const std::string& dest, const std::string& name, const std::string& sha256 = {});
     /// Asks the worker to stop; poll() reports Cancelled.
     void cancel();
     /// Cancels and joins (frontend leaving, power action).

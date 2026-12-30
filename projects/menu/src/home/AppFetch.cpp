@@ -1,6 +1,7 @@
 #include "home/AppFetch.hpp"
 
 #include "core/DebugLog.hpp"
+#include "core/Xenosphere.hpp"
 #include "net/NetService.hpp"
 #include "themeshop/ZipReader.hpp"
 #include <nxui/core/ThreadPool.hpp>
@@ -69,7 +70,7 @@ std::string browserDownloadPath() {
 }
 
 bool AppFetch::start(net::NetService& net, nxui::ThreadPool& pool, const std::string& url,
-                     const std::string& dest, const std::string& name) {
+                     const std::string& dest, const std::string& name, const std::string& sha256) {
     if (running() || !pool.acceptingTasks())
         return false;
     if (m_future.valid()) {
@@ -82,13 +83,13 @@ bool AppFetch::start(net::NetService& net, nxui::ThreadPool& pool, const std::st
     std::filesystem::create_directories(std::filesystem::path(dest).parent_path(), ec);
     net::NetService* service = &net;
     try {
-        m_future = pool.submit([shared, service, url, dest]() {
+        m_future = pool.submit([shared, service, url, dest, sha256]() {
           try {
             const std::string part = dest + ".part";
             net::Download dl;
             dl.url = url;
             dl.path = part;
-            dl.timeoutMs = 180000;
+            dl.timeoutMs = sha256.empty() ? 180000 : 900000; // a big one, over a slow network
             dl.cancel = &shared->stop;
             dl.progress = [shared](std::uint64_t done, std::uint64_t total) {
                 shared->done.store(done);
@@ -99,6 +100,11 @@ bool AppFetch::start(net::NetService& net, nxui::ThreadPool& pool, const std::st
             if (!res.ok() && !shared->stop.load()) // a network that has just come up fails once
                 res = service->download(dl);
             bool ok = res.ok();
+            if (ok && !sha256.empty()) {
+                shared->installing.store(true);
+                ok = xeno::hashOfFile(part) == sha256;
+                if (!ok) DebugLog::log("[fetch] %s is not the expected file", dest.c_str());
+            }
             if (ok && url.size() > 4 && url.compare(url.size() - 4, 4, ".zip") == 0) {
                 shared->installing.store(true);
                 ok = takeFromZip(part);

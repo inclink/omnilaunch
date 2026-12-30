@@ -225,10 +225,12 @@ Output make(const Input& in) {
         one(config + kind + ".log", std::string(kind) + ".log");
     }
     for (const char* n : {"overlay-reporte.log", "overlay.log", "overlay-anterior.log", "perf.log", "loader.log", "notifier.log",
-                          "cart_install/log.txt", "share/log.txt", "share/start_error.txt", "usb_module/state.txt",
+                          "cart_install/log.txt", "share/log.txt", "share/start_error.txt", "usb_module/state.txt", "xenosphere/state.txt",
                           "update/log.txt", "retroarch/retroarch.log", "ds/log.txt", "ds/log-anterior.txt", "ds/tv.txt", "ds/tv-anterior.txt"})
         one(config + n, n);
     one(in.root + "usbloadernx/logs/usbloadernx.log", "usbloadernx.log");
+    for (const char* n : {"vista.log", "boot.log", "vita3k.log"}) // Vista, for PS Vita games
+        one(in.root + "switch/vista/" + n, std::string("vista/") + n);
 
     const std::string cutoff = stamp(in.now - kDays * 86400, "%Y-%m-%d");
     std::map<const Sign*, Seen> seen;

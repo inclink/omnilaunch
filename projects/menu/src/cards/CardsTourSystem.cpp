@@ -291,6 +291,12 @@ void CardsHomeActivity::addShareRows(CardsSheet::Section& s) {
     check.opens = true;
     check.onA = [this]() { showCheck(); };
     s.rows.push_back(std::move(check));
+    CardsSheet::Row vita;
+    vita.label = t.tr("cards.page_ps_vita", "PS Vita");
+    vita.detail = t.tr("cards.vita_setup_desc", "Checks and installs what its games need");
+    vita.opens = true;
+    vita.onA = [this]() { askVitaSetup(0); };
+    s.rows.push_back(std::move(vita));
     CardsSheet::Row pack;
     pack.label = t.tr("cards.pack", "Package to share Prisma HOME");
     pack.detail = t.tr("cards.pack_desc", "Everything needed, with your look and nothing personal");

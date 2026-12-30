@@ -238,6 +238,10 @@ void CardsHomeActivity::handleSystemAction(SysAction action) {
             leaveSheetHome();
             break;
         }
+        if (m_shareOpen) { // the Gallery, whatever it has open (5.0); as the gesture from the bottom
+            closeShare();
+            break;
+        }
         if (screenOpen()) {
             closeScreen();
             leaveSheetHome(); // HOME goes home, also past the Settings behind

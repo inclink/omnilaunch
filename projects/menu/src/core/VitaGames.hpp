@@ -15,6 +15,7 @@
 namespace vita {
 
 inline constexpr const char* kRoot = "sdmc:/switch/vista";
+inline constexpr const char* kProgram = "sdmc:/switch/vista/vista.nro";
 inline constexpr const char* kIcons = "sdmc:/config/OmniLaunch/vita_icons";
 /// The icon that Vista makes for itself (its switch_shortcut_tid("vista")).
 inline constexpr std::uint64_t kVistaTitle = 0x055043A4E7895000ULL;
@@ -47,6 +48,8 @@ std::vector<Shortcut> shortcuts(std::uint64_t vistaIcon, const std::string& root
 /// (empty) its own menu; `library`: its list of what there is to install.
 /// False: it could not be written.
 bool aim(std::uint64_t vistaIcon, const std::string& titleId, bool library = false, const std::string& root = kRoot);
+/// Only that last part: Vista opens on that list, once.
+void openOnLibrary(bool library, const std::string& root = kRoot);
 /// The game that aim() left there; empty if none.
 std::string aimedAt(const std::string& root = kRoot);
 

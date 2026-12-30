@@ -1,56 +1,56 @@
 {
- "id": 129,
- "version": "4.9",
+ "id": 130,
+ "version": "5.0",
  "es": [
   [
    0,
+   "download",
+   "PS Vita, listo desde Prisma HOME",
+   "Al agregar tu primer juego, la consola se revisa sola y se descarga lo que falte: Vista y, si hace falta, Xenosphere."
+  ],
+  [
+   0,
+   "restart",
+   "Primero se prueba",
+   "Xenosphere se prueba en un solo reinicio y tú decides si se queda. Tu Atmosphère original no se modifica."
+  ],
+  [
+   0,
+   "gear",
+   "Ajustes › Sistema › PS Vita",
+   "Revisa lo que necesitan tus juegos, o quita Xenosphere, cuando quieras."
+  ],
+  [
+   0,
    "home",
-   "Deja tus íconos abajo",
-   "Presiona Y sobre un ícono, o mantén el dedo en él, para dejarlo junto a Ajustes y Apagado. Caben cinco y se ven en todas las pestañas."
-  ],
-  [
-   0,
-   "arrows",
-   "Ajustes y Apagado cambian de lado",
-   "Pasa un ícono a su derecha y ellos se recorren a la izquierda, o al revés."
-  ],
-  [
-   0,
-   "friends",
-   "Tu perfil en Ajustes › Inicio",
-   "Tu imagen en grande, con tu tiempo de juego, los últimos 7 días y tu juego más jugado."
-  ],
-  [
-   0,
-   "copy",
-   "Cambia tu imagen de perfil",
-   "Usa una de la Galería o una de las que trae la consola, con el color de fondo que prefieras."
+   "HOME también cierra la Galería",
+   "Una sola pulsación te regresa al inicio."
   ]
  ],
  "en": [
   [
    0,
+   "download",
+   "PS Vita, ready from Prisma HOME",
+   "With your first game, the console is checked and what is missing is downloaded: Vista and, if needed, Xenosphere."
+  ],
+  [
+   0,
+   "restart",
+   "Tried first",
+   "Xenosphere is tried in a single restart and you decide whether it stays. Your original Atmosphère is not changed."
+  ],
+  [
+   0,
+   "gear",
+   "Settings › System › PS Vita",
+   "Check what your games need, or take Xenosphere out, at any time."
+  ],
+  [
+   0,
    "home",
-   "Leave your icons below",
-   "Press Y on an icon, or keep your finger on it, to leave it next to Settings and Power. Five fit, and they are there in every tab."
-  ],
-  [
-   0,
-   "arrows",
-   "Settings and Power change sides",
-   "Take an icon past them to the right and they move to the left, or the other way round."
-  ],
-  [
-   0,
-   "friends",
-   "Your profile in Settings › Home",
-   "Your picture, big, with your time played, the last 7 days and your most played game."
-  ],
-  [
-   0,
-   "copy",
-   "Change your profile picture",
-   "Use one from the Gallery or one of those the console brings, with the background colour you like."
+   "HOME closes the Gallery too",
+   "A single press takes you back to the start."
   ]
  ]
 }

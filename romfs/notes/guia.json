@@ -229,7 +229,7 @@
     {
      "scene": "vita",
      "title": "Antes de empezar",
-     "text": "Vista es una app aparte. Necesita su ícono en el menú y la versión de Xenosphere que corresponde a tu Atmosphère. La guía de su autor está en aks796.github.io/vista"
+     "text": "Al abrir el primer juego, Prisma HOME revisa la consola y descarga Vista y, si hace falta, Xenosphere. También en Ajustes › Sistema › PS Vita. Antes de actualizar Atmosphère, quita ahí Xenosphere."
     }
    ]
   },
@@ -557,7 +557,7 @@
     {
      "scene": "vita",
      "title": "Before you begin",
-     "text": "Vista is a separate app. It needs its icon on the menu and the Xenosphere version made for your Atmosphère. Its author's guide is at aks796.github.io/vista"
+     "text": "With the first game you open, Prisma HOME checks the console and downloads Vista and, if needed, Xenosphere. Also in Settings › System › PS Vita. Before updating Atmosphère, take Xenosphere out there."
     }
    ]
   },

@@ -30,17 +30,12 @@ void CardsHomeActivity::launchVita(const CardEntry& card) {
         resumeSuspended();
         return;
     }
-    if (m_catalog.vistaIcon() == 0) {
-        if (!m_userSelect)
-            return;
-        std::error_code ec;
-        const bool copied = std::filesystem::exists("sdmc:/switch/vista/vista.nro", ec);
-        m_audio.playSfx(Sfx::ModalShow);
-        m_userSelect->show(t.tr("cards.vita_no_vista", "Vista is not on the HOME menu"),
-                           copied ? t.tr("cards.vita_no_icon", "PS Vita games open with Vista. Install its icon with sphaira: Homebrew, Vista, Install Forwarder.")
-                                  : t.tr("cards.vita_no_nro", "PS Vita games open with Vista, a separate program that also needs Xenosphere. Its guide is at aks796.github.io/vista"),
-                           {{t.tr("button.ok", "OK"), []() {}, true}}, 0, {});
-        focusManager().setFocus(m_userSelect.get());
+    if (m_core.launcher().suspendedTitleId() != 0 && m_core.launcher().runningHomebrew() == vita::kProgram) {
+        resumeSuspended(); // Vista without an icon of its own: its games are chosen there
+        return;
+    }
+    if (!m_vitaReady || !vistaThere()) { // looked at once, before and not after it fails
+        askVitaSetup(id);
         return;
     }
     if (m_core.launcher().suspendedTitleId() != 0) {
@@ -74,7 +69,8 @@ void CardsHomeActivity::askVitaInstall(const CardEntry& card) {
     else if (noRoom)
         body += "\n\n" + t.tr("cards.vita_no_room", "Not enough space on the micro SD card.") + "\n" + vita::sizeText(room) + " / " + vita::sizeText(g.bytes);
     else
-        body += "\n\n" + t.tr("cards.vita_install_how", "Vista opens on its list. Select the game and Install. When it ends, return to HOME: this icon will start the game.");
+        body += "\n\n" + (m_catalog.vistaIcon() != 0 ? t.tr("cards.vita_install_how", "Vista opens on its list. Select the game and Install. When it ends, return to HOME: this icon will start the game.")
+                                                 : t.tr("cards.vita_install_plain", "Vista opens on its list. Select the game and Install. It can be played right there."));
     std::vector<OverlayDialog::ButtonDef> buttons;
     buttons.push_back({t.tr("button.cancel", "Cancel"), []() {}, true});
     buttons.push_back({t.tr("cards.vita_open", "Open Vista"), [this, id]() { openVista(id, {}, true); }, true});
@@ -85,6 +81,10 @@ void CardsHomeActivity::askVitaInstall(const CardEntry& card) {
 
 void CardsHomeActivity::openVista(std::uint64_t cardId, const std::string& game, bool library) {
     const std::uint64_t icon = m_catalog.vistaIcon();
+    if (icon == 0) {
+        openVistaOverGame(library);
+        return;
+    }
     const auto& all = m_catalog.all();
     const auto at = std::find_if(all.begin(), all.end(), [icon](const AppEntry& a) { return icon != 0 && a.titleId == icon; });
     if (at == all.end()) {
@@ -104,6 +104,37 @@ void CardsHomeActivity::openVista(std::uint64_t cardId, const std::string& game,
     DebugLog::log("[vita] Vista %016llX on '%s' library=%d", static_cast<unsigned long long>(icon), game.c_str(), library ? 1 : 0);
     m_vitaCard = cardId;
     launchEntry(AppEntry(*at));
+}
+
+// Without its icon (5.0), Vista opens as any homebrew does, in the place of a game
+// that lends its own: it needs no signature patches, but it cannot be told which
+// game to open (its RC13), so it opens on its menu.
+void CardsHomeActivity::openVistaOverGame(bool library) {
+    if (!vistaThere()) {
+        askVitaSetup(0);
+        return;
+    }
+    if (m_core.launcher().suspendedTitleId() != 0) {
+        showSuspendedCloseDialog([this, library]() { openVistaOverGame(library); }, "Vista");
+        return;
+    }
+    const auto go = [this, library]() {
+        vita::openOnLibrary(library);
+        switchu::commitSdCard("vista");
+        DebugLog::log("[vita] Vista without an icon, library=%d", library ? 1 : 0);
+        startLaunchHomebrew(vita::kProgram);
+    };
+    auto& said = m_core.config().cards.vitaSaid;
+    if (said & 2) {
+        go();
+        return;
+    }
+    said |= 2;
+    saveConfig("cards vita icon");
+    auto& t = nxui::I18n::instance();
+    sayVitaSetup(t.tr("cards.vita_plain_title", "Vista opens on its menu"),
+                 t.tr("cards.vita_plain_body", "Select the game there. For each game to open directly from HOME, Vista needs its own icon: it is installed with sphaira (Homebrew, Vista, Install Forwarder) and requires signature patches."),
+                 t.tr("cards.vita_open", "Open Vista"), go);
 }
 
 void CardsHomeActivity::restoreVista() {

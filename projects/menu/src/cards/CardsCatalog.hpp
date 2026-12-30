@@ -116,6 +116,7 @@ public:
     }
     /// The icon that Vista runs from, among the installed titles; 0: there is none.
     std::uint64_t vistaIcon() const;
+    bool hasVitaGames() const { return !m_files.vitaGames.empty(); }
     /// What was left of an installed PS Vita game's package is no longer there.
     void forgetVitaFile(const std::string& file) {
         for (auto& g : m_files.vitaGames)

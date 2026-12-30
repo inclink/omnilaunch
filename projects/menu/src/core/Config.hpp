@@ -131,6 +131,7 @@ struct AppConfig {
         int tourStep = 0;           // 3.9: where the welcome was left
         bool tourBuild = false;     // 4.0: the HOME is still to come together (the welcome ended in a restart)
         int tips = -1;              // 4.1: the cards of the first time already seen, a bit each (CardsFirstTime.cpp); -1: none is shown
+        int vitaSaid = 0;           // 5.0: PS Vita, already said (a bit each): 1 what it needs, 2 how it opens without Vista's icon
         int whatsNewSeen = 0;       // 3.2: the last notes shown on starting ("id" of romfs/notes/novedades.json)
         int musicScreen = 1; // OmniLaunch-Mod: music idle screen: 0 off, 1 the games' icons, 2 black, 3 the waves (4.5)
         bool storageGrid = false; // 4.7: Settings > Storage as icons

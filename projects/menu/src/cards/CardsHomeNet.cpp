@@ -33,6 +33,7 @@ namespace cards {
 void CardsHomeActivity::stopBrowserDownload() {
     m_fetch.stop();
     stopPack();
+    stopVitaSetup();
 }
 
 void CardsHomeActivity::startAppFetch(const CardEntry& card) {
@@ -49,12 +50,14 @@ void CardsHomeActivity::startAppFetch(const CardEntry& card) {
     beginFetch(card.app.titleId, card.app.title, card.downloadUrl, card.homebrewPath);
 }
 
-bool CardsHomeActivity::beginFetch(std::uint64_t cardId, const std::string& name, const std::string& url, const std::string& dest) {
+bool CardsHomeActivity::beginFetch(std::uint64_t cardId, const std::string& name, const std::string& url, const std::string& dest,
+                                   const std::string& sha256) {
     auto& i18n = nxui::I18n::instance();
-    if (!m_fetch.start(m_core.net(), m_core.threadPool(), url, dest, name))
+    if (!m_fetch.start(m_core.net(), m_core.threadPool(), url, dest, name, sha256))
         return false;
     m_fetchCardId = cardId;
     m_fetchCore.clear();
+    m_fetchVista = false;
     if (!m_fetchProgress) {
         m_fetchProgress = std::make_shared<ProgressDialog>();
         m_fetchProgress->setFont(&m_font);
@@ -188,10 +191,11 @@ void CardsHomeActivity::pollBrowserDownload() {
     m_fetchCardId = 0;
     if (state == home::AppFetch::Cancelled) {
         m_fetchCore.clear();
+        m_fetchVista = false;
         showToast(i18n.tr("cards.fetch_cancelled", "Download cancelled."));
         return;
     }
-    if (emulatorArrived(state == home::AppFetch::Done, id))
+    if (emulatorArrived(state == home::AppFetch::Done, id) || vistaArrived(state == home::AppFetch::Done, id))
         return;
     if (state != home::AppFetch::Done) {
         showToast(i18n.tr("cards.download_failed", "Download failed."));

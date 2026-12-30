@@ -371,11 +371,15 @@ bool aim(std::uint64_t vistaIcon, const std::string& titleId, bool library, cons
             std::fputs(titleId.c_str(), n);
             std::fclose(n);
         }
+    openOnLibrary(library, root);
+    return true;
+}
+
+void openOnLibrary(bool library, const std::string& root) {
     const std::string list = root + "/home_library.txt"; // Vista opens on it, and removes it
     std::remove(list.c_str());
     if (library)
         if (std::FILE* n = std::fopen(list.c_str(), "wb")) std::fclose(n);
-    return true;
 }
 
 std::string aimedAt(const std::string& root) {

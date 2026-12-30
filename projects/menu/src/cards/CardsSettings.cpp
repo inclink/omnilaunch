@@ -292,6 +292,7 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
         {"help", 10, "cards.set_help", "Help", {
             {"console", "cards.guide", "Guide"},
             {"console", "cards.check", "Check the console"},
+            {"console", "cards.page_ps_vita", "PS Vita"},
             {"console", "cards.report", "Save report"}}},
         {"about", 10, "cards.set_about", "About", {
             {"about", "*", ""}}}};

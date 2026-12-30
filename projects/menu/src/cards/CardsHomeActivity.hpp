@@ -151,7 +151,28 @@ private:
     void launchVita(const CardEntry& card);
     void askVitaInstall(const CardEntry& card);
     void openVista(std::uint64_t cardId, const std::string& game, bool library);
+    void openVistaOverGame(bool library);
     void askVitaLeftover(std::uint64_t cardId);
+    /// CardsVitaSetup.cpp (5.0): Vista and Xenosphere, looked at and put in.
+    struct VitaSetup;
+    std::shared_ptr<VitaSetup> m_vitaSetup; // a job that nobody has read yet
+    std::future<void> m_vitaJob;
+    bool m_vitaAsked = false;          // the owner is waiting for the answer
+    bool m_vitaLooked = false;         // how the last trial ended: once in each HOME
+    bool m_vitaReady = false;          // what it needs is there
+    bool m_fetchVista = false;         // what is being downloaded is Vista
+    std::uint64_t m_vitaFor = 0;       // the card that opens afterwards
+    bool vitaSetupBusy() const;
+    void runVitaSetup(int job);
+    void stopVitaSetup();
+    void askVitaSetup(std::uint64_t card);
+    void pollVitaSetup();
+    void sayVitaSetup(const std::string& title, const std::string& body, const std::string& go = {}, std::function<void()> what = {}, bool onIt = true);
+    void askTryXenosphere();
+    void askKeepXenosphere();
+    void offerVista(std::uint64_t card);
+    bool vistaArrived(bool ok, std::uint64_t card);
+    bool vistaThere() const;
     /// Vista is no longer open: its icon is itself again.
     void restoreVista();
     void launchEntry(const AppEntry& entry);
@@ -1682,7 +1703,7 @@ private:
     std::uint64_t m_fetchCardId = 0;
     std::shared_ptr<std::atomic<bool>> m_achievementsCancel;
     void startAppFetch(const CardEntry& card);
-    bool beginFetch(std::uint64_t cardId, const std::string& name, const std::string& url, const std::string& dest);
+    bool beginFetch(std::uint64_t cardId, const std::string& name, const std::string& url, const std::string& dest, const std::string& sha256 = {});
     std::string m_fetchCore, m_fetchSystem; ///< what is being downloaded is this emulator
     void offerEmulator(std::uint64_t rom, const std::string& system, const std::string& core);
     bool emulatorArrived(bool ok, std::uint64_t rom);

@@ -102,9 +102,21 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 130 — siguiente, ya aprobada: Xenosphere y Vista desde Prisma** (era la 125, 126 y 127; el dueño mandó antes sus listas). Ofrecer la descarga al agregar el primer juego de PS Vita, no en el tour. Xenosphere reemplaza `atmosphere/package3` y debe ser la de la misma versión de Atmosphère: usar el método de `CardsUsbModule.cpp` (respaldo, un arranque de prueba, confirmar), y agregarle emuMMC para otras personas.
-  - **En la consola del dueño no reemplazarlo:** su `package3` puede llevar ya Xenosphere y el módulo USB. La 1.12.3 estaba sin probar en consola real (2026-12-24). Atmosphère y Hekate se revisan, no se descargan a ciegas.
-  - **sys-patch y sigpatches: Prisma no los descarga ni los incluye.** Solo detecta si están y dice qué no funciona sin ellos. Ya se le explicó.
+- **Ronda 130 — hecha** (Prisma HOME 5.0, build 192, compiló bien; 2026-12-30). Solo menú (un reinicio). **Sin probar en su consola.** Siguiente: no hay ronda aprobada; esperar lo que diga de la 4.7 a la 5.0.
+  1. **Preparar PS Vita** (`CardsVitaSetup.cpp`): se ofrece una vez con el primer juego si no está Vista (`cards.vitaSaid`, bit 1), al abrir un juego, y en Ajustes › Sistema › PS Vita. Orden: Xenosphere, luego Vista (`vista.nro` de la RC13, 54 MB, con su huella fija; después Vista se actualiza sola).
+  2. **Xenosphere** (`core/Xenosphere`, sin nada de dibujo): se descarga de la página de su autor, no viaja en el ZIP. Solo sobre un Atmosphère **oficial byte por byte** y solo el de esa misma versión, también byte por byte (`kBuilds`, de 1.9.1 a 1.12.2). Un paquete que lo modifica, o una entrada con `kernel=` o `kip1=`, se rechaza y se explica.
+     - `atmosphere/package3` nunca se toca. El nuevo queda como `package3-prisma-vita-<huella>`; se prueba desde una **copia de la entrada de Hekate en uso** (`entryInUse`, `entryLike`), así que sirve con emuMMC y con Hekate esperando en su menú. Archivo: `bootloader/ini/zz-prisma-vita.ini`. Al conservar cambia una sola línea de `hekate_ipl.ini`.
+     - **Cómo sabe el arranque que es la prueba:** la entrada de prueba lleva `usb3force` al revés de como estaba, y `splGetConfig(65010)` lo dice. Leído en el código de Hekate y de Atmosphère, sin confirmar en consola.
+     - **Al actualizar Atmosphère hay que quitarlo antes.** Si no, la consola sigue arrancando con el package3 anterior y puede no arrancar: se resuelve en Hekate › More configs › «ATMOSPHERE ORIGINAL (RESPALDO)». Si arranca, `look()` lo detecta y lo quita.
+     - **1.12.3 no está incluida:** su autor no la había probado en consola, Vista pide hasta 1.12.2 y no se pudo bajar el paquete oficial para sacar su huella. Para agregar versiones: `tools/xenosphere_test/numbers.py`. Su autor a veces rehace sus ZIP en el mismo lugar: entonces la huella no coincide, Prisma no lo usa y hay que poner la nueva.
+     - En la consola del dueño lo detecta (su `package3` con el módulo USB, comprobado con el mismo archivo rehecho en la PC) y **no ofrece ni cambia nada**.
+     - Quien reciba Xenosphere así todavía no puede instalar el módulo USB: `CardsUsbModule` mira `atmosphere/package3`. Pendiente chico.
+  3. **Vista sin ícono** (`openVistaOverGame`): se abre como cualquier homebrew, en el lugar de un juego, sin parches de firma. No se le puede decir qué juego abrir, así que abre su menú (o su lista, para instalar). Leído en el código de la RC13; **por confirmar**.
+  4. **HOME cierra la Galería** (lo pidió), igual que el gesto: también cancela un envío en curso.
+  5. **La imagen de perfil es solo de Prisma:** preguntó qué sentido tendría cambiarla en la consola; se queda así. No volver a preguntar.
+  6. El reporte lleva `xenosphere/state.txt` y los registros de Vista (`vista/`). Falta el de Prisma TV. Log: `[xeno] …`.
+  7. Prueba: `bash tools/xenosphere_test/test.sh <carpeta de numbers.py> [package3 con el módulo USB]` (todo el camino, con los archivos reales de cada versión).
+  - **Por confirmar en su consola:** que un juego de PS Vita abra igual que antes, que Ajustes › Sistema › PS Vita diga que está listo, y HOME en la Galería. **En otra consola** (sin Xenosphere, de preferencia una con emuMMC): la prueba completa. Hacerla antes de compartir el paquete.
 - **Ronda 129 — hecha** (Prisma HOME 4.9, build 191, compiló bien; tercera parte de la lista del dueño, 2026-12-30). Solo menú (un reinicio). **Sin probar en su consola.** No ha dicho nada de la 4.7 ni de la 4.8.
   1. **Fila de abajo** (`CardsDock.cpp`: levantar, mover, colocar y dibujo; `CardsDockApps.cpp`: imágenes, abrir, menú y opción del menú +). Y, o el dedo quieto 0.42 s (`kHold`), levanta un ícono; abajo se abre un lugar y unas flechas bajan hacia él. A coloca, B cancela; con Y sobre uno de la fila se mueve, y X lo quita. Cinco como máximo (`kDockMost`).
      - Eligió **las dos opciones**: Ajustes y Apagado son un bloque que cambia de lado cuando un ícono lo pasa. Se guarda en `cards.dock` (id, nombre, ícono, pestaña) y `cards.dockPair` (cuántos van antes del bloque). Los accesos de antes (`panelTitle`) ya no se leen.
@@ -112,11 +124,10 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
      - Abrir uno de otra pestaña va primero a ella, y al volver del juego se regresa a la fila (`m_launchOrigin`).
      - En la Biblioteca, Y sigue ordenando y el dedo quieto no levanta: ahí es con menú + › Dejar abajo.
   2. **Perfil** (`CardsProfile.cpp`; fila alta `Row::hero` en `CardsSheet`): al inicio de Ajustes › Inicio, con tiempo de juego, últimos 7 días, juegos jugados y el más jugado (horas de la consola: sin ROMs ni homebrew). La sección unida de ese lugar tiene ahora la clave `profile`, no `home`.
-     - La imagen es **solo de Prisma HOME**: no cambia la del usuario de la consola. Se guarda en `config/OmniLaunch/user_picture.bin` (`topUser` 101). Preguntarle si también la quiere en la consola.
+     - La imagen es **solo de Prisma HOME**: no cambia la del usuario de la consola. Se guarda en `config/OmniLaunch/user_picture.bin` (`topUser` 101).
      - Las de la consola (`core/ConsoleFaces`) se leen al momento de sus datos `010000000000080A`, carpeta `chara`: Yaz0 con 256 x 256 RGBA. **Es lo documentado, sin confirmar en firmware 22.5.0.** Si no salen, la ventana lo dice; log: `[faces] …`. Nunca van en el repositorio, el paquete ni el reporte.
   3. Pruebas: `tools/profile_test` (nueva) y la fila en `tools/home_test`.
   - **Por confirmar en su consola:** que salgan las imágenes de la consola, que 0.42 s sea cómodo y no estorbe al mover la fila, y la fluidez al levantar un ícono.
-  - **Sin respuesta:** si el botón HOME debe cerrar la Galería (hoy no lo hace).
 - **Ronda 128 — hecha** (Prisma HOME 4.8, build 190, compiló bien; segunda parte de la lista del dueño, 2026-12-30). Solo menú (un reinicio). **Sin probar en su consola.** No ha dicho nada de la 4.7.
   1. **Gestos** (`nxui/core/EdgeSwipe.hpp`: cuál es un gesto, sin nada de la Switch; `CardsSwipe.cpp`: cómo se ve y qué hace). `Input::update` retiene el dedo que empieza a 26 px de una orilla hasta saber qué es: hacia adentro es el gesto y nadie más lo ve; un toque, un deslizamiento a lo largo o quedarse quieto (0.20 s) se entrega desde su inicio.
      - **Desde un lado:** `Input` presiona B (`setBackAs`; en el teclado es X, porque B borra una letra). Una gota con flecha, azul cuando soltar ya regresa. En la fila del inicio está apagado: ahí el dedo mueve los juegos.
@@ -125,7 +136,6 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
   2. **Listas con `TouchScroll`:** Actividad, Actualizaciones, Noticias (las dos columnas), Enviar, menú + y las ventanas chicas de `CardsSheet` (ya se dibujan por píxeles, como Ajustes: `followRows`). La Guía mueve sus páginas con el dedo. **Mandos e Instalar no tienen lista** (todo cabe): ahí se corrigió que deslizar contaba como presionar. Para un toque usar `Input::tapped()`, no `touchUp()`.
   3. Pruebas: `tools/touch_test` (nueva) y casos con el dedo en `settings_test`, `guide_test`, `activity_test`, `menu_test` y `send_test`. Noticias y Actualizaciones no tienen prueba con dibujo.
   - **Por confirmar en su consola:** la fluidez al encoger la pantalla, que 26 px de orilla sean cómodos (`kZone`), y que no se active solo al mover la fila o un deslizador.
-  - **Visto en el código, sin tocar:** con la Galería abierta, el botón HOME no la cierra (actúa en la fila de atrás). Preguntarle si lo quiere igual que el gesto.
 - **Ronda 127 — hecha** (Prisma HOME 4.7, build 189, compiló bien; primera parte de la lista del dueño, 2026-12-30; la 4.6 «quedó bien», salvo la lista de Ajustes que se recogía). Solo menú (un reinicio). **Sin probar en su consola.**
   1. **Ajustes:** la lista de lugares ya no se recoge (no le gustó: lo de la derecha quedaba muy largo). Son doce lugares: **Bluetooth** tiene el suyo. HOME sale con una transición (`leaveSheetHome`, `CardsSheet::leaveHome`): antes cortaba con `close()`.
      Nuevo en `CardsSheet`: `setRows` (cambia las filas de una sección en su lugar), `Row::busy` (tres puntos) y `Row::badge` (cápsula, «Beta» en Amigos).
@@ -195,7 +205,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
   6. **DS:** el sonido se calla si el programa estuvo detenido, y vuelve a los 0.3 s si sigue (`Awake` en `main.cpp` del parche).
   7. **Prisma TV:** abre con `last_channel.json` antes de leer la lista (`openLast`, `adopt`); la sesión de Pluto en su propio hilo (antes detenía la pantalla); una pausa que no pidió el dueño se quita sola; reintenta siempre; baja de calidad con red débil. − menú, + pausa. En la PC abre y reproduce en 0.2 s con canales locales; Pluto no se pudo probar (sin acceso).
      Para probarla en la PC: aplicar el parche, quitar `brls::isSteamDeck()`, `cmake -DPLATFORM_DESKTOP=ON -DUSE_SDL2=ON -DM3U8_URL=<lista local>` y abrirla en Xvfb con `ao=null` en `config/tsvitch/mpv.conf`.
-  - **Pendiente chico:** el reporte no lleva el registro de Prisma TV (`config/PrismaTV/log.txt`, quitarle las direcciones: llevan la sesión) ni los de Vista (`vista.log`, `boot.log`). Agregarlos en `core/Report.cpp`.
+  - **Pendiente chico:** el reporte no lleva el registro de Prisma TV (`config/PrismaTV/log.txt`, quitarle las direcciones: llevan la sesión) (los de Vista ya van desde la 130). Agregarlo en `core/Report.cpp`.
   - **Por confirmar en su consola:** todo; sobre todo Vista desde la tarjeta, la pestaña de PS2 y N64, y Prisma TV con Pluto. Si la TV se cierra, pedir el reporte.
 - **Ronda 121 — hecha** (Prisma HOME 4.1, build 182, compiló bien; pedido del dueño, 2026-12-27). Cambian menú, overlay y share: reiniciar, y quizá una segunda vez para el panel. Para enviar entre consolas, **las dos en 4.1**. **Sin probar en su consola.**
   1. **Guía** (`CardsGuide.cpp`, `romfs/notes/guia.json`): `SystemTile::Guide` en la pestaña Sistema y fila en Ajustes › Sistema. Once temas y «Repetir el tour» (`repeatTour`, sobre su consola real, no es la prueba). Página con `rows`: una tabla. `openGuide("tema", página)` abre directo.
@@ -460,7 +470,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsSystemUpdate.cpp`: actualizador. `CardsUsbModule.cpp`: instalar el módulo USB.
 - `CardsOverlay.cpp`: colocar y actualizar el overlay propio (siempre activo).
 - `CardsTour.cpp`, `CardsTourScenes.cpp`, `CardsTourSystem.cpp`: el tour. `CardsGuide.cpp`: la Guía; su texto, en `romfs/notes/guia.json`. `CardsFirstTime.cpp`: las tarjetas de primera vez. `CardsDrawings.cpp`: los dibujos animados que usan los tres.
-- `CardsVita.cpp`: juegos de PS Vita (abrir e instalar con Vista); la lógica en `core/VitaGames`.
+- `CardsVita.cpp`: juegos de PS Vita (abrir e instalar con Vista); la lógica en `core/VitaGames`. `CardsVitaSetup.cpp`: revisar y descargar Vista y Xenosphere; la lógica en `core/Xenosphere`.
 - `CardsArtSources.cpp`: de dónde sale el arte y cómo se guarda; `CardsArt.cpp`: cargarlo; `CardsLocalImages.cpp`: imágenes de la SD.
 - `CardsLibrary.cpp`: biblioteca (entrada, salida y cambio de orden).
 - `CardsHomeSettingsExtra.cpp`: sub-hojas de Ajustes (imagen de fondo, música de fondo, hora).

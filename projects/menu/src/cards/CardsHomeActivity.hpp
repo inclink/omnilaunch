@@ -161,6 +161,7 @@ private:
     bool m_vitaLooked = false;         // how the last trial ended: once in each HOME
     bool m_vitaReady = false;          // what it needs is there
     bool m_fetchVista = false;         // what is being downloaded is Vista
+    bool m_vitaThenTry = false;        // and Xenosphere goes after it, with the restart
     std::uint64_t m_vitaFor = 0;       // the card that opens afterwards
     bool vitaSetupBusy() const;
     void runVitaSetup(int job);
@@ -168,9 +169,9 @@ private:
     void askVitaSetup(std::uint64_t card);
     void pollVitaSetup();
     void sayVitaSetup(const std::string& title, const std::string& body, const std::string& go = {}, std::function<void()> what = {}, bool onIt = true);
-    void askTryXenosphere();
-    void askKeepXenosphere();
-    void offerVista(std::uint64_t card);
+    void askPrepareVita(std::uint64_t card, bool restart);
+    void prepareVita(std::uint64_t card, bool restart);
+    void tryXenosphere();
     bool vistaArrived(bool ok, std::uint64_t card);
     bool vistaThere() const;
     /// Vista is no longer open: its icon is itself again.

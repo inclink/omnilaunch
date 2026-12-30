@@ -219,7 +219,7 @@
     {
      "scene": "vita",
      "title": "Juegos de PS Vita",
-     "text": "Aparecen en su propia pestaña. Los pendientes muestran Instalar, que abre Vista en su lista; una vez instalados, el mismo ícono los inicia. Vista requiere Xenosphere."
+     "text": "Aparecen en su propia pestaña. Los pendientes muestran Instalar, que abre Vista en su lista; una vez instalados, el mismo ícono los inicia."
     },
     {
      "scene": "phone",
@@ -229,7 +229,7 @@
     {
      "scene": "vita",
      "title": "Antes de empezar",
-     "text": "Al abrir el primer juego, Prisma HOME revisa la consola y descarga Vista y, si hace falta, Xenosphere. También en Ajustes › Sistema › PS Vita. Antes de actualizar Atmosphère, quita ahí Xenosphere."
+     "text": "Al agregar el primer juego, Prisma HOME ofrece preparar la consola: descarga lo necesario y, si hace falta, la reinicia una vez. También en Ajustes › Sistema › PS Vita. Antes de actualizar Atmosphère, quita ahí la preparación."
     }
    ]
   },
@@ -547,7 +547,7 @@
     {
      "scene": "vita",
      "title": "PS Vita games",
-     "text": "They appear in their own tab. The pending ones show Install, which opens Vista on its list; once installed, the same icon starts them. Vista requires Xenosphere."
+     "text": "They appear in their own tab. The pending ones show Install, which opens Vista on its list; once installed, the same icon starts them."
     },
     {
      "scene": "phone",
@@ -557,7 +557,7 @@
     {
      "scene": "vita",
      "title": "Before you begin",
-     "text": "With the first game you open, Prisma HOME checks the console and downloads Vista and, if needed, Xenosphere. Also in Settings › System › PS Vita. Before updating Atmosphère, take Xenosphere out there."
+     "text": "With the first game you add, Prisma HOME offers to prepare the console: it downloads what is needed and, if necessary, restarts it once. Also in Settings › System › PS Vita. Before updating Atmosphère, take the preparation out there."
     }
    ]
   },

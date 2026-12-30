@@ -57,7 +57,7 @@ bool CardsHomeActivity::beginFetch(std::uint64_t cardId, const std::string& name
         return false;
     m_fetchCardId = cardId;
     m_fetchCore.clear();
-    m_fetchVista = false;
+    m_fetchVista = m_vitaThenTry = false;
     if (!m_fetchProgress) {
         m_fetchProgress = std::make_shared<ProgressDialog>();
         m_fetchProgress->setFont(&m_font);
@@ -191,7 +191,7 @@ void CardsHomeActivity::pollBrowserDownload() {
     m_fetchCardId = 0;
     if (state == home::AppFetch::Cancelled) {
         m_fetchCore.clear();
-        m_fetchVista = false;
+        m_fetchVista = m_vitaThenTry = false;
         showToast(i18n.tr("cards.fetch_cancelled", "Download cancelled."));
         return;
     }

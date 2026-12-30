@@ -1,56 +1,44 @@
 {
- "id": 130,
- "version": "5.0",
+ "id": 131,
+ "version": "5.0.1",
  "es": [
   [
    0,
    "download",
-   "PS Vita, listo desde Prisma HOME",
-   "Al agregar tu primer juego, la consola se revisa sola y se descarga lo que falte: Vista y, si hace falta, Xenosphere."
+   "PS Vita con una sola pregunta",
+   "Al agregar tu primer juego, elige Preparar. La consola descarga lo necesario y se reinicia una vez, solo si hace falta."
   ],
   [
    0,
    "restart",
-   "Primero se prueba",
-   "Xenosphere se prueba en un solo reinicio y tú decides si se queda. Tu Atmosphère original no se modifica."
+   "Se queda solo si arrancó bien",
+   "Al volver, un aviso confirma que PS Vita está listo. Si algo no funciona, la consola arranca como siempre."
   ],
   [
    0,
    "gear",
-   "Ajustes › Sistema › PS Vita",
-   "Revisa lo que necesitan tus juegos, o quita Xenosphere, cuando quieras."
-  ],
-  [
-   0,
-   "home",
-   "HOME también cierra la Galería",
-   "Una sola pulsación te regresa al inicio."
+   "Antes de actualizar Atmosphère",
+   "Quita la preparación en Ajustes › Sistema › PS Vita. Después se puede volver a preparar."
   ]
  ],
  "en": [
   [
    0,
    "download",
-   "PS Vita, ready from Prisma HOME",
-   "With your first game, the console is checked and what is missing is downloaded: Vista and, if needed, Xenosphere."
+   "PS Vita with a single question",
+   "When you add your first game, choose Prepare. The console downloads what is needed and restarts once, only if necessary."
   ],
   [
    0,
    "restart",
-   "Tried first",
-   "Xenosphere is tried in a single restart and you decide whether it stays. Your original Atmosphère is not changed."
+   "It stays only if it started well",
+   "Afterwards, a notice confirms that PS Vita is ready. If something does not work, the console starts as always."
   ],
   [
    0,
    "gear",
-   "Settings › System › PS Vita",
-   "Check what your games need, or take Xenosphere out, at any time."
-  ],
-  [
-   0,
-   "home",
-   "HOME closes the Gallery too",
-   "A single press takes you back to the start."
+   "Before updating Atmosphère",
+   "Take the preparation out in Settings › System › PS Vita. It can be prepared again afterwards."
   ]
  ]
 }

@@ -3,6 +3,9 @@
 // missing is downloaded from its author's page when the owner says so, and
 // checked byte for byte. Offered with the first PS Vita game, and at any time in
 // Settings, System, PS Vita. How Xenosphere is put in, and taken out: core/Xenosphere.
+// One question for all of it (5.0.1): Vista comes, then Xenosphere, the console
+// restarts into its trial and, having started well, it stays. Xenosphere is only
+// named in Settings, where it is taken out.
 #include "cards/CardsHomeActivity.hpp"
 #include "core/DebugLog.hpp"
 #include "core/VitaGames.hpp"
@@ -37,6 +40,7 @@ constexpr const char* kState = "sdmc:/config/OmniLaunch/xenosphere/state.txt";
 constexpr const char* kVistaUrl = "https://github.com/aks796/Vista/releases/download/v1.0.0-rc13/vista.nro";
 constexpr const char* kVistaSha = "bedd9b7db7ee46d66b1d720a56518896e3c8fb4106221beac240f94040829358";
 constexpr int kVistaMb = 54;
+constexpr int kXenoMb = 2;
 
 xeno::Console console() {
     xeno::Console c;
@@ -175,7 +179,7 @@ namespace {
 std::string reasonText(const std::string& why, const std::string& atmosphere) {
     auto& t = nxui::I18n::instance();
     if (why == "version")
-        return t.tr("cards.xeno_why_version", "Prisma HOME has no Xenosphere tested for this version of Atmosphere.") + (atmosphere.empty() ? "" : " (" + atmosphere + ")");
+        return t.tr("cards.xeno_why_version", "Prisma HOME cannot prepare this version of Atmosphere yet.") + (atmosphere.empty() ? "" : " (" + atmosphere + ")");
     if (why == "firmware")
         return t.tr("cards.check_ams_old", "This firmware is newer than what this Atmosphere supports. Update Atmosphere.");
     if (why == "hekate")
@@ -204,61 +208,63 @@ void CardsHomeActivity::sayVitaSetup(const std::string& title, const std::string
     focusManager().setFocus(m_userSelect.get());
 }
 
-void CardsHomeActivity::askTryXenosphere() {
-    auto& t = nxui::I18n::instance();
-    sayVitaSetup(t.tr("cards.xeno_try_title", "PS Vita games need Xenosphere"),
-                 t.tr("cards.xeno_try_body", "It is Atmosphere with the memory layout of the PS Vita. The one for your version is downloaded (2 MB) and tried in one restart; your Atmosphere is not touched.\n\n"
-                                             "If the console does not start, hold the power button until it turns off and turn it on again: it starts as always."),
-                 t.tr("cards.xeno_try", "Download and try"), [this]() {
-                     auto& tt = nxui::I18n::instance();
-                     if (usbBusy()) {
-                         showToast(tt.tr("cards.usb_eject_copying", "A copy is in progress"), "usb");
-                         return;
-                     }
-                     if (!m_core.net().online()) {
-                         sayVitaSetup(tt.tr("cards.net_offline", "No internet connection"), tt.tr("cards.emu_offline", "Connect to the internet to download it. It is only needed once."),
-                                      tt.tr("cards.tour_go_net", "Connect to the internet"), [this]() { openWifi(false); });
-                         return;
-                     }
-                     showToast(tt.tr("cards.usbmod_preparing", "Preparing. The console will restart..."), "download");
-                     runVitaSetup(static_cast<int>(VitaSetup::Job::Try));
-                 });
-}
-
-void CardsHomeActivity::askKeepXenosphere() {
-    auto& t = nxui::I18n::instance();
-    sayVitaSetup(t.tr("cards.xeno_keep_title", "Xenosphere works. Keep it?"),
-                 t.tr("cards.xeno_keep_body", "The console will always start with it. In Hekate, under More configs, your original Atmosphere stays available.\n\n"
-                                              "Before updating Atmosphere, take Xenosphere out in Settings › System › PS Vita."),
-                 t.tr("cards.usbmod_keep", "Keep"), [this]() {
-                     showToast(nxui::I18n::instance().tr("cards.usbmod_keeping", "Saving. Do not turn off the console..."), "download");
-                     runVitaSetup(static_cast<int>(VitaSetup::Job::Keep));
-                 });
-}
-
-void CardsHomeActivity::offerVista(std::uint64_t card) {
+/// The only question. `restart`: Xenosphere is missing too, so the console restarts once.
+void CardsHomeActivity::askPrepareVita(std::uint64_t card, bool restart) {
     auto& t = nxui::I18n::instance();
     if (m_fetch.running()) {
         showToast(t.tr("cards.downloading_app", "Downloading app..."), "download");
         return;
     }
-    sayVitaSetup(t.tr("cards.vista_title", "PS Vita games open with Vista"),
-                 "~" + std::to_string(kVistaMb) + " MB\n\n" +
-                     t.tr("cards.vista_body", "It is a free app by aks796. The first time, Vista prepares itself and downloads the PS Vita's system software from PlayStation's servers."),
-                 t.tr("cards.tour_download", "Download"), [this, card]() {
-                     auto& tt = nxui::I18n::instance();
-                     std::error_code ec;
-                     const auto space = fs::space("sdmc:/", ec);
-                     if (!m_core.net().online())
-                         sayVitaSetup(tt.tr("cards.net_offline", "No internet connection"), tt.tr("cards.emu_offline", "Connect to the internet to download it. It is only needed once."),
-                                      tt.tr("cards.tour_go_net", "Connect to the internet"), [this]() { openWifi(false); });
-                     else if (!ec && space.available < 600ULL << 20) // it, what it unpacks and the Vita's system
-                         sayVitaSetup(tt.tr("cards.vita_no_room", "Not enough space on the micro SD card."), tt.tr("cards.vista_room", "Vista and the PS Vita's system software need about 600 MB."));
-                     else if (beginFetch(card, "Vista", kVistaUrl, vita::kProgram, kVistaSha))
-                         m_fetchVista = true;
-                     else
-                         showToast(tt.tr("cards.download_failed", "Download failed."), "warning");
-                 });
+    const int mb = (vistaThere() ? 0 : kVistaMb) + (restart ? kXenoMb : 0);
+    std::string body = t.tr("cards.vita_offer_body", "To play PS Vita games, the console has to be prepared.") + " ";
+    if (restart) {
+        body += t.tr("cards.vita_offer_restart", "It will restart once.");
+        if (m_core.launcher().suspendedTitleId() != 0)
+            body += " " + t.tr("cards.vita_offer_game", "The open game will be closed.");
+    } else {
+        body += t.tr("cards.vita_offer_stay", "It does not restart.");
+    }
+    body += "\n" + t.tr("cards.vita_offer_size", "Download:") + " ~" + std::to_string(mb) + " MB";
+    if (restart)
+        body += "\n\n" + t.tr("cards.vita_offer_help", "If the console does not start, hold the power button until it turns off and turn it on again: it starts as always.");
+    sayVitaSetup(t.tr("cards.vita_offer_title", "Prepare PS Vita"), body, t.tr("cards.vita_offer_go", "Prepare"),
+                 [this, card, restart]() { prepareVita(card, restart); });
+}
+
+/// Said yes. What would stop it halfway is looked at before anything is downloaded.
+void CardsHomeActivity::prepareVita(std::uint64_t card, bool restart) {
+    auto& t = nxui::I18n::instance();
+    if (restart && usbBusy()) {
+        showToast(t.tr("cards.usb_eject_copying", "A copy is in progress"), "usb");
+        return;
+    }
+    if (!m_core.net().online()) {
+        sayVitaSetup(t.tr("cards.net_offline", "No internet connection"), t.tr("cards.emu_offline", "Connect to the internet to download it. It is only needed once."),
+                     t.tr("cards.tour_go_net", "Connect to the internet"), [this]() { openWifi(false); });
+        return;
+    }
+    if (vistaThere()) {
+        tryXenosphere();
+        return;
+    }
+    std::error_code ec;
+    const auto space = fs::space("sdmc:/", ec);
+    if (!ec && space.available < 650ULL << 20) { // Vista, what it unpacks, the Vita's system and Xenosphere
+        sayVitaSetup(t.tr("cards.vita_no_room", "Not enough space on the micro SD card."), t.tr("cards.vista_room", "PS Vita games need about 650 MB free, besides the games."));
+        return;
+    }
+    if (!beginFetch(card, "Vista", kVistaUrl, vita::kProgram, kVistaSha)) {
+        showToast(t.tr("cards.download_failed", "Download failed."), "warning");
+        return;
+    }
+    m_fetchVista = true;
+    m_vitaThenTry = restart;
+}
+
+// The last thing before the restart, so nothing is left halfway.
+void CardsHomeActivity::tryXenosphere() {
+    showToast(nxui::I18n::instance().tr("cards.usbmod_preparing", "Preparing. The console will restart..."), "download");
+    runVitaSetup(static_cast<int>(VitaSetup::Job::Try));
 }
 
 // It came, or not. True: that was Vista.
@@ -266,18 +272,23 @@ bool CardsHomeActivity::vistaArrived(bool ok, std::uint64_t card) {
     if (!std::exchange(m_fetchVista, false))
         return false;
     auto& t = nxui::I18n::instance();
+    const bool more = std::exchange(m_vitaThenTry, false);
     if (!ok) {
         m_audio.playSfx(Sfx::ToggleOff);
-        showToast(t.tr("cards.vista_failed", "Vista could not be downloaded"), "warning");
+        showToast(t.tr("cards.vista_failed", "PS Vita could not be prepared: the download failed"), "warning");
         return true;
     }
     m_catalog.refreshPageFiles(m_core.threadPool(), m_core.config());
+    if (more) {
+        tryXenosphere();
+        return true;
+    }
     m_audio.playSfx(Sfx::ConfirmPositive);
     const int index = card ? m_catalog.indexOf(card) : -1;
     if (index >= 0 && index == m_selected && onBareHome() && !m_lock.isLocked() && !m_launching && !m_leaving)
         launchVita(m_catalog.at(index));
     else
-        showToast(t.tr("cards.vista_ready", "Vista is ready. Open a PS Vita game to begin."), "download");
+        showToast(t.tr("cards.vista_ready", "PS Vita is ready. Open a game to begin."), "download");
     return true;
 }
 
@@ -303,9 +314,7 @@ void CardsHomeActivity::pollVitaSetup() {
         if (!(m_core.config().cards.vitaSaid & 1) && m_catalog.hasVitaGames() && !vistaThere()) {
             m_core.config().cards.vitaSaid |= 1;
             saveConfig("cards vita offer");
-            sayVitaSetup(t.tr("cards.vita_offer_title", "Your first PS Vita game"),
-                         t.tr("cards.vita_offer_body", "PS Vita games need Vista and, in Atmosphere, Xenosphere. Prisma HOME looks at what your console has and downloads what is missing."),
-                         t.tr("cards.vita_offer_go", "Prepare"), [this]() { askVitaSetup(0); });
+            askVitaSetup(0); // looked at first: the question says only what this console needs
         }
         return;
     }
@@ -332,14 +341,18 @@ void CardsHomeActivity::pollVitaSetup() {
     if (job != VitaSetup::Job::Look) {
         if (!error.empty()) {
             if (error == "net" || error == "wrong" || error == "space" || job != VitaSetup::Job::Try) xeno::forgetTrial();
-            sayVitaSetup(job == VitaSetup::Job::Remove ? t.tr("cards.xeno_remove_failed", "Xenosphere could not be taken out") : t.tr("cards.xeno_failed", "Xenosphere could not be installed"),
+            sayVitaSetup(job == VitaSetup::Job::Remove ? t.tr("cards.xeno_remove_failed", "Xenosphere could not be taken out") : t.tr("cards.xeno_failed", "PS Vita could not be prepared"),
                          reasonText(error, atmosphere) + (job == VitaSetup::Job::Remove ? std::string() : untouched));
         } else if (job == VitaSetup::Job::Remove) {
             m_vitaReady = false;
             sayVitaSetup(t.tr("cards.xeno_removed", "Xenosphere was taken out"), t.tr("cards.xeno_removed_body", "From the next start, the console uses your original Atmosphere."));
         } else if (job == VitaSetup::Job::Keep) {
             m_audio.playSfx(Sfx::ConfirmPositive);
-            askVitaSetup(m_vitaFor); // and what is left: Vista
+            if (!vistaThere()) { askVitaSetup(0); return; } // tried with 5.0, which left Vista for later
+            m_vitaReady = true;
+            sayVitaSetup(t.tr("cards.vita_all_ready", "PS Vita is ready"),
+                         t.tr("cards.vita_kept_body", "Open a game to begin. The first time takes longer: the PS Vita's system software is downloaded from PlayStation's servers.\n\n"
+                                                      "Before updating Atmosphere, take the preparation out in Settings › System › PS Vita."));
         } else {
             startPowerOut(true, [this, entry]() {
                 std::string hekateError;
@@ -351,7 +364,7 @@ void CardsHomeActivity::pollVitaSetup() {
                 endPowerOut();
                 xeno::forgetTrial();
                 auto& tt = nxui::I18n::instance();
-                sayVitaSetup(tt.tr("cards.xeno_failed", "Xenosphere could not be installed"), hekateError + " " + tt.tr("cards.usbmod_untouched", "The console starts as before."));
+                sayVitaSetup(tt.tr("cards.xeno_failed", "PS Vita could not be prepared"), hekateError + " " + tt.tr("cards.usbmod_untouched", "The console starts as before."));
             }, []() { xeno::forgetTrial(); });
         }
         return;
@@ -360,15 +373,17 @@ void CardsHomeActivity::pollVitaSetup() {
     const bool asked = std::exchange(m_vitaAsked, false);
     if (st.undone) {
         sayVitaSetup(t.tr("cards.xeno_undone", "Atmosphere was updated"),
-                     t.tr("cards.xeno_undone_body", "Xenosphere was for the previous version and was taken out. Restart the console, and prepare PS Vita again in Settings › System › PS Vita."));
+                     t.tr("cards.xeno_undone_body", "The PS Vita preparation was for the previous version and was taken out. Restart the console, and prepare PS Vita again in Settings › System › PS Vita."));
         return;
     }
     if (st.trying) {
-        askKeepXenosphere();
+        // It started well, and the owner already said yes: it stays.
+        showToast(t.tr("cards.usbmod_keeping", "Saving. Do not turn off the console..."), "download");
+        runVitaSetup(static_cast<int>(VitaSetup::Job::Keep));
         return;
     }
     if (st.failed) {
-        sayVitaSetup(t.tr("cards.xeno_not_started", "Xenosphere did not start"),
+        sayVitaSetup(t.tr("cards.xeno_not_started", "PS Vita could not be prepared"),
                      t.tr("cards.xeno_not_started_body", "The console started as always and nothing was changed. You can try again in Settings › System › PS Vita."));
         return;
     }
@@ -383,7 +398,7 @@ void CardsHomeActivity::pollVitaSetup() {
         launchVita(m_catalog.at(i));
     };
     if (st.ready) {
-        if (!vistaThere()) { offerVista(card); return; }
+        if (!vistaThere()) { askPrepareVita(card, false); return; }
         if (card) { open(); return; }
         m_vitaReady = true;
         if (st.ours)
@@ -394,14 +409,14 @@ void CardsHomeActivity::pollVitaSetup() {
             sayVitaSetup(t.tr("cards.vita_all_ready", "PS Vita is ready"), t.tr("cards.vita_all_ready_body", "Xenosphere and Vista are installed."));
         return;
     }
-    if (st.tried) { askKeepXenosphere(); return; }
-    if (st.why.empty()) { askTryXenosphere(); return; }
+    // Tried another day and not kept: this start is not that one, so it is tried again.
+    if (st.why.empty()) { askPrepareVita(card, true); return; }
     // It cannot be done from here: said, and nobody is stopped who knows better.
     const std::string body = reasonText(st.why, atmosphere) + "\n\n" + t.tr("cards.xeno_by_hand", "Its author explains how to install it from a computer: aks796.github.io/xenosphere");
     if (card && vistaThere())
-        sayVitaSetup(t.tr("cards.xeno_missing", "Xenosphere was not detected"), body, t.tr("cards.vita_open", "Open Vista"), open, false);
+        sayVitaSetup(t.tr("cards.xeno_missing", "PS Vita cannot be prepared from here"), body, t.tr("cards.vita_open", "Open Vista"), open, false);
     else
-        sayVitaSetup(t.tr("cards.xeno_missing", "Xenosphere was not detected"), body);
+        sayVitaSetup(t.tr("cards.xeno_missing", "PS Vita cannot be prepared from here"), body);
 }
 #endif
 

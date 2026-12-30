@@ -102,13 +102,21 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 129 — siguiente, ya aprobada: fila de abajo y perfil** (misma lista).
-  1. **Anclar íconos abajo:** mantener el dedo o Y sobre cualquier ícono permite dejarlo junto a Ajustes y Apagado; 5 como máximo; al alto de Jugar y Opciones. Ajustes y Apagado siempre juntos (él escribió que se desplazan «siempre a la izquierda»: **preguntar con un dibujo** si van antes o después de los anclados). Animación buena que diga «esto se puede dejar abajo»; **no** quiere íconos que tiemblen.
-     Ya existe algo parecido: `panelTitleId` y los accesos junto a Jugar (`pinCount`, hoy 3). Revisar que Y no choque con lo que hace en la biblioteca.
-  2. **Ajustes › Inicio** muestra el ícono del usuario en grande, con información interesante a un lado; al elegirlo se cambia por una imagen de la Galería o por una de las que trae la consola (leerlas de su consola al momento: regla 3).
-- **Ronda 130 — aprobada: Xenosphere y Vista desde Prisma** (era la 125, 126 y 127; el dueño mandó antes sus listas). Ofrecer la descarga al agregar el primer juego de PS Vita, no en el tour. Xenosphere reemplaza `atmosphere/package3` y debe ser la de la misma versión de Atmosphère: usar el método de `CardsUsbModule.cpp` (respaldo, un arranque de prueba, confirmar), y agregarle emuMMC para otras personas.
+- **Ronda 130 — siguiente, ya aprobada: Xenosphere y Vista desde Prisma** (era la 125, 126 y 127; el dueño mandó antes sus listas). Ofrecer la descarga al agregar el primer juego de PS Vita, no en el tour. Xenosphere reemplaza `atmosphere/package3` y debe ser la de la misma versión de Atmosphère: usar el método de `CardsUsbModule.cpp` (respaldo, un arranque de prueba, confirmar), y agregarle emuMMC para otras personas.
   - **En la consola del dueño no reemplazarlo:** su `package3` puede llevar ya Xenosphere y el módulo USB. La 1.12.3 estaba sin probar en consola real (2026-12-24). Atmosphère y Hekate se revisan, no se descargan a ciegas.
   - **sys-patch y sigpatches: Prisma no los descarga ni los incluye.** Solo detecta si están y dice qué no funciona sin ellos. Ya se le explicó.
+- **Ronda 129 — hecha** (Prisma HOME 4.9, build 191, compiló bien; tercera parte de la lista del dueño, 2026-12-30). Solo menú (un reinicio). **Sin probar en su consola.** No ha dicho nada de la 4.7 ni de la 4.8.
+  1. **Fila de abajo** (`CardsDock.cpp`: levantar, mover, colocar y dibujo; `CardsDockApps.cpp`: imágenes, abrir, menú y opción del menú +). Y, o el dedo quieto 0.42 s (`kHold`), levanta un ícono; abajo se abre un lugar y unas flechas bajan hacia él. A coloca, B cancela; con Y sobre uno de la fila se mueve, y X lo quita. Cinco como máximo (`kDockMost`).
+     - Eligió **las dos opciones**: Ajustes y Apagado son un bloque que cambia de lado cuando un ícono lo pasa. Se guarda en `cards.dock` (id, nombre, ícono, pestaña) y `cards.dockPair` (cuántos van antes del bloque). Los accesos de antes (`panelTitle`) ya no se leen.
+     - `m_panelIndex`: 0 Jugar, 1 Opciones, desde 2 los lugares de izquierda a derecha, y al final Cerrar. **No comparar con 2, 3 o 4:** usar `pinAtPlace` y `dockPair`.
+     - Abrir uno de otra pestaña va primero a ella, y al volver del juego se regresa a la fila (`m_launchOrigin`).
+     - En la Biblioteca, Y sigue ordenando y el dedo quieto no levanta: ahí es con menú + › Dejar abajo.
+  2. **Perfil** (`CardsProfile.cpp`; fila alta `Row::hero` en `CardsSheet`): al inicio de Ajustes › Inicio, con tiempo de juego, últimos 7 días, juegos jugados y el más jugado (horas de la consola: sin ROMs ni homebrew). La sección unida de ese lugar tiene ahora la clave `profile`, no `home`.
+     - La imagen es **solo de Prisma HOME**: no cambia la del usuario de la consola. Se guarda en `config/OmniLaunch/user_picture.bin` (`topUser` 101). Preguntarle si también la quiere en la consola.
+     - Las de la consola (`core/ConsoleFaces`) se leen al momento de sus datos `010000000000080A`, carpeta `chara`: Yaz0 con 256 x 256 RGBA. **Es lo documentado, sin confirmar en firmware 22.5.0.** Si no salen, la ventana lo dice; log: `[faces] …`. Nunca van en el repositorio, el paquete ni el reporte.
+  3. Pruebas: `tools/profile_test` (nueva) y la fila en `tools/home_test`.
+  - **Por confirmar en su consola:** que salgan las imágenes de la consola, que 0.42 s sea cómodo y no estorbe al mover la fila, y la fluidez al levantar un ícono.
+  - **Sin respuesta:** si el botón HOME debe cerrar la Galería (hoy no lo hace).
 - **Ronda 128 — hecha** (Prisma HOME 4.8, build 190, compiló bien; segunda parte de la lista del dueño, 2026-12-30). Solo menú (un reinicio). **Sin probar en su consola.** No ha dicho nada de la 4.7.
   1. **Gestos** (`nxui/core/EdgeSwipe.hpp`: cuál es un gesto, sin nada de la Switch; `CardsSwipe.cpp`: cómo se ve y qué hace). `Input::update` retiene el dedo que empieza a 26 px de una orilla hasta saber qué es: hacia adentro es el gesto y nadie más lo ve; un toque, un deslizamiento a lo largo o quedarse quieto (0.20 s) se entrega desde su inicio.
      - **Desde un lado:** `Input` presiona B (`setBackAs`; en el teclado es X, porque B borra una letra). Una gota con flecha, azul cuando soltar ya regresa. En la fila del inicio está apagado: ahí el dedo mueve los juegos.
@@ -416,7 +424,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsHomeDraw.cpp`: dibujo del HOME.
   - `onRender`; `drawHomeBackground`: el fondo como pila de capas, con fijado en `CardsArt::setPinnedBackgrounds`.
   - `drawCard` e `iconFade`: las tarjetas y los íconos que cargan.
-- `CardsHomePanel.cpp`: la fila bajo las tarjetas (Jugar, Opciones, Ajustes, Apagar y Cerrar).
+- `CardsHomePanel.cpp`: lo de abajo de las tarjetas (logo, datos, Jugar, Opciones y Cerrar). `CardsDock.cpp` y `CardsDockApps.cpp`: Ajustes, Apagado y los íconos que deja el dueño. `CardsProfile.cpp`: el perfil y su imagen.
 - `CardsNoticeBlob.cpp`: la gota de los avisos.
 - `CardsHomeNotices.cpp`: `showToast` y `drawToast` (la isla), sonido y vibración de avisos, animación de carga.
 - `CardsHomeLaunch.cpp`: abrir, reanudar y cerrar juegos, homebrew y ROMs; `drawLaunch`.

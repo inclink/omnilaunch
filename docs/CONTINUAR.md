@@ -102,13 +102,22 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 131 — siguiente, ya aprobada: preparar PS Vita con una sola pregunta** (Prisma HOME 5.0.1, 2026-12-30). El dueño no quiere molestar ni confundir a la persona con preguntas. Se le propuso esto y aceptó:
-  1. Con el primer juego de PS Vita, una sola ventana: «Para jugar PS Vita hay que preparar la consola. Se reiniciará una vez», con **Preparar** y **Más tarde**. Sin nombrar Xenosphere (solo se nombra en Ajustes › Sistema › PS Vita, donde se puede quitar).
-  2. Al aceptar se descarga todo (Xenosphere y Vista) y la consola se reinicia a la prueba, sin más preguntas. Si ya tiene Xenosphere, solo se descarga Vista y no hay reinicio.
-  3. Si la prueba arrancó bien, **se conserva sola** (hoy pregunta `askKeepXenosphere`) y avisa «PS Vita está listo». Si no arrancó, se explica como ahora (`xeno_not_started`). El aviso de quitarlo antes de actualizar Atmosphère debe seguir diciéndose en algún lugar visible.
-  4. **No ponérselo a todos desde el principio:** solo a quien agrega un juego de PS Vita. Ya se le explicó por qué (al actualizar Atmosphère la consola podría no arrancar) y estuvo de acuerdo.
-  5. 3DS: el port que usa Xenosphere sigue en desarrollo; cuando salga, la misma preparación. No hacer nada todavía.
-  - En la consola del dueño no debe cambiar nada: ya tiene Xenosphere. Todo está en `CardsVitaSetup.cpp`.
+- **Propuesta, SIN aprobar (2026-12-30): «Mejoras» en el menú + de un juego de Switch** (FPS, resolución, gráficos y, después, mods). Lo pidió el dueño con un texto de Gemini; se revisaron los repositorios ese día y se le propuso en tres partes. **Preguntarle antes de hacer nada.**
+  1. **FPS, resolución y gráficos con ChanseyIsTheBest/NX-60FPS-RES-GFX-Cheats** (531 juegos, 929 versiones, al día). Es la primera: no instala nada, lo aplica el propio Atmosphère (`atmosphere/contents/<id>/cheats/<build>.txt`).
+     - **No copiar el archivo entero:** Atmosphère enciende todo de fábrica y ahí conviven opciones contrarias («60 FPS» y «30 FPS»; sombras apagadas y al máximo). Escribir solo lo elegido, una opción por grupo. Los nombres de las opciones son libres: hay que agruparlos. Tres archivos traen más de 128 opciones.
+     - No pisar los trucos que ya tenga el dueño. Depende de la versión exacta del juego (build ID): si no coincide, decirlo. Falta decidir cómo leerlo sin abrir el juego; con el juego abierto lo da `dmnt:cht`.
+     - Sin licencia: descargar de su página, nunca meterlo en el ZIP. Va bien junto a Boost (`core/SysClk`): casi todo pide más velocidad.
+  2. **FPSLocker-Warehouse** (795 juegos; con la 1, 1096 en total): más cuidado que los trucos, pero necesita **SaltyNX**, un módulo que arranca con la consola. Su autor solo da soporte a Atmosphère original (**el del dueño lleva Xenosphere**), avisa de baneo en línea y usa memoria del grupo `system` (quedan 7–8 MB). Convertir su `.yaml` en parche es código de FPSLocker (GPL-2.0: revisar si dice «or later» antes de copiarlo a este proyecto GPL-3.0). No usar a la vez que un truco de 60 FPS. Solo como prueba aparte.
+  3. **Mods** (LayeredFS): primero activar y desactivar los de `sdmc:/mods/<juego>/<mod>/` (mismo formato que SimpleModManager, GPL-3.0); luego buscar en GameBanana. **GameBanana no se busca por Title ID**, como decía Gemini: SimpleModDownloader busca por el nombre del juego y puede equivocarse. Llevar lista de los archivos copiados, para quitar solo esos.
+  - Descartado: NXGraphicsPatches (último cambio en 2024-06, unos 65 juegos; su autor recomienda FPSLocker en su lugar).
+- **Ronda 131 — hecha** (Prisma HOME 5.0.1, build , compiló bien; 2026-12-30). Solo menú (un reinicio). **Sin probar en su consola.** En la del dueño no cambia nada: ya tiene Xenosphere y Vista.
+  1. **Una sola pregunta** (`askPrepareVita`, `CardsVitaSetup.cpp`): primero revisa en silencio, y la ventana dice solo lo que esa consola necesita (si se reinicia, cuánto descarga, si se cierra un juego). Conserva la explicación de qué hacer si no arranca.
+  2. **Orden:** Vista, luego Xenosphere, luego el reinicio (`m_vitaThenTry`, `tryXenosphere`). Si la descarga falla o se cancela, no se tocó el arranque.
+  3. **Se conserva sola** al volver de la prueba (`st.trying`), y el aviso final recuerda quitarla antes de actualizar Atmosphère. Quien la probó en la 5.0 y eligió «Más tarde» no recibe nada; si abre un juego, se le pregunta y se prueba otra vez.
+  4. Xenosphere se nombra solo en Ajustes › Sistema › PS Vita y cuando no se puede preparar (la dirección de su autor). También sigue en la Guía, en el módulo USB.
+  5. Prueba: `bash tools/vita_setup_test/test.sh` (el camino por las ventanas: 14 casos, sin descargar nada).
+  - **Por confirmar en otra consola** (sin Xenosphere, de preferencia una con emuMMC): el camino completo, antes de compartir el paquete.
+  - 3DS: el port que usa Xenosphere sigue en desarrollo; cuando salga, la misma preparación.
 - **Ronda 130 — hecha** (Prisma HOME 5.0, build 192, compiló bien; 2026-12-30). Solo menú (un reinicio). **Sin probar en su consola.** No ha dicho nada de la 4.7 a la 5.0.
   1. **Preparar PS Vita** (`CardsVitaSetup.cpp`): se ofrece una vez con el primer juego si no está Vista (`cards.vitaSaid`, bit 1), al abrir un juego, y en Ajustes › Sistema › PS Vita. Orden: Xenosphere, luego Vista (`vista.nro` de la RC13, 54 MB, con su huella fija; después Vista se actualiza sola).
   2. **Xenosphere** (`core/Xenosphere`, sin nada de dibujo): se descarga de la página de su autor, no viaja en el ZIP. Solo sobre un Atmosphère **oficial byte por byte** y solo el de esa misma versión, también byte por byte (`kBuilds`, de 1.9.1 a 1.12.2). Un paquete que lo modifica, o una entrada con `kernel=` o `kip1=`, se rechaza y se explica.

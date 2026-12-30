@@ -523,12 +523,10 @@ bool CardsSheet::handleTouch(nxui::Input& in) {
         m_dragged = false;
         m_touchX0 = x;
         m_touchY0 = y;
-        m_scroll0 = m_scroll;
         m_touchSlider = -1;
-        if (twoColumns()) { // Settings: its rows go with the finger, point by point (3.1)
-            if (x >= kPageX - 8.f) m_finger.down(y, m_clock);
-            else m_finger.stop();
-        }
+        // The rows go with the finger, point by point (Settings 3.1, the small ones 4.8).
+        if (twoColumns() ? x >= kPageX - 8.f : std::abs(x - 640.f) <= kSingleW * 0.5f) m_finger.down(y, m_clock);
+        else m_finger.stop();
         for (const auto& h : m_hits)
             if (h.slider.width > 0.f && nxui::Rect{h.slider.x - 18.f, h.slider.y - 26.f, h.slider.width + 36.f, h.slider.height + 52.f}.contains(x, y)) {
                 m_touchSlider = h.row;
@@ -545,30 +543,13 @@ bool CardsSheet::handleTouch(nxui::Input& in) {
             dragSlider(m_touchSlider, x);
             return true;
         }
-        const float dy = y - m_touchY0;
-        if (twoColumns()) {
-            float at = m_free ? m_scrollY : std::max(0.f, m_scrollY);
-            if (m_finger.drag(y, m_clock, at, rowsMost())) {
-                m_dragged = m_free = true;
-                m_scrollY = at;
-                followFinger();
-            } else if (!m_dragged && std::abs(x - m_touchX0) > 14.f) {
-                m_dragged = true; // to a side: not a tap
-            }
-            return true;
-        }
-        if (!m_dragged && (std::abs(dy) > 14.f || std::abs(x - m_touchX0) > 14.f))
-            m_dragged = true;
-        if (m_dragged && !list.empty()) {
-            // Drag the rows like a list on a phone.
-            const int n = static_cast<int>(list.size());
-            const int step = static_cast<int>(std::lround(-dy / 64.f));
-            int first = std::clamp(m_scroll0 + step, 0, std::max(0, n - 1));
-            while (first > 0 && lastVisibleFrom(first - 1) >= n) --first; // no empty space under the last row
-            m_scroll = first;
-            if (m_row < m_scroll) m_row = m_scroll;
-            if (m_row >= lastVisibleFrom(m_scroll)) m_row = std::max(m_scroll, lastVisibleFrom(m_scroll) - 1);
-            if (isHeader(m_row)) m_row = standable(m_row, m_row + 1 < lastVisibleFrom(m_scroll) ? 1 : -1);
+        float at = m_free ? m_scrollY : std::max(0.f, m_scrollY);
+        if (!list.empty() && m_finger.drag(y, m_clock, at, rowsMost())) {
+            m_dragged = m_free = true;
+            m_scrollY = at;
+            followFinger();
+        } else if (!m_dragged && (std::abs(x - m_touchX0) > 14.f || std::abs(y - m_touchY0) > 14.f)) {
+            m_dragged = true; // somewhere else: not a tap
         }
         return true;
     }
@@ -576,7 +557,7 @@ bool CardsSheet::handleTouch(nxui::Input& in) {
     m_touching = false;
     if (!in.touchUp())
         return true;
-    if (twoColumns() && m_finger.held() && m_finger.up(m_clock) && m_touchSlider < 0)
+    if (m_finger.held() && m_finger.up(m_clock) && m_touchSlider < 0)
         m_dragged = true; // it was moving them, or stopped them
     if (m_touchSlider >= 0 || m_dragged) {
         if (m_touchSlider >= 0 && m_touchSlider < static_cast<int>(list.size())) {
@@ -686,7 +667,7 @@ void CardsSheet::update(float dt) {
         return;
     dt = std::min(dt, 1.f / 30.f); // a slow frame never skips part of the way (2.9)
     m_clock += dt;
-    if (m_free && !m_finger.held() && twoColumns()) {
+    if (m_free && !m_finger.held()) {
         float at = m_scrollY;
         if (m_finger.glide(dt, at, rowsMost())) {
             m_scrollY = at;
@@ -765,6 +746,28 @@ bool isInfo(const CardsSheet::Row& row) {
 // The arrows use the label size: at the value size they were hard to see.
 float stepperExtra(nxui::Font& lf) {
     return 2.f * (lf.measure(kLeftArrow).x + kStepGap);
+}
+// How wide what goes at the right of the words is: `valueW` the value with its
+// picture, arrows and "›"; `slot` the room it takes.
+struct ValueRoom { float valueW, slot; };
+ValueRoom valueRoom(CardsChrome& chrome, const CardsSheet::Row& row, const std::string& value, bool icon) {
+    auto& sf = chrome.smallFont();
+    const float w = (value.empty() ? 0.f : sf.measure(value).x) + (icon ? kValueIconW : 0.f)
+                  + (isStepper(row, value) ? stepperExtra(chrome.labelFont()) : 0.f) + (row.opens ? kOpensW : 0.f);
+    // Sliders keep one width for their value ("100%" the widest): the bar no
+    // longer jumps left at 100 (OmniLaunch-Mod).
+    return {w, row.toggle || (row.busy && row.busy()) ? 60.f : row.slider ? std::max(w, sf.measure("100%").x) : w};
+}
+// What is left for the words, in a row `w` wide with `pad` at each side.
+float wordRoom(const CardsSheet::Row& row, float w, float pad, float slot) {
+    return w - 2.f * pad - slot - (slot > 0.f ? 18.f : 0.f) - (row.slider ? kSliderW + 16.f : 0.f) - (row.picture ? kPictureW : 0.f) - (row.onMove ? 48.f : 0.f);
+}
+// The lines its detail takes in a small sheet.
+int detailLines(CardsChrome& chrome, const CardsSheet::Row& row, float w) {
+    if (row.header || row.progress || row.detail.empty()) return 1;
+    const std::string value = (row.value && !row.toggle) ? row.value() : std::string();
+    const bool icon = row.valueIcon && !value.empty() && !row.valueIcon().empty();
+    return std::max(1, static_cast<int>(chrome.wrap(chrome.smallFont(), row.detail, wordRoom(row, w, 16.f, valueRoom(chrome, row, value, icon).slot), kMaxDetailLines).size()));
 }
 // The value, its picture, its arrows and the "›" of a row that opens a
 // screen, all ending at `right` (`width` as measured for the row).
@@ -876,20 +879,56 @@ void CardsSheet::render(nxui::Renderer& ren, CardsChrome& chrome) const {
     }
     const auto& rows = m_sections[static_cast<std::size_t>(m_section)].rows;
     if (!rows.empty()) {
-        m_detailLines.resize(rows.size(), 1);
-        const float rowsTop = p.y + 78.f, mid = p.x + kW * 0.5f;
-        float y = rowsTop;
-        const int last = lastVisibleFrom(m_scroll);
-        for (int i = m_scroll; i < last; ++i) {
-            drawRow(ren, chrome, i, p.x + 24.f, y, kW - 48.f, false, a);
-            y += rowHeight(i);
-        }
-        if (m_scroll > 0)
+        const float left = p.x + 24.f, width = kW - 48.f;
+        // How tall each one is, before any moves: one that was measured only
+        // when it came into sight pushed the others down.
+        m_detailLines.resize(rows.size(), 0);
+        for (std::size_t i = 0; i < rows.size(); ++i)
+            if (m_detailLines[i] == 0)
+                m_detailLines[i] = detailLines(chrome, rows[i], width);
+        const float rowsTop = p.y + 78.f, view = rowsAreaHeight(), mid = p.x + kW * 0.5f;
+        float all = 0.f;
+        const float most = followRows(all);
+        ren.pushClipRect({left - 6.f, rowsTop - 1.f, width + 12.f, view + 2.f});
+        float y = rowsTop - m_scrollY;
+        for (int i = 0; i < static_cast<int>(rows.size()); y += rowHeight(i++))
+            if (y + rowHeight(i) > rowsTop && y < rowsTop + view)
+                drawRow(ren, chrome, i, left, y, width, false, a);
+        ren.popClipRect();
+        clipHits(rowsTop, rowsTop + view);
+        if (m_scrollY > 1.f)
             ren.drawTriangle({mid - 8.f, rowsTop - 4.f}, {mid + 8.f, rowsTop - 4.f}, {mid, rowsTop - 12.f}, dim);
-        if (last < static_cast<int>(rows.size()))
-            ren.drawTriangle({mid - 8.f, y + 2.f}, {mid + 8.f, y + 2.f}, {mid, y + 10.f}, dim);
+        if (m_scrollY < most - 1.f)
+            ren.drawTriangle({mid - 8.f, rowsTop + view + 2.f}, {mid + 8.f, rowsTop + view + 2.f}, {mid, rowsTop + view + 10.f}, dim);
     }
     drawHints(ren, chrome, p.right() - 24.f, p.bottom() - 14.f, a);
+}
+
+// Where the rows are now: with the finger, or on their way to where the chosen
+// one is seen. `all` is how tall they are together.
+float CardsSheet::followRows(float& all) const {
+    const int n = static_cast<int>(m_sections[static_cast<std::size_t>(m_section)].rows.size());
+    float to = 0.f;
+    all = 0.f;
+    for (int i = 0; i < n; ++i) {
+        if (i == m_scroll) to = all;
+        all += rowHeight(i);
+    }
+    const float most = std::max(0.f, all - rowsAreaHeight());
+    to = std::min(to, most);
+    if (m_free) return most;
+    if (m_scrollY < 0.f) m_scrollY = to;
+    m_scrollY += (to - m_scrollY) * 0.28f;
+    if (std::fabs(to - m_scrollY) < 0.5f) m_scrollY = to;
+    return most;
+}
+
+void CardsSheet::clipHits(float top, float bottom) const {
+    for (auto& h : m_hits) {
+        const float from = std::max(h.rect.y, top), end = std::min(h.rect.bottom(), bottom);
+        if (h.slider.width > 0.f && (h.slider.y < from || h.slider.bottom() > end)) h.slider = {};
+        h.rect = {h.rect.x, from, h.rect.width, std::max(0.f, end - from)};
+    }
 }
 
 // One row: its picture, its name, what it is set to and how it is changed. In
@@ -920,15 +959,10 @@ void CardsSheet::drawRow(nxui::Renderer& ren, CardsChrome& chrome, int i, float 
     std::string value = (row.value && !row.toggle) ? row.value() : std::string();
     const bool stepper = isStepper(row, value);
     const bool on = usable(row);
-    const float opensW = row.opens ? kOpensW : 0.f;
     const std::string valueIcon = row.valueIcon && !value.empty() ? row.valueIcon() : std::string();
-    const float valueW = (value.empty() ? 0.f : sf.measure(value).x) + (valueIcon.empty() ? 0.f : kValueIconW)
-                       + (stepper ? stepperExtra(lf) : 0.f) + opensW;
-    // Sliders keep one width for their value ("100%" the widest): the bar no
-    // longer jumps left at 100 (OmniLaunch-Mod).
-    const float vw = row.toggle || (row.busy && row.busy()) ? 60.f : row.slider ? std::max(valueW, sf.measure("100%").x) : valueW;
+    const auto [valueW, vw] = valueRoom(chrome, row, value, !valueIcon.empty());
     const float picW = row.picture ? kPictureW : 0.f;
-    const float textW = w - 2.f * pad - vw - (vw > 0.f ? 18.f : 0.f) - (row.slider ? kSliderW + 16.f : 0.f) - picW - (row.onMove ? 48.f : 0.f);
+    const float textW = wordRoom(row, w, pad, vw);
     const std::vector<std::string> detail = settings || row.progress || row.detail.empty()
         ? std::vector<std::string>{} : chrome.wrap(sf, row.detail, textW, kMaxDetailLines);
     m_detailLines[static_cast<std::size_t>(i)] = std::max(1, static_cast<int>(detail.size()));
@@ -1077,18 +1111,8 @@ void CardsSheet::renderPage(nxui::Renderer& ren, CardsChrome& chrome, float a) c
         const int n = static_cast<int>(sec.rows.size());
         m_detailLines.resize(sec.rows.size(), 1);
         const float view = rowsAreaHeight();
-        float all = 0.f, to = 0.f;
-        for (int i = 0; i < n; ++i) {
-            if (i == m_scroll) to = all;
-            all += rowHeight(i);
-        }
-        const float most = std::max(0.f, all - view);
-        to = std::min(to, most);
-        if (m_scrollY < 0.f) m_scrollY = to;
-        if (!m_free) {
-            m_scrollY += (to - m_scrollY) * 0.28f;
-            if (std::fabs(to - m_scrollY) < 0.5f) m_scrollY = to;
-        }
+        float all = 0.f;
+        const float most = followRows(all);
         ren.pushClipRect({left - 6.f, kPageTop - 1.f, width + 12.f, view + 2.f});
         const float bottom = kPageTop + view;
         float y = kPageTop + rise - m_scrollY;
@@ -1111,12 +1135,7 @@ void CardsSheet::renderPage(nxui::Renderer& ren, CardsChrome& chrome, float a) c
             }
         }
         ren.popClipRect();
-        // A finger only reaches what is in sight.
-        for (auto& h : m_hits) {
-            const float top = std::max(h.rect.y, kPageTop), end = std::min(h.rect.bottom(), bottom);
-            if (h.slider.width > 0.f && (h.slider.y < top || h.slider.bottom() > end)) h.slider = {};
-            h.rect = {h.rect.x, top, h.rect.width, std::max(0.f, end - top)};
-        }
+        clipHits(kPageTop, bottom);
         if (most > 0.f) { // more of them: a thin bar
             const float track = view - 8.f, thumb = std::max(36.f, track * view / all);
             ren.drawRoundedRect({1252.f, kPageTop + 4.f, 5.f, track}, {1.f, 1.f, 1.f, 0.07f * ca}, 2.5f);

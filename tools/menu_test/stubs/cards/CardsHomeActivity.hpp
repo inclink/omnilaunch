@@ -5,6 +5,7 @@
 #include "../../../pads_test/stubs/fake.hpp"
 #undef CardsHomeActivity
 #undef CardsChrome
+#include "cards/TouchScroll.hpp"
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -16,7 +17,7 @@ struct CardEntry { AppEntry app; std::unique_ptr<nxui::Texture> icon; bool syste
 struct Catalog { std::vector<CardEntry> e; int count() const { return int(e.size()); } const CardEntry& at(int i) const { return e[std::size_t(i)]; } };
 struct Pic : nxui::Texture { int width() const { return cairo_image_surface_get_width(s); } int height() const { return cairo_image_surface_get_height(s); } };
 struct CardsHomeActivity {
-    float m_time = 1; bool m_waitRelease = false, m_popupBackdropValid = true; int m_page = 0, m_selected = 0;
+    float m_inputDt = 1 / 60.f, m_time = 1; bool m_waitRelease = false, m_popupBackdropValid = true; int m_page = 0, m_selected = 0;
     struct { void playSfx(Sfx) {} } m_audio; struct { AppConfig c; AppConfig& config() { return c; } } m_core;
     CardsChrome m_chrome; nxui::Font m_fontIcons{20}; Catalog m_catalog;
     struct { nxui::Texture c, b, l; const nxui::Texture* cover(std::uint64_t) const { return c.s ? &c : nullptr; } const nxui::Texture* background(std::uint64_t) const { return b.s ? &b : nullptr; } const nxui::Texture* logo(std::uint64_t) const { return l.s ? &l : nullptr; } } m_art;

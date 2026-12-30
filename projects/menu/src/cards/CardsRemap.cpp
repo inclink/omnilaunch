@@ -215,7 +215,7 @@ bool CardsHomeActivity::handleRemapInput(nxui::Input& in) {
     auto& t = nxui::I18n::instance();
     const int dy = in.isStep(B_::DUp) || in.isStep(B_::LStickU) ? -1 : in.isStep(B_::DDown) || in.isStep(B_::LStickD) ? 1 : 0;
     const int dx = in.isStep(B_::DLeft) || in.isStep(B_::LStickL) ? -1 : in.isStep(B_::DRight) || in.isStep(B_::LStickR) ? 1 : 0;
-    const bool tap = in.touchUp();
+    const bool tap = in.tapped(); // a finger that slid is not a press
     const float tx = in.touchX(), ty = in.touchY();
 
     if (!p.session.usable()) {

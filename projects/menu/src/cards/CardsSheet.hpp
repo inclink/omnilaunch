@@ -194,7 +194,9 @@ private:
     void jumpGroup(int dir);               // to the title before or after
     void renderSide(nxui::Renderer& ren, CardsChrome& chrome, float a) const;
     void renderPage(nxui::Renderer& ren, CardsChrome& chrome, float a) const;
-    mutable float m_scrollY = -1.f;        // Settings, px: follows m_scroll; -1: at once
+    mutable float m_scrollY = -1.f;        // px: follows m_scroll, or the finger; -1: at once
+    float followRows(float& all) const;    // m_scrollY of this frame; returns how far it goes
+    void clipHits(float top, float bottom) const; // a finger only reaches what is in sight
     // One row, the same in Settings and in a small sheet.
     void drawRow(nxui::Renderer& ren, CardsChrome& chrome, int i, float x, float y, float w, bool settings, float a) const;
 
@@ -239,8 +241,7 @@ private:
     mutable std::vector<std::pair<int, nxui::Rect>> m_placeHits;
     bool m_touching = false, m_dragged = false;
     float m_touchX0 = 0.f, m_touchY0 = 0.f;
-    int m_scroll0 = 0;
-    TouchScroll m_finger;      // Settings: m_scrollY goes with it, and glides after it
+    TouchScroll m_finger;      // m_scrollY goes with it, and glides after it
     bool m_free = false;       // it has the scroll, until a button or another page
     float m_clock = 0.f;
     float rowsMost() const;

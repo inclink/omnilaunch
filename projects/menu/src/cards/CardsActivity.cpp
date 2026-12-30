@@ -6,6 +6,7 @@
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsMotion.hpp"
 #include "cards/CardsPages.hpp"
+#include "cards/TouchScroll.hpp"
 #include "core/ButtonGlyph.hpp"
 #include "core/PlayTime.hpp"
 #include "home/HomeCore.hpp"
@@ -47,8 +48,7 @@ struct CardsHomeActivity::ActivityView {
     bool open = false;
     float in = 0.f, scroll = 0.f, drawn = 0.f, grownAt = 0.f;
     int sel = 0;
-    bool touching = false, dragging = false;
-    float touchY = 0.f, touchScroll = 0.f;
+    TouchScroll finger; // the list goes with it, and glides after it (4.8)
     std::vector<Item> items;
     std::uint64_t total = 0, week = 0;
     std::uint64_t days[7] = {}; // six days ago ... today
@@ -65,6 +65,11 @@ struct CardsHomeActivity::ActivityView {
                 if (d == day) days[i] += ns;
             week += days[i];
         }
+    }
+    void follow(float px) { // where the finger has it; the chosen one, one of those in sight
+        scroll = drawn = px / kStep;
+        const int n = static_cast<int>(items.size()), first = std::clamp(static_cast<int>(std::ceil(scroll - 0.1f)), 0, std::max(0, n - 1));
+        sel = std::clamp(sel, first, std::max(first, std::min(n - 1, static_cast<int>(scroll + 0.1f) + kRows - 1)));
     }
     float most() const { return std::max(0.f, static_cast<float>(static_cast<int>(items.size()) - kRows)); }
     nxui::Rect row(int i) const { return {kList.x, kList.y + (static_cast<float>(i) - drawn) * kStep, kList.width, kRowH}; }
@@ -129,7 +134,9 @@ void CardsHomeActivity::updateActivity() {
     }
     if (s.counted != m_core.config().playDays)
         s.count(m_core.config().playDays); // read while it was open
-    s.drawn += (s.scroll - s.drawn) * (s.dragging ? 1.f : 0.28f);
+    if (float px = s.drawn * kStep; !s.finger.held() && s.finger.glide(m_inputDt, px, s.most() * kStep))
+        s.follow(px);
+    s.drawn += (s.scroll - s.drawn) * 0.28f;
     if (std::abs(s.scroll - s.drawn) < 0.002f)
         s.drawn = s.scroll;
     for (auto& [id, icon] : s.icons) {
@@ -190,24 +197,16 @@ void CardsHomeActivity::handleActivityInput(nxui::Input& in) {
         m_audio.playSfx(Sfx::Activate);
     };
     if (in.touchDown()) {
-        s.touching = kList.contains(in.touchX(), in.touchY());
-        s.dragging = false;
-        s.touchY = in.touchY();
-        s.touchScroll = s.scroll;
-    } else if (s.touching && in.isTouching()) {
-        if (std::abs(in.touchY() - s.touchY) > 12.f)
-            s.dragging = true;
-        if (s.dragging)
-            s.scroll = std::clamp(s.touchScroll + (s.touchY - in.touchY()) / kStep, 0.f, s.most());
+        if (n > 0 && kList.contains(in.touchX(), in.touchY())) s.finger.down(in.touchY(), m_time);
+        else s.finger.stop();
+    }
+    if (in.isTouching()) {
+        if (float px = s.drawn * kStep; s.finger.drag(in.touchY(), m_time, px, s.most() * kStep)) s.follow(px);
+        return;
     }
     if (in.touchUp()) {
-        const bool dragged = s.dragging;
-        s.touching = s.dragging = false;
-        if (dragged) {
-            s.scroll = std::round(s.scroll);
-            s.sel = std::clamp(s.sel, static_cast<int>(s.scroll), std::max(0, std::min(n - 1, static_cast<int>(s.scroll) + kRows - 1)));
-            return;
-        }
+        if (s.finger.up(m_time) || !in.tapped())
+            return; // it was moving the list
         if (!kPanel.contains(in.touchX(), in.touchY())) {
             closeActivity();
             return;
@@ -223,6 +222,7 @@ void CardsHomeActivity::handleActivityInput(nxui::Input& in) {
     const int to = s.sel + (in.isStep(B::DUp) || in.isStep(B::LStickU) ? -1 : in.isStep(B::DDown) || in.isStep(B::LStickD) ? 1 : 0);
     if (to != s.sel && to >= 0 && to < n) {
         s.sel = to;
+        s.finger.stop();
         s.scroll = std::clamp(std::clamp(s.scroll, static_cast<float>(s.sel - kRows + 1), static_cast<float>(s.sel)), 0.f, s.most());
         m_audio.playSfx(Sfx::Navigate);
     }
@@ -318,7 +318,7 @@ void CardsHomeActivity::drawActivity(nxui::Renderer& ren) {
     ren.popClipRect();
     if (s.most() > 0.f) {
         const float h = list.height, bar = std::max(30.f, h * static_cast<float>(kRows) / static_cast<float>(n));
-        ren.drawRoundedRect({1200.f, list.y + (h - bar) * s.drawn / s.most(), 4.f, bar}, white(0.35f), 2.f);
+        ren.drawRoundedRect({1200.f, list.y + (h - bar) * std::clamp(s.drawn / s.most(), 0.f, 1.f), 4.f, bar}, white(0.35f), 2.f);
     }
     std::vector<ui::glyph::ActionHint> hints;
     if (n > 0)

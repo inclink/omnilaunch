@@ -194,6 +194,14 @@ void Input::update() {
         m_touch2Y = tState.touches[second].y;
     }
 
+    // From an edge: back, or HOME. While it is not known, nobody sees it. A
+    // button takes over from it.
+    const bool finger = hardwareTouching;
+    if (m_kDown != 0) m_edges.cancel();
+    m_edges.feed(hardwareTouching, hardwareTouchX, hardwareTouchY, m_secondFinger, dt);
+    m_secondFinger = m_secondFinger && hardwareTouching;
+    if (m_edges.back()) m_kDown |= static_cast<uint64_t>(m_backAs);
+
     bool navInputUsed =
         isDown(Button::DLeft)  || isDown(Button::DRight) ||
         isDown(Button::DUp)    || isDown(Button::DDown)  ||
@@ -206,7 +214,7 @@ void Input::update() {
         std::abs(m_rx) >= kNavStickDisableThreshold ||
         std::abs(m_ry) >= kNavStickDisableThreshold;
 
-    if (hardwareTouching || navInputUsed) {
+    if (finger || navInputUsed) {
         setVirtualPointerEnabled(false);
     }
 
@@ -269,7 +277,7 @@ bool Input::isStep(Button b) const { return (m_kDown | m_kRepeat) & static_cast<
 
 bool Input::hasUserActivity() const {
     constexpr float kActivityStickThreshold = 0.08f;
-    return m_kDown != 0 || m_kUp != 0 || m_touching || m_touchDown || m_touchUp
+    return m_kDown != 0 || m_kUp != 0 || m_touching || m_touchDown || m_touchUp || m_edges.holding()
         || m_virtualPointerEnabled
         || std::abs(m_lx) >= kActivityStickThreshold
         || std::abs(m_ly) >= kActivityStickThreshold

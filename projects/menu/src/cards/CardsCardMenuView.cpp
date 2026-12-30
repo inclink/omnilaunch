@@ -78,7 +78,8 @@ void CardsHomeActivity::showCardOptTab(int tab, int sel, int dir) {
     if (tab != m_cardOptTab)
         m_cardOptScroll = 0.f;
     m_cardOptTab = tab;
-    m_cardOptFree = m_cardOptDragging = false;
+    m_cardOptFree = false;
+    m_cardOptFinger.stop();
     const int n = static_cast<int>(m_cardOptItems.size());
     if (sel < 0 || sel >= n || m_cardOptItems[static_cast<std::size_t>(sel)].tab() != tab || tab == static_cast<int>(kInfo)) {
         sel = -1;
@@ -138,6 +139,7 @@ bool CardsHomeActivity::handleCardOptionsInput(nxui::Input& in) {
     const float height = layoutCardOptions(at);
     const float most = std::max(0.f, height - kList.height);
     const int n = static_cast<int>(m_cardOptItems.size());
+    if (m_cardOptFree && !m_cardOptFinger.held()) m_cardOptFinger.glide(m_inputDt, m_cardOptScroll, most);
     const auto step = [&](int d) { // to the tab beside it
         const auto it = std::find(m_cardOptTabs.begin(), m_cardOptTabs.end(), m_cardOptTab);
         const int to = static_cast<int>(it - m_cardOptTabs.begin()) + d;
@@ -150,21 +152,20 @@ bool CardsHomeActivity::handleCardOptionsInput(nxui::Input& in) {
     if (in.touchDown() || in.isTouching() || in.touchUp()) {
         const float x = in.touchX(), y = in.touchY();
         if (in.touchDown()) {
-            m_cardOptDragging = false;
-            m_cardOptDragY = y;
-            m_cardOptDragFrom = m_cardOptScroll;
+            if (most > 0.f && kList.contains(x, y)) m_cardOptFinger.down(y, m_time);
+            else m_cardOptFinger.stop();
             if (!kWin.contains(x, y)) {
                 m_cardOptReturn.valid = false;
                 closeCardOptions();
             }
             return true;
         }
-        if (!m_cardOptDragging && std::fabs(y - m_cardOptDragY) > 12.f && most > 0.f)
-            m_cardOptDragging = m_cardOptFree = true;
-        if (m_cardOptDragging)
-            m_cardOptScroll = std::clamp(m_cardOptDragFrom - (y - m_cardOptDragY), 0.f, most);
-        if (!in.touchUp() || m_cardOptDragging)
+        if (in.isTouching()) {
+            if (m_cardOptFinger.drag(y, m_time, m_cardOptScroll, most)) m_cardOptFree = true;
             return true;
+        }
+        if ((m_cardOptFinger.held() && m_cardOptFinger.up(m_time)) || !in.tapped())
+            return true; // it was moving the list
         for (std::size_t i = 0; i < m_cardOptTabRects.size() && i < m_cardOptTabs.size(); ++i)
             if (m_cardOptTabRects[i].contains(x, y)) {
                 if (m_cardOptTabs[i] != m_cardOptTab) {
@@ -213,6 +214,7 @@ bool CardsHomeActivity::handleCardOptionsInput(nxui::Input& in) {
         if (best >= 0) {
             m_cardOptSel = best;
             m_cardOptFree = false;
+            m_cardOptFinger.stop();
             m_audio.playSfx(Sfx::Navigate);
         } else if (dx && !in.isRepeating()) {
             step(dx);

@@ -37,6 +37,10 @@ int main(int, char** v) {
     press(B::A); CHECK(h.commands.size() == 1 && h.commands[0] == "to bb"); press(B::A); CHECK(h.commands.size() == 1);
     h.m_transfer.phase = "waiting"; run(.7f); shot("panel3-waiting");
     press(B::B); CHECK(h.canceled == 1 && !h.m_send.open);
+    { // 4.8: more consoles than fit
+        h.m_waitRelease = false; h.openSendPanel(1, "Juego"); h.m_transfer.near.clear(); for (int i = 0; i < 9; ++i) h.m_transfer.near.push_back({"id" + std::to_string(i), "Switch " + std::to_string(i + 1)}); run(.6f); CHECK(h.m_send.most > 200); const auto asked = h.commands.size();
+        nxui::Input in; in.x = 800; for (int i = 0; i <= 8; ++i) { in.y = 480 - 20.f * i; in.touching = true; in.pressed = i == 0; h.m_time += 1 / 60.f; h.handleSendPanelInput(in); } CHECK(h.m_send.scroll > 100); in.pressed = in.touching = false; in.up = in.slid = true; h.handleSendPanelInput(in); CHECK(h.commands.size() == asked && h.m_send.open); shot("panel2b-finger");
+        for (int i = 0; i < 60; ++i) { h.m_time += 1 / 60.f; nxui::Input none; h.handleSendPanelInput(none); } for (int i = 0; i < 9; ++i) press(B::DDown); CHECK(h.m_send.sel == 8); run(1); shot("panel2c-last"); CHECK(h.m_send.rows[8].height > 60); h.closeSendPanel(false); }
     { nxui::Input in; h.m_waitRelease = false; h.openSendPanel(1, "Juego"); h.m_transfer.near = {{"aa", "A"}, {"bb", "B"}}; run(.4f); in.up = true; in.x = h.m_send.rows[1].x + 9; in.y = h.m_send.rows[1].y + 9; h.handleSendPanelInput(in); CHECK(h.commands.back() == "to bb"); h.closeSendPanel(false); CHECK(h.canceled == 1); }
     // What of the game goes: all of it chosen, what was bought cannot be.
     { auto& t = h.m_transfer; h.commands.clear(); h.canceled = 0; t.asked = false; t.phase = "parts"; t.near.clear(); t.partsHere = t.partsCan = 7; t.dlc = 3; t.partBytes[0] = 7ll << 30; t.partBytes[1] = 900ll << 20; t.partBytes[2] = 2ll << 30;

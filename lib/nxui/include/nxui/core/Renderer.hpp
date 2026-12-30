@@ -287,6 +287,9 @@ public:
     void ensureOverlayTargets();
     void copyOffscreen(int srcTarget, int dstTarget);
     void drawOffscreen(int target, const Rect& dest, const Color& tint = Color::white());
+    /// All of it, in that place whatever its size (drawOffscreenRounded shows
+    /// the part of the screen that is under it).
+    void drawOffscreenWhole(int target, const Rect& dest, float radius, const Color& tint = Color::white());
     void drawOffscreenRounded(int target, const Rect& dest, float radius,
                               const Color& tint = Color::white());
     void drawLiquidGlass(int target, const Rect& panelRect, float radius,

@@ -61,6 +61,7 @@ struct Input { uint64_t down = 0; bool up = false; float x = 0, y = 0, ry = 0;
     bool isStep(Button b) const { return isDown(b); } bool isRepeating() const { return held; }
     float rightStickY() const { return ry; }
     bool pressed = false, touching = false; bool touchDown() const { return pressed; } bool isTouching() const { return touching; }
+    bool slid = false; bool tapped() const { return up && !slid; }
     bool touchUp() const { return up; } float touchX() const { return x; } float touchY() const { return y; } };
 struct ThreadPool {
     bool acceptingTasks() const { return true; }

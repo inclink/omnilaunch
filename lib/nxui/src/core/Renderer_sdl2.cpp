@@ -555,6 +555,11 @@ void Renderer::drawOffscreen(int target, const Rect& dest, const Color& tint) {
     // No-op.
 }
 
+void Renderer::drawOffscreenWhole(int target, const Rect& dest, float radius, const Color& tint) {
+    (void)target; (void)dest; (void)radius; (void)tint;
+    // No-op.
+}
+
 void Renderer::drawOffscreenRounded(int target, const Rect& dest, float radius, const Color& tint) {
     (void)target;
     const Color fill = Appearance::get().solidPanels

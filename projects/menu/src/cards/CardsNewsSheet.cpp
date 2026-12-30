@@ -87,7 +87,9 @@ void CardsNewsSheet::open(home::HomeCore& core, CardsChrome& chrome, float now) 
     m_open = true;
     m_in = 0.f;
     m_backdropCacheValid = false;
-    m_dragging = false;
+    m_listFinger.stop();
+    m_articleFinger.stop();
+    m_listFree = false;
     if (m_loading) return; // shown again; the running load lands in update()
 
     if (!m_items.empty() && now - m_loadedAt < kCacheSec) {
@@ -169,7 +171,8 @@ void CardsNewsSheet::open(home::HomeCore& core, CardsChrome& chrome, float now) 
 void CardsNewsSheet::close() {
     if (!m_open) return;
     m_open = false;
-    m_dragging = false;
+    m_listFinger.stop();
+    m_articleFinger.stop();
     // Banners are cheap to decode again; free them while News is closed.
     clearTextures();
 }
@@ -219,6 +222,7 @@ void CardsNewsSheet::showItem(int index, CardsChrome& chrome) {
     if (index < 0 || index >= static_cast<int>(m_items.size())) return;
     m_selected = index;
     m_articleScroll = 0.f;
+    m_articleFinger.stop();
     NewsItem& item = m_items[static_cast<std::size_t>(index)];
     if (item.titleLines.empty() && item.bodyLines.empty()) {
         item.titleLines = wrapText(chrome.labelFont(), item.title, kArticleW);
@@ -281,11 +285,15 @@ void CardsNewsSheet::pumpPictures(nxui::GpuDevice& gpu, nxui::Renderer& ren, nxu
     m_decodes.push_back(std::move(d));
 }
 
+float CardsNewsSheet::listMost() const { return std::max(0.f, kRowH * static_cast<float>(m_items.size()) - kVisible); }
+float CardsNewsSheet::articleMost() const { return std::max(0.f, m_articleContent - kVisible + 24.f); }
+
 void CardsNewsSheet::layout() {
     if (m_items.empty()) return;
-    const float want = std::clamp(kRowH * static_cast<float>(m_selected) - kVisible * 0.5f + kRowH * 0.5f, 0.f,
-                                  std::max(0.f, kRowH * static_cast<float>(m_items.size()) - kVisible));
-    m_listScroll += (want - m_listScroll) * 0.25f;
+    if (!m_listFree) {
+        const float want = std::clamp(kRowH * static_cast<float>(m_selected) - kVisible * 0.5f + kRowH * 0.5f, 0.f, listMost());
+        m_listScroll += (want - m_listScroll) * 0.25f;
+    }
 
     const NewsItem& item = m_items[static_cast<std::size_t>(m_selected)];
     float content = 0.f;
@@ -293,8 +301,7 @@ void CardsNewsSheet::layout() {
     content += kTitleLineH * static_cast<float>(item.titleLines.size()) + 4.f + 32.f;
     content += kBodyLineH * static_cast<float>(item.bodyLines.size());
     m_articleContent = content;
-    const float most = std::max(0.f, content - kVisible + 24.f);
-    m_articleScroll = std::clamp(m_articleScroll, 0.f, most);
+    if (!m_articleFinger.moving()) m_articleScroll = std::clamp(m_articleScroll, 0.f, articleMost());
 }
 
 void CardsNewsSheet::update(float dt, nxui::GpuDevice& gpu, nxui::Renderer& ren, nxui::ThreadPool& pool,
@@ -310,6 +317,9 @@ void CardsNewsSheet::update(float dt, nxui::GpuDevice& gpu, nxui::Renderer& ren,
     else
         m_in = std::max(0.f, m_in - dt * 6.f);
     pumpPictures(gpu, ren, pool);
+    m_clock += std::min(dt, 0.05f);
+    if (!m_listFinger.held() && m_listFree) m_listFinger.glide(dt, m_listScroll, listMost());
+    if (!m_articleFinger.held()) m_articleFinger.glide(dt, m_articleScroll, articleMost());
     layout();
 }
 
@@ -325,11 +335,15 @@ bool CardsNewsSheet::handleInput(nxui::Input& in, float dt, CardsChrome& chrome,
     }
     if ((in.isStep(B::DUp) || in.isStep(B::LStickU)) && m_selected > 0) {
         audio.playSfx(Sfx::Navigate);
+        m_listFinger.stop();
+        m_listFree = false;
         showItem(m_selected - 1, chrome);
         return true;
     }
     if ((in.isStep(B::DDown) || in.isStep(B::LStickD)) && m_selected + 1 < count) {
         audio.playSfx(Sfx::Navigate);
+        m_listFinger.stop();
+        m_listFree = false;
         showItem(m_selected + 1, chrome);
         return true;
     }
@@ -337,32 +351,37 @@ bool CardsNewsSheet::handleInput(nxui::Input& in, float dt, CardsChrome& chrome,
     float speed = 0.f;
     if (in.isHeld(B::ZR) || in.isHeld(B::R) || in.isHeld(B::RStickD)) speed += 700.f;
     if (in.isHeld(B::ZL) || in.isHeld(B::L) || in.isHeld(B::RStickU)) speed -= 700.f;
-    if (speed != 0.f) m_articleScroll = std::max(0.f, m_articleScroll + speed * dt);
+    if (speed != 0.f) {
+        m_articleFinger.stop();
+        m_articleScroll = std::max(0.f, m_articleScroll + speed * dt);
+    }
 
     const float x = in.touchX(), y = in.touchY();
     if (in.touchDown()) {
-        m_dragging = false;
-        m_touchY = y;
-        m_touchScroll = m_articleScroll;
+        const bool rows = kCard.contains(x, y) && y >= kSheetTop && count > 0, text = x >= kArticleX - 20.f;
+        if (rows && !text) m_listFinger.down(y, m_clock);
+        if (rows && text) m_articleFinger.down(y, m_clock);
     }
-    if (in.isTouching() && x > kArticleX - 20.f && kCard.contains(x, y)) {
-        if (std::abs(y - m_touchY) > 10.f) m_dragging = true;
-        if (m_dragging) m_articleScroll = std::max(0.f, m_touchScroll - (y - m_touchY));
+    if (in.isTouching()) {
+        if (m_listFinger.drag(y, m_clock, m_listScroll, listMost())) m_listFree = true;
+        m_articleFinger.drag(y, m_clock, m_articleScroll, articleMost());
     }
     if (in.touchUp()) {
+        const bool list = m_listFinger.held() && m_listFinger.up(m_clock), article = m_articleFinger.held() && m_articleFinger.up(m_clock);
+        if (list || article || !in.tapped()) return true; // it was moving one of them
         if (!kCard.contains(x, y)) {
             close();
             audio.playSfx(Sfx::ModalHide);
             return true;
         }
-        if (!m_dragging && x < kArticleX - 20.f && y >= kSheetTop) {
+        if (x < kArticleX - 20.f && y >= kSheetTop) {
             const int row = static_cast<int>((y - kSheetTop + m_listScroll) / kRowH);
             if (row >= 0 && row < count && row != m_selected) {
                 audio.playSfx(Sfx::Navigate);
+                m_listFree = true; // it is in sight: nothing moves
                 showItem(row, chrome);
             }
         }
-        m_dragging = false;
     }
     return true;
 }

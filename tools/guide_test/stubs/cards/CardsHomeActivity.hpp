@@ -1,5 +1,7 @@
 #pragma once
 #include "../../../viewer_test/stubs/cards/CardsHomeActivity.hpp"
+#include "cards/TouchScroll.hpp"
+#include <map>
 #define CardsHomeActivity GuideActivity
 namespace cards { struct GuideChrome : CardsChrome { static void drawBlueBackground(nxui::Renderer&, float, bool, float = 1) {} };
 #define CardsChrome GuideChrome

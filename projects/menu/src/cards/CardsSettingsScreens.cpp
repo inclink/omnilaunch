@@ -859,7 +859,7 @@ void CardsHomeActivity::handleScreenInput(nxui::Input& in) {
     const int n = static_cast<int>(items.size());
     const bool up = in.isStep(B::DUp) || in.isStep(B::LStickU), down = in.isStep(B::DDown) || in.isStep(B::LStickD);
     const bool left = in.isStep(B::DLeft) || in.isStep(B::LStickL), right = in.isStep(B::DRight) || in.isStep(B::LStickR);
-    const bool tap = in.touchUp();
+    const bool tap = in.tapped(); // a finger that slid is not a press
     const float tx = in.touchX(), ty = in.touchY();
     if (tap) {
         for (int i = 0; i < n; ++i)

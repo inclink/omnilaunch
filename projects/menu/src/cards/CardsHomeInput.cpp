@@ -54,7 +54,7 @@ void CardsHomeActivity::routeInput(float dt) {
     // the wave; any button or touch brings it back (and does nothing else).
     bool wokeMusic = false;
     {
-        const bool anyIn = home::anyInputHeld(gin) || gin.isTouching();
+        const bool anyIn = home::anyInputHeld(gin) || gin.isTouching() || gin.edges().holding();
         if (anyIn) m_lastInputAt = m_time;
         const bool playerSong = m_status.musicPlaying &&
                                 m_core.audioServices().queue != home::HomeAudio::Queue::Home;

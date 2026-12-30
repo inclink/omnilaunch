@@ -52,6 +52,9 @@ struct Renderer {
     void drawLine(const Vec2& a, const Vec2& b, const Color& k, float t = 1.f) { cairo_new_path(c); cairo_move_to(c, a.x, a.y); cairo_line_to(c, b.x, b.y); ink(k); cairo_set_line_width(c, t); cairo_stroke(c); }
     void drawTexture(const Texture* t, const Rect& r, const Color& k) { drawTextureRounded(t, r, 0.f, k); }
     void drawText(const std::string& t, const Vec2& p, Font* f, const Color& k, float z = 1.f) { if (z == 1.f) return; cairo_select_font_face(c, "DejaVu Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL); cairo_set_font_size(c, f->size * z); ink(k); cairo_move_to(c, p.x, p.y + f->size * z * 0.96f); cairo_show_text(c, t.c_str()); cairo_new_path(c); }
+    // An offscreen target, for tools/touch_test: whatever kKept is.
+    struct Gpu { bool overlayOffscreenReady() const { return true; } }; Gpu gpu() { return {}; } void captureToOffscreenSharp() {} void copyOffscreen(int, int) {}
+    void drawOffscreenWhole(int, const Rect& r, float rad, const Color& k);
     void drawCircle(const Vec2& p, float rad, const Color& k, int = 32) { cairo_new_path(c); cairo_arc(c, p.x, p.y, rad, 0, 2 * M_PI); ink(k); cairo_fill(c); }
 };
 enum class Button : uint64_t { A = HidNpadButton_A, B = HidNpadButton_B, X = HidNpadButton_X, Y = HidNpadButton_Y, Plus = HidNpadButton_Plus, Minus = HidNpadButton_Minus,
@@ -64,6 +67,7 @@ struct Input { uint64_t down = 0; bool up = false; float x = 0, y = 0;
     bool isStep(Button b) const { return isDown(b); } bool isRepeating() const { return held; }
     uint64_t holding = 0; bool isHeld(Button b) const { return (holding | down) & static_cast<uint64_t>(b); }
     bool pressed = false, touching = false; bool touchDown() const { return pressed; } bool isTouching() const { return touching; }
+    bool slid = false; bool tapped() const { return up && !slid; } // tapped: it came down there too
     bool touchUp() const { return up; } float startX = 0; float touchStartX() const { return startX; } float touchX() const { return x; } float touchY() const { return y; } };
 struct ThreadPool { bool acceptingTasks() const { return false; } std::future<void> submit(std::function<void()>) { return {}; } };
 }

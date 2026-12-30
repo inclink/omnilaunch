@@ -5,6 +5,7 @@
 
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsHomeShared.hpp"
+#include "cards/TouchScroll.hpp"
 #include "core/ButtonGlyph.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
@@ -86,12 +87,15 @@ struct CardsHomeActivity::Updates {
     nxui::Rect area{353.f, 96.f, 876.f, 548.f}; // CardsSheet::panelArea, as wide as it was drawn last
     float linesW = 0.f;           // the width `lines` were laid out for
     float scroll = 0.f, scrollTo = 0.f, most = 0.f; // most: how far down it goes, from the last frame
-    bool touching = false, dragging = false;
-    float touchY = 0.f, touchScroll = 0.f;
+    TouchScroll finger;           // they go with it, and glide after it (4.8)
+    bool free = false;            // where the finger left them, not where the chosen one is
 
+    void letGo() { finger.stop(); free = false; }
     void choose(int item) {
-        if ((focus == kHomebrew) != (item == kHomebrew))
+        if ((focus == kHomebrew) != (item == kHomebrew)) {
+            letGo();
             scroll = scrollTo = 0.f; // other details
+        }
         focus = item;
     }
 };
@@ -171,7 +175,7 @@ void CardsHomeActivity::updateUpdates(float dt) {
         if (m_updates) {
             m_updates->shownAt = -1.f;
             m_updates->inCard = false;
-            m_updates->touching = m_updates->dragging = false;
+            m_updates->letGo();
         }
         return;
     }
@@ -190,8 +194,16 @@ void CardsHomeActivity::updateUpdates(float dt) {
         if (!homebrewStatus().known && homebrewStatus().phase == HbStatus::Phase::Idle)
             checkHomebrewUpdates(false, false);
     }
-    if (!u.dragging)
+    if (u.finger.held() ? u.finger.moved() : u.finger.glide(dt, u.scroll, u.most)) {
+        u.scrollTo = u.scroll;
+        if (u.focus == kHomebrew) { // the chosen one, one of those in sight
+            const float view = listRect(u.area).height;
+            const int first = static_cast<int>(std::ceil(u.scroll / kEntryStep - 0.1f)), last = static_cast<int>((u.scroll + view - kEntryH) / kEntryStep + 0.1f);
+            u.entry = std::clamp(std::clamp(u.entry, first, std::max(first, last)), 0, std::max(0, homebrewEntries() - 1));
+        }
+    } else {
         u.scroll += (u.scrollTo - u.scroll) * (1.f - std::exp(-dt * 16.f));
+    }
 }
 
 // "Update all" (with two or more), each one, and "Check again".
@@ -261,24 +273,17 @@ bool CardsHomeActivity::handleUpdatesInput(nxui::Input& in) {
 
     // A finger: a row, an entry, or the details dragged.
     if (in.touchDown()) {
-        u.touching = cardRect(u.area).contains(tx, ty);
-        u.dragging = false;
-        u.touchY = ty;
-        u.touchScroll = u.scroll;
+        if (cardRect(u.area).contains(tx, ty)) u.finger.down(ty, m_time);
+        else u.finger.stop();
         return true;
     }
     if (in.isTouching()) {
-        if (u.touching && std::abs(ty - u.touchY) > 12.f)
-            u.dragging = true;
-        if (u.dragging)
-            u.scroll = u.scrollTo = std::clamp(u.touchScroll + u.touchY - ty, 0.f, u.most);
+        if (u.finger.drag(ty, m_time, u.scroll, u.most)) u.free = true;
         return true;
     }
     if (in.touchUp()) {
-        const bool dragged = u.dragging;
-        u.touching = u.dragging = false;
-        if (dragged)
-            return true;
+        if (u.finger.up(m_time) || !in.tapped())
+            return true; // it was moving them
         for (int i = 0; i < kItemCount; ++i)
             if (itemRect(u.area, i).contains(tx, ty)) {
                 u.inCard = false;
@@ -308,21 +313,25 @@ bool CardsHomeActivity::handleUpdatesInput(nxui::Input& in) {
             const int to = std::clamp(u.entry + (down ? 1 : 0) - (up ? 1 : 0), 0, std::max(0, entries - 1));
             if (to != u.entry) {
                 u.entry = to;
+                u.letGo();
                 m_audio.playSfx(Sfx::Navigate);
             }
             // The one chosen stays in sight.
             const float top = static_cast<float>(u.entry) * kEntryStep, view = listRect(u.area).height;
-            u.scrollTo = std::clamp(std::clamp(u.scrollTo, top + kEntryH - view, top), 0.f, std::max(0.f, u.most));
+            if (!u.free) u.scrollTo = std::clamp(std::clamp(u.scrollTo, top + kEntryH - view, top), 0.f, std::max(0.f, u.most));
             if (in.isDown(B::A))
                 pressHomebrewEntry(u.entry);
         } else if (up || down) {
+            u.letGo();
             u.scrollTo = std::clamp(u.scrollTo + (down ? 60.f : -60.f), 0.f, u.most);
         }
         return true;
     }
     // The right stick reads the notes from anywhere.
-    if (std::abs(in.rightStickY()) > 0.3f)
+    if (std::abs(in.rightStickY()) > 0.3f) {
+        u.letGo();
         u.scrollTo = std::clamp(u.scrollTo - in.rightStickY() * 14.f, 0.f, u.most);
+    }
     if (in.isDown(B::B) || left)
         return false;
     const int to = std::clamp(u.focus + (down ? 1 : 0) - (up ? 1 : 0), 0, kItemCount - 1);

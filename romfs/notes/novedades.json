@@ -1,56 +1,56 @@
 {
- "id": 127,
- "version": "4.7",
+ "id": 128,
+ "version": "4.8",
  "es": [
   [
    0,
-   "bluetooth",
-   "Bluetooth en un solo lugar",
-   "Ajustes › Bluetooth muestra la búsqueda, los dispositivos cercanos y los vinculados en la misma página."
+   "home",
+   "Desliza desde abajo para ir al inicio",
+   "Lo que está abierto se hace pequeño con el dedo. Al soltarlo se cierra; si regresas el dedo, se queda como estaba."
   ],
   [
    0,
-   "grid",
-   "Almacenamiento con íconos",
-   "Presiona el botón − para cambiar entre lista e íconos. Con el dedo, la lista se desliza como en un teléfono."
-  ],
-  [
-   1,
    "arrows",
-   "Pestañas con más vida",
-   "Al levantar una pestaña, las demás se juntan y le abren lugar cuando regresa."
+   "Desliza desde un lado para regresar",
+   "Funciona desde la orilla izquierda o la derecha, en cualquier ventana. Es lo mismo que el botón B."
   ],
   [
    1,
-   "home",
-   "De Ajustes al inicio",
-   "El botón HOME sale de Ajustes con una transición suave."
+   "grid",
+   "Listas que siguen al dedo",
+   "Actividad, Actualizaciones, Noticias, Enviar, el menú + y las ventanas pequeñas se deslizan como en un teléfono."
+  ],
+  [
+   1,
+   "dots",
+   "Guía con páginas que se deslizan",
+   "La página siguiente aparece junto a la actual mientras mueves el dedo."
   ]
  ],
  "en": [
   [
    0,
-   "bluetooth",
-   "Bluetooth in one place",
-   "Settings › Bluetooth shows the search, the nearby devices and the paired ones on the same page."
+   "home",
+   "Swipe up to go to HOME",
+   "What is open gets smaller under your finger. Let go and it closes; bring your finger back and it stays."
   ],
   [
    0,
-   "grid",
-   "Storage with icons",
-   "Press the − button to change between list and icons. With a finger, the list glides as on a phone."
-  ],
-  [
-   1,
    "arrows",
-   "Livelier tabs",
-   "When a tab is lifted the others close in, and they make room for it when it returns."
+   "Swipe from a side to go back",
+   "It works from the left or the right edge, in any window. It is the same as the B button."
   ],
   [
    1,
-   "home",
-   "From Settings to HOME",
-   "The HOME button leaves Settings with a soft transition."
+   "grid",
+   "Lists that follow your finger",
+   "Activity, Updates, News, Send, the + menu and the small windows glide as on a phone."
+  ],
+  [
+   1,
+   "dots",
+   "Guide pages that slide",
+   "The next page shows beside the current one as you move your finger."
   ]
  ]
 }

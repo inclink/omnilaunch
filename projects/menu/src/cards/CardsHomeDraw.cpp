@@ -625,27 +625,8 @@ void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
     m_lastPrevAlpha = 0.f;
 }
 
-void CardsHomeActivity::onRender(nxui::Renderer& ren) {
-    m_lastRenderedTouchPageIds = m_catalog.pageIds();
-    samplePerfFrame();
-    if (m_sheet.covers() || m_musicSheet.covers() || (m_guide.open && m_guide.in >= 1.f)) {
-        drawOverSheet(ren); // Settings, the Music app or the Guide covers all of it
-        return;
-    }
-    if (tourCovers()) { // the welcome, or the moment before the HOME comes together
-        drawTourGround(ren);
-        drawOverSheet(ren);
-        return;
-    }
-    drawHomeBackground(ren);
-    if (const float left = 1.f - buildK(BuildPart::Ground); left > 0.f) // the welcome's shade goes
-        ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.02f, 0.03f, 0.06f, 0.30f * left});
-    if (m_framing) {
-        // Only the picture and the controls while it is being placed.
-        drawFramingHint(ren);
-        return;
-    }
-
+// The HOME itself, over its background: top bar, row and what is under it.
+void CardsHomeActivity::drawHomeFront(nxui::Renderer& ren) {
     if (m_core.config().waveEnabled) {
         if (m_waveVis > 0.f && !(m_launching && m_leaveCapturePending)) // not in the picture for the way back
             CardsChrome::drawWave(ren, m_wave, m_wavePeak, AudioManager::kBands,
@@ -835,6 +816,34 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
     if (m_launching && m_leaveCapturePending)
         m_leaveKeep = ren.keepFrame(); // the HOME for the way back, under the black
     drawLaunch(ren);
+}
+
+void CardsHomeActivity::onRender(nxui::Renderer& ren) {
+    m_lastRenderedTouchPageIds = m_catalog.pageIds();
+    samplePerfFrame();
+    if (drawSwipeHome(ren)) { // a finger from the bottom has what was open
+        drawTopmost(ren);
+        return;
+    }
+    if (m_sheet.covers() || m_musicSheet.covers() || (m_guide.open && m_guide.in >= 1.f)) {
+        drawOverSheet(ren); // Settings, the Music app or the Guide covers all of it
+        return;
+    }
+    if (tourCovers()) { // the welcome, or the moment before the HOME comes together
+        drawTourGround(ren);
+        drawOverSheet(ren);
+        return;
+    }
+    drawHomeBackground(ren);
+    if (const float left = 1.f - buildK(BuildPart::Ground); left > 0.f) // the welcome's shade goes
+        ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.02f, 0.03f, 0.06f, 0.30f * left});
+    if (m_framing) {
+        // Only the picture and the controls while it is being placed.
+        drawFramingHint(ren);
+        return;
+    }
+
+    drawHomeFront(ren);
 
     drawMoveHint(ren);
     drawDots(ren);
@@ -885,6 +894,11 @@ void CardsHomeActivity::drawOverSheet(nxui::Renderer& ren) {
     drawMiniPlayer(ren); // on top of sheets and the library
     if (m_musicIdleT > 0.f)
         drawMusicScreen(ren);
+    drawTopmost(ren);
+}
+
+// What is over everything, whatever is open.
+void CardsHomeActivity::drawTopmost(nxui::Renderer& ren) {
     drawEject(ren);
     drawToast(ren); // notices drop from the top, over everything
     // D2 switch: fade to black on the way out, from black on the way in.
@@ -915,6 +929,8 @@ void CardsHomeActivity::drawOverSheet(nxui::Renderer& ren) {
         if (e < 1.f)
             ren.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, kReturnStartDim * (1.f - e) * alpha));
     }
+    keepSwipePicture(ren);
+    drawSwipeMark(ren);
     m_lock.render(ren);
 #ifdef SWITCHU_MENU
     if (m_wakeTick != 0 && m_lock.isLocked() && !m_lock.hidesScene()) {

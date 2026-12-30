@@ -32,6 +32,10 @@ int main(int, char** v) {
     h.m_core.c.playtime[99] = minute * 60; h.m_core.c.playtime[5] = 0; // gone from the console; never played
     for (int i = 6; i >= 0; --i) { const std::time_t at = std::time(nullptr) - i * 86400; const std::tm* t = std::localtime(&at); if (i != 3) h.m_core.c.playDays.emplace_back((t->tm_year + 1900) * 10000 + (t->tm_mon + 1) * 100 + t->tm_mday, minute * (20 + 37 * std::uint64_t(i))); }
     h.openActivity(); run(); shot("activity1"); press(B::DUp); for (int i = 0; i < 12; ++i) press(B::DDown); run(); shot("activity2-end");
+    { // 4.8: with the finger, point by point, and it glides after it
+        auto finger = [&](float from, float to, int n) { nxui::Input in; in.x = 700; for (int i = 0; i <= n; ++i) { in.y = from + (to - from) * i / n; in.touching = true; in.pressed = i == 0; h.m_time += 1 / 60.f; h.updateActivity(); h.handleActivityInput(in); } in.pressed = in.touching = false; in.up = in.slid = true; h.handleActivityInput(in); };
+        nxui::Input none; h.handleActivityInput(none); finger(300, 340, 10); CHECK(h.activityOpen()); shot("activity3-finger"); run(); finger(300, 600, 12); run(); run(); run(); finger(500, 463, 40); shot("activity4-between"); finger(500, 480, 3); run(); run(); CHECK(h.activityOpen());
+        finger(560, 200, 4); run(); run(); run(); for (int i = 0; i < 12; ++i) press(B::DDown); run(); }
     press(B::A); CHECK(!h.activityOpen() && h.m_page == 0 && h.m_selected == 9); run(); CHECK(!h.m_activity);
     std::puts(bad ? "ACTIVITY: errors" : "activity: all good"); return bad;
 }

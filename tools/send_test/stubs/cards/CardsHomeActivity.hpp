@@ -5,6 +5,7 @@
 #include "../../../pads_test/stubs/fake.hpp"
 #undef CardsHomeActivity
 #undef CardsChrome
+#include "cards/TouchScroll.hpp"
 #include <algorithm>
 #include <cmath>
 struct AppConfig { struct CardsPrefs { static constexpr int kGames = 0; std::vector<std::uint64_t> gifts; } cards; int cartInstallTarget = 5; std::string customTitle(std::uint64_t, const std::string& t) const { return t; } std::vector<std::uint64_t> opened; void noteOpened(std::uint64_t id, std::uint64_t) { opened.push_back(id); } std::uint64_t nextLastOpenedAt() { return 1; } };
@@ -38,7 +39,7 @@ struct Catalog { // the row: the games of the console, with the one that arrives
     template <class C> void rebuild(const C&) { e.clear(); auto add = [&](std::uint64_t id) { CardEntry c; c.app.titleId = id; e.push_back(std::move(c)); }; if (in) add(in); for (auto id : own) add(id); }
 };
 struct CardsHomeActivity {
-    float m_time = 1, m_scroll = 0, m_detailChangedAt = 0, m_switchFade = -1; bool m_waitRelease = false, m_moving = false, m_shareOpen = false, m_libraryOpen = false, m_cardOptOpen = false, m_launching = false, m_leaving = false, m_topZone = false, m_panelZone = false;
+    float m_inputDt = 1 / 60.f, m_time = 1, m_scroll = 0, m_detailChangedAt = 0, m_switchFade = -1; bool m_waitRelease = false, m_moving = false, m_shareOpen = false, m_libraryOpen = false, m_cardOptOpen = false, m_launching = false, m_leaving = false, m_topZone = false, m_panelZone = false;
     int m_page = 0, m_selected = 0, reflows = 0; std::vector<std::string> commands; int canceled = 0;
     struct { void playSfx(Sfx) {} } m_audio; struct Core { Pool pool; Pool& threadPool() { return pool; } AppConfig c; AppConfig& config() { return c; } } m_core; bool m_configSaveDirty = false; bool rowInSight() { return !overlayActive() && !m_libraryOpen; } int homePage(std::uint64_t, const std::string&, const std::string&, const std::string&) const { return 0; }
     struct Shut { bool isOpen() const { return false; } } m_sheet, m_musicSheet, m_newsSheet; struct { bool isLocked() const { return false; } } m_lock;

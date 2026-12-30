@@ -898,6 +898,19 @@ void Renderer::drawOffscreen(int target, const Rect& dest, const Color& tint) {
     useShader(ShaderProgram::Basic);
 }
 
+void Renderer::drawOffscreenWhole(int target, const Rect& dest, float radius, const Color& tint) {
+    if (target < 0 || target >= GpuDevice::NUM_OFFSCREEN) return;
+    if (GpuDevice::offscreenIsOverlay(target) && !m_gpu.overlayOffscreenReady()) return;
+    if (radius <= 0.f) {
+        drawOffscreen(target, dest, tint);
+        return;
+    }
+    useShader(ShaderProgram::Backdrop);
+    bindTexture(m_offDescSlot[target]);
+    drawRoundedMasked(dest, std::min(radius, std::min(dest.width, dest.height) * 0.5f), tint, Rect{0.f, 0.f, 1.f, 1.f});
+    useShader(ShaderProgram::Basic);
+}
+
 void Renderer::drawOffscreenRounded(int target, const Rect& dest, float radius, const Color& tint) {
     // Solid windows: the frosted capture becomes the player's flat colour, so
     // an opaque panel reads no texture at all.

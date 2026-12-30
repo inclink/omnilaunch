@@ -69,7 +69,9 @@ void CardsHomeActivity::openGuide(const std::string& topic, int page) {
     ensureClockFont();
     s.open = true;
     s.topic = -1;
-    s.straight = false;
+    s.straight = s.slid = false;
+    s.slide = 0.f;
+    s.finger.stop();
     s.at = m_time;
     s.dir = 1;
     for (std::size_t i = 0; i < s.topics.size(); ++i)
@@ -100,6 +102,8 @@ void CardsHomeActivity::pressGuide(int i) {
     }
     s.topic = i;
     s.page = 0;
+    s.slide = 0.f;
+    s.slid = false;
     s.at = m_time;
     s.dir = 1;
     m_audio.playSfx(Sfx::Activate);
@@ -111,11 +115,14 @@ void CardsHomeActivity::turnGuide(int by) {
     if (to < 0)
         return;
     if (to > last) { // read: the covers again
+        s.slide = 0.f;
         backGuide();
         return;
     }
     s.page = to;
-    s.at = m_time;
+    s.slid = by > 0 ? s.slide < 0.f : s.slide > 0.f; // with the finger: the two of them go on together
+    s.slide = s.slid ? s.slide + 1280.f * static_cast<float>(by) : 0.f;
+    s.at = s.slid ? m_time - kRest : m_time;
     s.dir = by;
     m_audio.playSfx(Sfx::PageChange);
 }
@@ -128,6 +135,8 @@ void CardsHomeActivity::backGuide() {
         return;
     }
     s.topic = -1;
+    s.slide = 0.f;
+    s.slid = false;
     s.at = m_time;
     s.dir = -1;
     m_audio.playSfx(Sfx::ModalHide);
@@ -142,10 +151,32 @@ void CardsHomeActivity::handleGuideInput(nxui::Input& in) {
         return;
     }
     const int places = static_cast<int>(s.topics.size()) + 1;
+    // The pages, as one long strip under the finger.
+    const float most = s.topic < 0 ? 0.f : 1280.f * static_cast<float>(s.topics[static_cast<std::size_t>(s.topic)].pages.size() - 1);
+    float strip = 1280.f * static_cast<float>(s.page) - s.slide;
+    if (in.touchDown()) {
+        if (s.topic >= 0) s.finger.down(in.touchX(), m_time);
+        else s.finger.stop();
+    }
+    if (in.isTouching() && s.finger.drag(in.touchX(), m_time, strip, most)) s.slide = 1280.f * static_cast<float>(s.page) - strip;
+    if (!in.isTouching() && !in.touchUp()) {
+        s.slide *= std::exp(-std::min(m_inputDt, 1.f / 30.f) * 13.f);
+        if (std::abs(s.slide) < 0.5f) s.slide = 0.f;
+    }
     if (in.touchUp()) {
-        const float x = in.touchX(), y = in.touchY(), dx = x - in.touchStartX();
-        if (s.topic >= 0 && std::abs(dx) > 60.f) turnGuide(dx < 0.f ? 1 : -1);
-        else if (y > 650.f) { if (x < 240.f) backGuide(); else if (s.topic >= 0 && x > 1000.f) turnGuide(1); }
+        const float x = in.touchX(), y = in.touchY();
+        const bool dragged = s.finger.moved() && !in.tapped(); // a press that trembled is still one
+        if (s.finger.held()) s.finger.up(m_time);
+        if (dragged) { // far enough, or quick
+            const float v = s.finger.speed();
+            const bool end = strip > most;
+            const int by = end ? (s.slide < -70.f ? 1 : 0) : s.slide < -240.f || (s.slide < 0.f && v > 500.f) ? 1 : s.slide > 240.f || (s.slide > 0.f && v < -500.f) ? -1 : 0;
+            s.finger.stop();
+            if (by != 0) turnGuide(by);
+            return;
+        }
+        if (!in.tapped()) return;
+        if (y > 650.f) { if (x < 240.f) backGuide(); else if (s.topic >= 0 && x > 1000.f) turnGuide(1); }
         else if (s.topic < 0)
             for (int i = 0; i < places; ++i)
                 if (cover(i).contains(x, y)) { pressGuide(i); break; }
@@ -184,9 +215,14 @@ void CardsHomeActivity::drawGuide(nxui::Renderer& ren) {
     ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.02f, 0.03f, 0.06f, 0.42f * a});
 
     const float age = m_time - s.at, in = ramp(age, 0.f, 0.30f);
-    ren.setShift(46.f * static_cast<float>(s.dir) * (1.f - in), 0.f);
+    ren.setShift(s.slid ? s.slide : 46.f * static_cast<float>(s.dir) * (1.f - in) + s.slide, 0.f);
     if (s.topic < 0) drawGuideCovers(ren, a * in);
-    else drawGuidePage(ren, age, a * in);
+    else drawGuidePage(ren, s.page, age, a * in);
+    if (const int beside = s.page + (s.slide < 0.f ? 1 : -1); s.topic >= 0 && s.slide != 0.f && beside >= 0 &&
+        beside < static_cast<int>(s.topics[static_cast<std::size_t>(s.topic)].pages.size())) {
+        ren.setShift(s.slide + (s.slide < 0.f ? 1280.f : -1280.f), 0.f);
+        drawGuidePage(ren, beside, kRest, a);
+    }
     ren.setShift(0.f, 0.f);
 
     const nxui::Color ink = CardsChrome::kWhite.withAlpha(0.72f * a);
@@ -235,10 +271,10 @@ void CardsHomeActivity::drawGuideCovers(nxui::Renderer& ren, float a) {
     }
 }
 
-void CardsHomeActivity::drawGuidePage(nxui::Renderer& ren, float age, float a) {
+void CardsHomeActivity::drawGuidePage(nxui::Renderer& ren, int index, float age, float a) {
     const auto& s = m_guide;
     const auto& topic = s.topics[static_cast<std::size_t>(s.topic)];
-    const auto& page = topic.pages[static_cast<std::size_t>(s.page)];
+    const auto& page = topic.pages[static_cast<std::size_t>(index)];
     auto& big = m_fontLockText;
     auto& lf = m_chrome.labelFont();
     auto& sf = m_chrome.smallFont();
@@ -269,15 +305,13 @@ void CardsHomeActivity::drawGuidePage(nxui::Renderer& ren, float age, float a) {
 
     // Laid out once for its width, and centred beside the drawing.
     constexpr float kX = kLeft + 560.f + 48.f, kRoom = 1216.f - kX;
-    auto& lines = m_guide.lines;
-    if (m_guide.linesOf != &page) {
-        lines.clear();
+    auto& lines = m_guide.lines[&page];
+    if (lines.empty()) {
         std::istringstream parts(page.text);
         for (std::string part; std::getline(parts, part);) {
             if (!lines.empty()) lines.push_back({});
             for (auto& l : m_chrome.wrap(lf, part, kRoom, 9)) lines.push_back(std::move(l));
         }
-        m_guide.linesOf = &page;
     }
     const auto title = m_chrome.wrap(big, page.title, kRoom, 2);
     float tall = 46.f * static_cast<float>(title.size()) + 14.f;

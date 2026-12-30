@@ -126,6 +126,7 @@ bool CardsHomeActivity::handleInstallDialogInput(nxui::Input& in) {
             m_audio.playSfx(Sfx::ModalHide);
     };
     if (in.touchUp()) {
+        if (!in.tapped()) return true; // it slid: not a press
         for (std::size_t i = 0; i < m_installDlgRects.size() && i < m_installDlgChoices.size(); ++i)
             if (m_installDlgRects[i].contains(in.touchX(), in.touchY())) {
                 choose(static_cast<int>(i));

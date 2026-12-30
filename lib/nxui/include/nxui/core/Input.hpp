@@ -1,5 +1,7 @@
 #pragma once
 #include <switch.h>
+#include <nxui/core/EdgeSwipe.hpp>
+#include <cmath>
 #include <cstdint>
 
 namespace nxui {
@@ -67,6 +69,14 @@ public:
     float touch2Y()      const { return m_touch2Y; }
     float touchDuration() const;  // seconds since touch began (valid on touchUp)
 
+    /// The finger left where it came down: a press on what is there. One that
+    /// slid somewhere else is not.
+    bool  tapped()       const { return m_touchUp && std::abs(touchDeltaX()) <= 22.f && std::abs(touchDeltaY()) <= 22.f; }
+    /// A finger from the edge of the screen (4.8). Back is a press of `backAs`.
+    EdgeSwipe& edges() { return m_edges; }
+    const EdgeSwipe& edges() const { return m_edges; }
+    void  setBackAs(Button b) { m_backAs = b; }
+
     bool  virtualPointerEnabled() const { return m_virtualPointerEnabled; }
     bool  hasUserActivity() const;
     float virtualPointerX() const { return m_virtualPointerX; }
@@ -116,6 +126,8 @@ private:
     bool  m_fingerGone = false;   // it left before the others: nothing until all are up
     bool  m_secondFinger = false;
     float m_touch2X = 0, m_touch2Y = 0;
+    EdgeSwipe m_edges;
+    Button m_backAs = Button::B;
     uint64_t m_prevUpdateTick = 0;
     uint64_t m_touchStartTick = 0;
 };

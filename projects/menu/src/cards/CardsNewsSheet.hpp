@@ -10,6 +10,7 @@
 // 6220-6433; see integration/provenance/homenx-intake.md.
 
 #include "cards/CardsChrome.hpp"
+#include "cards/TouchScroll.hpp"
 #include "news/NewsStore.hpp"
 #include <nxui/core/Font.hpp>
 #include <nxui/core/Input.hpp>
@@ -98,9 +99,12 @@ private:
     float m_articleScroll = 0.f;
     float m_articleContent = 0.f; // measured in render, clamped in update
 
-    bool m_dragging = false;
-    float m_touchY = 0.f;
-    float m_touchScroll = 0.f;
+    // Each side goes with the finger that is on it, and glides after it (4.8).
+    TouchScroll m_listFinger, m_articleFinger;
+    bool m_listFree = false; // the list stays where the finger left it
+    float m_clock = 0.f;
+    float listMost() const;
+    float articleMost() const;
 
     // G3a: a text line is rasterized (SDL_ttf + one GPU upload) the first time
     // it is drawn. Opening the sheet or an article drew ~40 new lines in one

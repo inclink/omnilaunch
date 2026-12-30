@@ -18,6 +18,7 @@
 #include "cards/CardsNewsSheet.hpp"
 #include "cards/CardsTouch.hpp"
 #include "cards/TouchScroll.hpp"
+#include <nxui/core/EdgeSwipe.hpp>
 #include "cards/CardsSheet.hpp"
 #include "core/AudioManager.hpp"
 #include "core/Config.hpp"
@@ -432,6 +433,9 @@ private:
         std::vector<std::pair<std::string, float>> seen; // when each console came
         std::vector<nxui::Rect> rows;
         nxui::Rect cancel;
+        TouchScroll finger;             // the consoles, when they do not all fit (4.8)
+        float scroll = 0.f, most = 0.f;
+        bool free = false;
     };
     SendPanel m_send;
     // The other side: what arrives, from whom and where it goes.
@@ -590,6 +594,23 @@ private:
     float m_bgLayerClock = 0.f;
     void drawHomeBackground(nxui::Renderer& ren);
     void drawOverSheet(nxui::Renderer& ren);
+    void drawHomeFront(nxui::Renderer& ren);
+    void drawTopmost(nxui::Renderer& ren);
+    // A finger from an edge (4.8, CardsSwipe.cpp).
+    struct Swipe {
+        nxui::EdgeSwipe::Side side = nxui::EdgeSwipe::Side::None; // also while it goes back or leaves
+        float travel = 0.f, along = 0.f, start = 0.f, readyK = 0.f;
+        float awayAt = -1.f;  // since it was let go and done
+        bool over = false;    // something is open: it gets smaller, with the HOME behind
+        bool kept = false;    // its picture is taken
+    };
+    Swipe m_swipe;
+    bool onBareHome() const;
+    void updateSwipe(float dt);
+    void finishSwipeHome();
+    bool drawSwipeHome(nxui::Renderer& ren);
+    void keepSwipePicture(nxui::Renderer& ren);
+    void drawSwipeMark(nxui::Renderer& ren) const;
     float framedArtFrame(std::uint64_t id, float out[3]) const;
     void drawPanel(nxui::Renderer& ren);
     void updateStatus(float dt);
@@ -736,8 +757,12 @@ private:
         int focus = 0, topic = -1, page = 0, dir = 1;
         float in = 0.f, at = 0.f, focusAt = 0.f;
         std::vector<Topic> topics;
-        std::vector<std::string> lines; // the words of the page `linesOf`, laid out
-        const Page* linesOf = nullptr;
+        std::map<const Page*, std::vector<std::string>> lines; // the words of each page, laid out
+        // The pages side by side, going with the finger (4.8): how far to the
+        // right the one on screen is, on its way back to 0.
+        TouchScroll finger;
+        float slide = 0.f;
+        bool slid = false; // turned with the finger: the page does not come in, it is there
     };
     Guide m_guide;
     bool loadGuide();
@@ -749,7 +774,7 @@ private:
     void handleGuideInput(nxui::Input& in);
     void drawGuide(nxui::Renderer& ren);
     void drawGuideCovers(nxui::Renderer& ren, float a);
-    void drawGuidePage(nxui::Renderer& ren, float age, float a);
+    void drawGuidePage(nxui::Renderer& ren, int index, float age, float a);
     // The cards of the first time (4.1, CardsFirstTime.cpp).
     enum TipKind { TipCart, TipDrive, TipReceive, TipDs, TipTv, TipMusic, TipGallery, TipClassic, kTipCount };
     struct Tips {
@@ -1619,8 +1644,8 @@ private:
     int m_cardOptTab = 0;            // 0 actions, 1 organise, 2 pictures, 3 information
     int m_cardOptDir = 0;            // the side its content comes from
     float m_cardOptTabX = -1.f; // the light of the chosen tab, on its way
-    bool m_cardOptDragging = false, m_cardOptFree = false; // the list follows the finger; and stays there
-    float m_cardOptDragFrom = 0.f, m_cardOptDragY = 0.f;
+    TouchScroll m_cardOptFinger; // the list goes with it, and glides after it (4.8)
+    bool m_cardOptFree = false;  // and stays where it was left
     std::vector<int> m_cardOptTabs;  // the ones it has
     std::vector<nxui::Rect> m_cardOptTabRects;
     /// Where each item goes, from the top of the list; the height of all.

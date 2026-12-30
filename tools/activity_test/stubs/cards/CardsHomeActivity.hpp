@@ -15,7 +15,7 @@ struct Pool { bool acceptingTasks() const { return true; } template <class F> st
 namespace cards {
 struct CardsCatalog { std::vector<AppEntry> list; const std::vector<AppEntry>& all() const { return list; } static void decodeCardIcon(IconStreamer::DecodedIcon&, std::uint64_t, const std::string&, const std::string&) {} };
 struct CardsHomeActivity {
-    float m_time = 1, m_detailChangedAt = 0; bool m_waitRelease = false, m_popupBackdropValid = true; int m_page = 2, m_selected = -1;
+    float m_inputDt = 1 / 60.f, m_time = 1, m_detailChangedAt = 0; bool m_waitRelease = false, m_popupBackdropValid = true; int m_page = 2, m_selected = -1;
     struct { void playSfx(Sfx) {} } m_audio; struct { Pool pool; AppConfig c; Pool& threadPool() { return pool; } AppConfig& config() { return c; } } m_core;
     struct App { int gpu() { return 0; } int renderer() { return 0; } } m_app; App& app() { return m_app; }
     CardsChrome m_chrome; nxui::Font m_fontIcons{20}; CardsCatalog m_catalog;

@@ -232,6 +232,17 @@ int main(int argc, char** argv) {
         friends(0, 0); picture("amigos-vacio"); friends(2, 5); assert(sheet.row() == 5); picture("amigos");
         press(nxui::Button::B); assert(sheet.isClosing());
     }
+    // 4.8: the rows of a small sheet go with the finger, point by point, and glide after it.
+    {
+        std::vector<CardsSheet::Row> v; for (int i = 0; i < 20; ++i) { auto r = row(("Fila " + std::to_string(i + 1)).c_str(), 4); if (i % 3 == 1) r.detail = "Una descripción bastante larga que no cabe en una sola línea y que por eso ocupa dos, para que esta fila sea más alta que las demás de la lista"; r.onA = [&] { std::printf("!! pressed\n"); assert(false); }; v.push_back(r); }
+        sheet.close(); sheet.open("Lista", {{"", v}}); picture("chica");
+        const auto finger = [&](float y, bool down, bool up) { nxui::Input in; in.x = 640; in.y = y; in.td = down; in.tt = !up; in.tu = up; sheet.handleInput(in, .016f); sheet.update(1 / 60.f); };
+        finger(500, true, false); for (int i = 1; i <= 10; ++i) finger(500 - 13.f * i, false, false); finger(370, false, true); // about two rows, and a push
+        { cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1280, 720); nxui::Renderer r; r.c = cairo_create(s); cairo_set_source_rgb(r.c, .1, .12, .2); cairo_paint(r.c); sheet.render(r, chrome); cairo_surface_write_to_png(s, (out + "/chica-dedo.png").c_str()); cairo_destroy(r.c); cairo_surface_destroy(s); }
+        const int then = sheet.row(); assert(then >= 1); picture("chica-sigue"); assert(sheet.row() > then); const int there = sheet.row();
+        finger(200, true, false); for (int i = 1; i <= 6; ++i) finger(200 + 70.f * i, false, false); finger(620, false, true); picture("chica-vuelve"); assert(sheet.row() < there); press(nxui::Button::DDown); picture("chica-botones");
+        for (int i = 0; i < 25; ++i) press(nxui::Button::DDown); assert(sheet.row() == 19); picture("chica-final"); for (int i = 0; i < 25; ++i) press(nxui::Button::DUp); assert(sheet.row() == 0); picture("chica-arriba"); sheet.close();
+    }
     // 4.7: the page keeps its place and size, also from inside; HOME takes all of
     // it out without opening anything; rows changed in place keep the chosen one.
     {

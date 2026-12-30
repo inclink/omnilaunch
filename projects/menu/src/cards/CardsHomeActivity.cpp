@@ -1281,6 +1281,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     }
     switchu::menu::frame_probe::mark("cards-launch");
     pollDaemonNotifications();
+    finishSwipeHome();
     switchu::menu::frame_probe::mark("cards-daemon");
     updateFrontendSwitch(dt);
     // Its own mark: the switch request used to be charged to the details
@@ -1314,6 +1315,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     }
 
     updateTabMove(dt);
+    updateSwipe(dt);
     updateStatus(dt);
     watchStartSound();
     switchu::menu::frame_probe::mark("cards-status");

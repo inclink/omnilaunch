@@ -82,7 +82,7 @@ bool CardsHomeActivity::handleSendPanelInput(nxui::Input& in) {
                 m_audio.playSfx(Sfx::ToggleOff);
             }
         };
-        if (in.touchUp())
+        if (in.tapped())
             for (int i = 0; i <= last && i < static_cast<int>(s.partRows.size()); ++i)
                 if (s.partRows[static_cast<std::size_t>(i)].contains(in.touchX(), in.touchY())) {
                     s.part = i;
@@ -97,7 +97,7 @@ bool CardsHomeActivity::handleSendPanelInput(nxui::Input& in) {
         }
         if (in.isDown(B::A))
             press(s.part);
-        else if (in.isDown(B::B) || (in.touchUp() && s.cancel.contains(in.touchX(), in.touchY())))
+        else if (in.isDown(B::B) || (in.tapped() && s.cancel.contains(in.touchX(), in.touchY())))
             closeSendPanel(true);
         return true;
     }
@@ -113,7 +113,14 @@ bool CardsHomeActivity::handleSendPanelInput(nxui::Input& in) {
     if (n > 0) {
         const auto it = std::find_if(near.begin(), near.end(), [&](const auto& c) { return c.first == s.selId; });
         s.sel = it != near.end() ? static_cast<int>(it - near.begin()) : std::clamp(s.sel, 0, n - 1);
-        if (in.touchUp())
+        if (in.touchDown()) {
+            if (!s.rows.empty() && in.touchX() >= s.rows.front().x && in.touchY() < s.cancel.y - 8.f) s.finger.down(in.touchY(), m_time);
+            else s.finger.stop();
+        }
+        if (in.isTouching() && s.most > 0.f && s.finger.drag(in.touchY(), m_time, s.scroll, s.most)) s.free = true;
+        if (in.touchUp() && s.finger.held() && s.finger.up(m_time)) return true; // it was moving them
+        if (!s.finger.held()) s.finger.glide(m_inputDt, s.scroll, s.most);
+        if (in.tapped())
             for (int i = 0; i < n && i < static_cast<int>(s.rows.size()); ++i)
                 if (s.rows[static_cast<std::size_t>(i)].contains(in.touchX(), in.touchY())) {
                     s.sel = i;
@@ -125,6 +132,8 @@ bool CardsHomeActivity::handleSendPanelInput(nxui::Input& in) {
                               : in.isStep(B::DDown) || in.isStep(B::LStickD) ? 1 : 0);
         if (to != s.sel && to >= 0 && to < n) {
             s.sel = to;
+            s.finger.stop();
+            s.free = false;
             m_audio.playSfx(Sfx::Navigate);
         }
         s.selId = near[static_cast<std::size_t>(s.sel)].first;
@@ -133,7 +142,7 @@ bool CardsHomeActivity::handleSendPanelInput(nxui::Input& in) {
             return true;
         }
     }
-    if (in.isDown(B::B) || (in.touchUp() && s.cancel.contains(in.touchX(), in.touchY())))
+    if (in.isDown(B::B) || (in.tapped() && s.cancel.contains(in.touchX(), in.touchY())))
         closeSendPanel(true);
     return true;
 }
@@ -300,7 +309,15 @@ void CardsHomeActivity::drawSendPanel(nxui::Renderer& ren) {
                 mid, art.y + 248.f, w, 0.65f);
     } else {
         m_chrome.textMid(ren, sf, t.tr("cards.send_which", "Choose the console"), x + 4.f, art.y - 6.f, white(0.65f));
-        float y = art.y + 14.f;
+        constexpr float kEach = 74.f;
+        const float top = art.y + 14.f, view = card.bottom() - 92.f - top;
+        s.most = std::max(0.f, kEach * static_cast<float>(near.size()) - 10.f - view);
+        if (!s.free) { // the chosen one in sight
+            const float at = kEach * static_cast<float>(s.sel), to = std::clamp(std::clamp(s.scroll, at + 64.f - view, at), 0.f, s.most);
+            s.scroll += (to - s.scroll) * 0.28f;
+        }
+        float y = top - s.scroll;
+        ren.pushClipRect({x - 6.f, top - 5.f, w + 12.f, view + 10.f});
         for (std::size_t i = 0; i < near.size(); ++i) {
             const auto it = std::find_if(s.seen.begin(), s.seen.end(), [&](const auto& c) { return c.first == near[i].first; });
             const float since = it == s.seen.end() ? m_time : it->second;
@@ -310,15 +327,16 @@ void CardsHomeActivity::drawSendPanel(nxui::Renderer& ren) {
             }
             const float in = smooth((m_time - since) / 0.3f);
             const nxui::Rect r{x, y + 14.f * (1.f - in), w, 64.f};
-            s.rows.push_back(r);
+            s.rows.push_back({r.x, std::max(r.y, top), r.width, std::max(0.f, std::min(r.bottom(), top + view) - std::max(r.y, top))});
             const bool chosen = static_cast<int>(i) == s.sel;
             ren.drawRoundedRect(r, white((chosen ? 0.20f : 0.08f) * in), 18.f);
             if (chosen)
                 ren.drawRoundedRectOutline(r.expanded(3.f), CardsChrome::accent(a * in), 21.f, 2.5f);
             m_chrome.drawConsoleIcon(ren, r.x + 50.f, r.y + r.height * 0.5f, 26.f, 0.f, a * in);
             m_chrome.textMarquee(ren, lf, near[i].second, r.x + 98.f, r.y + r.height * 0.5f, r.width - 116.f, white(in));
-            y += r.height + 10.f;
+            y += kEach;
         }
+        ren.popClipRect();
     }
 
     // Cancel.
@@ -384,7 +402,7 @@ bool CardsHomeActivity::handleReceivePanelInput(nxui::Input& in) {
         m_audio.playSfx(Sfx::ConfirmPositive);
         answerTransfer("accept " + std::to_string(places[static_cast<std::size_t>(i)].storage));
     };
-    if (in.touchUp()) {
+    if (in.tapped()) {
         for (int i = 0; i < n && i < static_cast<int>(s.rows.size()); ++i)
             if (s.rows[static_cast<std::size_t>(i)].contains(in.touchX(), in.touchY())) {
                 s.sel = i;
@@ -400,7 +418,7 @@ bool CardsHomeActivity::handleReceivePanelInput(nxui::Input& in) {
     }
     if (in.isDown(B::A)) {
         accept(s.sel);
-    } else if (in.isDown(B::B) || (in.touchUp() && s.reject.contains(in.touchX(), in.touchY()))) {
+    } else if (in.isDown(B::B) || (in.tapped() && s.reject.contains(in.touchX(), in.touchY()))) {
         m_audio.playSfx(Sfx::ModalHide);
         answerTransfer("reject");
     }

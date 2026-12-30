@@ -102,16 +102,22 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Ronda 128 — siguiente, ya aprobada: todo fluido con el dedo y gestos** (de la lista del dueño del 2026-12-30, que se partió en tres).
-  1. **Todas las listas** con `TouchScroll`, como el inicio: faltan Actividad, Actualizaciones, Noticias, Mandos, Instalar y Enviar, la Guía y las ventanas chicas de `CardsSheet` (saltan de fila en fila). Almacenamiento ya quedó en la 127.
-  2. **Gestos de teléfono:** deslizar desde abajo sale al inicio; desde un lado regresa. Limpio y fluido, siguiendo al dedo y con vuelta atrás si se suelta antes. Lo que HOME hace está en `handleSystemAction` y `leaveSheetHome`; lo de un lado debe hacer lo mismo que B en cada lugar. Cuidar que no estorbe a la fila de juegos ni a los deslizadores que llegan al borde.
-- **Ronda 129 — aprobada: fila de abajo y perfil** (misma lista).
+- **Ronda 129 — siguiente, ya aprobada: fila de abajo y perfil** (misma lista).
   1. **Anclar íconos abajo:** mantener el dedo o Y sobre cualquier ícono permite dejarlo junto a Ajustes y Apagado; 5 como máximo; al alto de Jugar y Opciones. Ajustes y Apagado siempre juntos (él escribió que se desplazan «siempre a la izquierda»: **preguntar con un dibujo** si van antes o después de los anclados). Animación buena que diga «esto se puede dejar abajo»; **no** quiere íconos que tiemblen.
      Ya existe algo parecido: `panelTitleId` y los accesos junto a Jugar (`pinCount`, hoy 3). Revisar que Y no choque con lo que hace en la biblioteca.
   2. **Ajustes › Inicio** muestra el ícono del usuario en grande, con información interesante a un lado; al elegirlo se cambia por una imagen de la Galería o por una de las que trae la consola (leerlas de su consola al momento: regla 3).
 - **Ronda 130 — aprobada: Xenosphere y Vista desde Prisma** (era la 125, 126 y 127; el dueño mandó antes sus listas). Ofrecer la descarga al agregar el primer juego de PS Vita, no en el tour. Xenosphere reemplaza `atmosphere/package3` y debe ser la de la misma versión de Atmosphère: usar el método de `CardsUsbModule.cpp` (respaldo, un arranque de prueba, confirmar), y agregarle emuMMC para otras personas.
   - **En la consola del dueño no reemplazarlo:** su `package3` puede llevar ya Xenosphere y el módulo USB. La 1.12.3 estaba sin probar en consola real (2026-12-24). Atmosphère y Hekate se revisan, no se descargan a ciegas.
   - **sys-patch y sigpatches: Prisma no los descarga ni los incluye.** Solo detecta si están y dice qué no funciona sin ellos. Ya se le explicó.
+- **Ronda 128 — hecha** (Prisma HOME 4.8, build 190, compiló bien; segunda parte de la lista del dueño, 2026-12-30). Solo menú (un reinicio). **Sin probar en su consola.** No ha dicho nada de la 4.7.
+  1. **Gestos** (`nxui/core/EdgeSwipe.hpp`: cuál es un gesto, sin nada de la Switch; `CardsSwipe.cpp`: cómo se ve y qué hace). `Input::update` retiene el dedo que empieza a 26 px de una orilla hasta saber qué es: hacia adentro es el gesto y nadie más lo ve; un toque, un deslizamiento a lo largo o quedarse quieto (0.20 s) se entrega desde su inicio.
+     - **Desde un lado:** `Input` presiona B (`setBackAs`; en el teclado es X, porque B borra una letra). Una gota con flecha, azul cuando soltar ya regresa. En la fila del inicio está apagado: ahí el dedo mueve los juegos.
+     - **Desde abajo:** `finishSwipeHome` cierra **todo** lo abierto de una vez (el botón HOME cierra una cosa por pulsación) y no vuelve a abrir el juego en pausa. Lo abierto es una imagen (`OFF_SETTINGS`) que se encoge sobre el inicio real (`drawHomeFront`); `drawTopmost` es lo que siempre va encima. Una ventana nueva que se abra sobre el inicio debe agregarse en `finishSwipeHome` y `onBareHome`, y en `drawSwipeHome` si se desvanece al dibujarse (`motion::step`).
+     - Apagados en: bloqueo, tour, tarjetas de primera vez, prueba de mandos, encuadrar imagen, mover pestañas, descargas y eliminar.
+  2. **Listas con `TouchScroll`:** Actividad, Actualizaciones, Noticias (las dos columnas), Enviar, menú + y las ventanas chicas de `CardsSheet` (ya se dibujan por píxeles, como Ajustes: `followRows`). La Guía mueve sus páginas con el dedo. **Mandos e Instalar no tienen lista** (todo cabe): ahí se corrigió que deslizar contaba como presionar. Para un toque usar `Input::tapped()`, no `touchUp()`.
+  3. Pruebas: `tools/touch_test` (nueva) y casos con el dedo en `settings_test`, `guide_test`, `activity_test`, `menu_test` y `send_test`. Noticias y Actualizaciones no tienen prueba con dibujo.
+  - **Por confirmar en su consola:** la fluidez al encoger la pantalla, que 26 px de orilla sean cómodos (`kZone`), y que no se active solo al mover la fila o un deslizador.
+  - **Visto en el código, sin tocar:** con la Galería abierta, el botón HOME no la cierra (actúa en la fila de atrás). Preguntarle si lo quiere igual que el gesto.
 - **Ronda 127 — hecha** (Prisma HOME 4.7, build 189, compiló bien; primera parte de la lista del dueño, 2026-12-30; la 4.6 «quedó bien», salvo la lista de Ajustes que se recogía). Solo menú (un reinicio). **Sin probar en su consola.**
   1. **Ajustes:** la lista de lugares ya no se recoge (no le gustó: lo de la derecha quedaba muy largo). Son doce lugares: **Bluetooth** tiene el suyo. HOME sale con una transición (`leaveSheetHome`, `CardsSheet::leaveHome`): antes cortaba con `close()`.
      Nuevo en `CardsSheet`: `setRows` (cambia las filas de una sección en su lugar), `Row::busy` (tres puntos) y `Row::badge` (cápsula, «Beta» en Amigos).
@@ -432,7 +438,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsInstall.cpp`: instalar cartuchos (diálogo y progreso).
 - `CardsPads.cpp`: Mandos (buscar, orden, batería y opciones de cada uno). `CardsRemap.cpp` y `core/PadRemap`: qué hace cada botón.
 - `CardsWifi.cpp`: Wi-Fi (redes, contraseña, conectar); `CardsWifiDetails.cpp`: la red en uso y su configuración; `CardsWifiSheet.hpp`: su estado y medidas; la lógica en `core/WifiControl`.
-- `TouchScroll.hpp`: listas que siguen al dedo, para cualquier pantalla nueva.
+- `TouchScroll.hpp`: listas que siguen al dedo, para cualquier pantalla nueva. `CardsSwipe.cpp`: los gestos desde las orillas.
 - `CardsOnlinePlay.cpp`: jugar ROMs con otros, en línea o en el mismo Wi-Fi; la lógica en `core/OnlineRooms`.
 - `CardsFriends.cpp`: amigos y su aviso; la lógica en `core/Friends`.
 - `CardsStorage.cpp`: la página de Almacenamiento. `CardsTabMove.cpp`: mover pestañas (ZL + ZR las levanta). `CardsUsbGames.cpp`: también el aviso del almacenamiento externo. `CardsGift.cpp`: el lazo de lo que llega.

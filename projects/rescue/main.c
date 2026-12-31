@@ -146,6 +146,19 @@ void ipl_main()
 	const char *es = "Prisma HOME desactivado. Iniciando...", *en = "Prisma HOME is off. Starting...";
 #endif
 
+	// It was already so: nobody needs this twice in a row, unless Hekate opens it by
+	// itself (Auto Boot) and it would go round for ever (5.5.2). Hekate's menu, then.
+	bool again = r == PRISMA_ALREADY;
+	if (again)
+	{
+#if PRISMA_ON
+		es = "Prisma HOME ya estaba activado. Abriendo el menu de Hekate...";
+		en = "Prisma HOME was already on. Opening Hekate's menu...";
+#else
+		es = "Prisma HOME ya estaba desactivado. Abriendo el menu de Hekate...";
+		en = "Prisma HOME was already off. Opening Hekate's menu...";
+#endif
+	}
 	bool bad = r == PRISMA_NOT_THERE || r == PRISMA_CARD;
 	if (r == PRISMA_NOT_THERE)
 		say(0xFFFFCC00, "Prisma HOME no esta en la micro SD. Copie otra vez su ZIP.", "Prisma HOME is not on the micro SD. Copy its ZIP again.", false);
@@ -154,7 +167,7 @@ void ipl_main()
 	else
 		say(0xFF96FF00, es, en, false);
 
-	msleep(bad ? 8000 : 1500);
-	open_hekate(bad);
+	msleep(bad ? 8000 : again ? 3000 : 1500);
+	open_hekate(bad || again);
 	end("No se encontro Hekate (bootloader/update.bin).", "Hekate was not found (bootloader/update.bin).");
 }

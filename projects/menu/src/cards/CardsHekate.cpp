@@ -24,6 +24,7 @@ namespace cards {
 struct CardsHomeActivity::HekateJob {
     enum class What { Look, On, Off } what = What::Look;
     std::string error, entries;
+    bool looped = false; // it was going round in Hekate, and it was stopped (5.5.2)
     hekset::Direct direct;
     std::atomic<bool> done{false};
 };
@@ -43,14 +44,17 @@ void CardsHomeActivity::runHekate(int what) {
         (void)m_core.threadPool().submit([job, spanish, emu = emummc != 0]() {
             const std::string root = "sdmc:/";
             try {
-                if (job->what == What::Look) job->entries = hekset::placeEntries(root, spanish);
+                if (job->what == What::Look) {
+                    job->looped = hekset::stopLoop(root); // first: the rest may fail
+                    job->entries = hekset::placeEntries(root, spanish);
+                }
                 else job->error = hekset::setDirect(root, emu, job->what == What::On);
                 job->direct = hekset::look(root, emu);
             } catch (...) {
                 job->error = "write";
             }
-            DebugLog::log("[hekate] job %d: %s entries=%s direct=%d entry=%s", static_cast<int>(job->what), job->error.empty() ? "ok" : job->error.c_str(),
-                          job->entries.empty() ? "ok" : job->entries.c_str(), static_cast<int>(job->direct.state), job->direct.entry.c_str());
+            DebugLog::log("[hekate] job %d: %s entries=%s looped=%d direct=%d entry=%s", static_cast<int>(job->what), job->error.empty() ? "ok" : job->error.c_str(),
+                          job->entries.empty() ? "ok" : job->entries.c_str(), job->looped ? 1 : 0, static_cast<int>(job->direct.state), job->direct.entry.c_str());
             job->done.store(true);
         });
     } catch (...) {
@@ -79,6 +83,8 @@ void CardsHomeActivity::askHekateDirect() {
     const State state = static_cast<State>(m_hekDirect);
     const std::string title = t.tr("cards.hek_ask", "Start straight in Prisma HOME?");
     const std::string vol = t.tr("cards.hek_vol", "To open Hekate, hold Volume - while turning the console on.");
+    const std::string fixed = std::exchange(m_hekLooped, false)
+        ? t.tr("cards.hek_looped", "Hekate was opening the same Prisma HOME entry over and over. It has been fixed.") + "\n\n" : std::string();
     if (!m_hekLooked) { // Settings opened as soon as HOME started
         m_hekLooked = true;
         runHekate(static_cast<int>(HekateJob::What::Look));
@@ -89,12 +95,12 @@ void CardsHomeActivity::askHekateDirect() {
         sayHekate(t.tr("cards.hek_off_ask", "Wait in Hekate?"), t.tr("cards.hek_off_body", "Each time it is turned on, the console will stay in Hekate's menu until an entry is chosen."),
                   t.tr("cards.hek_off_go", "Wait in Hekate"), static_cast<int>(HekateJob::What::Off));
     } else if (state == State::Waiting && (!m_hekEntry.empty() || m_hekBack)) {
-        std::string body = t.tr("cards.hek_on_body", "This console stays in Hekate's menu each time it is turned on or updated. It can go straight in.");
+        std::string body = fixed + t.tr("cards.hek_on_body", "This console stays in Hekate's menu each time it is turned on or updated. It can go straight in.");
         if (!m_hekEntry.empty()) body += "\n\n" + t.tr("cards.hek_entry", "Hekate entry:") + " " + m_hekEntry;
         sayHekate(title, body + "\n\n" + vol, t.tr("cards.hek_on_go", "Start straight in"), static_cast<int>(HekateJob::What::On));
     } else {
-        sayHekate(t.tr("cards.hek_manual", "Choose the entry in Hekate"), 
-                  t.tr("cards.hek_manual_body", "It is not certain which Hekate entry this console uses, so nothing was changed. To start straight in, open Options › Auto Boot in Hekate and choose the entry that starts Prisma HOME.") + "\n\n" + vol);
+        sayHekate(t.tr("cards.hek_manual", "The console waits in Hekate"),
+                  fixed + t.tr("cards.hek_manual_body", "It is not certain how this console starts from Hekate, so it will keep waiting in its menu. In Options › Auto Boot, do not choose \"CFW without Prisma HOME\" or \"Back to Prisma HOME\": they do not start the console.") + "\n\n" + vol);
     }
 }
 
@@ -126,7 +132,8 @@ void CardsHomeActivity::pollHekate() {
     m_hekBack = job->direct.back;
     auto& t = nxui::I18n::instance();
     if (job->what == What::Look) {
-        m_hekOffer = job->direct.state == State::Waiting && !m_core.config().cards.hekateSaid;
+        m_hekLooped = job->looped;
+        m_hekOffer = job->direct.state == State::Waiting && (m_hekLooped || !m_core.config().cards.hekateSaid);
         return;
     }
     if (job->error.empty()) {

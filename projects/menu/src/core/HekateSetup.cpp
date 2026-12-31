@@ -1,5 +1,6 @@
 #include "core/HekateSetup.hpp"
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -17,6 +18,7 @@ namespace {
 namespace fs = std::filesystem;
 constexpr const char* kIpl = "bootloader/hekate_ipl.ini";
 constexpr const char* kBackup = "bootloader/hekate_ipl.ini.prisma-directo-respaldo";
+constexpr const char* kOwnEntry = "Prisma HOME"; // in our file, only with loneFusee()
 constexpr const char* kBefore = "config/OmniLaunch/hekate_direct.ini"; // as it was when it was turned off here
 
 bool commit() {
@@ -138,21 +140,29 @@ bool emummcEnabled(const std::string& root) {
     return false;
 }
 
-// The only entry that starts the console as it is now; 0 with none or several.
-int usual(const std::vector<Line>& all, bool emummc, bool emummcOn, std::string& name) {
-    struct Entry { std::string name; bool cfw = false, stock = false, other = false, force = false, off = false; };
+struct Entry { std::string name, payload; bool cfw = false, stock = false, other = false, force = false, off = false; };
+std::vector<Entry> entriesOf(const std::vector<Line>& all) {
     std::vector<Entry> entries;
     for (const auto& l : all) {
-        if (l.head) { entries.push_back({l.section}); continue; }
+        if (l.head) { entries.push_back({l.section, {}}); continue; }
         Entry& e = entries.back();
         const bool on = std::atoi(l.value.c_str()) != 0;
         if (l.key == "pkg3" || l.key == "fss0") e.cfw = true;
-        else if (l.key == "payload") (l.value.find("fusee") != std::string::npos ? e.cfw : e.other) = true;
+        else if (l.key == "payload") {
+            e.payload = l.value;
+            (l.value.find("fusee") != std::string::npos ? e.cfw : e.other) = true;
+        }
         else if (l.key == "l4t") e.other = true;
         else if (l.key == "stock") e.stock = on;
         else if (l.key == "emummcforce") e.force = on;
         else if (l.key == "emummc_force_disable") e.off = on;
     }
+    return entries;
+}
+
+// The only entry that starts the console as it is now; 0 with none or several.
+int usual(const std::vector<Line>& all, bool emummc, bool emummcOn, std::string& name) {
+    const std::vector<Entry> entries = entriesOf(all);
     int found = 0;
     for (std::size_t i = 1; i < entries.size(); ++i) {
         const Entry& e = entries[i];
@@ -163,6 +173,87 @@ int usual(const std::vector<Line>& all, bool emummc, bool emummcOn, std::string&
         name = e.name;
     }
     return found;
+}
+
+std::string lower(std::string s) {
+    for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+// The entries of bootloader/ini as Hekate counts them, from 1. False when that is not certain.
+bool listed(const std::string& root, std::vector<Entry>& out) {
+    std::vector<std::string> names;
+    std::error_code ec;
+    out.assign(1, {});
+    for (auto it = fs::directory_iterator(root + "bootloader/ini", ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        const std::string name = it->path().filename().string();
+        if (name[0] != '.' && lower(it->path().extension().string()) == ".ini" && !it->is_directory(ec)) names.push_back(name);
+    }
+    if (ec) return false;
+    std::sort(names.begin(), names.end());
+    for (const auto& name : names) {
+        std::string text;
+        std::vector<Line> all;
+        if (!read(root + "bootloader/ini/" + name, text) || !lines(text, all)) return false;
+        for (auto& e : entriesOf(all))
+            if (e.name != "config") out.push_back(std::move(e));
+    }
+    return true;
+}
+
+// 5.5.2: Hekate starts by itself with one of our two programs, which open Hekate
+// again: the console never gets past them. (Options > Auto Boot offers them.)
+bool goesRound(const std::string& root, const std::string& ipl) {
+    std::vector<Line> all;
+    if (!lines(ipl, all)) return false;
+    const Now n = nowOf(all);
+    if (!n.good || n.autoboot <= 0) return false;
+    std::vector<Entry> entries = entriesOf(all);
+    if (n.list && !listed(root, entries)) return false;
+    const auto at = static_cast<std::size_t>(n.autoboot);
+    return at < entries.size() && entries[at].payload.find(std::string(kFolder) + "/prisma-o") != std::string::npos;
+}
+
+// The console whose owner opens Atmosphere from Hekate's Payloads: no entry of
+// hekate_ipl.ini starts it, and there is one fusee and no other.
+std::string loneFusee(const std::string& root) {
+    std::string ipl, found;
+    std::vector<Line> all;
+    if (!read(root + kIpl, ipl) || !lines(ipl, all) || !nowOf(all).good) return {};
+    for (const auto& e : entriesOf(all))
+        if (e.cfw && !e.stock) return {};
+    std::error_code ec;
+    for (auto it = fs::directory_iterator(root + "bootloader/payloads", ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        const std::string name = it->path().filename().string();
+        if (name[0] == '.' || lower(it->path().extension().string()) != ".bin" || lower(name).find("fusee") == std::string::npos) continue;
+        if (!found.empty()) return {};
+        found = name;
+    }
+    return ec ? std::string() : found;
+}
+
+// The number of the entry that opens it (kOwnEntry, in our file); 0 when it is not there.
+int fuseeEntry(const std::string& root, bool emummc, std::string& name) {
+    const std::string fusee = loneFusee(root);
+    std::vector<Entry> entries;
+    if (fusee.empty() || emummcEnabled(root) != emummc || !listed(root, entries)) return 0;
+    int found = 0;
+    for (std::size_t i = 1; i < entries.size(); ++i)
+        if (entries[i].name == kOwnEntry && entries[i].payload == "bootloader/payloads/" + fusee) {
+            if (found) return 0;
+            found = static_cast<int>(i);
+        }
+    if (found) name = fusee;
+    return found;
+}
+
+// hekate_ipl.ini from `ipl` to `to`, with a copy kept first.
+std::string replaceIpl(const std::string& root, const std::string& ipl, const std::string& to) {
+    if (!write(root + kBackup, ipl)) return "write";
+    if (to.size() == ipl.size() ? overwrite(root + kIpl, ipl, to) : write(root + kIpl, to)) return "";
+    std::string now;
+    if (!read(root + kIpl, now) || now != ipl) write(root + kIpl, ipl);
+    return "write";
 }
 } // namespace
 
@@ -213,8 +304,11 @@ std::string placeEntries(const std::string& root, bool spanish) {
         const std::string to = root + kFolder + "/" + name;
         if ((!read(to, have) || have != fresh) && !write(to, fresh)) return "write";
     }
+    // The last of the three: the other two keep their numbers.
+    const std::string fusee = loneFusee(root);
+    const std::string start = fusee.empty() ? std::string() : std::string("\r\n[") + kOwnEntry + "]\r\npayload=bootloader/payloads/" + fusee + "\r\n";
     const std::string text = std::string("[") + (spanish ? "CFW sin Prisma HOME" : "CFW without Prisma HOME") + "]\r\npayload=" + kFolder +
-                             "/prisma-off.bin\r\n\r\n[" + (spanish ? "Volver a Prisma HOME" : "Back to Prisma HOME") + "]\r\npayload=" + kFolder + "/prisma-on.bin\r\n";
+                             "/prisma-off.bin\r\n\r\n[" + (spanish ? "Volver a Prisma HOME" : "Back to Prisma HOME") + "]\r\npayload=" + kFolder + "/prisma-on.bin\r\n" + start;
     std::string have;
     return (read(root + kIni, have) && have == text) || write(root + kIni, text) ? "" : "write";
 }
@@ -227,13 +321,20 @@ Direct look(const std::string& root, bool emummc) {
     if (!read(root + kIpl, ipl) || !lines(ipl, all)) return d;
     const Now n = nowOf(all);
     if (!n.good) return d;
-    d.state = n.autoboot > 0 ? Direct::State::On : Direct::State::Waiting;
+    d.state = n.autoboot > 0 && !goesRound(root, ipl) ? Direct::State::On : Direct::State::Waiting;
     if (d.state == Direct::State::Waiting) {
         std::string before;
-        usual(all, emummc, emummcEnabled(root), d.entry);
-        d.back = read(root + kBefore, before) && withAutoboot(before, 0, 0) == ipl;
+        if (!usual(all, emummc, emummcEnabled(root), d.entry)) fuseeEntry(root, emummc, d.entry);
+        d.back = read(root + kBefore, before) && withAutoboot(before, 0, 0) == ipl && !goesRound(root, before);
     }
     return d;
+}
+
+bool stopLoop(const std::string& root) {
+    std::string ipl;
+    if (!read(root + kIpl, ipl) || !goesRound(root, ipl)) return false;
+    const std::string to = withAutoboot(ipl, 0, 0);
+    return !to.empty() && replaceIpl(root, ipl, to).empty();
 }
 
 std::string setDirect(const std::string& root, bool emummc, bool on) {
@@ -241,25 +342,22 @@ std::string setDirect(const std::string& root, bool emummc, bool on) {
     std::vector<Line> all;
     if (!read(root + kIpl, ipl) || !lines(ipl, all) || !nowOf(all).good) return "hekate";
     const Now n = nowOf(all);
-    if ((n.autoboot > 0) == on) return "";
+    if ((n.autoboot > 0) == on && !goesRound(root, ipl)) return "";
     if (!on) {
         to = withAutoboot(ipl, 0, 0);
         std::error_code ec;
         fs::create_directories(root + "config/OmniLaunch", ec);
         if (!to.empty() && !write(root + kBefore, ipl)) return "write";
-    } else if (read(root + kBefore, before) && withAutoboot(before, 0, 0) == ipl) {
+    } else if (read(root + kBefore, before) && withAutoboot(before, 0, 0) == ipl && !goesRound(root, before)) {
         to = before; // exactly as it was, whichever entry that is
     } else {
         std::string name;
         const int entry = usual(all, emummc, emummcEnabled(root), name);
         if (entry) to = withAutoboot(ipl, entry, 0);
+        else if (const int own = fuseeEntry(root, emummc, name)) to = withAutoboot(ipl, own, 1);
     }
     if (to.empty()) return "hekate";
-    if (!write(root + kBackup, ipl)) return "write";
-    if (to.size() == ipl.size() ? overwrite(root + kIpl, ipl, to) : write(root + kIpl, to)) return "";
-    std::string now;
-    if (!read(root + kIpl, now) || now != ipl) write(root + kIpl, ipl);
-    return "write";
+    return replaceIpl(root, ipl, to);
 }
 
 } // namespace hekset

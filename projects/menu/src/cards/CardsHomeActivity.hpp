@@ -179,6 +179,7 @@ private:
     std::shared_ptr<HekateJob> m_hekate; // working, or not read yet
     int m_hekDirect = 0;                 // hekset::Direct::State
     std::string m_hekEntry;              // the entry it would start
+    bool m_hekLooped = false; // Hekate was going round in our entries, and it was stopped: to be said
     bool m_hekLooked = false, m_hekOffer = false;
     bool m_hekBack = false;              // turned off here: it can go back as it was
     void runHekate(int what);

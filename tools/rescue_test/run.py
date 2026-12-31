@@ -54,7 +54,7 @@ def picture(fb, name):
     if fb: Image.frombytes('RGBA', (720, 1280), fb, 'raw', 'BGRA').convert('RGB').transpose(Image.ROTATE_270).save(f'{out}/{name}.png')
 for on in (0, 1):
     me = 'prisma_on' if on else 'prisma_off'; other = 'prisma_off' if on else 'prisma_on'
-    for result, menu in ((0, 0), (1, 0), (2, 1), (3, 1)):
+    for result, menu in ((0, 0), (1, 1), (2, 1), (3, 1)):
         log, st, there, fb = run(on, result)
         want = bytearray(hekate); want[0x94] = menu
         ok(st['end'] == 'hekate' and there == bytes(want), f'{me} {result}: Hekate whole, menu={menu} ({st["end"]}) {log}')

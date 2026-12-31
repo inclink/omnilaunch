@@ -471,6 +471,7 @@ void CardsHomeActivity::startLaunch(std::uint64_t titleId, AccountUid uid) {
     if (m_launching || m_leaving)
         return;
     finishTweaks(false); // the game reads them as it starts
+    finishMods(titleId);
     m_leaving = true;
     m_leaveIsResume = false;
     m_leaveT = 0.f;

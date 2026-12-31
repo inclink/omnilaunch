@@ -385,6 +385,7 @@ void CardsHomeActivity::addAboutSettings(SettingsMap& all) {
     info("Atmosph\u00E8re", "Atmosph\u00E8re-NX", i18n.tr("cards.about_ams", "The system that makes all this possible"));
     info("Xenosphere  \u00B7  Vista", "aks796", i18n.tr("cards.about_xeno", "PS Vita games on Nintendo Switch"));
     info("NX-60FPS-RES-GFX-Cheats", "ChanseyIsTheBest", i18n.tr("cards.about_tweaks", "The community list of graphics tweaks"));
+    info("NX-IPS-romfs-compilation", "cucholix", i18n.tr("cards.about_packs", "The graphics packs (MIT)"));
     info("libnx  \u00B7  deko3d", "switchbrew  \u00B7  devkitPro", i18n.tr("cards.about_tools", "The tools it is built with"));
     title(i18n.tr("cards.about_console", "This console"));
     Row games;

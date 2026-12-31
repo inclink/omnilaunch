@@ -35,6 +35,7 @@ void CardsHomeActivity::stopBrowserDownload() {
     stopPack();
     stopVitaSetup();
     finishTweaks();
+    finishMods();
 }
 
 void CardsHomeActivity::startAppFetch(const CardEntry& card) {

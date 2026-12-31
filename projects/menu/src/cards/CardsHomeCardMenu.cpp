@@ -239,6 +239,12 @@ void CardsHomeActivity::openCardOptions() {
         });
         m_cardOptItems.back().about = i18n.tr("cards.tweaks_desc", "FPS, resolution and graphics");
         m_cardOptItems.back().opens = true;
+        add(i18n.tr("cards.mods", "Mods"), "puzzle", [this, titleId, names = std::vector<std::string>{card.app.title, card.app.englishTitle}]() {
+            closeCardOptions();
+            openMods(titleId, names);
+        });
+        m_cardOptItems.back().about = i18n.tr("cards.mods_desc", "Turn them on and off");
+        m_cardOptItems.back().opens = true;
     }
     if (card.isVita && !suspended) {
         add(i18n.tr("cards.vita_open", "Open Vista"), "pad", [this, titleId]() {

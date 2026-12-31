@@ -179,7 +179,7 @@
      "rows": [
       [
        "ZL + ZR",
-       "Menú del emulador"
+       "Menú del juego"
       ],
       [
        "ZL",
@@ -195,9 +195,19 @@
       ],
       [
        "R3",
-       "Cambiar la vista de las pantallas"
+       "Cambiar de vista"
       ]
      ]
+    },
+    {
+     "scene": "ds",
+     "title": "Pantallas",
+     "text": "R3 (pulsar el stick derecho) pasa a la vista siguiente: lado a lado, una más grande o una sola. En el menú › Pantallas eliges cuáles recorre."
+    },
+    {
+     "scene": "ds",
+     "title": "Imagen",
+     "text": "Los juegos 3D se dibujan a más resolución que la original. En el menú › Imagen se elige; Automática la baja sola si un juego va lento. Los dibujos en 2D conservan su resolución."
     },
     {
      "scene": "ds",
@@ -328,6 +338,11 @@
      "scene": "look",
      "title": "Mejoras gráficas",
      "text": "En un juego de Switch: menú + › Mejoras gráficas. FPS, resolución y efectos hechos por la comunidad, según la versión instalada. Se aplican al abrir el juego.\nNo usar en juegos en línea. Si un juego falla, mantén L al abrirlo."
+    },
+    {
+     "scene": "folder",
+     "title": "Mods",
+     "text": "En un juego de Switch: menú + › Mods. Cada mod va en su carpeta, o como .zip, dentro de mods/ en la microSD, en la carpeta del juego que ahí se indica.\nSe activan con el juego cerrado. No usar en juegos en línea."
     }
    ]
   }
@@ -512,7 +527,7 @@
      "rows": [
       [
        "ZL + ZR",
-       "Emulator menu"
+       "Game menu"
       ],
       [
        "ZL",
@@ -528,9 +543,19 @@
       ],
       [
        "R3",
-       "Change the screen layout"
+       "Change the view"
       ]
      ]
+    },
+    {
+     "scene": "ds",
+     "title": "Screens",
+     "text": "R3 (press the right stick) goes to the next view: side by side, one larger, or only one. Choose which ones in the menu › Screens."
+    },
+    {
+     "scene": "ds",
+     "title": "Picture",
+     "text": "3D games are drawn above the original resolution. Choose it in the menu › Picture; Automatic lowers it by itself if a game is slow. 2D drawings keep their resolution."
     },
     {
      "scene": "ds",
@@ -661,6 +686,11 @@
      "scene": "look",
      "title": "Graphics tweaks",
      "text": "On a Switch game: + menu › Graphics tweaks. FPS, resolution and effects made by the community, for the installed version. They apply when the game opens.\nNot for online games. If a game fails, hold L while opening it."
+    },
+    {
+     "scene": "folder",
+     "title": "Mods",
+     "text": "On a Switch game: + menu › Mods. Each mod goes in its own folder, or as a .zip, inside mods/ on the microSD card, in the folder of the game shown there.\nTurn them on with the game closed. Not for online games."
     }
    ]
   }

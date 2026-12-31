@@ -189,6 +189,17 @@ private:
     void saveTweaks();
     void pollTweaks();
     void finishTweaks(bool looking = true); // what is not written yet, now
+    // 5.2: mods of a Switch game (CardsMods.cpp).
+    struct ModSheet;
+    std::shared_ptr<ModSheet> m_mods;
+    std::future<void> m_modJob;           // looking for them, or copying one
+    void openMods(std::uint64_t titleId, std::vector<std::string> names);
+    void lookForMods();
+    void showMods(int row);               // -1: the first one
+    void setMod(std::size_t index, bool sure);
+    void workMod(std::size_t index, std::vector<std::string> off);
+    void pollMods();
+    void finishMods(std::uint64_t opening = 0); // a copy half done is taken back
     /// Vista is no longer open: its icon is itself again.
     void restoreVista();
     void launchEntry(const AppEntry& entry);

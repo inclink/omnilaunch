@@ -11,5 +11,5 @@ g++ -std=gnu++20 -O1 -g -Wall -Wextra -Wno-maybe-uninitialized -fsanitize=addres
 sed -n '/^    struct TweakSheet;/,/^    void finishTweaks(/p' projects/menu/src/cards/CardsHomeActivity.hpp > "$OUT/tweaks.inc"
 g++ -std=gnu++20 -O1 -g -w -fsanitize=address,undefined -I"$OUT" -Itools/tweaks_test/stubs -Itools/settings_test/stubs -Itools/settings_test -Iprojects/menu/src -idirafter lib/nxui/include \
   $(pkg-config --cflags cairo) tools/tweaks_test/screen.cpp projects/menu/src/cards/CardsSheet.cpp projects/menu/src/core/Tweaks.cpp -o "$OUT/screen" $(pkg-config --libs cairo)
-ln -sfn "$PWD/romfs" "$OUT/romfs"
+ln -sfn "$PWD/romfs" "$OUT/romfs"; ln -sfn "$PWD/romfs" "$OUT/romfs:"
 cd "$OUT" && ASAN_OPTIONS=detect_leaks=0 ./screen "$1" "$OUT"

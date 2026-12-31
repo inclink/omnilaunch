@@ -1,44 +1,56 @@
 {
- "id": 132,
- "version": "5.1",
+ "id": 133,
+ "version": "5.2",
  "es": [
   [
    0,
+   "pad",
+   "Prisma DS, renovado",
+   "Los juegos 3D de Nintendo DS se dibujan con más resolución, y el menú dentro del juego es nuevo. Se abre con ZL + ZR."
+  ],
+  [
+   0,
    "monitor",
-   "Mejoras gráficas en tus juegos",
-   "Menú + sobre un juego de Switch: elige FPS, resolución, sombras y más. Solo aparecen las de tu versión del juego."
+   "Una sola pantalla en DS",
+   "El stick derecho recorre las vistas: lado a lado, una más grande o una sola. Cuáles recorre se elige en el menú, en Pantallas."
+  ],
+  [
+   0,
+   "puzzle",
+   "Mods",
+   "Menú + sobre un juego de Switch: activa y desactiva los que tienes en la microSD. Al desactivar uno, se quita solo lo suyo."
   ],
   [
    0,
    "bolt",
-   "Sin instalar nada",
-   "Se descargan al momento y se aplican al abrir el juego. Regresar al original las quita todas."
-  ],
-  [
-   0,
-   "warning",
-   "Ten en cuenta",
-   "No las uses en juegos en línea. Si un juego falla, mantén presionado L al abrirlo: inicia sin ellas."
+   "Más mejoras gráficas",
+   "Paquetes de gráficos para 173 juegos, varios con 720p en portátil, y opciones de resolución que antes no aparecían."
   ]
  ],
  "en": [
   [
    0,
+   "pad",
+   "Prisma DS, renewed",
+   "3D Nintendo DS games are drawn at a higher resolution, and the menu inside the game is new. Open it with ZL + ZR."
+  ],
+  [
+   0,
    "monitor",
-   "Graphics tweaks for your games",
-   "+ menu on a Switch game: choose FPS, resolution, shadows and more. Only the ones for your version of the game appear."
+   "A single screen on DS",
+   "The right stick goes through the views: side by side, one larger, or only one. Choose which ones in the menu, under Screens."
+  ],
+  [
+   0,
+   "puzzle",
+   "Mods",
+   "+ menu on a Switch game: turn on and off the ones on your microSD card. Turning one off removes only what it added."
   ],
   [
    0,
    "bolt",
-   "Nothing to install",
-   "They are downloaded on the spot and apply when the game opens. Back to the original takes all of them out."
-  ],
-  [
-   0,
-   "warning",
-   "Keep in mind",
-   "Do not use them in online games. If a game fails, hold L while opening it: it starts without them."
+   "More graphics tweaks",
+   "Graphics packs for 173 games, several with 720p handheld, and resolution options that did not appear before."
   ]
  ]
 }

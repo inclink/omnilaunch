@@ -6,7 +6,7 @@ navy glass with the sign in Prisma's own colours, violet to blue.
 
   users, activity, receive, guide, updates, tv, album, music_player, controller,
   mii_editor, network, cards/browser      the tiles of System and Media (256 px)
-  cards/{headphones,palette,monitor,drive,update,send,windows,warning}   white, tinted (96)
+  cards/{headphones,palette,monitor,drive,update,send,windows,warning,puzzle}   white, tinted (96)
   cards/tour/{phone,drive,folder,game_N,mini_N}                  the welcome
 """
 import os
@@ -50,6 +50,7 @@ SYM={
 'wifi-high':'<path d="M28 104c56-54 144-54 200 0"/><path d="M62 142c38-36 94-36 132 0"/><path d="M96 178c19-17 45-17 64 0"/><path d="M128 210v.1" stroke-width="24"/>',
 'globe-simple':'<g stroke-width="12.500"><circle cx="128" cy="128" r="98"/><ellipse cx="128" cy="128" rx="46" ry="98"/><path d="M128 30v196M30 128h196"/><path d="M46 76q82 26 164 0M46 180q82-26 164 0"/></g>',
 'palette':'<path d="M128 32a96 96 0 1 0 0 192c18 0 26-12 24-28-2-20 10-32 28-32h18c18 0 26-14 26-36 0-54-42-96-96-96z"/><path d="M128 76v.1M82 102v.1M82 152v.1M174 102v.1" stroke-width="24"/>',
+'puzzle':'<path d="M60 84h28a26 26 0 1 1 44 0h28q12 0 12 12v24a26 26 0 1 1 0 44v36q0 12-12 12H60q-12 0-12-12V96q0-12 12-12z"/>',
 'monitor':'<rect x="28" y="42" width="200" height="140" rx="32"/><path d="M92 218h72"/>',
 'hard-drive':'<rect x="26" y="74" width="204" height="108" rx="32"/><path d="M182 128v.1" stroke-width="24"/><path d="M70 128h56"/>',
 'paper-plane-tilt':'<path d="M206 36L44 84c-16 5-18 24-4 32l62 36 36 62c8 14 27 12 32-4l48-162c4-9-4-15-12-12z"/><path d="M104 150l42-42"/>',
@@ -119,7 +120,7 @@ def save(name, size, box):
 
 TILES = {"users": "users", "activity": "chart-bar", "receive": "download-simple", "guide": "book-open", "updates": "arrows-clockwise", "tv": "monitor-play",
          "album": "image", "music_player": "music-notes", "controller": "game-controller", "mii_editor": "smiley", "network": "wifi-high", "cards/browser": "globe-simple"}
-WHITE = {"headphones": "headphones", "palette": "palette", "monitor": "monitor", "drive": "hard-drive", "update": "arrows-clockwise", "send": "paper-plane-tilt", "windows": "browsers", "warning": "warning"}
+WHITE = {"headphones": "headphones", "palette": "palette", "monitor": "monitor", "drive": "hard-drive", "update": "arrows-clockwise", "send": "paper-plane-tilt", "windows": "browsers", "warning": "warning", "puzzle": "puzzle"}
 for name, sign in TILES.items():
     o.append(f'<rect width="256" height="256" fill="{lg("#26345A", "#18223F", True)}"/>')
     sym(sign, 128, 128, 133, 13, "url(#pr)")

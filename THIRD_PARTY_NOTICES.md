@@ -140,6 +140,37 @@ OmniLaunch combines software licensed under GNU General Public License version 3
 - **Data:** `romfs/data/thumbs/*.tsv` (picture names per system) and `romfs/data/arcade_art.tsv` (arcade set names joined to titles and picture names), built by `tools/make_rom_art_index.py` from the file lists of https://github.com/libretro-thumbnails and the game lists of FinalBurn Neo and MAME 2003-Plus.
 - **Notice:** Names only. No pictures or ROMs are included; pictures are retrieved on demand from those repositories or loaded from local SD storage.
 
+### Graphics packs (NX-IPS-romfs-compilation)
+- **Data:** `romfs/data/patches.tsv`, built by `tools/make_patch_index.py` from the `.ips` patches of https://github.com/ChanseyIsTheBest/NX-IPS-romfs-compilation. It has only the numbers each patch writes; no game code or files.
+- **License:** MIT:
+
+```
+MIT License
+
+Copyright (c) 2025 cucholix
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### switch-cheats-db (version list)
+- **Source:** https://github.com/HamletDuFromage/switch-cheats-db. Read on demand from its page to know the build of each version of a game; not distributed with OmniLaunch.
+
 ### Mozilla Root CA Certificates
 - **Path:** `romfs/certs/`
 - **Notice:** Bundled root CA certificates (ISRG Root X1/X2, Google Trust Services GTS Root R1/R3/R4, GlobalSign Root R3, USERTrust RSA/ECC, Sectigo Public Server Authentication Root R46/E46, DigiCert Global Root G2) sourced from the Mozilla Root Certificate Program and HomeNX. Used only as a fallback for secure HTTPS communication when console system certificates fail.

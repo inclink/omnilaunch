@@ -66,6 +66,11 @@ int main(int, char** argv) {
       CardsHomeActivity again; again.running = blind; again.m_time = 7.f; frames(again, 3); found(again); again.running = 0;
       again.openTweaks(blind); found(again); CHECK(!again.m_tweaks->all.groups.empty()); }
     { CardsHomeActivity h; h.openTweaks(0x0100000000001000ULL); found(h); picture(h, "8-none"); press(h, B::B); frames(h); CHECK(!h.m_sheet.isOpen()); }
+    { // A graphics pack: 720p handheld, written as one file and taken out again. This game is not in the list.
+      const std::uint64_t pack = 0x010009900947A000ULL; const std::string at = "sdmc:/atmosphere/exefs_patches/prisma-010009900947A000";
+      g_version = 327680; g_online = true; CardsHomeActivity h; h.m_core.c.cards.tweaksSaid = true; h.openTweaks(pack); found(h); picture(h, "10-pack");
+      CHECK(!h.m_tweaks->all.groups.empty()); press(h, B::A); frames(h, 80); picture(h, "11-pack-on");
+      CHECK(fs::exists(at) && !fs::is_empty(at) && !fs::exists("sdmc:/atmosphere/contents/010009900947A000")); h.m_tweaks->all.clear(); h.m_tweaks->dirty = true; h.finishTweaks(); CHECK(!fs::exists(at)); }
     { fs::remove_all("sdmc:/config"); g_online = false; CardsHomeActivity h; h.openTweaks(id); found(h); picture(h, "9-offline"); h.openTweaks(id); h.finishTweaks(); }
     fs::remove_all("sdmc:");
     std::puts(g_bad ? "FAILED" : "tweaks sheet: all well");

@@ -47,6 +47,40 @@ int main(int argc, char** argv) {
     std::printf("%zu games, %zu builds, %zu with their version, %zu links to nothing\n", index.size(), builds, known, missing);
     CHECK(index.size() > 500 && missing == 0 && tweaks::readIndex("nothing").empty());
 
+    // The graphics packs that travel with Prisma HOME: each one reads, says the same in
+    // its file as in the table, goes next to the codes and lets go of what undoes it.
+    std::size_t packs = 0, held = 0;
+    {
+        const std::string table = slurp("romfs/data/patches.tsv");
+        std::set<std::uint64_t> titles;
+        std::size_t lines = 0;
+        for (std::size_t at = 0; (at = table.find('\n', at)) != std::string::npos && at + 17 < table.size(); ++at)
+            if (table[at + 17] == '\t') { ++lines; titles.insert(std::strtoull(table.substr(at + 1, 16).c_str(), nullptr, 16)); }
+        for (const auto id : titles)
+            for (const auto& p : tweaks::readPacks(table, id)) {
+                ++packs; g_at = p.build;
+                const std::string ips = tweaks::ipsOf(p);
+                CHECK(ips.rfind("IPS32", 0) == 0 && ips.substr(ips.size() - 4) == "EEOF");
+                std::size_t at = 5; // as Atmosphère reads it (utils ips patcher)
+                std::map<std::uint32_t, std::string> back;
+                while (ips.compare(at, 4, "EEOF") != 0 && at + 6 < ips.size()) {
+                    std::uint32_t where = 0; for (int i = 0; i < 4; ++i) where = where << 8 | static_cast<unsigned char>(ips[at++]);
+                    std::size_t n = static_cast<unsigned char>(ips[at]) << 8 | static_cast<unsigned char>(ips[at + 1]); at += 2;
+                    CHECK(n > 0); back[where] = ips.substr(at, n); at += n;
+                }
+                CHECK(back == p.bytes && at + 4 == ips.size());
+                // A code that writes something else in the same place.
+                char code[80]; std::snprintf(code, sizeof(code), "[60 FPS]\n04000000 %08X 12345678\n", (p.bytes.begin()->first - 0x100) & ~3u);
+                auto t = tweaks::arrange(tweaks::readOptions(code), &p);
+                CHECK(t.groups.size() == 2 && t.groups[0].key == "pack" && t.groups[1].key == "fps");
+                CHECK(t.choose(0, t.groups[0].choices[0].option) && t.packChosen() && tweaks::compose({}, t).empty() && tweaks::composeToggles({}, t, true).empty());
+                CHECK(t.choose(1, t.groups[1].choices[0].option) && !t.packChosen());
+            }
+        CHECK(packs == lines && packs > 150);
+    }
+    CHECK(tweaks::buildIn("{ \"0\": \"3CA12DFAAF9C82DA\", \"65536\": \"b424be150a8e7d78\", \"latest\": 65536 }", 65536) == "B424BE150A8E7D78");
+    CHECK(tweaks::buildIn("{ \"0\": \"3CA12DFAAF9C82DA\", \"latest\": 65536 }", 65536).empty());
+
     const std::string mine = "{Master}\n04000000 00000001 00000002\n\n[Infinite money]\n04000000 00ABCDEF 0000270F\n";
     std::map<std::string, int> loose; std::map<std::string, std::set<std::string>> labels;
     std::size_t files = 0, empty = 0, lone = 0, apart = 0, choices = 0, most = 0;
@@ -61,7 +95,8 @@ int main(int argc, char** argv) {
             CHECK(!gr.choices.empty() && (!gr.key.empty() || !gr.label.empty()));
             std::set<std::string> seen;
             for (const auto& c : gr.choices) {
-                ++choices;
+                ++choices; held += c.native;
+                CHECK(!c.native || gr.key.rfind("res", 0) == 0);
                 CHECK(seen.insert(c.word.empty() ? c.label : "~" + c.word).second);
                 if (!gr.key.empty()) labels[gr.key].insert(c.word.empty() ? c.label : "~" + c.word);
                 // Each one by itself: a file Atmosphère takes, next to the owner's own.

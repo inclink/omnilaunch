@@ -109,6 +109,16 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
     - Idea: que el dueño confirme una vez el juego encontrado (y recordarlo), enseñar solo los `.zip` cuyo contenido traiga `romfs`, `exefs` o `exefs_patches`, revisar la huella y dejarlo en `sdmc:/mods/<juego>/`, donde ya lo lee Mods.
   - **Parte 2, FPSLocker** (795 juegos), al final y como prueba aparte: necesita **SaltyNX**, un módulo que arranca con la consola. Su autor solo da soporte a Atmosphère original (el del dueño lleva Xenosphere), avisa de baneo en línea y usa memoria del grupo `system` (quedan 7–8 MB). Convertir su `.yaml` es código de FPSLocker (GPL-2.0: revisar si dice «or later»). No a la vez que un truco de 60 FPS.
   - Descartado: NXGraphicsPatches (sin cambios desde 2024-06; su autor recomienda FPSLocker).
+- **Ronda 137 — hecha** (Prisma HOME 5.5, build 201, compiló bien; aprobada por el dueño, 2026-12-31; del último update dijo que «funcionó bien», sin detalles de la 5.3 ni la 5.4). Menú, daemon y dos programas para Hekate (un reinicio). **Sin probar en su consola.**
+  1. **Iniciar sin Prisma HOME desde Hekate**, por si un update falla: More Configs › «CFW sin Prisma HOME» y «Volver a Prisma HOME». Atmosphère siempre carga el `exefs.nsp` de `0100000000001000`: ni una tecla ni una opción de Hekate lo evitan (leído en su código, `CaptureOverrideStatus`). Por eso hay que cambiarle el nombre antes del sistema.
+     - `projects/rescue` (GPL-2.0, con el arranque de CTCaer/hekate 9bd6645): `toggle.c` cambia nombres (`exefs.nsp` a `exefs.nsp.disabled`; el overlay, `exefs` a `exefs.prisma-off`, solo con su `prisma.txt`) y `main.c` vuelve a abrir `bootloader/update.bin` como recién encendida: Hekate inicia lo de siempre. Con error, su menú. Sin Prisma se queda así hasta elegir Volver.
+     - `core/HekateSetup` copia los programas a `bootloader/prisma/` (solo si están completos: marca `PRISMFIN`) y escribe `bootloader/ini/zzz-prisma-hekate.ini`. **Tiene que ser el último por nombre:** Hekate cuenta las entradas en ese orden. Desinstalar Prisma los quita.
+     - Sale en el reporte como `hekate_log.txt`.
+  2. **Iniciar directo** (`CardsHekate.cpp`; su otra Switch se queda en Hekate en cada reinicio, **lo más probable** por `autoboot=0`, sin confirmar): lo pregunta una vez (`cards.hekateSaid`) y está en Ajustes › Sistema. Cambia solo `autoboot` y `autoboot_list` de `hekate_ipl.ini`, con copia (`.prisma-directo-respaldo`). Si no es seguro qué entrada usa, no cambia nada y explica Options › Auto Boot.
+  3. La portada de la Guía tiene ahora cuatro filas (caben 16).
+  4. Prueba: `bash tools/rescue_test/test.sh`: los cambios de nombre en FAT32 y exFAT (con cortes de luz), los programas compilados en un emulador de ARM (sin el hardware) y `hekate_ipl.ini`.
+  - **Por confirmar en su consola:** las dos entradas, una vez, con Prisma funcionando; y en su otra Switch, que pregunte y que inicie directo.
+  - **Siguiente:** lo que encuentre al probar 5.3, 5.4 y 5.5. GameBanana sigue esperando el permiso de red.
 - **Ronda 136 — hecha** (Prisma HOME 5.4, build 200, compiló bien; aprobada por el dueño, 2026-12-31). Menú y `loader.nro` (un reinicio). **Sin probar en su consola.** Tampoco ha probado Cachalote (5.3): dijo que probará los dos juntos.
   1. **Nintendo 3DS con Toronja Loader** (Olmectron/toronja-loader, EUPL-1.2, 0.4.6). La página 21 sigue siendo pestaña propia (no es `isRetroPage`), pero ahora también es un `retro::System` (`retro::k3dsPage`): muestra los archivos del juego y los `.nro` de 3ds-nx.
      - **Carpetas:** `roms/Nintendo 3DS` (la que se le dice al dueño y a donde manda LocalSend), `roms/3ds`, `roms/n3ds`, `3ds-nx/roms`, `3ds`, `cias` y las copias que hace Toronja en `3ds-nx/games`. Hasta tres carpetas adentro. `retro::tellToronja` agrega `roms/Nintendo 3DS` a `3ds-nx/folders.txt`: sin eso no vería ahí las actualizaciones.
@@ -538,6 +548,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsOverlay.cpp`: colocar y actualizar el overlay propio (siempre activo).
 - `CardsTour.cpp`, `CardsTourScenes.cpp`, `CardsTourSystem.cpp`: el tour. `CardsGuide.cpp`: la Guía; su texto, en `romfs/notes/guia.json`. `CardsFirstTime.cpp`: las tarjetas de primera vez. `CardsDrawings.cpp`: los dibujos animados que usan los tres.
 - `CardsVita.cpp`: juegos de PS Vita (abrir e instalar con Vista); la lógica en `core/VitaGames`. `CardsVitaSetup.cpp`: revisar y descargar Vista y Xenosphere; la lógica en `core/Xenosphere`.
+- `CardsHekate.cpp`: entradas de Hekate e iniciar directo; la lógica en `core/HekateSetup`, y lo que abre Hekate en `projects/rescue`.
 - `CardsTweaks.cpp`: mejoras gráficas de los juegos de Switch; la lógica en `core/Tweaks`.
 - `CardsMods.cpp`: mods de los juegos de Switch; la lógica en `core/GameMods`.
 - `CardsArtSources.cpp`: de dónde sale el arte y cómo se guarda; `CardsArt.cpp`: cargarlo; `CardsLocalImages.cpp`: imágenes de la SD.

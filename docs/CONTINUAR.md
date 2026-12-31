@@ -102,14 +102,20 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
-- **Propuesta, SIN aprobar (2026-12-30): «Mejoras» en el menú + de un juego de Switch** (FPS, resolución, gráficos y, después, mods). Lo pidió el dueño con un texto de Gemini; se revisaron los repositorios ese día y se le propuso en tres partes. **Preguntarle antes de hacer nada.**
-  1. **FPS, resolución y gráficos con ChanseyIsTheBest/NX-60FPS-RES-GFX-Cheats** (531 juegos, 929 versiones, al día). Es la primera: no instala nada, lo aplica el propio Atmosphère (`atmosphere/contents/<id>/cheats/<build>.txt`).
-     - **No copiar el archivo entero:** Atmosphère enciende todo de fábrica y ahí conviven opciones contrarias («60 FPS» y «30 FPS»; sombras apagadas y al máximo). Escribir solo lo elegido, una opción por grupo. Los nombres de las opciones son libres: hay que agruparlos. Tres archivos traen más de 128 opciones.
-     - No pisar los trucos que ya tenga el dueño. Depende de la versión exacta del juego (build ID): si no coincide, decirlo. Falta decidir cómo leerlo sin abrir el juego; con el juego abierto lo da `dmnt:cht`.
-     - Sin licencia: descargar de su página, nunca meterlo en el ZIP. Va bien junto a Boost (`core/SysClk`): casi todo pide más velocidad.
-  2. **FPSLocker-Warehouse** (795 juegos; con la 1, 1096 en total): más cuidado que los trucos, pero necesita **SaltyNX**, un módulo que arranca con la consola. Su autor solo da soporte a Atmosphère original (**el del dueño lleva Xenosphere**), avisa de baneo en línea y usa memoria del grupo `system` (quedan 7–8 MB). Convertir su `.yaml` en parche es código de FPSLocker (GPL-2.0: revisar si dice «or later» antes de copiarlo a este proyecto GPL-3.0). No usar a la vez que un truco de 60 FPS. Solo como prueba aparte.
-  3. **Mods** (LayeredFS): primero activar y desactivar los de `sdmc:/mods/<juego>/<mod>/` (mismo formato que SimpleModManager, GPL-3.0); luego buscar en GameBanana. **GameBanana no se busca por Title ID**, como decía Gemini: SimpleModDownloader busca por el nombre del juego y puede equivocarse. Llevar lista de los archivos copiados, para quitar solo esos.
-  - Descartado: NXGraphicsPatches (último cambio en 2024-06, unos 65 juegos; su autor recomienda FPSLocker en su lugar).
+- **Mejoras de los juegos de Switch: lo que falta, SIN aprobar** (el orden que se le propuso; aprobó solo la parte 1, hecha en la 132). **Preguntarle antes.**
+  - **Parte 3, mods** (LayeredFS), la que sigue: primero activar y desactivar los de `sdmc:/mods/<juego>/<mod>/` (mismo formato que SimpleModManager, GPL-3.0); luego buscar en GameBanana. **GameBanana no se busca por Title ID:** SimpleModDownloader busca por el nombre del juego y puede equivocarse. Llevar lista de los archivos copiados, para quitar solo esos.
+  - **Parte 2, FPSLocker** (795 juegos), al final y como prueba aparte: necesita **SaltyNX**, un módulo que arranca con la consola. Su autor solo da soporte a Atmosphère original (el del dueño lleva Xenosphere), avisa de baneo en línea y usa memoria del grupo `system` (quedan 7–8 MB). Convertir su `.yaml` es código de FPSLocker (GPL-2.0: revisar si dice «or later»). No a la vez que un truco de 60 FPS.
+  - Descartado: NXGraphicsPatches (sin cambios desde 2024-06; su autor recomienda FPSLocker).
+- **Ronda 132 — hecha** (Prisma HOME 5.1, build 195, compiló bien; 2026-12-30). Solo menú (un reinicio). **Sin probar en su consola.**
+  1. **Menú + › Mejoras gráficas** en los juegos de Switch (`CardsTweaks.cpp`; la lógica, sin nada de la consola, en `core/Tweaks`). De ChanseyIsTheBest/NX-60FPS-RES-GFX-Cheats (531 juegos): se descarga de su página, nunca viaja en el ZIP (no tiene licencia). Se guarda un día en `config/OmniLaunch/tweaks/`.
+  2. **Qué escribe:** `atmosphere/contents/<id>/cheats/<build>.txt`, solo lo elegido, con nombres que empiezan con `Prisma: `. Lo demás del archivo es del dueño y no se toca. Atmosphère lo lee al abrir el juego. `toggles.txt` solo si ya existe o si los trucos arrancan apagados (`dmnt_cheats_enabled_by_default`).
+  3. **Grupos:** los nombres de la lista son libres. `kKinds` los agrupa (FPS, resolución, sombras…) y lo que no reconoce va en «Otras» con su nombre original. Dos que escriben en el mismo lugar valores distintos no pueden quedar juntas (`conflict`): se suelta la anterior y se avisa. Las que dicen «Default» no salen: son «Original».
+  4. **La versión del juego:** con el juego abierto la da `ldr:dmnt` (y se recuerda en `versions.txt`); si no, el número de versión contra `GAMES.md`, que trae 825 de 927. Si no se sabe, pide abrir el juego una vez. Si se equivocara, Atmosphère simplemente no usa el archivo.
+  5. **Al actualizar un juego** hay que entrar una vez a Mejoras gráficas: ahí se pasan solas a la versión nueva, si las tiene.
+  6. La primera vez avisa: no usarlas en línea, L al abrir inicia sin ellas, y Boost si va lento.
+  7. Prueba: `bash tools/tweaks_test/test.sh <copia de la lista>` (toda la lista, con las reglas de lectura de Atmosphère, y la ventana dibujada). Log: `[tweaks] …`.
+  - **Por confirmar en su consola:** que un juego abra con 60 FPS, que reconozca la versión con el juego abierto (`build=` en el log), y que L al abrir los apague.
+  - Ideas (no aprobadas): recordar un nivel de Boost por juego junto a sus mejoras.
 - **Ronda 131 — hecha** (Prisma HOME 5.0.1, build 193, compiló bien; 2026-12-30). Solo menú (un reinicio). **Sin probar en su consola.** En la del dueño no cambia nada: ya tiene Xenosphere y Vista.
   1. **Una sola pregunta** (`askPrepareVita`, `CardsVitaSetup.cpp`): primero revisa en silencio, y la ventana dice solo lo que esa consola necesita (si se reinicia, cuánto descarga, si se cierra un juego). Conserva la explicación de qué hacer si no arranca.
   2. **Orden:** Vista, luego Xenosphere, luego el reinicio (`m_vitaThenTry`, `tryXenosphere`). Si la descarga falla o se cancela, no se tocó el arranque.
@@ -487,6 +493,7 @@ El HOME es una sola clase, `CardsHomeActivity`, repartida por temas:
 - `CardsOverlay.cpp`: colocar y actualizar el overlay propio (siempre activo).
 - `CardsTour.cpp`, `CardsTourScenes.cpp`, `CardsTourSystem.cpp`: el tour. `CardsGuide.cpp`: la Guía; su texto, en `romfs/notes/guia.json`. `CardsFirstTime.cpp`: las tarjetas de primera vez. `CardsDrawings.cpp`: los dibujos animados que usan los tres.
 - `CardsVita.cpp`: juegos de PS Vita (abrir e instalar con Vista); la lógica en `core/VitaGames`. `CardsVitaSetup.cpp`: revisar y descargar Vista y Xenosphere; la lógica en `core/Xenosphere`.
+- `CardsTweaks.cpp`: mejoras gráficas de los juegos de Switch; la lógica en `core/Tweaks`.
 - `CardsArtSources.cpp`: de dónde sale el arte y cómo se guarda; `CardsArt.cpp`: cargarlo; `CardsLocalImages.cpp`: imágenes de la SD.
 - `CardsLibrary.cpp`: biblioteca (entrada, salida y cambio de orden).
 - `CardsHomeSettingsExtra.cpp`: sub-hojas de Ajustes (imagen de fondo, música de fondo, hora).

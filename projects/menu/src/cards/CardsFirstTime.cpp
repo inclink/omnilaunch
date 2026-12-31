@@ -32,7 +32,7 @@ constexpr Tip kTips[] = {
     {drawings::Scene::Phone, "cards.tip_receive", "Receive is on", "cards.tip_receive_d", "Send files from LocalSend or from another Switch with Prisma HOME.", "localsend"},
     {drawings::Scene::Ds, "cards.tip_ds", "Nintendo DS", "cards.tip_ds_d", "Inside the game, ZL + ZR opens the menu and the Second screen.", "ds"},
     {drawings::Scene::Tv, "cards.tip_tv", "Live TV", "cards.tip_tv_d", "While watching, B opens the channel guide.", "tv"},
-    {drawings::Scene::Music, "cards.tip_music", "Your music, always at hand", "cards.tip_music_d", "L + R opens the player from any screen of the menu.", "look", 1},
+    {drawings::Scene::Music, "cards.tip_music", "Your music, always at hand", "cards.tip_music_d", "L + R opens the player from any screen of the menu.", "look", 4},
     {drawings::Scene::Gallery, "cards.tip_gallery", "Share captures", "cards.tip_gallery_d", "Select several and send them together to your phone.", "localsend", 2},
     {drawings::Scene::Classic, "cards.tip_classic", "Play with friends", "cards.tip_classic_d", "Press + on a game to create a room online or on the same Wi-Fi.", "online"}};
 constexpr int kNds = 19;                          // its page (RetroSystems.cpp)

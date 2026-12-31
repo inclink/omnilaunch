@@ -185,6 +185,12 @@ SOFTWARE.
 - **Sources:** melonDS for Switch (https://github.com/ArcDelta/melonDS, commit 831b7c7; Arisotura, Hydr8gon, RSDuck, Gheovgos and contributors) with `projects/ds/prisma-ds.patch`. **License:** GNU General Public License v3.0.
 - **Open DS BIOS** (inside that patch, `src/FreeBIOS.h`): Copyright (c) 2013, Gilead Kutnick, BSD 2-Clause (reproduced in that file). No Nintendo BIOS or firmware is included.
 
+### Cachalote (not included)
+- **Author:** Olmectron
+- **License:** European Union Public Licence 1.2 (EUPL-1.2)
+- **Source:** https://github.com/Olmectron/cachalote
+- **Description:** Plays the owner's own GameCube, Wii and Wii U games. Prisma HOME downloads the author's release the first time one is opened; it is a separate program and is never part of this package.
+
 ### Prisma TV (TsVitch)
 - **Path:** `switch/PrismaTV/PrismaTV.nro` of each release, built by `projects/tv/build.sh`.
 - **Sources:** TsVitch (https://github.com/giovannimirulla/tsvitch, commit 8965bfd) with `projects/tv/prisma-tv.patch`, and FFmpeg 6.1 with the Switch patches of wiliwili and `projects/tv/ffmpeg/`. **License:** GNU General Public License v3.0.

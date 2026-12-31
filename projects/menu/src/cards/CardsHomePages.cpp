@@ -2,6 +2,7 @@
 // game lives in, sorting and moving cards.
 
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/RetroSystems.hpp"
 #include "cards/CardsPages.hpp"
 #include "core/ButtonGlyph.hpp"
 #include "core/DebugLog.hpp"
@@ -705,8 +706,8 @@ bool CardsHomeActivity::homebrewStaysOpen(const std::string& nroPath) const {
         return true; // the general switch is off: everything stays
     std::string low = nroPath;
     for (auto& ch : low) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    if (retro::isPrismaDs(low))
-        return true; // a Nintendo DS game waits behind HOME, like any other game
+    if (retro::isPrismaDs(low) || retro::isCachalote(low))
+        return true; // these games wait behind HOME, like any other (Cachalote saves nothing on closing)
     if (retro::isEmulator(low))
         return false; // RetroArch: the daemon closes it (it saves the game)
     for (const auto& r : cfg.homebrewOpenRules) { // chosen on its card

@@ -1,6 +1,7 @@
 // CardsHomeActivity, opening, resuming and closing games, homebrew and ROMs.
 
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/RetroSystems.hpp"
 #include "core/PrismaFolder.hpp"
 #include "cards/CardsPages.hpp"
 #include "core/DebugLog.hpp"
@@ -171,6 +172,11 @@ void CardsHomeActivity::openLiveTv() {
 void CardsHomeActivity::startLaunchHomebrew(const std::string& path) {
     if (m_launching || m_leaving)
         return;
+    if (retro::isCachalote(path) && m_leaveRomPath.empty()) { // alone, with its own list: no card of ours is what it has open
+        std::error_code ec;
+        std::filesystem::remove(kRunningRomFile, ec);
+        retro::tellCachalote();
+    }
     m_leaveHomebrewPath = path;
     m_leaving = true;
     m_leaveIsResume = false;
@@ -304,6 +310,7 @@ void CardsHomeActivity::launchRom(const CardEntry& card, const online::Start* on
         }
         DebugLog::log("[online] %s, core %s", online->args.rfind("--host", 0) == 0 ? "new room" : "joining", core.c_str());
     }
+    if (retro::isCachalote(core)) retro::tellCachalote();
     m_leaveRomPath = card.romPath;
     startLaunchHomebrew(core);
     if (!m_leaving) {

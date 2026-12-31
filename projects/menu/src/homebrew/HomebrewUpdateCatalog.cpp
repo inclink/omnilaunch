@@ -29,7 +29,12 @@ const std::map<std::string, std::string> kKnown = {
     {"nxdumptool", "DarkMatterCore/nxdumptool"},
     {"nxactivitylog", "tallbl0nde/NX-Activity-Log"},
     {"akira", "chiaki-ng/akira"},
+    {"cachalote", "Olmectron/cachalote"},
 };
+
+// Those published as an archive: how its name ends, and the program in it.
+struct Packed { const char *repo, *suffix, *entry; };
+constexpr Packed kPacked[] = {{"Olmectron/cachalote", "-switch.zip", "switch/cachalote/cachalote.nro"}};
 
 std::string lower(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -143,6 +148,22 @@ Offer storeOffer(const StorePackage& pkg) {
     return o;
 }
 
+bool releaseFile(const std::string& json, const std::string& suffix, ReleaseFile& out) {
+    const auto j = nlohmann::json::parse(json, nullptr, false);
+    if (j.is_discarded() || !j.is_object()) return false;
+    const auto assets = j.find("assets");
+    if (assets == j.end() || !assets->is_array()) return false;
+    for (const auto& a : *assets) {
+        if (!a.is_object()) continue;
+        const std::string url = str(a, "browser_download_url"), sum = str(a, "digest");
+        if (!endsWith(lower(str(a, "name")), suffix.c_str()) || url.rfind("https://", 0) != 0) continue;
+        out.url = url;
+        out.sha256 = sum.size() == 7 + 64 && sum.rfind("sha256:", 0) == 0 ? lower(sum.substr(7)) : std::string();
+        return true;
+    }
+    return false;
+}
+
 bool githubOffer(const std::string& json, const std::string& repo, const Installed& app,
                  std::int64_t installedSize, Offer& out) {
     const auto j = nlohmann::json::parse(json, nullptr, false);
@@ -167,9 +188,15 @@ bool githubOffer(const std::string& json, const std::string& repo, const Install
             namedSize = size;
         }
     }
-    if (any.empty()) return false;
     std::string tag = str(j, "tag_name");
     if (!tag.empty() && (tag[0] == 'v' || tag[0] == 'V')) tag.erase(0, 1);
+    for (const Packed& p : kPacked) {
+        ReleaseFile file;
+        if (repo != p.repo || numbers(tag).empty() || !releaseFile(json, p.suffix, file)) continue;
+        out = Offer{tag, "GitHub " + repo, file.url, p.entry};
+        return true;
+    }
+    if (any.empty()) return false;
     out = Offer{};
     out.url = named.empty() ? any : named;
     out.source = "GitHub " + repo;

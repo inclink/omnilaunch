@@ -1,4 +1,5 @@
 #include "cards/RetroSystems.hpp"
+#include "cards/RomPlace.hpp"
 #include "core/DebugLog.hpp"
 #include "core/FileNames.hpp"
 #include <algorithm>
@@ -57,7 +58,11 @@ const std::vector<System>& systems() {
          {"ppsspp"}, {"ppsspp"}},
         // Emulators and ports only (their own pickers open the games).
         {16, "cards.sys_ps2", "PlayStation 2", "consoles/ps2.png", {}, {}, {}, {"nethersx2", "re3", "revc", "reiii"}},
-        {17, "cards.sys_gc", "GameCube", "consoles/gamecube.png", {}, {}, {}, {"dolphiin", "dolphin"}},
+        {17, "cards.sys_gc", "GameCube", "consoles/gamecube.png", {"gamecube", "gc", "ngc"}, {".rvz", ".iso", ".gcm", ".ciso", ".wia"},
+         {}, {"cachalote", "dolphiin", "dolphin"}},
+        {24, "cards.sys_wii", "Wii", "consoles/wii.png", {"wii"}, {".rvz", ".wbfs", ".iso", ".wia", ".ciso", ".wad"}, {}, {}},
+        // Also a folder with its code, content and meta (scanDir).
+        {25, "cards.sys_wiiu", "Wii U", "consoles/wiiu.png", {"wiiu", "wii u"}, {".wua", ".wux", ".wud"}, {}, {}},
         // Sega: Genesis / Mega Drive, plus Master System and Game Gear (same core).
         {18, "cards.sys_sega", "Sega", "consoles/genesis.png",
          {"genesis", "sega genesis", "megadrive", "mega drive", "segagenesis", "md", "mastersystem", "gamegear"},
@@ -96,6 +101,61 @@ std::string niceTitle(const std::string& stem) {
     while (!out.empty() && out.back() == ' ') out.pop_back();
     while (!out.empty() && out.front() == ' ') out.erase(out.begin());
     return out.empty() ? stem : out;
+}
+
+bool endsWith(const std::string& s, const char* e) {
+    const std::size_t n = std::strlen(e);
+    return s.size() > n && s.compare(s.size() - n, n, e) == 0;
+}
+// "game.rvz.part0" -> ".rvz": a game cut in parts, for FAT32.
+std::string endingOf(const std::filesystem::path& p) {
+    const std::string name = lower(p.filename().string());
+    return lower(std::filesystem::path(endsWith(name, ".part0") ? name.substr(0, name.size() - 6) : name).extension().string());
+}
+
+// The name of a disc game, before its tags go away. Those kept as on their own
+// loaders ("Game [RMCE01]/RMCE01.wbfs", "Game/game.iso") are called as their folder.
+std::string discName(const std::string& path) {
+    const std::filesystem::path p(path);
+    std::string name = p.filename().string();
+    if (endsWith(lower(name), ".part0")) name.resize(name.size() - 6);
+    const std::string ext = endingOf(p);
+    for (const auto& s : systems())
+        if (isDiscPage(s.page) && std::any_of(s.exts.begin(), s.exts.end(), [&](const char* e) { return ext == e; })) {
+            name.resize(name.size() - ext.size());
+            break;
+        }
+    if (endsWith(lower(name), ".nkit")) name.resize(name.size() - 5);
+    const std::string low = lower(name);
+    const bool code = name.size() == 6 && std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isupper(c) || std::isdigit(c); });
+    if (code || low == "game" || low == "disc" || low == "disc1" || low == "disc2") {
+        const std::string above = lower(p.parent_path().parent_path().filename().string());
+        if (above != "roms" && above != "cachalote" && !p.parent_path().filename().empty()) return p.parent_path().filename().string();
+    }
+    return name;
+}
+
+// "Game (Disc 2).rvz", "disc2.iso": 2. Without a number, 1.
+int discNumber(const std::string& path) {
+    const std::string low = lower(std::filesystem::path(path).stem().string());
+    for (const char* word : {"disc", "disk"}) {
+        const std::size_t at = low.rfind(word);
+        if (at == std::string::npos) continue;
+        std::size_t n = at + 4;
+        while (n < low.size() && (low[n] == ' ' || low[n] == '_' || low[n] == '-')) ++n;
+        if (n < low.size() && low[n] >= '1' && low[n] <= '9') return low[n] - '0';
+    }
+    return 1;
+}
+
+// Of a game in Cachalote's own folder, where the three consoles are together:
+// what it is inside, looked at once.
+int discPage(const std::string& path) {
+    static std::mutex once;
+    static std::unordered_map<std::string, int> known;
+    std::lock_guard<std::mutex> lk(once);
+    const auto it = known.find(path);
+    return it != known.end() ? it->second : known[path] = romplace::discOf(path);
 }
 
 // Once for each folder and start: gives names that open to the files that have none.
@@ -138,18 +198,23 @@ void mendFolder(const std::string& dir) {
 #endif
 }
 
-void scanDir(const System& sys, const std::filesystem::path& dir, int depth, std::vector<Rom>& out) {
+// `mixed`: a folder with games of other consoles too; only this one's.
+void scanDir(const System& sys, const std::filesystem::path& dir, int depth, std::vector<Rom>& out, bool mixed = false) {
     std::error_code ec;
     for (auto it = std::filesystem::directory_iterator(dir, ec); !ec && it != std::filesystem::directory_iterator();
          it.increment(ec)) {
         const auto& p = it->path();
         if (it->is_directory(ec)) {
             const std::string name = lower(p.filename().string());
+            if (isDiscPage(sys.page) && romplace::isWiiUFolder(p.string())) { // a game, whole
+                if (sys.page == 25) out.push_back({p.string(), niceTitle(discName(p.string()))});
+                continue;
+            }
             if (depth < 1 && name != "covers" && name != "images" && name.rfind('.', 0) != 0)
-                scanDir(sys, p, depth + 1, out);
+                scanDir(sys, p, depth + 1, out, mixed);
             continue;
         }
-        const std::string ext = lower(p.extension().string());
+        const std::string ext = isDiscPage(sys.page) ? endingOf(p) : lower(p.extension().string());
         if (std::find_if(sys.exts.begin(), sys.exts.end(), [&ext](const char* e) { return ext == e; }) == sys.exts.end())
             continue;
         std::string path = p.string();
@@ -168,7 +233,8 @@ void scanDir(const System& sys, const std::filesystem::path& dir, int depth, std
                 path = real;
             }
         }
-        out.push_back({path, niceTitle(std::filesystem::path(path).stem().string())});
+        if (mixed && discPage(path) != sys.page) continue;
+        out.push_back({path, niceTitle(isDiscPage(sys.page) ? discName(path) : std::filesystem::path(path).stem().string())});
         if (out.size() >= 4000) return; // a sane limit for one page
     }
 }
@@ -181,6 +247,18 @@ std::vector<Rom> scan(const System& sys) {
         std::error_code ec;
         if (std::filesystem::is_directory(dir, ec))
             scanDir(sys, dir, 0, out);
+    }
+    if (isDiscPage(sys.page)) {
+        std::error_code ec;
+        if (std::filesystem::is_directory(kCachaloteGames, ec)) scanDir(sys, kCachaloteGames, 0, out, true);
+        // A game of two discs is one card, the first: Cachalote changes them by itself.
+        const auto all = out;
+        std::erase_if(out, [&all](const Rom& r) {
+            const std::filesystem::path in = std::filesystem::path(r.path).parent_path();
+            const int n = discNumber(r.path);
+            return n > 1 && std::any_of(all.begin(), all.end(), [&](const Rom& o) {
+                return o.title == r.title && std::filesystem::path(o.path).parent_path() == in && discNumber(o.path) < n; });
+        });
     }
     if (sys.page == 10) {
         // Arcade files keep their short name ("mslug4.zip": the emulator needs
@@ -220,6 +298,7 @@ std::string coreFor(const System& sys, const std::string& romPath) {
             if (isFile(p)) return p;
         }
     }
+    if (isDiscPage(sys.page)) return cachalotePath();
     if (sys.page == 19) { // Nintendo DS
         const auto ends = [&](const char* e) { return low.size() > 4 && low.compare(low.size() - 4, 4, e) == 0; };
         // It does not open .7z: RetroArch does.
@@ -236,6 +315,16 @@ Wanted wantedCore(const std::string& file) {
         {"fceumm", 11}, {"gambatte", 11}, {"mame2003_plus", 19}, {"desmume", 11}}; // 2026-12-28
     Wanted w;
     w.file = file;
+    if (file == "cachalote") { // 0.1.2, of 2026-12-29
+        w.path = kCachalote;
+        w.url = "https://github.com/Olmectron/cachalote/releases/download/v0.1.2/cachalote-0.1.2-switch.zip";
+        w.sha256 = "c717957ac501d826a4f16aa170e747fb0a89fa7304921eaaeb0a72c7dd0e7021";
+        w.repo = "Olmectron/cachalote";
+        w.suffix = "-switch.zip";
+        w.entry = "switch/cachalote/cachalote.nro";
+        w.mb = 8;
+        return w;
+    }
     w.path = "sdmc:/retroarch/cores/" + file + "_libretro_libnx.nro";
     w.url = "https://buildbot.libretro.com/nightly/nintendo/switch/libnx/latest/" + file + "_libretro_libnx.nro.zip";
     for (const auto& k : kWeight)
@@ -245,13 +334,51 @@ Wanted wantedCore(const std::string& file) {
 
 Wanted wantedCore(const System& sys, const std::string& romPath) {
     if (sys.page == 10 && lower(romPath).find("/roms/mame/") != std::string::npos) return wantedCore("mame2003_plus");
+    if (isDiscPage(sys.page)) return wantedCore("cachalote");
     return sys.cores.empty() ? Wanted{} : wantedCore(sys.cores.front());
 }
 
 bool isPrismaDs(const std::string& nroPath) { return lower(nroPath) == lower(kPrismaDs); }
 
 bool isEmulator(const std::string& nroPath) {
-    return lower(nroPath).find("/retroarch/cores/") != std::string::npos || isPrismaDs(nroPath);
+    return lower(nroPath).find("/retroarch/cores/") != std::string::npos || isPrismaDs(nroPath) || isCachalote(nroPath);
+}
+
+bool isCachalote(const std::string& nroPath) { return lower(std::filesystem::path(nroPath).filename().string()) == "cachalote.nro"; }
+
+std::string cachalotePath() {
+    for (const char* p : {kCachalote, "sdmc:/switch/cachalote.nro"})
+        if (isFile(p)) return p;
+    return {};
+}
+
+void tellCachalote() {
+    constexpr const char* kList = "sdmc:/cachalote/folders.txt";
+    std::string text;
+    if (std::ifstream in(kList, std::ios::binary); in) text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    std::string more;
+    std::error_code ec;
+    for (const auto& s : systems()) {
+        if (!isDiscPage(s.page)) continue;
+        for (const char* d : s.dirs) {
+            const std::string dir = std::string("sdmc:/roms/") + d;
+            if (!std::filesystem::is_directory(dir, ec)) continue;
+            bool there = false;
+            std::istringstream lines(text);
+            for (std::string l; std::getline(lines, l);) {
+                while (!l.empty() && static_cast<unsigned char>(l.back()) <= ' ') l.pop_back();
+                there = there || lower(l) == dir;
+            }
+            if (!there) more += dir + "\n";
+        }
+    }
+    if (more.empty()) return;
+    if (!text.empty() && text.back() != '\n') more.insert(0, "\n");
+    std::filesystem::create_directories("sdmc:/cachalote", ec);
+    if (FILE* f = std::fopen(kList, "ab")) {
+        std::fputs(more.c_str(), f);
+        std::fclose(f);
+    }
 }
 
 int portPage(const std::string& nroPath) {
@@ -261,6 +388,22 @@ int portPage(const std::string& nroPath) {
             if (name.find(piece) != std::string::npos)
                 return s.page;
     return -1;
+}
+
+bool oneFile(const std::string& romPath) { return !romplace::isWiiUFolder(romPath) && romplace::piecesOf(romPath).size() == 1; }
+
+bool deleteRom(const std::string& romPath) {
+    std::error_code ec;
+    if (std::filesystem::is_directory(romPath, ec)) {
+        if (!romplace::isWiiUFolder(romPath)) return false; // nothing else is a game here
+        std::filesystem::remove_all(romPath, ec);
+        return !ec;
+    }
+    const auto pieces = romplace::piecesOf(romPath);
+    const bool ok = std::filesystem::remove(romPath, ec) && !ec;
+    if (ok)
+        for (std::size_t i = 1; i < pieces.size(); ++i) std::filesystem::remove(pieces[i], ec);
+    return ok;
 }
 
 std::string romCover(const std::string& romPath) {
@@ -322,6 +465,7 @@ int pageOfRomPath(const std::string& romPath) {
         for (const char* d : s.dirs)
             if (low.find(std::string("/roms/") + lower(d) + "/") != std::string::npos)
                 return s.page;
+    if (low.find("/cachalote/games/") != std::string::npos) return discPage(romPath);
     return -1;
 }
 
@@ -487,8 +631,8 @@ std::vector<ThumbName> thumbnailMatches(const std::string& romPath, const std::s
                                         std::size_t max, bool sure) {
     const std::filesystem::path path(romPath);
     const std::string ext = lower(path.extension().string());
-    const std::string stem = path.stem().string();
     const int page = pageOfRomPath(romPath);
+    const std::string stem = isDiscPage(page) ? discName(romPath) : path.stem().string();
     struct Hit { ThumbName name; int like; int region; };
     std::vector<Hit> hits;
     std::string wanted = query.empty() ? stem : query;
@@ -526,6 +670,9 @@ std::vector<ThumbName> thumbnailMatches(const std::string& romPath, const std::s
         case 13: folders = {"Nintendo_-_Nintendo_64"}; break;
         case 14: folders = {"Sony_-_PlayStation"}; break;
         case 15: folders = {"Sony_-_PlayStation_Portable"}; break;
+        case 17: folders = {"Nintendo_-_GameCube"}; break;
+        case 24: folders = {"Nintendo_-_Wii"}; break;
+        case 25: folders = {"Nintendo_-_Wii_U"}; break;
         case 18:
             if (ext == ".sms") folders = {"Sega_-_Master_System_-_Mark_III"};
             else if (ext == ".gg") folders = {"Sega_-_Game_Gear"};

@@ -51,9 +51,16 @@ std::vector<StorePackage> parseStore(const std::string& json);
 const StorePackage* matchStore(const std::vector<StorePackage>& store, const Installed& app);
 Offer storeOffer(const StorePackage& pkg);
 
+/// The file of a "releases/latest" answer whose name ends in `suffix`.
+struct ReleaseFile {
+    std::string url;
+    std::string sha256; ///< as GitHub says it, "" if it does not
+};
+bool releaseFile(const std::string& json, const std::string& suffix, ReleaseFile& out);
+
 /// A GitHub "releases/latest" answer: an Offer for the .nro asset (the one
 /// named like the installed file first). Zip-only releases are not offered:
-/// the .nro inside cannot be identified safely. A release tag without digits
+/// the .nro inside cannot be identified safely, but for the ones known by name. A release tag without digits
 /// ("latest") is offered only when the asset size differs from the file's.
 bool githubOffer(const std::string& json, const std::string& repo, const Installed& app,
                  std::int64_t installedSize, Offer& out);

@@ -557,7 +557,7 @@ void AppConfig::CardsPrefs::normalize() {
     // Optional console pages follow the built-in tabs; their cards are scanned
     // by CardsCatalog and the empty tabs stay hidden.
     static constexpr int kListed[] = {kGames, kHomebrew, kNintendo, kMedia,
-                                      10, kNes, 11, kGameBoy, 12, 13, 14, 15, 16, 17, 18, 19,
+                                      10, kNes, 11, kGameBoy, 12, 13, 14, 15, 16, 17, kWii, kWiiU, 18, 19,
                                       kPsVita, k3ds};
     auto listed = [](int p) {
         for (int k : kListed)

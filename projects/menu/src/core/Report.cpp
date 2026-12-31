@@ -232,6 +232,9 @@ Output make(const Input& in) {
     for (const char* n : {"vista.log", "boot.log", "vita3k.log"}) // Vista, for PS Vita games
         one(in.root + "switch/vista/" + n, std::string("vista/") + n);
 
+    for (const char* n : {"log.txt", "log-1.txt", "wiiu/log.txt"}) // Cachalote, for GameCube, Wii and Wii U
+        one(in.root + "cachalote/" + n, std::string("cachalote/") + n);
+
     const std::string cutoff = stamp(in.now - kDays * 86400, "%Y-%m-%d");
     std::map<const Sign*, Seen> seen;
     std::map<std::string, Seen> crashes;

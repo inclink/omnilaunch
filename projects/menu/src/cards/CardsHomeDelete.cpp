@@ -1,6 +1,7 @@
 // CardsHomeActivity, deleting software.
 
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/RetroSystems.hpp"
 #include "cards/CardsPages.hpp"
 #include "core/DebugLog.hpp"
 #include "home/HomeCore.hpp"
@@ -59,7 +60,7 @@ void CardsHomeActivity::confirmDeleteSoftware() {
         romOptions.push_back({i18n.tr("button.cancel", "Cancel"), []() {}, true});
         romOptions.push_back({i18n.tr("button.delete", "Delete"), [this, rom, title]() {
              std::error_code ec;
-             const bool ok = std::filesystem::remove(rom, ec) && !ec;
+             const bool ok = retro::deleteRom(rom);
              const std::filesystem::path p(rom);
              for (const char* ext : {".png", ".jpg"})
                  std::filesystem::remove(p.parent_path() / "covers" / (p.stem().string() + ext), ec);

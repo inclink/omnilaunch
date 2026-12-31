@@ -36,6 +36,10 @@ class AppFetch {
 public:
     enum State : int { Idle = 0, Running = 1, Done = 2, Failed = 3, Cancelled = 4 };
 
+    /// A program that its author publishes inside an archive (5.3): the newest
+    /// release of `repo`, its file that ends in `suffix`, and `entry` in it.
+    struct Release { std::string repo, suffix, entry; };
+
     AppFetch() = default;
     ~AppFetch() { stop(); }
     AppFetch(const AppFetch&) = delete;
@@ -45,8 +49,9 @@ public:
     /// be an NRO before it replaces anything). A `url` that ends in .zip brings
     /// the NRO inside (4.3, the emulators). False when one is running or the
     /// pool refuses work. `sha256`: what is downloaded has to be exactly that (5.0).
+    /// `release`: asked first; `url` and `sha256` are for when nobody answers.
     bool start(net::NetService& net, nxui::ThreadPool& pool, const std::string& url,
-               const std::string& dest, const std::string& name, const std::string& sha256 = {});
+               const std::string& dest, const std::string& name, const std::string& sha256 = {}, const Release& release = {});
     /// Asks the worker to stop; poll() reports Cancelled.
     void cancel();
     /// Cancels and joins (frontend leaving, power action).

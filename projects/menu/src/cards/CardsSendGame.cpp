@@ -5,6 +5,7 @@
 // other. The first time, the other one always asks.
 
 #include "cards/CardsHomeActivity.hpp"
+#include "cards/RetroSystems.hpp"
 #include "cards/CardsArtSources.hpp"
 #include "cards/CardsPages.hpp"
 #include "core/DebugLog.hpp"
@@ -125,7 +126,9 @@ bool CardsHomeActivity::canOfferSend(const CardEntry& card) const {
     if (card.system || card.needsDownload || card.isVita)
         return false;
     if (card.isRom || card.isHomebrew)
-        return !fromRoot(card.isRom ? card.romPath : card.homebrewPath).empty();
+        // A folder, or a game in parts: the other console would get only a piece.
+        return !(card.isRom && retro::isDiscPage(card.romPage) && !retro::oneFile(card.romPath)) &&
+               !fromRoot(card.isRom ? card.romPath : card.homebrewPath).empty();
     return (card.app.titleId >> 56) == 0x01;
 }
 

@@ -25,7 +25,9 @@ struct System {
 
 const std::vector<System>& systems();
 const System* byPage(int page);
-inline bool isRetroPage(int page) { return (page >= 10 && page <= 19) || page == 22 || page == 23; } // 20 PS Vita, 21 3DS
+inline bool isRetroPage(int page) { return (page >= 10 && page <= 19) || (page >= 22 && page <= 25); } // 20 PS Vita, 21 3DS
+/// GameCube, Wii and Wii U (5.3): Cachalote plays them.
+inline bool isDiscPage(int page) { return page == 17 || page == 24 || page == 25; }
 
 struct Rom {
     std::string path;   // full sdmc: path
@@ -44,12 +46,25 @@ std::string coreFor(const System& sys, const std::string& romPath);
 struct Wanted {
     std::string file, path, url;
     int mb = 0;
+    // Of a program that comes from its author's releases (Cachalote): the newest
+    // one, whose file ends in `suffix`; `url` and `sha256` are the one known here,
+    // for when that cannot be asked. `entry`: the program inside.
+    std::string repo, suffix, entry, sha256;
 };
 Wanted wantedCore(const System& sys, const std::string& romPath);
 Wanted wantedCore(const std::string& file);
 /// Prisma DS (3.5, projects/ds): melonDS with its JIT, for Nintendo DS. It
 /// travels with Prisma HOME; the two of RetroArch have no JIT and are slow.
 inline constexpr const char* kPrismaDs = "sdmc:/switch/OmniLaunch/bin/prisma-ds.nro";
+/// Cachalote (5.3, by Olmectron): GameCube, Wii and Wii U. It is downloaded from
+/// its author's page the first time, never part of the package.
+inline constexpr const char* kCachalote = "sdmc:/switch/cachalote/cachalote.nro";
+inline constexpr const char* kCachaloteGames = "sdmc:/cachalote/games";
+std::string cachalotePath(); // where it is on the card, or ""
+bool isCachalote(const std::string& nroPath);
+/// Its own list shows the games of roms/ too, and it finds there the other
+/// discs of a game: their folders, added to its folders.txt.
+void tellCachalote();
 /// Whether this program is an emulator opened with a ROM (it closes on HOME, saving).
 bool isPrismaDs(const std::string& nroPath);
 bool isEmulator(const std::string& nroPath);
@@ -58,6 +73,10 @@ std::uint64_t romId(const std::string& path);
 inline bool isRomId(std::uint64_t id) { return (id & 0xFF00000000000000ULL) == 0xFD00000000000000ULL; }
 /// The system page a homebrew belongs to by its file name (ports), or -1.
 int portPage(const std::string& nroPath);
+/// A disc game that is a single file, not a folder nor in parts.
+bool oneFile(const std::string& romPath);
+/// Deletes a game: its file, all its parts, or its folder (Wii U).
+bool deleteRom(const std::string& romPath);
 /// A cover the owner put next to the ROM or in roms/<system>/covers, or "".
 std::string romCover(const std::string& romPath);
 /// Name of any HOME page (built-in or retro), short enough for the tab row.

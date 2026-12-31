@@ -38,4 +38,11 @@ f('song.m3u', b'song.mp3\n'); f('notes.txt', b'x'); f('empty.zip', b''); f('empt
 pk = lambda t: b'\x7fPKG' + b'\0' * 0x2c + b'UP0000-' + t + b'00001_00' + b'\0' * 64
 f('Gravity.pkg', pk(b'PCSA'), '../vista/Gravity.pkg'); f('Patapon.pkg', pk(b'NPUG')); f('Mac.pkg', b'xar!')
 f('work.bin', b'\0' * 512, '../vista/work.bin'); f('workout.bin', b'\0' * 900); f('Same.vpk', b'PK\3\4x', '../vista/Same (2).vpk'); f('no.vpk', b'x')
+gc = b'GALE01' + b'\0' * 22 + b'\xc2\x33\x9f\x3d' + b'\0' * 100; wii = b'RMCE01' + b'\0' * 18 + b'\x5d\x1c\x9e\xa3' + b'\0' * 100
+rvz = lambda kind: b'RVZ\1' + b'\0' * 0x44 + struct.pack('>I', kind) + b'\0' * 60
+f('Melee.iso', gc, 'gamecube/Melee.iso'); f('Kart.iso', wii, 'wii/Kart.iso'); f('Sunshine.rvz', rvz(1), 'gamecube/Sunshine.rvz'); f('Galaxy.rvz', rvz(2), 'wii/Galaxy.rvz'); f('Bad.rvz', rvz(7))
+f('Small.ciso', b'CISO' + b'\0' * (0x8000 - 4) + gc, 'gamecube/Small.ciso'); f('Party.wbfs', b'WBFS' + b'\0' * 100, 'wii/Party.wbfs')
+f('Channel.wad', b'\0\0\0\x20Is' + b'\0' * 100, 'wii/Channel.wad'); f('DOOM.wad', b'IWAD' + b'\0' * 100); f('World.wua', b'x', 'wiiu/World.wua')
+f('Brawl.rvz.part0', rvz(2), 'wii/Brawl.rvz/Brawl.rvz.part0'); f('Brawl.rvz.part1', b'x', 'wii/Brawl.rvz/Brawl.rvz.part1'); f('Brawl.rvz.part2', b'x', 'wii/Brawl.rvz/Brawl.rvz.part2')
+f('Two.wbfs', b'WBFS' + b'\0' * 100, 'wii/Two.wbfs'); f('Two.wbf1', b'x', 'wii/Two.wbf1')
 open(o + '/want.txt', 'w').write(''.join(f'{a}|{b}\n' for a, b in want.items()))

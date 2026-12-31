@@ -53,9 +53,9 @@ void CardsHomeActivity::startAppFetch(const CardEntry& card) {
 }
 
 bool CardsHomeActivity::beginFetch(std::uint64_t cardId, const std::string& name, const std::string& url, const std::string& dest,
-                                   const std::string& sha256) {
+                                   const std::string& sha256, const home::AppFetch::Release& release) {
     auto& i18n = nxui::I18n::instance();
-    if (!m_fetch.start(m_core.net(), m_core.threadPool(), url, dest, name, sha256))
+    if (!m_fetch.start(m_core.net(), m_core.threadPool(), url, dest, name, sha256, release))
         return false;
     m_fetchCardId = cardId;
     m_fetchCore.clear();
@@ -117,9 +117,11 @@ void CardsHomeActivity::offerEmulator(std::uint64_t rom, const std::string& syst
     std::string body = system + (want.mb > 0 ? "  \xC2\xB7  ~" + std::to_string(want.mb) + " MB" : std::string()) + "\n\n" +
                        (rom ? t.tr("cards.emu_body", "It is downloaded only once. The game opens when it is ready.")
                             : t.tr("cards.emu_body_room", "It is downloaded only once. Then, join the room again."));
+    if (core == "cachalote")
+        body += "\n\n" + t.tr("cards.emu_cachalote", "Cachalote, by Olmectron, plays GameCube, Wii and Wii U. It is an early version: some games may fail.");
     say(body, rom ? t.tr("cards.emu_go", "Download and play") : t.tr("cards.tour_download", "Download"), [this, rom, system, want, later]() {
         if (!m_core.net().online()) { later(); return; }
-        if (beginFetch(rom, system, want.url, want.path)) {
+        if (beginFetch(rom, system, want.url, want.path, want.sha256, {want.repo, want.suffix, want.entry})) {
             m_fetchCore = want.file;
             m_fetchSystem = system;
         } else {

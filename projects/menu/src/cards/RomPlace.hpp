@@ -20,6 +20,14 @@ inline constexpr int kVitaPage = 20;
 /// looked at in the same folder.
 int pageOf(const std::string& path);
 
+/// GameCube (17), Wii (24) or Wii U (25), or -1: a disc game by its header.
+int discOf(const std::string& path);
+/// A Wii U game as a folder: with its code and its content.
+bool isWiiUFolder(const std::string& path);
+/// The files of a game: itself, and its other parts if it was cut for a FAT32
+/// card (NAME.part0, NAME.part1...; NAME.wbfs, NAME.wbf1...).
+std::vector<std::string> piecesOf(const std::string& path);
+
 struct Moved { std::string from, to; int page; };
 /// Moves the ROMs among those files, together those that are one game (.cue and
 /// its .bin, .m3u and its discs). `root`: sdmc:/roms. Those of PS Vita go to `vista`.

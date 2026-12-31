@@ -823,7 +823,7 @@ private:
     void drawGuideCovers(nxui::Renderer& ren, float a);
     void drawGuidePage(nxui::Renderer& ren, int index, float age, float a);
     // The cards of the first time (4.1, CardsFirstTime.cpp).
-    enum TipKind { TipCart, TipDrive, TipReceive, TipDs, TipTv, TipMusic, TipGallery, TipClassic, kTipCount };
+    enum TipKind { TipCart, TipDrive, TipReceive, TipDs, TipTv, TipMusic, TipGallery, TipClassic, TipDisc, kTipCount };
     struct Tips {
         bool open = false, bad = false, receiving = false, knowsReceive = false, online = false;
         int kind = -1, shown = 0, focus = 0; // kind: what is in front now; shown: the card
@@ -1730,7 +1730,8 @@ private:
     std::uint64_t m_fetchCardId = 0;
     std::shared_ptr<std::atomic<bool>> m_achievementsCancel;
     void startAppFetch(const CardEntry& card);
-    bool beginFetch(std::uint64_t cardId, const std::string& name, const std::string& url, const std::string& dest, const std::string& sha256 = {});
+    bool beginFetch(std::uint64_t cardId, const std::string& name, const std::string& url, const std::string& dest, const std::string& sha256 = {},
+                    const home::AppFetch::Release& release = {});
     std::string m_fetchCore, m_fetchSystem; ///< what is being downloaded is this emulator
     void offerEmulator(std::uint64_t rom, const std::string& system, const std::string& core);
     bool emulatorArrived(bool ok, std::uint64_t rom);

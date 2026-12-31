@@ -70,7 +70,34 @@
     {
      "scene": "classic",
      "title": "Emuladores",
-     "text": "La primera vez que abras un juego que necesite un emulador, Prisma ofrece descargarlo. Requiere internet y solo se hace una vez por consola. PS2 y GameCube usan su propio emulador, en su pestaña."
+     "text": "La primera vez que abras un juego que necesite un emulador, Prisma ofrece descargarlo. Requiere internet y solo se hace una vez por consola. PS2 usa su propio emulador, en su pestaña."
+    },
+    {
+     "scene": "classic",
+     "title": "GameCube, Wii y Wii U",
+     "text": "Se abren con Cachalote. Dentro del juego, + y - juntos muestran sus ajustes; si los mantienes, se cierra. No tiene puntos de guardado: guarda desde el propio juego antes de salir.\nSi un juego de Wii no responde, cambia el control en esos ajustes."
+    },
+    {
+     "scene": "folder",
+     "title": "Sus carpetas y formatos",
+     "text": "",
+     "rows": [
+      [
+       "GameCube",
+       "roms/gamecube",
+       "rvz, iso, gcm, ciso"
+      ],
+      [
+       "Wii",
+       "roms/wii",
+       "rvz, wbfs, iso, wad"
+      ],
+      [
+       "Wii U",
+       "roms/wiiu",
+       "wua, wux, wud, carpeta"
+      ]
+     ]
     },
     {
      "scene": "folder",
@@ -418,7 +445,34 @@
     {
      "scene": "classic",
      "title": "Emulators",
-     "text": "The first time you open a game that needs an emulator, Prisma offers to download it. It needs internet and happens once for each console. PS2 and GameCube use their own emulator, in their tab."
+     "text": "The first time you open a game that needs an emulator, Prisma offers to download it. It needs internet and happens once for each console. PS2 uses its own emulator, in its tab."
+    },
+    {
+     "scene": "classic",
+     "title": "GameCube, Wii and Wii U",
+     "text": "They open with Cachalote. Inside the game, + and - together show its settings; held, they close it. There are no save states: save in the game itself before leaving.\nIf a Wii game does not respond, change the controller in those settings."
+    },
+    {
+     "scene": "folder",
+     "title": "Their folders and formats",
+     "text": "",
+     "rows": [
+      [
+       "GameCube",
+       "roms/gamecube",
+       "rvz, iso, gcm, ciso"
+      ],
+      [
+       "Wii",
+       "roms/wii",
+       "rvz, wbfs, iso, wad"
+      ],
+      [
+       "Wii U",
+       "roms/wiiu",
+       "wua, wux, wud, folder"
+      ]
+     ]
     },
     {
      "scene": "folder",

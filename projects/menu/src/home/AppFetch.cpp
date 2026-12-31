@@ -2,6 +2,7 @@
 
 #include "core/DebugLog.hpp"
 #include "core/Xenosphere.hpp"
+#include "homebrew/HomebrewUpdateCatalog.hpp"
 #include "net/NetService.hpp"
 #include "themeshop/ZipReader.hpp"
 #include <nxui/core/ThreadPool.hpp>
@@ -30,8 +31,8 @@ bool isOtherBrowser(const char* path) {
     return data.find("to choose url") != std::string::npos;
 }
 
-// The archive at `part` becomes the one program it brings.
-bool takeFromZip(const std::string& part) {
+// The archive at `part` becomes the one program it brings, or the one at `entry`.
+bool takeFromZip(const std::string& part, const std::string& entry) {
     namespace fs = std::filesystem;
     const std::string folder = part + ".files";
     std::error_code ec;
@@ -39,6 +40,7 @@ bool takeFromZip(const std::string& part) {
     fs::create_directories(folder, ec);
     themeshop::ZipExtractPolicy policy;
     policy.allowExecutablePayload = true;
+    if (!entry.empty()) policy.onlyRoots = {entry};
     const auto un = themeshop::extractZipFile(part, folder, {}, policy);
     std::string nro;
     if (un.success)
@@ -70,7 +72,8 @@ std::string browserDownloadPath() {
 }
 
 bool AppFetch::start(net::NetService& net, nxui::ThreadPool& pool, const std::string& url,
-                     const std::string& dest, const std::string& name, const std::string& sha256) {
+                     const std::string& dest, const std::string& name, const std::string& sha256,
+                     const Release& release) {
     if (running() || !pool.acceptingTasks())
         return false;
     if (m_future.valid()) {
@@ -83,9 +86,24 @@ bool AppFetch::start(net::NetService& net, nxui::ThreadPool& pool, const std::st
     std::filesystem::create_directories(std::filesystem::path(dest).parent_path(), ec);
     net::NetService* service = &net;
     try {
-        m_future = pool.submit([shared, service, url, dest, sha256]() {
+        m_future = pool.submit([shared, service, known = url, dest, sum = sha256, release]() {
           try {
+            std::string url = known, sha256 = sum;
             const std::string part = dest + ".part";
+            if (!release.repo.empty()) {
+                net::Request ask;
+                ask.url = "https://api.github.com/repos/" + release.repo + "/releases/latest";
+                ask.headers = {"Accept: application/vnd.github+json"};
+                ask.attempts = 2;
+                ask.cancel = &shared->stop;
+                const auto said = service->request(ask);
+                hbupdate::ReleaseFile file;
+                if (said.ok() && hbupdate::releaseFile(said.body, release.suffix, file)) {
+                    url = file.url;
+                    sha256 = file.sha256;
+                }
+                DebugLog::log("[fetch] newest of %s: %ld, %s", release.repo.c_str(), said.status, url.c_str());
+            }
             net::Download dl;
             dl.url = url;
             dl.path = part;
@@ -107,7 +125,7 @@ bool AppFetch::start(net::NetService& net, nxui::ThreadPool& pool, const std::st
             }
             if (ok && url.size() > 4 && url.compare(url.size() - 4, 4, ".zip") == 0) {
                 shared->installing.store(true);
-                ok = takeFromZip(part);
+                ok = takeFromZip(part, release.entry);
             }
             if (ok) {
                 shared->installing.store(true);

@@ -16,7 +16,7 @@ namespace romplace {
 namespace fs = std::filesystem;
 
 namespace {
-enum { Arcade = 10, Snes = 11, Gba = 12, N64 = 13, Ps1 = 14, Psp = 15, Sega = 18, Nds = 19, Nes = 22, Gb = 23 };
+enum { Arcade = 10, Snes = 11, Gba = 12, N64 = 13, Ps1 = 14, Psp = 15, GameCube = 17, Sega = 18, Nds = 19, Nes = 22, Gb = 23, Wii = 24, WiiU = 25 };
 
 std::string lower(std::string s) {
     for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -136,6 +136,42 @@ bool isFile(const std::string& p) {
 }
 } // namespace
 
+int discOf(const std::string& path) {
+    std::string name = lower(fs::path(path).filename().string());
+    if (name.size() > 6 && name.compare(name.size() - 6, 6, ".part0") == 0) name.resize(name.size() - 6);
+    const std::string ext = endingOf(name);
+    if (ext == ".wua" || ext == ".wux" || ext == ".wud") return WiiU;
+    static const std::set<std::string> kOne = {".iso", ".gcm", ".ciso", ".wbfs", ".rvz", ".wia", ".wad"};
+    if (!kOne.count(ext)) return -1;
+    File f(path);
+    const std::string head = f.at(0, 0x4C);
+    if (head.size() < 0x4C) return -1;
+    if (ext == ".wad") return head.compare(0, 4, std::string("\0\0\0\x20", 4)) == 0 && (head.compare(4, 2, "Is") == 0 || head.compare(4, 2, "ib") == 0) ? Wii : -1; // Doom's begin another way
+    if (head.compare(0, 4, "WBFS") == 0) return Wii;
+    if (head.compare(0, 4, "RVZ\x01") == 0 || head.compare(0, 4, "WIA\x01") == 0)
+        return head.compare(0x48, 3, std::string(3, '\0')) != 0 ? -1 : head[0x4B] == 1 ? GameCube : head[0x4B] == 2 ? Wii : -1;
+    const std::string disc = head.compare(0, 4, "CISO") == 0 ? f.at(0x8000, 0x20) : head.substr(0, 0x20);
+    if (disc.size() < 0x20) return -1;
+    if (disc.compare(0x18, 4, "\x5D\x1C\x9E\xA3") == 0) return Wii;
+    return disc.compare(0x1C, 4, "\xC2\x33\x9F\x3D") == 0 ? GameCube : -1;
+}
+
+bool isWiiUFolder(const std::string& path) {
+    std::error_code ec;
+    return fs::is_regular_file(path + "/code/cos.xml", ec) && fs::is_directory(path + "/content", ec);
+}
+
+std::vector<std::string> piecesOf(const std::string& path) {
+    std::vector<std::string> out{path};
+    const std::string low = lower(path);
+    const auto ends = [&](const char* e) { const std::size_t n = std::strlen(e); return low.size() > n && low.compare(low.size() - n, n, e) == 0; };
+    const bool wbfs = ends(".wbfs");
+    if (!wbfs && !ends(".part0")) return out;
+    const std::string stem = path.substr(0, path.size() - 1);
+    for (int n = 1; n < (wbfs ? 10 : 200) && isFile(stem + std::to_string(n)); ++n) out.push_back(stem + std::to_string(n));
+    return out;
+}
+
 bool forVista(const std::string& path) {
     const std::string ext = endingOf(path);
     if (ext == ".vpk") { File f(path); return f.at(0, 4) == "PK\x03\x04"; }
@@ -151,6 +187,7 @@ bool forVista(const std::string& path) {
 int pageOf(const std::string& path) {
     const std::string ext = endingOf(path);
     if (const auto it = cartridges().find(ext); it != cartridges().end()) return it->second;
+    if (const int d = discOf(path); d >= 0) return d;
     if (ext == ".zip") return zip(path);
     if (ext == ".7z") return arcadeSet(path) ? Arcade : -1;
     if (ext == ".md") { // a text, more often than not
@@ -220,8 +257,9 @@ std::vector<Moved> place(const std::vector<std::string>& files, const std::strin
         const int page = pageOf(f);
         // The track of a disc without its .cue: its page would not list it.
         if (page < 0 || (page == Ps1 && (e == ".bin" || e == ".img"))) continue;
-        taken.insert(f);
-        games.push_back({page, {f}});
+        const std::vector<std::string> game = piecesOf(f);
+        taken.insert(game.begin(), game.end());
+        games.push_back({page, game});
     }
 
     std::vector<Moved> out;

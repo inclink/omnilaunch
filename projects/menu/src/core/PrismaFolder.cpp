@@ -69,6 +69,7 @@ constexpr TabName kTabNames[] = {
     {0, "Juegos"}, {1, "Homebrew"}, {2, "Nintendo"}, {3, "Multimedia"}, {10, "Arcade"}, {11, "SNES"},
     {12, "Game Boy Advance"}, {13, "Nintendo 64"}, {14, "PlayStation"}, {15, "PSP"}, {16, "PlayStation 2"},
     {17, "GameCube"}, {18, "Sega"}, {19, "Nintendo DS"}, {20, "PS Vita"}, {21, "Nintendo 3DS"}, {22, "NES"}, {23, "Game Boy"},
+    {24, "Wii"}, {25, "Wii U"},
 };
 // The places that are not a tab, for their songs (CardsPlaces.cpp).
 constexpr const char* kPlaceNames[] = {

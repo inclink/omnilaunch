@@ -69,6 +69,9 @@ std::string hexOf(std::uint64_t id) {
     std::snprintf(b, sizeof(b), "%016llX", static_cast<unsigned long long>(id));
     return b;
 }
+/// Where the graphics pack of a game goes: a folder of ours, so that taking it out is easy.
+constexpr const char* kPatches = "sdmc:/atmosphere/exefs_patches";
+std::string patchesOf(std::uint64_t id) { return std::string(kPatches) + "/prisma-" + hexOf(id); }
 std::string cheatsOf(std::uint64_t id) { return "sdmc:/atmosphere/contents/" + hexOf(id) + "/cheats"; }
 
 /// The version that opens: its update, or the game itself. -1: not said.
@@ -157,7 +160,7 @@ bool fetch(net::NetService& net, const std::string& url, const std::string& path
 std::string kindName(const tweaks::Group& g) {
     auto& t = nxui::I18n::instance();
     static const std::pair<const char*, const char*> kNames[] = {
-        {"fps", "Frames per second"}, {"res", "Resolution"}, {"res_hand", "Resolution, handheld"}, {"res_dock", "Resolution, docked"},
+        {"pack", "Graphics pack"}, {"fps", "Frames per second"}, {"res", "Resolution"}, {"res_hand", "Resolution, handheld"}, {"res_dock", "Resolution, docked"},
         {"drs", "Dynamic resolution"}, {"drs_goal", "Dynamic resolution goal"}, {"vsync", "Vertical sync"}, {"preset", "Overall quality"},
         {"shadow_far", "Shadow distance"}, {"shadow_res", "Shadow resolution"}, {"shadow", "Shadows"}, {"view", "Draw distance"},
         {"ssao", "Ambient occlusion"}, {"ssr", "Reflections"}, {"aniso", "Texture filtering"}, {"msaa", "Smooth edges (MSAA)"},
@@ -186,6 +189,25 @@ std::string choiceName(const tweaks::Tweaks& t, std::size_t group, int option) {
     }
     return {};
 }
+/// What a pack does, in a line.
+std::string packDoes(const tweaks::Pack& p) {
+    auto& t = nxui::I18n::instance();
+    std::string out;
+    const auto add = [&out](const std::string& s) { out += (out.empty() ? "" : " · ") + s; };
+    for (const auto& d : p.does) {
+        if (d.rfind("hand", 0) == 0) add(d.substr(4) + "p " + t.tr("cards.pack_hand", "handheld"));
+        else if (d.rfind("dock", 0) == 0) add(d.substr(4) + "p " + t.tr("cards.pack_dock", "on the dock"));
+        else if (d == "fps60") add("60 FPS");
+        else if (d == "fps30") add(t.tr("cards.pack_fps30", "Steady 30 FPS"));
+        else if (d == "fixed") add(t.tr("cards.pack_fixed", "Resolution that does not go down"));
+        else if (d == "aniso" || d == "sharp") {
+            const std::string s = t.tr("cards.pack_sharp", "Sharper textures");
+            if (out.find(s) == std::string::npos) add(s);
+        } else if (d == "far") add(t.tr("cards.pack_far", "More detail far away"));
+        else if (d == "shadow") add(t.tr("cards.pack_shadow", "Better shadows"));
+    }
+    return out.empty() ? t.tr("cards.pack_other", "Several graphics changes") : out;
+}
 } // namespace
 
 struct CardsHomeActivity::TweakSheet {
@@ -195,6 +217,8 @@ struct CardsHomeActivity::TweakSheet {
     State state = State::Looking;
     std::string build;
     tweaks::Tweaks all;
+    tweaks::Pack pack;         // of this build; without bytes: there is none
+    bool listed = true;        // the list could be read
     bool offByDefault = false; // this Atmosphère starts cheats turned off
     bool foreign = false;      // the owner's own file changes the same things
     bool moved = false;        // chosen for the version before
@@ -226,17 +250,35 @@ void CardsHomeActivity::openTweaks(std::uint64_t titleId) {
                 learn(m->id, version, build);
                 if (build.empty()) build = learned(m->id, version);
                 std::string text;
+                std::vector<tweaks::Pack> packs;
+                if (readFile("romfs:/data/patches.tsv", text)) packs = tweaks::readPacks(text, m->id);
                 tweaks::Index index;
                 if (fetch(*net, std::string(tweaks::kList) + "GAMES.md", kIndex, m->stop) && readFile(kIndex, text)) {
                     index = tweaks::readIndex(text);
                     if (index.empty()) fs::remove(kIndex, ec); // not the list: a page of the network, perhaps
                 }
                 const auto game = index.find(m->id);
-                if (!index.empty() && game == index.end()) {
+                m->listed = !index.empty();
+                // Neither of them has to know the version: there is a list of only that.
+                if (build.empty() && version >= 0 && game != index.end()) build = tweaks::buildFor(game->second, static_cast<std::uint32_t>(version));
+                if (build.empty() && version >= 0)
+                    for (const auto& p : packs)
+                        if (p.version == version) build = p.build.substr(0, 16);
+                if (build.empty() && version >= 0 && (game != index.end() || !packs.empty()))
+                    if (const std::string path = std::string(kFolder) + "/" + hexOf(m->id) + "-versions.json";
+                        fetch(*net, std::string(tweaks::kVersions) + hexOf(m->id) + ".json", path, m->stop) && readFile(path, text))
+                        build = tweaks::buildIn(text, static_cast<std::uint32_t>(version));
+                for (const auto& p : packs)
+                    if (!build.empty() && p.build.compare(0, 16, build) == 0) m->pack = p;
+                const tweaks::Pack* pack = m->pack.bytes.empty() ? nullptr : &m->pack;
+                if (game == index.end() && build.empty() && !packs.empty() && !index.empty()) {
+                    state = State::Unknown;
+                } else if (game == index.end() && !packs.empty() && !index.empty()) {
+                    state = State::NoVersion;
+                } else if (!index.empty() && game == index.end()) {
                     state = State::NoGame;
                 } else if (!index.empty()) {
                     const tweaks::Title& title = game->second;
-                    if (build.empty() && version >= 0) build = tweaks::buildFor(title, static_cast<std::uint32_t>(version));
                     const bool there = std::any_of(title.builds.begin(), title.builds.end(), [&](const tweaks::Build& b) { return b.id == build; });
                     if (build.empty() && !(version >= 0 && tweaks::allKnown(title))) {
                         state = State::Unknown;
@@ -244,9 +286,13 @@ void CardsHomeActivity::openTweaks(std::uint64_t titleId) {
                         state = State::NoVersion;
                     } else if (const std::string path = std::string(kFolder) + "/" + title.id + "-" + build + ".txt";
                                fetch(*net, tweaks::url(title, build), path, m->stop) && readFile(path, text)) {
-                        m->all = tweaks::arrange(tweaks::readOptions(text));
+                        m->all = tweaks::arrange(tweaks::readOptions(text), pack);
                         state = m->all.groups.empty() ? State::NoVersion : State::Ready;
                     }
+                }
+                if (state != State::Ready && pack) { // the pack alone
+                    m->all = tweaks::arrange({}, pack);
+                    state = State::Ready;
                 }
                 m->build = build;
                 if (state == State::Ready) {
@@ -259,12 +305,29 @@ void CardsHomeActivity::openTweaks(std::uint64_t titleId) {
                     for (const auto& own : tweaks::readOptions(mine))
                         if (own.name.rfind(tweaks::kMark, 0) != 0)
                             m->foreign |= std::any_of(m->all.options.begin(), m->all.options.end(), [&](const tweaks::Option& o) { return tweaks::conflict(own, o); });
+                    if (pack) {
+                        const std::string folder = patchesOf(m->id);
+                        if (fs::exists(folder, ec) && !fs::is_empty(folder, ec)) { // of this version, or of the one before
+                            m->all.chosen[0] = m->all.groups[0].choices[0].option;
+                            m->moved = !fs::exists(folder + "/" + pack->build + ".ips", ec);
+                        }
+                    }
+                    for (const auto& d : fs::directory_iterator(kPatches, ec)) { // another mod of the same game
+                        if (d.path() == fs::path(patchesOf(m->id)) || !d.is_directory(ec)) continue;
+                        for (const auto& f : fs::directory_iterator(d.path(), ec)) {
+                            std::string name = f.path().filename().string();
+                            for (char& c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                            m->foreign |= name.compare(0, 16, build) == 0;
+                        }
+                    }
                     // Updated since: the same ones, with the codes of this version.
                     if (!tweaks::hasOurs(mine))
                         for (const auto& e : fs::directory_iterator(cheatsOf(m->id), ec))
-                            if (std::string before; e.path().extension() == ".txt" && readFile(e.path().string(), before) && tweaks::hasOurs(before) && !m->all.any()) {
+                            if (std::string before; e.path().extension() == ".txt" && readFile(e.path().string(), before) && tweaks::hasOurs(before) && !m->moved) {
+                                const auto was = m->all.chosen;
                                 tweaks::recall(before, m->all);
                                 m->moved = m->all.any();
+                                if (pack && !was.empty() && was[0] >= 0) m->all.choose(0, was[0]);
                             }
                 }
                 DebugLog::log("[tweaks] %s version=%lld build=%s state=%d kinds=%d off=%d foreign=%d moved=%d", hexOf(m->id).c_str(), static_cast<long long>(version), build.c_str(),
@@ -331,6 +394,12 @@ void CardsHomeActivity::showTweaks(int row) {
                               : t.tr("cards.tweaks_restart_desc", "Changes apply the next time it is opened.");
         rows.push_back(std::move(r));
     }
+    if (!m->listed) {
+        Row r;
+        r.label = t.tr("cards.tweaks_offline", "The list could not be downloaded");
+        r.detail = t.tr("cards.tweaks_offline_pack", "Only what comes with Prisma HOME is shown.");
+        rows.push_back(std::move(r));
+    }
     for (const auto place : {tweaks::Place::Speed, tweaks::Place::Graphics, tweaks::Place::Other}) {
         bool named = false;
         for (std::size_t g = 0; g < m->all.groups.size(); ++g) {
@@ -342,6 +411,7 @@ void CardsHomeActivity::showTweaks(int row) {
             const int here = static_cast<int>(rows.size());
             Row r;
             r.label = kindName(group);
+            if (group.key == "pack") r.detail = packDoes(m->pack);
             if (group.choices.size() == 1 && group.choices[0].word == "on") {
                 const int only = group.choices[0].option;
                 r.toggle = [m, g]() { return m->all.chosen[g] >= 0; };
@@ -377,10 +447,11 @@ void CardsHomeActivity::showTweakChoices(std::size_t group, int row) {
     const auto back = [this, row]() { showTweaks(row); };
     std::vector<Row> rows;
     int at = 0;
-    const auto add = [&](int option) {
+    const auto add = [&](int option, bool native) {
         Row r;
         r.label = choiceName(m->all, group, option);
         if (option < 0) r.detail = nxui::I18n::instance().tr("cards.tweak_original_desc", "As the game comes");
+        if (native) r.detail = nxui::I18n::instance().tr("cards.tweak_native_desc", "The best one the game reaches, without going down");
         const bool on = m->all.chosen[group] == option;
         if (on) {
             at = static_cast<int>(rows.size());
@@ -389,8 +460,8 @@ void CardsHomeActivity::showTweakChoices(std::size_t group, int row) {
         r.onA = [this, group, option, back]() { setTweak(group, option, back); };
         rows.push_back(std::move(r));
     };
-    add(-1);
-    for (const auto& c : m->all.groups[group].choices) add(c.option);
+    add(-1, false);
+    for (const auto& c : m->all.groups[group].choices) add(c.option, c.native);
     m_sheet.open(kindName(m->all.groups[group]), {{std::string(), std::move(rows)}}, 0, at);
     sheetBackTo(back);
 }
@@ -436,17 +507,33 @@ void CardsHomeActivity::saveTweaks() {
     const auto m = m_tweaks;
     m->dirty = false;
     m_tweakSaved = std::make_shared<std::atomic<bool>>(true);
-    auto write = [id = m->id, build = m->build, all = m->all, off = m->offByDefault]() {
+    auto write = [id = m->id, build = m->build, all = m->all, off = m->offByDefault, pack = m->pack]() {
         try {
             const std::string folder = cheatsOf(id), path = folder + "/" + build + ".txt", toggles = folder + "/toggles.txt";
             std::error_code ec;
             std::string mine, on;
             // There and unreadable is not the same as not there: nothing is written over it.
             if ((fs::exists(path, ec) && !readFile(path, mine)) || (fs::exists(toggles, ec) && !readFile(toggles, on))) return false;
-            if (all.any()) fs::create_directories(folder, ec);
+            const std::string next = tweaks::compose(mine, all);
+            if (!next.empty()) fs::create_directories(folder, ec);
             bool ok = true;
-            if (const std::string next = tweaks::compose(mine, all); next != mine) ok = writeFile(path, next);
-            if (const std::string next = tweaks::composeToggles(on, all, off); next != on) ok = writeFile(toggles, next) && ok;
+            if (next != mine) ok = writeFile(path, next);
+            if (const std::string flags = tweaks::composeToggles(on, all, off); flags != on) ok = writeFile(toggles, flags) && ok;
+            // The pack has a file and a folder of its own: only the one of this version stays.
+            {
+                const std::string own = patchesOf(id), name = pack.build + ".ips";
+                const bool wanted = all.packChosen();
+                std::vector<fs::path> gone;
+                for (const auto& e : fs::directory_iterator(own, ec))
+                    if (!wanted || e.path().filename() != name) gone.push_back(e.path());
+                for (const auto& g : gone) ok = fs::remove(g, ec) && ok;
+                if (wanted && !fs::exists(own + "/" + name, ec)) {
+                    fs::create_directories(own, ec);
+                    ok = writeFile(own + "/" + name, tweaks::ipsOf(pack)) && ok;
+                } else if (!wanted && fs::is_empty(own, ec) && !ec) {
+                    fs::remove(own, ec);
+                }
+            }
             // Of versions that are gone.
             std::vector<std::string> old;
             for (const auto& e : fs::directory_iterator(folder, ec))
@@ -455,7 +542,7 @@ void CardsHomeActivity::saveTweaks() {
             for (const auto& file : old)
                 if (std::string text; readFile(file, text) && tweaks::hasOurs(text)) ok = writeFile(file, tweaks::compose(text, nothing)) && ok;
             // Only if they were left empty.
-            if (!all.any() && fs::is_empty(folder, ec) && !ec) {
+            if (next.empty() && fs::is_empty(folder, ec) && !ec) {
                 fs::remove(folder, ec);
                 const std::string title = fs::path(folder).parent_path().string();
                 if (fs::is_empty(title, ec) && !ec) fs::remove(title, ec);

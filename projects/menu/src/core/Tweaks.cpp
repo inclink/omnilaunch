@@ -1,5 +1,6 @@
 #include "core/Tweaks.hpp"
 #include <algorithm>
+#include <cstdio>
 #include <cctype>
 #include <cstdlib>
 #include <regex>
@@ -278,6 +279,66 @@ bool allKnown(const Title& title) {
 
 std::string url(const Title& title, const std::string& build) { return std::string(kList) + "titles/" + title.id + "/cheats/" + build + ".txt"; }
 
+std::string buildIn(const std::string& json, std::uint32_t version) {
+    const std::string key = "\"" + std::to_string(version) + "\"";
+    auto at = json.find(key);
+    if (at == std::string::npos) return {};
+    at = json.find_first_not_of(" :\t\r\n", at + key.size());
+    if (at == std::string::npos || json[at] != '"' || at + 18 > json.size() || json[at + 17] != '"') return {};
+    std::string id = json.substr(at + 1, 16);
+    if (!hexId(id)) return {};
+    for (char& c : id) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return id;
+}
+
+std::vector<Pack> readPacks(const std::string& table, std::uint64_t title) {
+    std::vector<Pack> out;
+    char id[24];
+    std::snprintf(id, sizeof(id), "%016llX", static_cast<unsigned long long>(title));
+    const auto split = [](const std::string& s, char by) {
+        std::vector<std::string> v;
+        for (std::size_t at = 0; at <= s.size();) {
+            const auto end = std::min(s.find(by, at), s.size());
+            v.push_back(s.substr(at, end - at));
+            at = end + 1;
+        }
+        return v;
+    };
+    eachLine(table, [&](const std::string& line) {
+        if (line.compare(0, 16, id) != 0) return;
+        const auto f = split(trim(line), '\t');
+        if (f.size() != 5 || f[1].size() < 32 || f[1].size() > 64 || f[1].size() % 2 || !std::all_of(f[1].begin(), f[1].end(), hex)) return;
+        Pack p;
+        p.title = title;
+        p.build = f[1];
+        p.version = std::atoll(f[2].c_str());
+        for (const auto& t : split(f[3], ',')) if (!t.empty()) p.does.push_back(t);
+        for (const auto& w : split(f[4], ' ')) {
+            const auto colon = w.find(':');
+            const std::string what = colon == std::string::npos ? std::string() : w.substr(colon + 1);
+            const auto where = std::strtoul(w.c_str(), nullptr, 16);
+            // The first 0x100 are not the game's: Atmosphère does not touch them either.
+            if (what.empty() || what.size() % 2 || what.size() / 2 > 0xFFFF || where < 0x100 || !std::all_of(what.begin(), what.end(), hex)) return;
+            std::string raw;
+            for (std::size_t i = 0; i < what.size(); i += 2) raw.push_back(static_cast<char>(std::strtoul(what.substr(i, 2).c_str(), nullptr, 16)));
+            p.bytes[static_cast<std::uint32_t>(where)] = raw;
+        }
+        if (!p.bytes.empty()) out.push_back(std::move(p));
+    });
+    return out;
+}
+
+std::string ipsOf(const Pack& pack) {
+    std::string out = "IPS32";
+    for (const auto& [at, what] : pack.bytes) {
+        for (int s = 24; s >= 0; s -= 8) out.push_back(static_cast<char>(at >> s));
+        out.push_back(static_cast<char>(what.size() >> 8));
+        out.push_back(static_cast<char>(what.size()));
+        out += what;
+    }
+    return out + "EEOF";
+}
+
 std::vector<Option> readOptions(const std::string& raw) {
     const std::string text = raw.rfind("\xEF\xBB\xBF", 0) == 0 ? raw.substr(3) : raw;
     std::vector<Option> out;
@@ -333,9 +394,31 @@ bool conflict(const Option& a, const Option& b) {
     });
 }
 
-Tweaks arrange(std::vector<Option> options) {
+Tweaks arrange(std::vector<Option> options, const Pack* pack) {
     Tweaks t;
     t.options = std::move(options);
+    if (pack) { // as one more, so that whatever does the opposite is noticed
+        Option o;
+        o.pack = true;
+        std::map<std::uint32_t, std::string> words; // as a code of 4 bytes would say it
+        for (const auto& [at, what] : pack->bytes)
+            for (std::size_t i = 0; i < what.size(); ++i) {
+                const auto place = static_cast<std::uint32_t>(at - 0x100 + i);
+                std::string& w = words.try_emplace(place & ~3u, "........").first->second;
+                char two[4];
+                std::snprintf(two, sizeof(two), "%02X", static_cast<unsigned char>(what[i]));
+                const std::size_t digit = (3 - (place & 3u)) * 2;
+                w[digit] = two[0];
+                w[digit + 1] = two[1];
+            }
+        for (const auto& [place, value] : words) {
+            char key[24];
+            std::snprintf(key, sizeof(key), "000000%08X", place);
+            o.writes[key] = value;
+        }
+        t.options.push_back(std::move(o));
+        t.groups.push_back({"pack", {}, Place::Speed, {{{}, "on", static_cast<int>(t.options.size()) - 1}}});
+    }
     static const std::vector<std::pair<const Kind*, std::regex>> kinds = [] {
         std::vector<std::pair<const Kind*, std::regex>> v;
         for (const auto& k : kKinds) v.emplace_back(&k, std::regex(k.name));
@@ -350,18 +433,23 @@ Tweaks arrange(std::vector<Option> options) {
     std::vector<int> rest;
     for (int i = 0; i < static_cast<int>(t.options.size()); ++i) {
         const Option& o = t.options[static_cast<std::size_t>(i)];
-        const std::string n = lower(o.name);
-        if (isDefault(n) || has(n, "game speed x") || has(n, "game speed toggle")) continue; // the second is not how it looks
+        if (o.pack) continue;
+        std::string n = lower(o.name), name = o.name;
+        // "Default Handheld RRS 100% (720p)" is not the game as it is: it holds it at
+        // its best, where the game alone goes down when there is much on the screen.
+        const bool native = n.rfind("default ", 0) == 0 && resolutionKind(n) && !has(n, "<") && !has(n, "drs") && !has(n, "dynamic") && !has(n, "dr active");
+        if (native) { n = trim(n.substr(8)); name = trim(name.substr(8)); }
+        if ((!native && isDefault(n)) || has(n, "game speed x") || has(n, "game speed toggle")) continue; // the second is not how it looks
         std::string key;
         Place place = Place::Other;
-        for (const auto& [k, name] : kinds)
-            if (std::regex_search(n, name)) { key = k->key; place = k->place; break; }
+        for (const auto& [k, called] : kinds)
+            if (std::regex_search(n, called)) { key = k->key; place = k->place; break; }
         if (key.empty())
             if (const char* r = resolutionKind(n)) { key = r; place = Place::Speed; }
         if (key == "drs_fps") key = "drs_goal";
         if (key.empty()) { rest.push_back(i); continue; }
-        const Label l = labelOf(key, o.name);
-        into(key, place).choices.push_back({l.text, l.word, i});
+        const Label l = labelOf(key, name);
+        into(key, place).choices.push_back({l.text, l.word, i, native});
     }
     // What has no kind: the ones that write in the same places are one thing.
     for (std::size_t a = 0; a < rest.size(); ++a) {
@@ -410,7 +498,7 @@ Tweaks arrange(std::vector<Option> options) {
     // In the order of kKinds, resolutions after the FPS.
     const auto order = [](const std::string& key) {
         static const std::vector<std::string> v = [] {
-            std::vector<std::string> o{"fps", "res", "res_hand", "res_dock", "drs", "drs_goal", "vsync"};
+            std::vector<std::string> o{"pack", "fps", "res", "res_hand", "res_dock", "drs", "drs_goal", "vsync"};
             for (const auto& k : kKinds) o.emplace_back(k.key);
             return o;
         }();
@@ -426,6 +514,9 @@ Tweaks arrange(std::vector<Option> options) {
 bool Tweaks::any() const {
     return std::any_of(chosen.begin(), chosen.end(), [](int c) { return c >= 0; });
 }
+bool Tweaks::packChosen() const {
+    return std::any_of(chosen.begin(), chosen.end(), [&](int c) { return c >= 0 && options[static_cast<std::size_t>(c)].pack; });
+}
 void Tweaks::clear() { std::fill(chosen.begin(), chosen.end(), -1); }
 
 bool Tweaks::choose(std::size_t group, int option) {
@@ -438,7 +529,7 @@ bool Tweaks::choose(std::size_t group, int option) {
             if (i != group && next[i] >= 0 && conflict(it, options.at(static_cast<std::size_t>(next[i])))) next[i] = -1;
     }
     int words = 0;
-    for (const int c : next) words += c >= 0 ? options.at(static_cast<std::size_t>(c)).words + 2 : 0; // each is wrapped in two of the engine's
+    for (const int c : next) words += c >= 0 && !options.at(static_cast<std::size_t>(c)).pack ? options.at(static_cast<std::size_t>(c)).words + 2 : 0; // each is wrapped in two of the engine's
     if (words > kWordsAll) return false;
     chosen = std::move(next);
     return true;
@@ -456,7 +547,7 @@ std::string compose(const std::string& file, const Tweaks& t) {
     while (!out.empty() && std::isspace(static_cast<unsigned char>(out.back()))) out.pop_back();
     if (!out.empty()) out += "\n";
     for (const int c : t.chosen) {
-        if (c < 0 || ++entries > kEntries) continue;
+        if (c < 0 || t.options.at(static_cast<std::size_t>(c)).pack || ++entries > kEntries) continue;
         const Option& o = t.options.at(static_cast<std::size_t>(c));
         if (!out.empty()) out += "\n";
         out += "[" + ourName(o.name) + "]\n";
@@ -471,17 +562,18 @@ void recall(const std::string& file, Tweaks& t) {
         if (!ours(e.name)) continue;
         for (std::size_t g = 0; g < t.groups.size(); ++g)
             for (const auto& c : t.groups[g].choices)
-                if (ourName(t.options.at(static_cast<std::size_t>(c.option)).name) == e.name) t.chosen[g] = c.option;
+                if (!t.options.at(static_cast<std::size_t>(c.option)).pack && ourName(t.options.at(static_cast<std::size_t>(c.option)).name) == e.name) t.chosen[g] = c.option;
     }
 }
 
 std::string composeToggles(const std::string& file, const Tweaks& t, bool offByDefault) {
-    if (file.empty() && !(offByDefault && t.any())) return {};
+    const bool codes = std::any_of(t.chosen.begin(), t.chosen.end(), [&](int c) { return c >= 0 && !t.options.at(static_cast<std::size_t>(c)).pack; });
+    if (file.empty() && !(offByDefault && codes)) return {};
     std::string out = without(file);
     while (!out.empty() && std::isspace(static_cast<unsigned char>(out.back()))) out.pop_back();
     if (!out.empty()) out += "\n";
     for (const int c : t.chosen)
-        if (c >= 0) out += "[" + ourName(t.options.at(static_cast<std::size_t>(c)).name) + "]\ntrue\n";
+        if (c >= 0 && !t.options.at(static_cast<std::size_t>(c)).pack) out += "[" + ourName(t.options.at(static_cast<std::size_t>(c)).name) + "]\ntrue\n";
     return out;
 }
 

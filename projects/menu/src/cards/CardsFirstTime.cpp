@@ -36,7 +36,8 @@ constexpr Tip kTips[] = {
     {drawings::Scene::Music, "cards.tip_music", "Your music, always at hand", "cards.tip_music_d", "L + R opens the player from any screen of the menu.", "look", 4},
     {drawings::Scene::Gallery, "cards.tip_gallery", "Share captures", "cards.tip_gallery_d", "Select several and send them together to your phone.", "localsend", 2},
     {drawings::Scene::Classic, "cards.tip_classic", "Play with friends", "cards.tip_classic_d", "Press + on a game to create a room online or on the same Wi-Fi.", "online"},
-    {drawings::Scene::Classic, "cards.tip_disc", "GameCube, Wii and Wii U", "cards.tip_disc_d", "Inside the game, + and - together open its settings. Held, they close it.", "roms", 3}};
+    {drawings::Scene::Classic, "cards.tip_disc", "GameCube, Wii and Wii U", "cards.tip_disc_d", "Inside the game, + and - together open its settings. Held, they close it.", "roms", 3},
+    {drawings::Scene::Classic, "cards.tip_3ds", "Nintendo 3DS", "cards.tip_3ds_d", "The first time, each game takes up to a minute. Inside, + and - together open its menu.", "roms", 5}};
 constexpr int kNds = 19;                          // its page (RetroSystems.cpp)
 constexpr float kSettle = 0.9f, kApart = 12.f;    // seconds: how long it has to stay, and between two cards
 // In the middle of the screen, and only one of its two buttons takes it away (4.4).
@@ -85,6 +86,8 @@ int CardsHomeActivity::tipNow() {
         return fresh(TipDs) ? TipDs : -1;
     if (retro::isDiscPage(card.romPage))
         return fresh(TipDisc) ? TipDisc : -1;
+    if (card.romPage == retro::k3dsPage)
+        return fresh(Tip3ds) ? Tip3ds : -1;
 #ifdef SWITCHU_MENU
     if (fresh(TipClassic)) {
         if (m_tip.asked != card.app.titleId) { // it looks at the card: once for each game

@@ -191,6 +191,12 @@ SOFTWARE.
 - **Source:** https://github.com/Olmectron/cachalote
 - **Description:** Plays the owner's own GameCube, Wii and Wii U games. Prisma HOME downloads the author's release the first time one is opened; it is a separate program and is never part of this package.
 
+### Toronja Loader (not included)
+- **Author:** Olmectron
+- **License:** European Union Public Licence 1.2 (EUPL-1.2)
+- **Source:** https://github.com/Olmectron/toronja-loader
+- **Description:** Plays the owner's own Nintendo 3DS games. Prisma HOME downloads the author's release the first time one is opened; it is a separate program and is never part of this package.
+
 ### Prisma TV (TsVitch)
 - **Path:** `switch/PrismaTV/PrismaTV.nro` of each release, built by `projects/tv/build.sh`.
 - **Sources:** TsVitch (https://github.com/giovannimirulla/tsvitch, commit 8965bfd) with `projects/tv/prisma-tv.patch`, and FFmpeg 6.1 with the Switch patches of wiliwili and `projects/tv/ffmpeg/`. **License:** GNU General Public License v3.0.

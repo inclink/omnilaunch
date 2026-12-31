@@ -706,8 +706,8 @@ bool CardsHomeActivity::homebrewStaysOpen(const std::string& nroPath) const {
         return true; // the general switch is off: everything stays
     std::string low = nroPath;
     for (auto& ch : low) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    if (retro::isPrismaDs(low) || retro::isCachalote(low))
-        return true; // these games wait behind HOME, like any other (Cachalote saves nothing on closing)
+    if (retro::isPrismaDs(low) || retro::isCachalote(low) || retro::isToronja(low))
+        return true; // these games wait behind HOME, like any other (the last two save nothing on closing)
     if (retro::isEmulator(low))
         return false; // RetroArch: the daemon closes it (it saves the game)
     for (const auto& r : cfg.homebrewOpenRules) { // chosen on its card
@@ -748,7 +748,8 @@ void CardsHomeActivity::openMoveToTabSheet(std::uint64_t titleId) {
     std::vector<int> targets = {AppConfig::CardsPrefs::kGames, AppConfig::CardsPrefs::kHomebrew,
                                 AppConfig::CardsPrefs::kMedia, AppConfig::CardsPrefs::kPsVita,
                                 AppConfig::CardsPrefs::k3ds};
-    for (const auto& s : retro::systems()) targets.push_back(s.page);
+    for (const auto& s : retro::systems())
+        if (s.page != AppConfig::CardsPrefs::k3ds) targets.push_back(s.page);
     std::vector<Row> rows;
     int focusRow = 0;
     for (int target : targets) {

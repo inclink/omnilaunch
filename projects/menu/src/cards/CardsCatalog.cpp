@@ -267,7 +267,7 @@ bool CardsCatalog::pollPageFiles(nxui::ThreadPool& pool, const AppConfig& config
     // Any page can have a program on it (+ > Move to tab): Games as well. Media
     // and the consoles also show files that the list above does not hold.
     if (changed && m_page != pages::Prefs::kNintendo &&
-        (programs || m_page == pages::Prefs::kMedia || retro::isRetroPage(m_page)))
+        (programs || m_page == pages::Prefs::kMedia || m_page == pages::Prefs::k3ds || retro::isRetroPage(m_page)))
         setPage(m_page, config);
     if (changed)
         publishOptionalPages(config);
@@ -290,7 +290,7 @@ void CardsCatalog::loadRetroPages() {
     if (FILE* f = std::fopen(kRetroPagesFile, "r")) {
         int p = 0;
         while (std::fscanf(f, "%d", &p) == 1)
-            if (retro::isRetroPage(p))
+            if (retro::isRetroPage(p) || p == retro::k3dsPage)
                 pagesWith.push_back(p);
         std::fclose(f);
     }
@@ -360,7 +360,7 @@ void CardsCatalog::publishOptionalPages(const AppConfig& config) {
     }
     // Its own .nro files, and anything moved here by hand: a port from the
     // Homebrew list counts too (it did not, so the tab never showed for it).
-    bool threeDsAvailable = false;
+    bool threeDsAvailable = retro::available(pg::Prefs::k3ds); // game files (5.4), or Toronja Loader
     for (const auto* list : {&m_files.threeDs, &m_files.homebrew, &m_files.psVita}) {
         for (const auto& hb : *list) {
             const int moved = config.cards.movedPage(pg::homebrewId(hb.path));
@@ -461,6 +461,22 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
                 titleCard(a);
         }
     };
+    // The ROMs of a system.
+    const auto romsHere = [&](const retro::System& sys) {
+        const std::string icon = iconpack::resolve(sys.icon, m_assetsRoot + "/icons/" + sys.icon);
+        for (const auto& [p, list] : m_files.roms) {
+            if (p != page) continue;
+            m_entries.reserve(m_entries.size() + list.size() + 64);
+            for (const auto& rom : list) {
+                CardEntry& c = fileCard(retro::romId(rom.path), rom.title);
+                c.isRom = true;
+                c.romPage = page;
+                c.romPath = rom.path;
+                c.iconFile = icon; // until it has a picture of its own
+                c.author = sys.name;
+            }
+        }
+    };
     const auto vitaTitle = [](const AppEntry& a) { return pg::isForwarderId(a.titleId) && isPsVitaTitle(a); };
     using List = std::vector<HomebrewApp>;
 
@@ -499,23 +515,14 @@ void CardsCatalog::setPage(int page, const AppConfig& config) {
             return &list == &m_files.psVita || (&list == &m_files.homebrew && pg::isPsVitaName(hb.name));
         });
     } else if (page == pg::Prefs::k3ds) {
+        romsHere(*retro::byPage(page));
         titlesHere([](const AppEntry&) { return false; });
-        homebrewHere([this](const List& list, const HomebrewApp&) { return &list == &m_files.threeDs; });
+        homebrewHere([this](const List& list, const HomebrewApp& hb) {
+            return &list == &m_files.threeDs || (&list == &m_files.homebrew && retro::portPage(hb.path) == pg::Prefs::k3ds);
+        });
     } else if (const retro::System* sys = retro::isRetroPage(page) ? retro::byPage(page) : nullptr) {
         // A retro system: its ROMs, then its ports and emulators (homebrew).
-        const std::string icon = iconpack::resolve(sys->icon, m_assetsRoot + "/icons/" + sys->icon);
-        for (const auto& [p, list] : m_files.roms) {
-            if (p != page) continue;
-            m_entries.reserve(list.size() + 64);
-            for (const auto& rom : list) {
-                CardEntry& c = fileCard(retro::romId(rom.path), rom.title);
-                c.isRom = true;
-                c.romPage = page;
-                c.romPath = rom.path;
-                c.iconFile = icon; // until it has a picture of its own
-                c.author = sys->name;
-            }
-        }
+        romsHere(*sys);
         homebrewHere([this, page](const List& list, const HomebrewApp& hb) {
             return &list == &m_files.homebrew && retro::portPage(hb.path) == page;
         });

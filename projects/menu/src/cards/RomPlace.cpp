@@ -16,7 +16,7 @@ namespace romplace {
 namespace fs = std::filesystem;
 
 namespace {
-enum { Arcade = 10, Snes = 11, Gba = 12, N64 = 13, Ps1 = 14, Psp = 15, GameCube = 17, Sega = 18, Nds = 19, Nes = 22, Gb = 23, Wii = 24, WiiU = 25 };
+enum { Arcade = 10, Snes = 11, Gba = 12, N64 = 13, Ps1 = 14, Psp = 15, GameCube = 17, Sega = 18, Nds = 19, Ctr = 21, Nes = 22, Gb = 23, Wii = 24, WiiU = 25 };
 
 std::string lower(std::string s) {
     for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -156,6 +156,30 @@ int discOf(const std::string& path) {
     return disc.compare(0x1C, 4, "\xC2\x33\x9F\x3D") == 0 ? GameCube : -1;
 }
 
+// The layouts are those of 3dbrew. None of this is encrypted, in any dump.
+std::uint64_t ctrTitle(const std::string& path) {
+    const std::string ext = endingOf(path);
+    if (ext != ".3ds" && ext != ".cci" && ext != ".cxi" && ext != ".cia") return 0;
+    File f(path);
+    const std::string head = f.at(0, 0x200);
+    if (head.size() < 0x200) return 0;
+    if (ext == ".cia" && le32(head, 0) == 0x2020) { // its certificates, its ticket, and the list that has the id
+        const auto up = [](long long v) { return (v + 63) & ~63LL; };
+        const long long list = up(0x2020) + up(le32(head, 8)) + up(le32(head, 12));
+        const std::string sign = f.at(list, 4);
+        static constexpr int kBody[6] = {0x240, 0x140, 0x80, 0x240, 0x140, 0x80};
+        if (sign.size() < 4 || sign.compare(0, 3, std::string("\0\1\0", 3)) != 0 || static_cast<unsigned char>(sign[3]) > 5) return 0;
+        const std::string id = f.at(list + kBody[static_cast<unsigned char>(sign[3])] + 0x4C, 8);
+        std::uint64_t v = 0;
+        for (const char c : id) v = v << 8 | static_cast<unsigned char>(c);
+        return id.size() == 8 ? v : 0;
+    }
+    std::string program = head;
+    if (head.compare(0x100, 4, "NCSD") == 0) program = f.at(static_cast<long long>(le32(head, 0x120)) * 0x200, 0x200);
+    if (program.size() < 0x200 || program.compare(0x100, 4, "NCCH") != 0) return 0;
+    return static_cast<std::uint64_t>(le32(program, 0x11C)) << 32 | le32(program, 0x118);
+}
+
 bool isWiiUFolder(const std::string& path) {
     std::error_code ec;
     return fs::is_regular_file(path + "/code/cos.xml", ec) && fs::is_directory(path + "/content", ec);
@@ -188,6 +212,7 @@ int pageOf(const std::string& path) {
     const std::string ext = endingOf(path);
     if (const auto it = cartridges().find(ext); it != cartridges().end()) return it->second;
     if (const int d = discOf(path); d >= 0) return d;
+    if (const auto kind = ctrTitle(path) >> 32; kind == 0x00040000 || kind == 0x00040002 || kind == 0x0004000E || kind == 0x0004008C) return Ctr;
     if (ext == ".zip") return zip(path);
     if (ext == ".7z") return arcadeSet(path) ? Arcade : -1;
     if (ext == ".md") { // a text, more often than not

@@ -63,6 +63,9 @@ const std::vector<System>& systems() {
         {24, "cards.sys_wii", "Wii", "consoles/wii.png", {"wii"}, {".rvz", ".wbfs", ".iso", ".wia", ".ciso", ".wad"}, {}, {}},
         // Also a folder with its code, content and meta (scanDir).
         {25, "cards.sys_wiiu", "Wii U", "consoles/wiiu.png", {"wiiu", "wii u"}, {".wua", ".wux", ".wud"}, {}, {}},
+        // The first is always there (CardsCatalog); the .nro of 3ds-nx are in it too.
+        {k3dsPage, "cards.page_3ds", "3DS", "consoles/nintendo_3ds.png", {"Nintendo 3DS", "3ds", "n3ds"}, {".3ds", ".cci", ".cxi", ".cia"},
+         {}, {"toronja-loader", "toronja_loader"}},
         // Sega: Genesis / Mega Drive, plus Master System and Game Gear (same core).
         {18, "cards.sys_sega", "Sega", "consoles/genesis.png",
          {"genesis", "sega genesis", "megadrive", "mega drive", "segagenesis", "md", "mastersystem", "gamegear"},
@@ -133,6 +136,26 @@ std::string discName(const std::string& path) {
         if (above != "roms" && above != "cachalote" && !p.parent_path().filename().empty()) return p.parent_path().filename().string();
     }
     return name;
+}
+
+// "0004000000030800 Mario Kart 7 (CTR-P-AMKE) (U).3ds", as GodMode9 names them: without the number.
+std::string ctrName(const std::string& path) {
+    const std::string stem = std::filesystem::path(path).stem().string();
+    const bool numbered = stem.size() > 17 && std::all_of(stem.begin(), stem.begin() + 16, [](unsigned char c) { return std::isxdigit(c); });
+    const std::size_t at = numbered ? stem.find_first_not_of(" _-", 16) : 0;
+    return at == std::string::npos || (numbered && at == 16) ? stem : stem.substr(at);
+}
+
+// What a 3DS file holds, looked at once (0: not one).
+std::uint64_t ctrTitle(const std::string& path) {
+    static std::mutex once;
+    static std::unordered_map<std::string, std::uint64_t> known;
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(path, ec); // one copied again is another
+    const std::string key = path + "|" + std::to_string(ec ? 0 : size);
+    std::lock_guard<std::mutex> lk(once);
+    const auto it = known.find(key);
+    return it != known.end() ? it->second : known[key] = romplace::ctrTitle(path);
 }
 
 // "Game (Disc 2).rvz", "disc2.iso": 2. Without a number, 1.
@@ -210,7 +233,7 @@ void scanDir(const System& sys, const std::filesystem::path& dir, int depth, std
                 if (sys.page == 25) out.push_back({p.string(), niceTitle(discName(p.string()))});
                 continue;
             }
-            if (depth < 1 && name != "covers" && name != "images" && name.rfind('.', 0) != 0)
+            if (depth < (sys.page == k3dsPage ? 3 : 1) && name != "covers" && name != "images" && name.rfind('.', 0) != 0)
                 scanDir(sys, p, depth + 1, out, mixed);
             continue;
         }
@@ -234,7 +257,13 @@ void scanDir(const System& sys, const std::filesystem::path& dir, int depth, std
             }
         }
         if (mixed && discPage(path) != sys.page) continue;
-        out.push_back({path, niceTitle(isDiscPage(sys.page) ? discName(path) : std::filesystem::path(path).stem().string())});
+        if (sys.page == k3dsPage) {
+            // An update or an add-on goes with its game: Toronja Loader finds it.
+            const auto kind = ctrTitle(path) >> 32;
+            if (kind != 0x00040000 && kind != 0x00040002) continue; // a game, or a demo
+        }
+        out.push_back({path, niceTitle(isDiscPage(sys.page) ? discName(path) : sys.page == k3dsPage ? ctrName(path)
+                                                                             : std::filesystem::path(path).stem().string())});
         if (out.size() >= 4000) return; // a sane limit for one page
     }
 }
@@ -258,6 +287,19 @@ std::vector<Rom> scan(const System& sys) {
             const int n = discNumber(r.path);
             return n > 1 && std::any_of(all.begin(), all.end(), [&](const Rom& o) {
                 return o.title == r.title && std::filesystem::path(o.path).parent_path() == in && discNumber(o.path) < n; });
+        });
+    }
+    if (sys.page == k3dsPage) {
+        // Where Toronja Loader looks, three folders down; last, the copies it made
+        // of encrypted games. One card for each game, whichever copy is first.
+        for (const char* dir : {"sdmc:/3ds-nx/roms", "sdmc:/3ds", "sdmc:/cias"}) scanDir(sys, dir, 0, out);
+        scanDir(sys, "sdmc:/3ds-nx/games", 2, out);
+        std::vector<std::uint64_t> seen;
+        std::erase_if(out, [&seen](const Rom& r) {
+            const std::uint64_t id = ctrTitle(r.path);
+            if (std::find(seen.begin(), seen.end(), id) != seen.end()) return true;
+            seen.push_back(id);
+            return false;
         });
     }
     if (sys.page == 10) {
@@ -299,6 +341,7 @@ std::string coreFor(const System& sys, const std::string& romPath) {
         }
     }
     if (isDiscPage(sys.page)) return cachalotePath();
+    if (sys.page == k3dsPage) return toronjaPath();
     if (sys.page == 19) { // Nintendo DS
         const auto ends = [&](const char* e) { return low.size() > 4 && low.compare(low.size() - 4, 4, e) == 0; };
         // It does not open .7z: RetroArch does.
@@ -325,6 +368,16 @@ Wanted wantedCore(const std::string& file) {
         w.mb = 8;
         return w;
     }
+    if (file == "toronja") { // 0.4.6, of 2026-12-29
+        w.path = kToronja;
+        w.url = "https://github.com/Olmectron/toronja-loader/releases/download/v0.4.6/toronja-loader-0.4.6-switch.zip";
+        w.sha256 = "24866f6d8375255794c88c86c0183017348116070e79e8524986bdfc97b34645";
+        w.repo = "Olmectron/toronja-loader";
+        w.suffix = "-switch.zip";
+        w.entry = "switch/toronja-loader/toronja-loader.nro";
+        w.mb = 10;
+        return w;
+    }
     w.path = "sdmc:/retroarch/cores/" + file + "_libretro_libnx.nro";
     w.url = "https://buildbot.libretro.com/nightly/nintendo/switch/libnx/latest/" + file + "_libretro_libnx.nro.zip";
     for (const auto& k : kWeight)
@@ -335,13 +388,14 @@ Wanted wantedCore(const std::string& file) {
 Wanted wantedCore(const System& sys, const std::string& romPath) {
     if (sys.page == 10 && lower(romPath).find("/roms/mame/") != std::string::npos) return wantedCore("mame2003_plus");
     if (isDiscPage(sys.page)) return wantedCore("cachalote");
+    if (sys.page == k3dsPage) return wantedCore("toronja");
     return sys.cores.empty() ? Wanted{} : wantedCore(sys.cores.front());
 }
 
 bool isPrismaDs(const std::string& nroPath) { return lower(nroPath) == lower(kPrismaDs); }
 
 bool isEmulator(const std::string& nroPath) {
-    return lower(nroPath).find("/retroarch/cores/") != std::string::npos || isPrismaDs(nroPath) || isCachalote(nroPath);
+    return lower(nroPath).find("/retroarch/cores/") != std::string::npos || isPrismaDs(nroPath) || isCachalote(nroPath) || isToronja(nroPath);
 }
 
 bool isCachalote(const std::string& nroPath) { return lower(std::filesystem::path(nroPath).filename().string()) == "cachalote.nro"; }
@@ -352,33 +406,57 @@ std::string cachalotePath() {
     return {};
 }
 
-void tellCachalote() {
-    constexpr const char* kList = "sdmc:/cachalote/folders.txt";
+namespace {
+// Lines added to the list of folders of one of Olmectron's programs, each once.
+void addFolders(const std::string& home, const std::vector<std::string>& dirs, const std::string& before) {
+    const std::string list = home + "/folders.txt";
     std::string text;
-    if (std::ifstream in(kList, std::ios::binary); in) text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    if (std::ifstream in(list, std::ios::binary); in) text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    // "folder = sdmc:/ROMs/wii/" and "/roms/wii" are the same one.
+    const auto plain = [](std::string l) {
+        l = lower(l);
+        if (const std::size_t eq = l.find('='); eq != std::string::npos && l.rfind("folder", 0) == 0) l.erase(0, l.find_first_not_of(" \t", eq + 1));
+        while (!l.empty() && (static_cast<unsigned char>(l.back()) <= ' ' || l.back() == '/')) l.pop_back();
+        return l.rfind("sdmc:", 0) == 0 ? l.substr(5) : l;
+    };
     std::string more;
     std::error_code ec;
-    for (const auto& s : systems()) {
-        if (!isDiscPage(s.page)) continue;
-        for (const char* d : s.dirs) {
-            const std::string dir = std::string("sdmc:/roms/") + d;
-            if (!std::filesystem::is_directory(dir, ec)) continue;
-            bool there = false;
-            std::istringstream lines(text);
-            for (std::string l; std::getline(lines, l);) {
-                while (!l.empty() && static_cast<unsigned char>(l.back()) <= ' ') l.pop_back();
-                there = there || lower(l) == dir;
-            }
-            if (!there) more += dir + "\n";
-        }
+    for (const auto& dir : dirs) {
+        if (!std::filesystem::is_directory(dir[0] == '/' ? "sdmc:" + dir : dir, ec)) continue;
+        bool there = false;
+        std::istringstream lines(text);
+        for (std::string l; std::getline(lines, l);) there = there || plain(l) == plain(dir);
+        if (!there) more += before + dir + "\n";
     }
     if (more.empty()) return;
     if (!text.empty() && text.back() != '\n') more.insert(0, "\n");
-    std::filesystem::create_directories("sdmc:/cachalote", ec);
-    if (FILE* f = std::fopen(kList, "ab")) {
+    std::filesystem::create_directories(home, ec);
+    if (FILE* f = std::fopen(list.c_str(), "ab")) {
         std::fputs(more.c_str(), f);
         std::fclose(f);
     }
+}
+} // namespace
+
+void tellCachalote() {
+    std::vector<std::string> dirs;
+    for (const auto& s : systems())
+        if (isDiscPage(s.page))
+            for (const char* d : s.dirs) dirs.push_back(std::string("sdmc:/roms/") + d);
+    addFolders("sdmc:/cachalote", dirs, {});
+}
+
+bool isToronja(const std::string& nroPath) { return lower(std::filesystem::path(nroPath).filename().string()) == "toronja-loader.nro"; }
+
+std::string toronjaPath() {
+    for (const char* p : {kToronja, "sdmc:/switch/toronja-loader.nro"})
+        if (isFile(p)) return p;
+    return {};
+}
+
+void tellToronja() {
+    // roms/3ds and roms/n3ds it knows by itself.
+    addFolders("sdmc:/3ds-nx", {"/roms/Nintendo 3DS"}, "folder = ");
 }
 
 int portPage(const std::string& nroPath) {
@@ -461,6 +539,8 @@ std::string romPathOf(std::uint64_t id) {
 
 int pageOfRomPath(const std::string& romPath) {
     const std::string low = lower(romPath);
+    for (const char* e : byPage(k3dsPage)->exts) // in any of its folders
+        if (endsWith(low, e)) return k3dsPage;
     for (const auto& s : systems())
         for (const char* d : s.dirs)
             if (low.find(std::string("/roms/") + lower(d) + "/") != std::string::npos)
@@ -632,7 +712,7 @@ std::vector<ThumbName> thumbnailMatches(const std::string& romPath, const std::s
     const std::filesystem::path path(romPath);
     const std::string ext = lower(path.extension().string());
     const int page = pageOfRomPath(romPath);
-    const std::string stem = isDiscPage(page) ? discName(romPath) : path.stem().string();
+    const std::string stem = isDiscPage(page) ? discName(romPath) : page == k3dsPage ? ctrName(romPath) : path.stem().string();
     struct Hit { ThumbName name; int like; int region; };
     std::vector<Hit> hits;
     std::string wanted = query.empty() ? stem : query;
@@ -673,6 +753,7 @@ std::vector<ThumbName> thumbnailMatches(const std::string& romPath, const std::s
         case 17: folders = {"Nintendo_-_GameCube"}; break;
         case 24: folders = {"Nintendo_-_Wii"}; break;
         case 25: folders = {"Nintendo_-_Wii_U"}; break;
+        case k3dsPage: folders = {"Nintendo_-_Nintendo_3DS"}; break;
         case 18:
             if (ext == ".sms") folders = {"Sega_-_Master_System_-_Mark_III"};
             else if (ext == ".gg") folders = {"Sega_-_Game_Gear"};

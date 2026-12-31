@@ -119,6 +119,8 @@ void CardsHomeActivity::offerEmulator(std::uint64_t rom, const std::string& syst
                             : t.tr("cards.emu_body_room", "It is downloaded only once. Then, join the room again."));
     if (core == "cachalote")
         body += "\n\n" + t.tr("cards.emu_cachalote", "Cachalote, by Olmectron, plays GameCube, Wii and Wii U. It is an early version: some games may fail.");
+    if (core == "toronja")
+        body += "\n\n" + t.tr("cards.emu_toronja", "Toronja Loader, by Olmectron, plays Nintendo 3DS. The first time, it prepares each game for up to a minute. It is an early version: some games may fail.");
     say(body, rom ? t.tr("cards.emu_go", "Download and play") : t.tr("cards.tour_download", "Download"), [this, rom, system, want, later]() {
         if (!m_core.net().online()) { later(); return; }
         if (beginFetch(rom, system, want.url, want.path, want.sha256, {want.repo, want.suffix, want.entry})) {

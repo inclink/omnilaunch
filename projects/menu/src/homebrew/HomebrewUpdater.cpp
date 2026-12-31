@@ -192,7 +192,7 @@ State check(net::NetService& net, bool force, CheckProgress& progress, const std
         if (!repo.empty() && githubCalls < 30) {
             ++githubCalls;
             net::Request req;
-            req.url = "https://api.github.com/repos/" + repo + "/releases/latest";
+            req.url = releasesUrl(repo);
             req.headers = {"Accept: application/vnd.github+json"};
             req.attempts = 1;
             req.cancel = &stop;

@@ -13,7 +13,7 @@
 namespace retro {
 
 struct System {
-    int page;                         // CardsPrefs page id (10..19, 22, 23)
+    int page;                         // CardsPrefs page id (10..19, 21..25)
     const char* key;                  // i18n key (cards.sys_*)
     const char* name;                 // fallback name
     const char* icon;                 // romfs icon for its ROM cards
@@ -25,9 +25,11 @@ struct System {
 
 const std::vector<System>& systems();
 const System* byPage(int page);
-inline bool isRetroPage(int page) { return (page >= 10 && page <= 19) || (page >= 22 && page <= 25); } // 20 PS Vita, 21 3DS
+inline bool isRetroPage(int page) { return (page >= 10 && page <= 19) || (page >= 22 && page <= 25); } // 20 PS Vita, 21 3DS: tabs of their own (CardsCatalog)
 /// GameCube, Wii and Wii U (5.3): Cachalote plays them.
 inline bool isDiscPage(int page) { return page == 17 || page == 24 || page == 25; }
+/// Nintendo 3DS (5.4): Toronja Loader plays the game files; a .nro of 3ds-nx opens alone.
+inline constexpr int k3dsPage = 21;
 
 struct Rom {
     std::string path;   // full sdmc: path
@@ -65,6 +67,13 @@ bool isCachalote(const std::string& nroPath);
 /// Its own list shows the games of roms/ too, and it finds there the other
 /// discs of a game: their folders, added to its folders.txt.
 void tellCachalote();
+/// Toronja Loader (5.4, by Olmectron): Nintendo 3DS, prepared on the console the
+/// first time. Downloaded like Cachalote. It shares sdmc:/3ds-nx with 3ds-nx.
+inline constexpr const char* kToronja = "sdmc:/switch/toronja-loader/toronja-loader.nro";
+std::string toronjaPath();
+bool isToronja(const std::string& nroPath);
+/// Its list, and the updates and DLC it looks for, also in roms/Nintendo 3DS.
+void tellToronja();
 /// Whether this program is an emulator opened with a ROM (it closes on HOME, saving).
 bool isPrismaDs(const std::string& nroPath);
 bool isEmulator(const std::string& nroPath);

@@ -235,6 +235,20 @@ Output make(const Input& in) {
     for (const char* n : {"log.txt", "log-1.txt", "wiiu/log.txt"}) // Cachalote, for GameCube, Wii and Wii U
         one(in.root + "cachalote/" + n, std::string("cachalote/") + n);
 
+    one(in.root + "3ds-nx/boot.txt", "3ds/boot.txt"); // Toronja Loader, and the log of the last game it opened
+    {
+        std::string last;
+        fs::file_time_type when{};
+        std::error_code lec;
+        for (fs::directory_iterator it(in.root + "3ds-nx/saves", lec), end; !lec && it != end; it.increment(lec)) {
+            const std::string log = it->path().string() + "/log.txt";
+            std::error_code tec;
+            const auto t = fs::last_write_time(log, tec);
+            if (!tec && (last.empty() || t > when)) { last = log; when = t; }
+        }
+        if (!last.empty()) one(last, "3ds/log.txt");
+    }
+
     const std::string cutoff = stamp(in.now - kDays * 86400, "%Y-%m-%d");
     std::map<const Sign*, Seen> seen;
     std::map<std::string, Seen> crashes;

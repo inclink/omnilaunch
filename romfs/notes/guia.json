@@ -102,7 +102,12 @@
     {
      "scene": "folder",
      "title": "Nintendo 3DS",
-     "text": "La app 3ds-nx convierte tus juegos en una PC y crea un archivo .nro por cada uno. Cópialos en roms/Nintendo 3DS y aparecerán en su propia pestaña."
+     "text": "Copia tus juegos (3ds, cci, cxi o cia) a roms/Nintendo 3DS. Se abren con Toronja Loader, que los prepara la primera vez: puede tardar hasta un minuto. Dentro del juego, + y - juntos abren su menú. Guarda desde el propio juego antes de salir."
+    },
+    {
+     "scene": "folder",
+     "title": "Más sobre Nintendo 3DS",
+     "text": "Pon las actualizaciones y el contenido adicional (cia) en la misma carpeta: se usan solos con su juego.\nLos juegos cifrados necesitan archivos de tu propia 3DS, en la carpeta 3ds-nx/keys.\nLos .nro creados con 3ds-nx en una PC también funcionan."
     },
     {
      "scene": "folder",
@@ -477,7 +482,12 @@
     {
      "scene": "folder",
      "title": "Nintendo 3DS",
-     "text": "The 3ds-nx app converts your games on a PC and makes a .nro file for each one. Copy them to roms/Nintendo 3DS and they appear in their own tab."
+     "text": "Copy your games (3ds, cci, cxi or cia) to roms/Nintendo 3DS. They open with Toronja Loader, which prepares them the first time: it can take up to a minute. Inside the game, + and - together open its menu. Save in the game itself before leaving."
+    },
+    {
+     "scene": "folder",
+     "title": "More about Nintendo 3DS",
+     "text": "Put updates and add-on content (cia) in the same folder: they are used with their game by themselves.\nEncrypted games need files from your own 3DS, in the folder 3ds-nx/keys.\nThe .nro files made with 3ds-nx on a PC work too."
     },
     {
      "scene": "folder",

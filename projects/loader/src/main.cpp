@@ -88,6 +88,9 @@ bool chain(const std::string& path, const std::string& content = {}, const std::
             args += " --appendconfig \"/config/OmniLaunch/retroarch_resume.cfg\"";
         if (retro && !online.empty())
             args += " " + online;
+        // Toronja Loader (3DS) takes its game by name.
+        if (path.size() >= 18 && path.compare(path.size() - 18, 18, "toronja-loader.nro") == 0)
+            args += " --game";
         args += " \"" + game + "\"";
     }
     g_lastArgs = args;

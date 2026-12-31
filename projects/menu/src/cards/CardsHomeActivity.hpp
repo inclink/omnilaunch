@@ -823,7 +823,7 @@ private:
     void drawGuideCovers(nxui::Renderer& ren, float a);
     void drawGuidePage(nxui::Renderer& ren, int index, float age, float a);
     // The cards of the first time (4.1, CardsFirstTime.cpp).
-    enum TipKind { TipCart, TipDrive, TipReceive, TipDs, TipTv, TipMusic, TipGallery, TipClassic, TipDisc, kTipCount };
+    enum TipKind { TipCart, TipDrive, TipReceive, TipDs, TipTv, TipMusic, TipGallery, TipClassic, TipDisc, Tip3ds, kTipCount };
     struct Tips {
         bool open = false, bad = false, receiving = false, knowsReceive = false, online = false;
         int kind = -1, shown = 0, focus = 0; // kind: what is in front now; shown: the card

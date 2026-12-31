@@ -51,14 +51,18 @@ std::vector<StorePackage> parseStore(const std::string& json);
 const StorePackage* matchStore(const std::vector<StorePackage>& store, const Installed& app);
 Offer storeOffer(const StorePackage& pkg);
 
-/// The file of a "releases/latest" answer whose name ends in `suffix`.
+/// Where GitHub is asked for a project's newest version. Those that publish theirs
+/// as preliminary ("latest" is an old one, or none): the list of the last ones.
+std::string releasesUrl(const std::string& repo);
+/// The file whose name ends in `suffix`, of an answer to releasesUrl. In a list,
+/// that of the highest version that has one; drafts do not count.
 struct ReleaseFile {
     std::string url;
     std::string sha256; ///< as GitHub says it, "" if it does not
 };
 bool releaseFile(const std::string& json, const std::string& suffix, ReleaseFile& out);
 
-/// A GitHub "releases/latest" answer: an Offer for the .nro asset (the one
+/// An answer to releasesUrl: an Offer for the .nro asset (the one
 /// named like the installed file first). Zip-only releases are not offered:
 /// the .nro inside cannot be identified safely, but for the ones known by name. A release tag without digits
 /// ("latest") is offered only when the asset size differs from the file's.

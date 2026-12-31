@@ -5,6 +5,7 @@
 // be of several systems. When it is not sure, the file stays where it was.
 // Nothing is deleted nor replaced.
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,9 @@ int pageOf(const std::string& path);
 
 /// GameCube (17), Wii (24) or Wii U (25), or -1: a disc game by its header.
 int discOf(const std::string& path);
+/// The title id of a 3DS file (.3ds, .cci, .cxi, .cia) by its header, or 0. Its
+/// upper half: 00040000 a game, 00040002 a demo, 0004000E an update, 0004008C DLC.
+std::uint64_t ctrTitle(const std::string& path);
 /// A Wii U game as a folder: with its code and its content.
 bool isWiiUFolder(const std::string& path);
 /// The files of a game: itself, and its other parts if it was cut for a FAT32

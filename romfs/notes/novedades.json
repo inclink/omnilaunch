@@ -1,44 +1,44 @@
 {
- "id": 135,
- "version": "5.3",
+ "id": 136,
+ "version": "5.4",
  "es": [
   [
    0,
    "gamecard",
-   "GameCube, Wii y Wii U",
-   "Cada consola tiene su pestaña y sus portadas. Copia tus juegos a roms/gamecube, roms/wii o roms/wiiu, o envíalos con LocalSend."
+   "Nintendo 3DS, sin PC",
+   "Copia tus juegos a roms/Nintendo 3DS, o envíalos con LocalSend. Aparecen en su pestaña, con sus portadas."
   ],
   [
    0,
    "download",
-   "Cachalote, cuando haga falta",
-   "Se descarga la primera vez que abres un juego. Es una versión temprana: algunos juegos pueden fallar."
+   "Toronja Loader, cuando haga falta",
+   "Se descarga la primera vez que abres un juego. Prepara cada juego una sola vez: puede tardar hasta un minuto."
   ],
   [
    0,
    "pad",
    "Dentro del juego",
-   "+ y - juntos abren los ajustes: controles, imagen y resolución. HOME deja el juego en pausa, como cualquier otro."
+   "+ y - juntos abren el menú: imagen, pantallas y controles. HOME deja el juego en pausa, como cualquier otro."
   ]
  ],
  "en": [
   [
    0,
    "gamecard",
-   "GameCube, Wii and Wii U",
-   "Each console has its own tab and covers. Copy your games to roms/gamecube, roms/wii or roms/wiiu, or send them with LocalSend."
+   "Nintendo 3DS, with no PC",
+   "Copy your games to roms/Nintendo 3DS, or send them with LocalSend. They appear in their tab, with their covers."
   ],
   [
    0,
    "download",
-   "Cachalote, when it is needed",
-   "It is downloaded the first time you open a game. It is an early version: some games may fail."
+   "Toronja Loader, when it is needed",
+   "It is downloaded the first time you open a game. It prepares each game only once: this can take up to a minute."
   ],
   [
    0,
    "pad",
    "Inside the game",
-   "+ and - together open its settings: controls, picture and resolution. HOME leaves the game paused, like any other."
+   "+ and - together open its menu: picture, screens and controls. HOME leaves the game paused, like any other."
   ]
  ]
 }

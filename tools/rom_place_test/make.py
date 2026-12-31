@@ -45,4 +45,10 @@ f('Small.ciso', b'CISO' + b'\0' * (0x8000 - 4) + gc, 'gamecube/Small.ciso'); f('
 f('Channel.wad', b'\0\0\0\x20Is' + b'\0' * 100, 'wii/Channel.wad'); f('DOOM.wad', b'IWAD' + b'\0' * 100); f('World.wua', b'x', 'wiiu/World.wua')
 f('Brawl.rvz.part0', rvz(2), 'wii/Brawl.rvz/Brawl.rvz.part0'); f('Brawl.rvz.part1', b'x', 'wii/Brawl.rvz/Brawl.rvz.part1'); f('Brawl.rvz.part2', b'x', 'wii/Brawl.rvz/Brawl.rvz.part2')
 f('Two.wbfs', b'WBFS' + b'\0' * 100, 'wii/Two.wbfs'); f('Two.wbf1', b'x', 'wii/Two.wbf1')
+def ncch(t): return b'\0' * 0x100 + b'NCCH' + b'\0' * 0x14 + struct.pack('<Q', t) + b'\0' * 0x200
+def cci(t): return b'\0' * 0x100 + b'NCSD' + b'\0' * 0x1c + struct.pack('<II', 0x20, 8) + b'\0' * (0x4000 - 0x128) + ncch(t)
+def cia(t): return (struct.pack('<IHHIII', 0x2020, 0, 0, 0xA00, 0x350, 0xB34) + b'\0' * 0x2010).ljust(0x2040 + 0xA00 + 0x380, b'\0') + b'\0\1\0\4' + b'\0' * (0x13C + 0x4C) + struct.pack('>Q', t) + b'\0' * 0xB00
+D = 'Nintendo 3DS/'
+f('Kart 7.3ds', cci(0x0004000000030800), D + 'Kart 7.3ds'); f('Program.cxi', ncch(0x0004000000030900), D + 'Program.cxi'); f('Land.CIA', cia(0x0004000000054000), D + 'Land.CIA')
+f('Land update.cia', cia(0x0004000E00054000), D + 'Land update.cia'); f('Land DLC.cia', cia(0x0004008C00054000), D + 'Land DLC.cia'); f('System.cia', cia(0x0004001000021000)); f('model.3ds', b'MM' + b'\0' * 5000); f('short.cia', b'\x20\x20\0\0')
 open(o + '/want.txt', 'w').write(''.join(f'{a}|{b}\n' for a, b in want.items()))

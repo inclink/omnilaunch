@@ -92,7 +92,7 @@ bool AppFetch::start(net::NetService& net, nxui::ThreadPool& pool, const std::st
             const std::string part = dest + ".part";
             if (!release.repo.empty()) {
                 net::Request ask;
-                ask.url = "https://api.github.com/repos/" + release.repo + "/releases/latest";
+                ask.url = hbupdate::releasesUrl(release.repo);
                 ask.headers = {"Accept: application/vnd.github+json"};
                 ask.attempts = 2;
                 ask.cancel = &shared->stop;

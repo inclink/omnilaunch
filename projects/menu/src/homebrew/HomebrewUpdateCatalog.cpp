@@ -30,11 +30,14 @@ const std::map<std::string, std::string> kKnown = {
     {"nxactivitylog", "tallbl0nde/NX-Activity-Log"},
     {"akira", "chiaki-ng/akira"},
     {"cachalote", "Olmectron/cachalote"},
+    {"toronjaloader", "Olmectron/toronja-loader"},
 };
 
 // Those published as an archive: how its name ends, and the program in it.
-struct Packed { const char *repo, *suffix, *entry; };
-constexpr Packed kPacked[] = {{"Olmectron/cachalote", "-switch.zip", "switch/cachalote/cachalote.nro"}};
+// `list`: their new versions are preliminary, "latest" does not say them.
+struct Packed { const char *repo, *suffix, *entry; bool list; };
+constexpr Packed kPacked[] = {{"Olmectron/cachalote", "-switch.zip", "switch/cachalote/cachalote.nro", false},
+                              {"Olmectron/toronja-loader", "-switch.zip", "switch/toronja-loader/toronja-loader.nro", true}};
 
 std::string lower(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -148,9 +151,14 @@ Offer storeOffer(const StorePackage& pkg) {
     return o;
 }
 
-bool releaseFile(const std::string& json, const std::string& suffix, ReleaseFile& out) {
-    const auto j = nlohmann::json::parse(json, nullptr, false);
-    if (j.is_discarded() || !j.is_object()) return false;
+std::string releasesUrl(const std::string& repo) {
+    const bool list = std::any_of(std::begin(kPacked), std::end(kPacked), [&](const Packed& p) { return p.list && repo == p.repo; });
+    return "https://api.github.com/repos/" + repo + (list ? "/releases?per_page=10" : "/releases/latest");
+}
+
+namespace {
+bool fileIn(const nlohmann::json& j, const std::string& suffix, ReleaseFile& out) {
+    if (!j.is_object()) return false;
     const auto assets = j.find("assets");
     if (assets == j.end() || !assets->is_array()) return false;
     for (const auto& a : *assets) {
@@ -164,9 +172,30 @@ bool releaseFile(const std::string& json, const std::string& suffix, ReleaseFile
     return false;
 }
 
+// Of a list, its release with the highest number that has that file.
+nlohmann::json newestIn(nlohmann::json j, const std::string& suffix) {
+    if (!j.is_array()) return j;
+    nlohmann::json best;
+    ReleaseFile file;
+    for (auto& r : j) {
+        if (!r.is_object() || r.value("draft", nlohmann::json(false)) == true || numbers(str(r, "tag_name")).empty() || !fileIn(r, suffix, file)) continue;
+        if (best.is_null() || isNewer(str(r, "tag_name"), str(best, "tag_name"))) best = std::move(r);
+    }
+    return best;
+}
+} // namespace
+
+bool releaseFile(const std::string& json, const std::string& suffix, ReleaseFile& out) {
+    const auto j = nlohmann::json::parse(json, nullptr, false);
+    return !j.is_discarded() && fileIn(newestIn(j, suffix), suffix, out);
+}
+
 bool githubOffer(const std::string& json, const std::string& repo, const Installed& app,
                  std::int64_t installedSize, Offer& out) {
-    const auto j = nlohmann::json::parse(json, nullptr, false);
+    auto j = nlohmann::json::parse(json, nullptr, false);
+    if (j.is_array())
+        for (const Packed& p : kPacked)
+            if (repo == p.repo) { j = newestIn(std::move(j), p.suffix); break; }
     if (j.is_discarded() || !j.is_object()) return false;
     const std::string want = lower(fileName(app.path));
     std::string any, named;
@@ -192,7 +221,7 @@ bool githubOffer(const std::string& json, const std::string& repo, const Install
     if (!tag.empty() && (tag[0] == 'v' || tag[0] == 'V')) tag.erase(0, 1);
     for (const Packed& p : kPacked) {
         ReleaseFile file;
-        if (repo != p.repo || numbers(tag).empty() || !releaseFile(json, p.suffix, file)) continue;
+        if (repo != p.repo || numbers(tag).empty() || !fileIn(j, p.suffix, file)) continue;
         out = Offer{tag, "GitHub " + repo, file.url, p.entry};
         return true;
     }

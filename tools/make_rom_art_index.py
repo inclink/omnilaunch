@@ -36,7 +36,7 @@ REPOS = ["Nintendo_-_Super_Nintendo_Entertainment_System", "Nintendo_-_Game_Boy_
          "Sony_-_PlayStation", "Sony_-_PlayStation_Portable", "Sega_-_Mega_Drive_-_Genesis",
          "Sega_-_Master_System_-_Mark_III", "Sega_-_Game_Gear", "Nintendo_-_Nintendo_DS",
          "Nintendo_-_Nintendo_Entertainment_System", "Nintendo_-_Game_Boy", "Nintendo_-_Game_Boy_Color",
-         "Nintendo_-_GameCube", "Nintendo_-_Wii", "Nintendo_-_Wii_U"]
+         "Nintendo_-_GameCube", "Nintendo_-_Wii", "Nintendo_-_Wii_U", "Nintendo_-_Nintendo_3DS"]
 ODD = re.compile(r"[(\[](beta|proto|demo|sample|kiosk|hack|pirate|b\]|aftermarket|virtual console|test program|unl\)|(h|p|t)\d*[ \]]|(b|o)\d*\]|tr [a-z])", re.I)
 
 

@@ -350,6 +350,11 @@ void CardsHomeActivity::addConsoleSettings(SettingsMap& all) {
     all["console"] = std::move(s);
 }
 
+// 5.5.1: both hidden until Prisma HOME is complete; the owner asks for them back.
+// Everything they need is still here: set to true, they return as they were.
+constexpr bool kAboutCredits = false;
+constexpr bool kAboutEgg = false;
+
 void CardsHomeActivity::addAboutSettings(SettingsMap& all) {
     auto& i18n = nxui::I18n::instance();
     using Row = CardsSheet::Row;
@@ -374,19 +379,22 @@ void CardsHomeActivity::addAboutSettings(SettingsMap& all) {
     ver.label = "Prisma HOME";
     ver.value = []() { const std::string v = localVersion(); return v.empty() ? std::string("\u2014") : v; };
     ver.detail = i18n.tr("cards.about_prisma", "A HOME for Nintendo Switch with Atmosph\u00E8re");
-    ver.onA = [this]() { knockEgg(); }; // seven times: CardsEgg.cpp
+    ver.enabled = kAboutEgg;
+    if (kAboutEgg) ver.onA = [this]() { knockEgg(); }; // seven times: CardsEgg.cpp
     s.rows.push_back(std::move(ver));
     info(i18n.tr("cards.about_by", "Made by"), "Mart\u00EDn Armenta  \u00B7  x_X-Luther_X_x", i18n.tr("cards.about_by_desc", "Design and development of Prisma HOME"));
     // The projects it stands on (THIRD_PARTY_NOTICES.md has all of them, with
     // their licences: melonDS and the waves too, off this page until its last version).
-    title(i18n.tr("cards.about_credits", "Credits"));
-    info("OmniLaunch " + std::string(SWITCHU_VERSION), "ncarvalho99", i18n.tr("cards.about_based", "The project Prisma HOME is based on, GPL-3.0 licence"));
-    info("SwitchU", "PoloNX", i18n.tr("cards.about_switchu", "The project OmniLaunch comes from"));
-    info("Atmosph\u00E8re", "Atmosph\u00E8re-NX", i18n.tr("cards.about_ams", "The system that makes all this possible"));
-    info("Xenosphere  \u00B7  Vista", "aks796", i18n.tr("cards.about_xeno", "PS Vita games on Nintendo Switch"));
-    info("NX-60FPS-RES-GFX-Cheats", "ChanseyIsTheBest", i18n.tr("cards.about_tweaks", "The community list of graphics tweaks"));
-    info("NX-IPS-romfs-compilation", "cucholix", i18n.tr("cards.about_packs", "The graphics packs (MIT)"));
-    info("libnx  \u00B7  deko3d", "switchbrew  \u00B7  devkitPro", i18n.tr("cards.about_tools", "The tools it is built with"));
+    if (kAboutCredits) {
+        title(i18n.tr("cards.about_credits", "Credits"));
+        info("OmniLaunch " + std::string(SWITCHU_VERSION), "ncarvalho99", i18n.tr("cards.about_based", "The project Prisma HOME is based on, GPL-3.0 licence"));
+        info("SwitchU", "PoloNX", i18n.tr("cards.about_switchu", "The project OmniLaunch comes from"));
+        info("Atmosph\u00E8re", "Atmosph\u00E8re-NX", i18n.tr("cards.about_ams", "The system that makes all this possible"));
+        info("Xenosphere  \u00B7  Vista", "aks796", i18n.tr("cards.about_xeno", "PS Vita games on Nintendo Switch"));
+        info("NX-60FPS-RES-GFX-Cheats", "ChanseyIsTheBest", i18n.tr("cards.about_tweaks", "The community list of graphics tweaks"));
+        info("NX-IPS-romfs-compilation", "cucholix", i18n.tr("cards.about_packs", "The graphics packs (MIT)"));
+        info("libnx  \u00B7  deko3d", "switchbrew  \u00B7  devkitPro", i18n.tr("cards.about_tools", "The tools it is built with"));
+    }
     title(i18n.tr("cards.about_console", "This console"));
     Row games;
     games.label = i18n.tr("cards.set_installed", "Installed software");

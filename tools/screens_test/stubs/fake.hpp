@@ -143,7 +143,7 @@ struct CardsHomeActivity {
     CardsChrome m_chrome; nxui::Font m_fontIcons{20};
     std::unique_ptr<FakeText> m_text = std::make_unique<FakeText>();
     std::unique_ptr<OverlayDialog> m_userSelect = std::make_unique<OverlayDialog>();
-    struct { int closed = 0; std::string key; bool isClosing() const { return false; } std::string sectionKey() const { return key; } void close() { ++closed; } } m_sheet;
+    struct { int closed = 0; std::string key; nxui::Rect panelArea() const { return {353, 24, 876, 620}; } bool isClosing() const { return false; } std::string sectionKey() const { return key; } void close() { ++closed; } } m_sheet;
     struct { void setFocus(void*) {} } fm; decltype(fm)& focusManager() { return fm; }
     std::vector<std::uint64_t> m_usbGames;
     float m_ejectAskedAt = -1, m_formatAskedAt = -1;

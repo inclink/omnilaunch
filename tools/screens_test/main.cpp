@@ -47,7 +47,7 @@ using Kind = CardsHomeActivity::SubScreenKind;
 using St = CardsHomeActivity::SysUpdateState;
 static CardsHomeActivity h;
 static std::string out;
-static const nxui::Rect kArea{368, 96, 876, 548};
+static const nxui::Rect kArea{353, 24, 876, 620};
 static void draw(nxui::Renderer& r) { if (h.updatesShown()) h.drawUpdates(r, kArea, 1.f, true); h.drawScreen(r); }
 static void frame() { h.m_time += 1 / 60.f; h.updateScreen(1 / 60.f); h.updateUpdates(1 / 60.f); nxui::Renderer r; r.c = scratch(); draw(r); }
 static void run(float s) { for (int i = 0; i < static_cast<int>(s * 60); ++i) { frame(); h.m_waitRelease = false; } }

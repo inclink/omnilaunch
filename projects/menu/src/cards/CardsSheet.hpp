@@ -65,8 +65,8 @@ public:
         std::function<void(nxui::Renderer&, const nxui::Rect&, float a, bool focus)> hero;
         std::string badge; // 4.7: a word in a small pill after the label ("Beta")
     };
-    // Who and which console, beside the title of a two-column sheet
-    // (Ronda 73). Read when drawn; empty name: not drawn.
+    // Who and which console (Ronda 73): for the profile row. It is not beside
+    // the title any more (5.5.1): HOME shows it already.
     struct Profile {
         std::string name;
         std::string console;
@@ -104,9 +104,7 @@ public:
     };
 
     /// Opens (or replaces) the sheet. `section`/`row` choose the start focus.
-    /// Opening with another title forgets the Profile; a refresh keeps it.
     void open(std::string title, std::vector<Section> sections, int section = 0, int row = 0);
-    void setProfile(Profile p) { m_profile = std::move(p); }
     void setCategories(std::vector<Category> c) { m_categories = std::move(c); }
     /// Straight into the page it opened on, on its row (back from a screen of
     /// that row), not in the list of places.
@@ -178,6 +176,8 @@ private:
     // that row is taller. Line counts are measured while drawing (fonts live
     // there) and cached; until then every row counts as one line.
     float rowHeight(int i) const;
+    bool hasHead() const;                // the page says its name at the top
+    float pageTop() const;
     float rowsAreaHeight() const;
     int lastVisibleFrom(int first) const; // one past the last row that fits
     void clampFocus();
@@ -187,7 +187,6 @@ private:
     static bool usable(const Row& r) { return r.enabled && (!r.active || r.active()); }
     // The button bar for what is in focus (Ronda 73).
     void drawHints(nxui::Renderer& ren, CardsChrome& chrome, float right, float bottom, float a) const;
-    Profile m_profile;
     std::vector<Category> m_categories;
     int placeOf(int section) const;        // which place a section is in
     int places() const;                    // how many there are

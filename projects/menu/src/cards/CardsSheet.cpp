@@ -22,7 +22,7 @@ constexpr float kSingleH = 560.f;
 // the chosen one has, in one list.
 constexpr float kSideX = 24.f, kSideY = 24.f, kSideW = 290.f, kSideH = 672.f, kSideTop = 98.f, kSidePitch = 58.f;
 constexpr float kPageX = 338.f, kPageW = 906.f; // the page keeps its size: the list of places that shrank (4.6) made it too wide
-constexpr float kPageTop = 94.f, kPageBottom = 624.f, kHeadY = 62.f, kAboutY = 650.f;
+constexpr float kPageTop = 94.f, kPageTopBare = 24.f, kPageBottom = 624.f, kHeadY = 62.f, kAboutY = 650.f;
 constexpr float kSetRowH = 60.f, kSetHeadH = 44.f, kSetGap = 14.f; // a row, a group's title, and the air after a group
 constexpr float kHeroH = 214.f; // Row::hero
 constexpr float kSwitchW = 150.f; // one of the pages of a place that has their own content
@@ -148,8 +148,17 @@ float CardsSheet::rowHeight(int i) const {
     return kRowH + kDetailLineH * static_cast<float>(lines - 1);
 }
 
+// The page has a title of its own only when the left does not say it already.
+bool CardsSheet::hasHead() const {
+    return isInside() || pages().size() > 1;
+}
+
+float CardsSheet::pageTop() const {
+    return hasHead() ? kPageTop : kPageTopBare;
+}
+
 float CardsSheet::rowsAreaHeight() const {
-    return twoColumns() ? kPageBottom - kPageTop : kRowH * static_cast<float>(visibleRows());
+    return twoColumns() ? kPageBottom - pageTop() : kRowH * static_cast<float>(visibleRows());
 }
 
 int CardsSheet::lastVisibleFrom(int first) const {
@@ -185,10 +194,8 @@ void CardsSheet::open(std::string title, std::vector<Section> sections, int sect
         m_free = false;
         m_finger.stop();
     }
-    if (!refreshing) {
+    if (!refreshing)
         m_detailLines.clear(); // a refresh keeps the measured heights (no jump)
-        m_profile = {};
-    }
     if (!refreshing) {
         m_categories.clear();
         m_secShown = -1;
@@ -323,7 +330,8 @@ void CardsSheet::moveRow(int dir) {
 nxui::Rect CardsSheet::panelArea() const {
     if (window())
         return {(1280.f - 876.f) * 0.5f, 84.f, 876.f, 548.f}; // the same size
-    return {kPageX + 15.f, 96.f, kPageW - 30.f, 548.f};
+    const float top = hasHead() ? 96.f : kPageTopBare; // ends in the same place
+    return {kPageX + 15.f, top, kPageW - 30.f, 644.f - top};
 }
 
 // A section with its own content: true if the frame's input was for it.
@@ -1044,26 +1052,13 @@ void CardsSheet::drawRow(nxui::Renderer& ren, CardsChrome& chrome, int i, float 
     }
 }
 
-// The places of Settings, always in sight, with the user's picture beside the
-// title.
+// The places of Settings, always in sight.
 void CardsSheet::renderSide(nxui::Renderer& ren, CardsChrome& chrome, float a) const {
     auto& tf = chrome.titleFont();
     auto& lf = chrome.labelFont();
     const float dx = -24.f * (1.f - a);
     ren.drawRoundedRect({kSideX + dx, kSideY, kSideW, kSideH}, palette::panel(a * (1.f - 0.30f * m_groundK)), 24.f);
-    chrome.textMarquee(ren, tf, m_title, kSideX + 24.f + dx, kHeadY, 190.f, palette::text(a));
-    if (!m_profile.name.empty()) {
-        const float face = 38.f;
-        const nxui::Rect at{kSideX + kSideW - 24.f - face + dx, kHeadY - face * 0.5f, face, face};
-        const nxui::Texture* tex = m_profile.avatar ? m_profile.avatar() : nullptr;
-        if (tex && tex->valid()) {
-            ren.drawTextureRounded(tex, at, face * 0.5f, CardsChrome::kWhite.withAlpha(a));
-        } else {
-            ren.drawCircle({at.x + face * 0.5f, kHeadY}, face * 0.5f, {1.f, 1.f, 1.f, 0.14f * a}, 32);
-            const std::string first = m_profile.name.substr(0, 1);
-            chrome.textMid(ren, lf, first, at.x + (face - lf.measure(first).x) * 0.5f, kHeadY, palette::text(a));
-        }
-    }
+    chrome.textMarquee(ren, tf, m_title, kSideX + 24.f + dx, kHeadY, kSideW - 48.f, palette::text(a));
     const int n = places(), here = placeOf(m_section);
     const float pitch = std::min(kSidePitch, (kSideY + kSideH - 16.f - kSideTop) / static_cast<float>(std::max(1, n)));
     for (int i = 0; i < n; ++i) {
@@ -1101,9 +1096,12 @@ void CardsSheet::renderPage(nxui::Renderer& ren, CardsChrome& chrome, float a) c
     m_secK = std::min(1.f, m_secK + 1.f / 12.f);
     const float k = 1.f - (1.f - m_secK) * (1.f - m_secK), ca = a * k, rise = 14.f * (1.f - k) + 18.f * (1.f - a);
 
-    const int place = placeOf(m_section);
-    const std::string& name = m_categories.empty() || sec.inside ? sec.title : m_categories[static_cast<std::size_t>(std::clamp(place, 0, places() - 1))].title;
-    chrome.textMarquee(ren, tf, name, left + 6.f, kHeadY, 500.f, palette::text(a));
+    // Its name is already on the left (5.5.1): said here only one step inside, or
+    // where the pages are chosen at the top.
+    const float pageTop = this->pageTop();
+    if (hasHead())
+        chrome.textMarquee(ren, tf, sec.inside || m_categories.empty() ? sec.title : m_categories[static_cast<std::size_t>(std::clamp(placeOf(m_section), 0, places() - 1))].title,
+                           left + 6.f, kHeadY, 500.f, palette::text(a));
     if (here.size() > 1 && !sec.inside) { // with their own content: one or the other
         const float w = kSwitchW * static_cast<float>(here.size());
         const nxui::Rect box{left + width - w, kHeadY - 20.f, w, 40.f};
@@ -1128,12 +1126,12 @@ void CardsSheet::renderPage(nxui::Renderer& ren, CardsChrome& chrome, float a) c
         const float view = rowsAreaHeight();
         float all = 0.f;
         const float most = followRows(all);
-        ren.pushClipRect({left - 6.f, kPageTop - 1.f, width + 12.f, view + 2.f});
-        const float bottom = kPageTop + view;
-        float y = kPageTop + rise - m_scrollY;
+        ren.pushClipRect({left - 6.f, pageTop - 1.f, width + 12.f, view + 2.f});
+        const float bottom = pageTop + view;
+        float y = pageTop + rise - m_scrollY;
         for (int i = 0; i < n;) { // group by group
             if (isHeader(i)) {
-                if (y + rowHeight(i) > kPageTop && y < bottom) drawRow(ren, chrome, i, left, y, width, true, ca);
+                if (y + rowHeight(i) > pageTop && y < bottom) drawRow(ren, chrome, i, left, y, width, true, ca);
                 y += rowHeight(i++);
                 continue;
             }
@@ -1141,21 +1139,21 @@ void CardsSheet::renderPage(nxui::Renderer& ren, CardsChrome& chrome, float a) c
             while (end < n && !isHeader(end)) ++end;
             float tall = 0.f;
             for (int j = i; j < end; ++j) tall += rowHeight(j);
-            if (y + tall > kPageTop && y < bottom)
+            if (y + tall > pageTop && y < bottom)
                 ren.drawRoundedRect({left, y, width, tall}, palette::row(ca * (1.f - 0.30f * m_groundK)), 18.f);
             for (const int first = i; i < end; y += rowHeight(i++)) {
-                if (y + rowHeight(i) <= kPageTop || y >= bottom) continue;
+                if (y + rowHeight(i) <= pageTop || y >= bottom) continue;
                 const bool near = m_focusInContent && (i == m_row || i - 1 == m_row); // no line against the chosen one
                 if (i > first && !near) ren.drawRect({left + 22.f, y, width - 44.f, 1.f}, {1.f, 1.f, 1.f, 0.06f * ca});
                 drawRow(ren, chrome, i, left, y, width, true, ca);
             }
         }
         ren.popClipRect();
-        clipHits(kPageTop, bottom);
+        clipHits(pageTop, bottom);
         if (most > 0.f) { // more of them: a thin bar
             const float track = view - 8.f, thumb = std::max(36.f, track * view / all);
-            ren.drawRoundedRect({1252.f, kPageTop + 4.f, 5.f, track}, {1.f, 1.f, 1.f, 0.07f * ca}, 2.5f);
-            ren.drawRoundedRect({1252.f, kPageTop + 4.f + (track - thumb) * std::clamp(m_scrollY / most, 0.f, 1.f), 5.f, thumb}, {1.f, 1.f, 1.f, 0.42f * ca}, 2.5f);
+            ren.drawRoundedRect({1252.f, pageTop + 4.f, 5.f, track}, {1.f, 1.f, 1.f, 0.07f * ca}, 2.5f);
+            ren.drawRoundedRect({1252.f, pageTop + 4.f + (track - thumb) * std::clamp(m_scrollY / most, 0.f, 1.f), 5.f, thumb}, {1.f, 1.f, 1.f, 0.42f * ca}, 2.5f);
         }
         if (m_focusInContent && m_row >= 0 && m_row < n) {
             const Row& row = sec.rows[static_cast<std::size_t>(m_row)];

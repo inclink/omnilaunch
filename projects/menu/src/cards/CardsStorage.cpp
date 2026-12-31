@@ -44,7 +44,7 @@ std::vector<std::string> romFiles(const std::string& rom); // CardsSendGame.cpp
 namespace {
 constexpr const char* kAlbumDir = "sdmc:/Nintendo/Album";
 constexpr float kPlaceH = 80.f, kTabsY = 96.f, kListY = 146.f, kRowH = 58.f, kStep = 65.f;
-constexpr float kListH = kStep * 6.f;
+constexpr float kListH = kStep * 7.f;
 constexpr float kCellGap = 14.f, kCellText = 40.f; // as icons (4.7): between them, and the name under each
 constexpr int kTabs = 4; // games, ROMs, homebrew, captures
 constexpr float kMarkW = 46.f; // the circle at the left of a row
@@ -140,7 +140,7 @@ struct CardsHomeActivity::StorageView {
     Room sd, memory;
     std::map<std::uint64_t, Icon> icons;
     nxui::Rect tabs[kTabs];
-    nxui::Rect area{353.f, 96.f, 876.f, 548.f}; // CardsSheet::panelArea, as wide as it was drawn last
+    nxui::Rect area{353.f, 24.f, 876.f, 620.f}; // CardsSheet::panelArea, as wide as it was drawn last
     ~StorageView() { shared->stop = true; }
 
     void filter() {
@@ -858,8 +858,8 @@ void CardsHomeActivity::drawStorage(nxui::Renderer& ren, const nxui::Rect& area,
     auto& t = nxui::I18n::instance();
     auto& lf = m_chrome.labelFont();
     auto& sf = m_chrome.smallFont();
-    const float rise = area.y - 96.f; // the page coming in
-    s.area = {area.x, 96.f, area.width, area.height};
+    const float rest = m_sheet.panelArea().y, rise = area.y - rest; // the page coming in
+    s.area = {area.x, rest, area.width, area.height};
     const float pulse = 0.8f + 0.2f * std::sin(m_time * 5.f);
     const auto white = [&](float k) { return CardsChrome::kWhite.withAlpha(k * a); };
     const auto lowered = [rise](nxui::Rect r) { r.y += rise; return r; };

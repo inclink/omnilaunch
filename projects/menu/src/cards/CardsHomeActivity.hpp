@@ -1248,7 +1248,7 @@ private:
     struct Egg { int knocks = 0; float knockedAt = -10.f, at = 0.f, in = 0.f; bool open = false; } m_egg;
     void leaveSheetHome(); ///< HOME pressed with a sheet open
     std::vector<CardsSheet::Category> settingsPlaces(); ///< the start screen of Settings
-    CardsSheet::Profile settingsProfile(); // who and which console, above the sections (Ronda 73)
+    CardsSheet::Profile settingsProfile(); // who and which console (Ronda 73)
     void openSubSheet(std::string title, std::vector<CardsSheet::Section> sections);
     // B on the sheet just opened goes to `run`, not out: one step back, always
     // (2.6). For sheets that are neither of Settings nor of the + menu.

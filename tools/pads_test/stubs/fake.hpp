@@ -112,7 +112,7 @@ struct CardsHomeActivity {
     void reopenSettings() {} void drawGlassCard(nxui::Renderer& r, const nxui::Rect& b, float rad, float a) { r.drawRoundedRect(b, {0.12f, 0.13f, 0.19f, 0.95f * a}, rad); }
     struct PadWatch; std::shared_ptr<PadWatch> m_padWatch; void watchPadArrivals();
     
-    struct { std::string key; bool closing = false; bool isOpen() const { return !key.empty(); } bool isClosing() const { return closing; } nxui::Rect area{368, 96, 876, 548}; nxui::Rect panelArea() const { return area; } void open(const std::string&, std::vector<CardsSheet::Section> s) { key = s.front().key; } std::string sectionKey() const { return key; } void close() { key.clear(); } void goInside(const std::string& k) { key = k; } } m_sheet;
+    struct { std::string key; bool closing = false; bool isOpen() const { return !key.empty(); } bool isClosing() const { return closing; } nxui::Rect area{353, 24, 876, 620}; nxui::Rect panelArea() const { return area; } void open(const std::string&, std::vector<CardsSheet::Section> s) { key = s.front().key; } std::string sectionKey() const { return key; } void close() { key.clear(); } void goInside(const std::string& k) { key = k; } } m_sheet;
     std::function<void(nxui::Renderer&, float, float, float)> m_toastArt; CardsSheet::Section remapSection() { CardsSheet::Section s; s.key = "buttons"; s.inside = true; return s; }
     CardsSheet::Section padsSection(); void openSettingsSection(const char* k) { m_sheet.key = k; } int tests = 0; void openPadTest() { ++tests; }
     std::string m_subSheetTitle; bool m_btAudioSheet = false, m_leaving = false, m_launching = false;

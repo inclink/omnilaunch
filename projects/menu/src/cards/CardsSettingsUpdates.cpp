@@ -84,7 +84,7 @@ struct CardsHomeActivity::Updates {
     int entry = 0;                // homebrew: the row chosen
     std::vector<Line> lines;      // the notes, laid out once for the card's width
     bool laidOut = false;
-    nxui::Rect area{353.f, 96.f, 876.f, 548.f}; // CardsSheet::panelArea, as wide as it was drawn last
+    nxui::Rect area{353.f, 24.f, 876.f, 620.f}; // CardsSheet::panelArea, as wide as it was drawn last
     float linesW = 0.f;           // the width `lines` were laid out for
     float scroll = 0.f, scrollTo = 0.f, most = 0.f; // most: how far down it goes, from the last frame
     TouchScroll finger;           // they go with it, and glide after it (4.8)
@@ -354,7 +354,7 @@ void CardsHomeActivity::drawUpdates(nxui::Renderer& ren, const nxui::Rect& area,
         return;
     Updates& u = *m_updates;
     const bool still = u.area.x == area.x; // the places are not opening or shrinking
-    u.area = {area.x, 96.f, area.width, area.height}; // where a finger finds it: at rest
+    u.area = {area.x, m_sheet.panelArea().y, area.width, area.height}; // where a finger finds it: at rest
     auto& t = nxui::I18n::instance();
     auto& lf = m_chrome.labelFont();
     auto& sf = m_chrome.smallFont();

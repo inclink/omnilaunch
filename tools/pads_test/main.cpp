@@ -37,7 +37,7 @@ Result hidMergeSingleJoyAsDualJoy(HidNpadIdType a, HidNpadIdType b) { Fake& x = 
 
 
 static cards::CardsHomeActivity h;
-static nxui::Rect kArea{368, 96, 876, 548}; // CardsSheet::panelArea
+static nxui::Rect kArea{353, 24, 876, 620}; // CardsSheet::panelArea
 static bool g_kept = true; // the last press was for the controllers
 static void show() { h.openPads(); h.updatePads(1 / 60.f); }
 static void leave() { h.m_sheet.key.clear(); h.updatePads(1 / 60.f); }

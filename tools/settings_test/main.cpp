@@ -59,7 +59,7 @@ int main(int argc, char** argv) {
     auto onTitle = [&] { return rows[static_cast<std::size_t>(sheet.row())].header; };
 
     sheet.open("Ajustes", secs, 5, 0);
-    sheet.setProfile({"Martín", "Switch de Martín", {}});
+   
     picture("musica-lista");
     std::printf("  bar: %s\n", ui::glyph::lastHints.c_str());
     assert(ui::glyph::lastHints == "A Abrir | L R Categoría | B Atrás");
@@ -173,7 +173,7 @@ int main(int argc, char** argv) {
         place("storage", 7, {R("sto_title", 4)}); place("console", 8, {R("set_language", 2)}); place("updates", 9, {R("report", 4)});
         const auto finger = [&](float x, float y, bool down, bool up) { nxui::Input in; in.x = x; in.y = y; in.td = down; in.tt = !up; in.tu = up; sheet.handleInput(in, .016f); };
         const auto tap = [&](float x, float y) { finger(x, y, true, false); finger(x, y, false, true); };
-        const auto open = [&](int s = 0, int r = 0) { sheet.close(); sheet.open("Ajustes", all, s, r); sheet.setProfile({"Martín", "Switch de Martín", {}}); sheet.setCategories(places); };
+        const auto open = [&](int s = 0, int r = 0) { sheet.close(); sheet.open("Ajustes", all, s, r); sheet.setCategories(places); };
         open(); picture("inicio"); assert(sheet.covers() && sheet.sectionKey() == "home" && ui::glyph::lastHints == "A Abrir | L R Categoría | B Atrás");
         press(nxui::Button::DUp); assert(sheet.sectionKey() == "home"); press(nxui::Button::DDown); press(nxui::Button::DDown); assert(sheet.sectionKey() == "display"); picture("pantalla");
         press(nxui::Button::L); press(nxui::Button::L); press(nxui::Button::L); assert(sheet.sectionKey() == "updates"); press(nxui::Button::R); press(nxui::Button::R); press(nxui::Button::R); assert(sheet.sectionKey() == "display");
@@ -184,7 +184,7 @@ int main(int argc, char** argv) {
         open(0, 20); sheet.enterPage(); picture("pestanas"); assert(sheet.row() == 20); sheet.open("Ajustes", all, 0, 14); picture("pestanas-igual"); assert(sheet.row() == 14); // made again: it does not jump
         for (int i = 0; i < 30; ++i) { press(nxui::Button::DUp); assert(!all[0].rows[std::size_t(sheet.row())].header); } assert(sheet.row() == 1); picture("arriba");
         // By finger: a place, a switch, and nothing outside the list.
-        open(); picture("inicio-2"); tap(100, 98 + 58 * 4 + 20); assert(sheet.sectionKey() == "notices"); picture("avisos"); tap(600, 640); assert(sheet.sectionKey() == "notices"); tap(600, 180); assert(sheet.row() == 1); tap(100, 98 + 58 * 6 + 20); assert(sheet.sectionKey() == "tile_controllers");
+        open(); picture("inicio-2"); tap(100, 98 + 58 * 4 + 20); assert(sheet.sectionKey() == "notices"); picture("avisos"); tap(600, 640); assert(sheet.sectionKey() == "notices"); tap(600, 110); assert(sheet.row() == 1); tap(100, 98 + 58 * 6 + 20); assert(sheet.sectionKey() == "tile_controllers");
         picture("mandos"); tap(1190, 62); assert(sheet.sectionKey() == "tile_controllers"); press(nxui::Button::A); sheet.goInside("map_title"); assert(sheet.sectionKey() == "map_title"); picture("asignar"); press(nxui::Button::B); assert(sheet.sectionKey() == "tile_controllers" && !sheet.isClosing()); /* one step at a time (2.6) */ press(nxui::Button::B); assert(!sheet.isClosing()); press(nxui::Button::B); assert(sheet.isClosing());
         open(); picture("inicio-3"); finger(700, 500, true, false); finger(700, 100, false, false); finger(700, 100, false, true); picture("arrastrado"); assert(sheet.row() > 3 && sheet.isOpen());
         open(sheet.find("notices"), 0); sheet.enterPage(); press(nxui::Button::B); assert(!sheet.isClosing()); press(nxui::Button::B); assert(sheet.isClosing()); // straight on a page: to the list, then out

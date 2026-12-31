@@ -46,7 +46,7 @@ struct CardsCatalog { std::vector<AppEntry> games; std::vector<std::tuple<std::u
 struct CardsHomeActivity {
     float m_time = 0, m_scroll = 0; int m_selected = 0; bool m_overlayLatch = false; CardsChrome m_chrome; nxui::Font m_fontIcons{20}; CardsCatalog m_catalog;
     struct { void playSfx(Sfx) {} } m_audio; struct Core { nxui::ThreadPool p; AppConfig c; AppConfig& config() { return c; } nxui::ThreadPool& threadPool() { return p; } } m_core;
-    struct { bool open = true; bool isOpen() const { return open; } bool isClosing() const { return false; } std::string sectionKey() const { return "storage"; } } m_sheet;
+    struct { nxui::Rect panelArea() const { return {353, 24, 876, 620}; } bool open = true; bool isOpen() const { return open; } bool isClosing() const { return false; } std::string sectionKey() const { return "storage"; } } m_sheet;
     struct UsbDrive { int count = 0; long long free = 0, size = 0; unsigned module = 0; bool needsFormat = false, unreadable = false; }; struct { UsbDrive drive; } m_facts; void refreshSettingsFacts() {}
     std::shared_ptr<OverlayDialog> m_userSelect = std::make_shared<OverlayDialog>(); std::shared_ptr<ProgressDialog> m_deleteProgress = std::make_shared<ProgressDialog>();
     struct F { template <class T> void setFocus(T) {} }; F focusManager() { return {}; } struct App { int gpu() { return 0; } int renderer() { return 0; } }; App app() { return {}; }

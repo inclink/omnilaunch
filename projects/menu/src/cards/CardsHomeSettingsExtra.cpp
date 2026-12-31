@@ -43,7 +43,6 @@ void CardsHomeActivity::openSettingsAt(int section, int row) {
     const auto began = std::chrono::steady_clock::now();
     if (m_factsKnown) refreshSettingsFacts(); // shown as they were; if one changed, a moment later
     m_sheet.open(nxui::I18n::instance().tr("sidebar.settings", "Settings"), settingsSections(), section, row);
-    m_sheet.setProfile(settingsProfile());
     m_sheet.setCategories(settingsPlaces());
     DebugLog::log("[settings] ready in %d ms",
                   static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count()));

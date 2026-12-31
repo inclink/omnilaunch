@@ -444,11 +444,11 @@ std::vector<CardsSheet::Category> CardsHomeActivity::settingsPlaces() {
             {t.tr("cards.set_updates", "Updates"), "update"}};
 }
 
-// Above the sections (Ronda 73): the user of the icon at the top of HOME
+// For the profile row and playing online: the user of the icon at the top of HOME
 // (the same pick as loadAvatar) and the console's name.
 CardsSheet::Profile CardsHomeActivity::settingsProfile() {
     if (!m_who.name.empty() && m_time - m_whoAt < 1.f)
-        return m_who; // its rows and its corner ask in the same moment (4.9)
+        return m_who; // asked more than once in the same moment (4.9)
     CardsSheet::Profile p;
     p.avatar = [this]() -> const nxui::Texture* { return m_avatar.get(); };
 #ifdef SWITCHU_MENU

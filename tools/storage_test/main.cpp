@@ -21,7 +21,7 @@ int main(int, char** v) {
     file(sw + "Repro/ajustes.ini", 5); file(sw + "DBI/dbi.config", 5);
     const std::string al = "sdmc:/Nintendo/Album/2026/12/24/"; for (int i = 10; i < 30; ++i) file(al + "202612241325" + std::to_string(i) + "00-0123456789ABCDEF0123456789ABCDEF." + (i % 5 ? "jpg" : "mp4"), i * 9);
     const auto run = [&](int n = 40) { for (int i = 0; i < n; ++i) { h.m_time += 1 / 60.f; h.updateStorage(); std::this_thread::sleep_for(std::chrono::milliseconds(2)); } };
-    const nxui::Rect area{353, 96, 876, 548}; const auto press = [&](B b) { nxui::Input in; in.down = std::uint64_t(b); const bool r = h.handleStorageInput(in); run(3); return r; };
+    const nxui::Rect area{353, 24, 876, 620}; const auto press = [&](B b) { nxui::Input in; in.down = std::uint64_t(b); const bool r = h.handleStorageInput(in); run(3); return r; };
     const auto shot = [&](const char* n) { run(30); auto* s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1280, 720); nxui::Renderer r; r.c = cairo_create(s); r.drawRect({0, 0, 1280, 720}, {.07f, .09f, .15f, 1}); h.drawStorage(r, area, 1, true); cairo_surface_write_to_png(s, (out + "/" + n + ".png").c_str()); cairo_destroy(r.c); cairo_surface_destroy(s); };
     run(60); shot("1-juegos"); CHECK(!press(B::DLeft)); CHECK(!press(B::B)); // out, to the places
     // The open one is not touched; two at once are moved one after another, and only where they are not yet.

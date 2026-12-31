@@ -174,6 +174,21 @@ private:
     void tryXenosphere();
     bool vistaArrived(bool ok, std::uint64_t card);
     bool vistaThere() const;
+    /// CardsTweaks.cpp (5.1): FPS, resolution and graphics of a Switch game.
+    struct TweakSheet;
+    std::shared_ptr<TweakSheet> m_tweaks; // of the game whose sheet is, or was, open
+    std::future<void> m_tweakJob;         // looking for them
+    std::future<void> m_tweakSave;
+    std::shared_ptr<std::atomic<bool>> m_tweakSaved;
+    bool m_tweakLearned = false;          // the open game's version, once in each HOME
+    static bool canTweak(const CardEntry& card);
+    void openTweaks(std::uint64_t titleId);
+    void showTweaks(int row); // -1: the first one
+    void showTweakChoices(std::size_t group, int row);
+    void setTweak(std::size_t group, int option, std::function<void()> then);
+    void saveTweaks();
+    void pollTweaks();
+    void finishTweaks(bool looking = true); // what is not written yet, now
     /// Vista is no longer open: its icon is itself again.
     void restoreVista();
     void launchEntry(const AppEntry& entry);

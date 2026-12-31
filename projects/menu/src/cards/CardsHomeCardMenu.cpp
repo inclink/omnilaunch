@@ -232,6 +232,14 @@ void CardsHomeActivity::openCardOptions() {
 #endif
 
 #ifdef SWITCHU_MENU
+    if (canTweak(card)) {
+        add(i18n.tr("cards.tweaks", "Graphics tweaks"), "monitor", [this, titleId]() {
+            closeCardOptions();
+            openTweaks(titleId);
+        });
+        m_cardOptItems.back().about = i18n.tr("cards.tweaks_desc", "FPS, resolution and graphics");
+        m_cardOptItems.back().opens = true;
+    }
     if (card.isVita && !suspended) {
         add(i18n.tr("cards.vita_open", "Open Vista"), "pad", [this, titleId]() {
             m_cardOptReturn.valid = false;

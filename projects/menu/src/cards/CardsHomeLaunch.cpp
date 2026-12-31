@@ -470,6 +470,7 @@ void CardsHomeActivity::startLaunch(std::uint64_t titleId, AccountUid uid) {
 #ifdef SWITCHU_MENU
     if (m_launching || m_leaving)
         return;
+    finishTweaks(false); // the game reads them as it starts
     m_leaving = true;
     m_leaveIsResume = false;
     m_leaveT = 0.f;

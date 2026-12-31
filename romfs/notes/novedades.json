@@ -1,44 +1,44 @@
 {
- "id": 131,
- "version": "5.0.1",
+ "id": 132,
+ "version": "5.1",
  "es": [
   [
    0,
-   "download",
-   "PS Vita con una sola pregunta",
-   "Al agregar tu primer juego, elige Preparar. La consola descarga lo necesario y se reinicia una vez, solo si hace falta."
+   "monitor",
+   "Mejoras gráficas en tus juegos",
+   "Menú + sobre un juego de Switch: elige FPS, resolución, sombras y más. Solo aparecen las de tu versión del juego."
   ],
   [
    0,
-   "restart",
-   "Se queda solo si arrancó bien",
-   "Al volver, un aviso confirma que PS Vita está listo. Si algo no funciona, la consola arranca como siempre."
+   "bolt",
+   "Sin instalar nada",
+   "Se descargan al momento y se aplican al abrir el juego. Regresar al original las quita todas."
   ],
   [
    0,
-   "gear",
-   "Antes de actualizar Atmosphère",
-   "Quita la preparación en Ajustes › Sistema › PS Vita. Después se puede volver a preparar."
+   "warning",
+   "Ten en cuenta",
+   "No las uses en juegos en línea. Si un juego falla, mantén presionado L al abrirlo: inicia sin ellas."
   ]
  ],
  "en": [
   [
    0,
-   "download",
-   "PS Vita with a single question",
-   "When you add your first game, choose Prepare. The console downloads what is needed and restarts once, only if necessary."
+   "monitor",
+   "Graphics tweaks for your games",
+   "+ menu on a Switch game: choose FPS, resolution, shadows and more. Only the ones for your version of the game appear."
   ],
   [
    0,
-   "restart",
-   "It stays only if it started well",
-   "Afterwards, a notice confirms that PS Vita is ready. If something does not work, the console starts as always."
+   "bolt",
+   "Nothing to install",
+   "They are downloaded on the spot and apply when the game opens. Back to the original takes all of them out."
   ],
   [
    0,
-   "gear",
-   "Before updating Atmosphère",
-   "Take the preparation out in Settings › System › PS Vita. It can be prepared again afterwards."
+   "warning",
+   "Keep in mind",
+   "Do not use them in online games. If a game fails, hold L while opening it: it starts without them."
   ]
  ]
 }

@@ -156,6 +156,7 @@ bool AppConfig::load() {
         readJsonOpt(c, "tourBuild", cards.tourBuild);
         readJsonOpt(c, "tips", cards.tips);
         readJsonOpt(c, "vitaSaid", cards.vitaSaid);
+        readJsonOpt(c, "tweaksSaid", cards.tweaksSaid);
         readJsonOpt(c, "topUser", cards.topUser);
         readJsonOpt(c, "autoUpdateCheck", cards.autoUpdateCheck);
         readJsonOpt(c, "noticeLed", cards.noticeLed);
@@ -449,6 +450,7 @@ bool AppConfig::save() const {
         c["tourBuild"] = cards.tourBuild;
         c["tips"] = cards.tips;
         c["vitaSaid"] = cards.vitaSaid;
+        c["tweaksSaid"] = cards.tweaksSaid;
         c["whatsNewSeen"] = cards.whatsNewSeen;
         c["topUser"] = cards.topUser;
         c["autoUpdateCheck"] = cards.autoUpdateCheck;

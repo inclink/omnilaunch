@@ -927,6 +927,9 @@ void CardsHomeActivity::onUpdate(float dt) {
     pumpTips();
     pollPack();
     pollShare(); // after: a transfer's progress is shown in the same island
+#ifdef SWITCHU_MENU
+    pollTweaks();
+#endif
     if (!poweringOut()) { // it has the drive and its files to itself
         pollCartInstall();
         pollTransfer();

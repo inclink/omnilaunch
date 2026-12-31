@@ -25,7 +25,7 @@ enum DkLogicOp { DkLogicOp_Or };
 enum { DkColorMask_R = 1, DkColorMask_RGBA = 15 };
 enum DkVtxAttribSize { DkVtxAttribSize_4x16, DkVtxAttribSize_3x32, DkVtxAttribSize_1x32 };
 enum DkVtxAttribType { DkVtxAttribType_Sint, DkVtxAttribType_Uint, DkVtxAttribType_Float };
-enum { DK_IMAGE_DESCRIPTOR_ALIGNMENT = 32, DK_SAMPLER_DESCRIPTOR_ALIGNMENT = 32, DK_UNIFORM_BUF_ALIGNMENT = 256, DK_CMDMEM_ALIGNMENT = 4, DK_MEMBLOCK_ALIGNMENT = 0x1000, DK_SHADER_CODE_ALIGNMENT = 256 };
+enum { DK_IMAGE_DESCRIPTOR_ALIGNMENT = 32, DK_SAMPLER_DESCRIPTOR_ALIGNMENT = 32, DK_UNIFORM_BUF_ALIGNMENT = 256, DK_CMDMEM_ALIGNMENT = 4, DK_MEMBLOCK_ALIGNMENT = 0x1000, DK_SHADER_CODE_ALIGNMENT = 256, DK_SHADER_CODE_UNUSABLE_SIZE = 1024 };
 struct DkViewport { float x, y, width, height, near, far; };
 struct DkScissor { uint32_t x, y, width, height; };
 struct DkImageRect { uint32_t x, y, z, width, height, depth; };
@@ -48,6 +48,7 @@ struct MemBlock
     explicit operator bool() const { return b != nullptr; }
     DkGpuAddr getGpuAddr() const { return b->base; }
     void* getCpuAddr() const { return b->cpu; }
+    void destroy() {} // (at the end of the test)
 };
 struct UniqueMemBlock : MemBlock
 {
@@ -57,7 +58,7 @@ struct UniqueMemBlock : MemBlock
     ~UniqueMemBlock() { free(); }
     void free();
 };
-struct MemBlockMaker { uint32_t size; MemBlockMaker(Device, uint32_t s) : size(s) {} MemBlockMaker& setFlags(uint32_t) { return *this; } UniqueMemBlock create(); };
+struct MemBlockMaker { uint32_t size; MemBlockMaker(Device, uint32_t s) : size(s) {} MemBlockMaker& setFlags(uint32_t) { return *this; } MemBlock create(); };
 struct ImageLayout { DkImageType type = DkImageType_2D; DkImageFormat format = DkImageFormat_RGBA8_Unorm; uint32_t w = 0, h = 1, d = 1; uint32_t getSize() const; uint32_t getAlignment() const { return 512; } };
 struct ImageLayoutMaker
 {

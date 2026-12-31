@@ -25,7 +25,7 @@ static Fmt fmt(DkImageFormat f) { switch (f) {
 static GLenum target(DkImageType t) { return t == DkImageType_2D ? GL_TEXTURE_2D : t == DkImageType_2DArray ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_BUFFER; }
 namespace dk
 {
-UniqueMemBlock MemBlockMaker::create()
+MemBlock MemBlockMaker::create()
 {
     CHECK(size % 0x1000 == 0);
     auto* b = new FakeBlock; b->size = size; b->base = g_next++ << 32; g_blocks[b->base] = b;
@@ -34,7 +34,7 @@ UniqueMemBlock MemBlockMaker::create()
     glNamedBufferStorage(b->buffer, size, nullptr, f | GL_DYNAMIC_STORAGE_BIT); ok("block");
     b->cpu = (u8*)glMapNamedBufferRange(b->buffer, 0, size, f); CHECK(b->cpu);
     memset(b->cpu, 0xCD, size); // the console's memory is not clean either
-    MemBlock m; m.b = b; return UniqueMemBlock(m);
+    MemBlock m; m.b = b; return m;
 }
 void UniqueMemBlock::free() { if (b) { glUnmapNamedBuffer(b->buffer); glDeleteBuffers(1, &b->buffer); g_blocks.erase(b->base); delete b; b = nullptr; } }
 u32 ImageLayout::getSize() const { return (w * h * d * fmt(format).bytes + 511) & ~511u; }
@@ -112,18 +112,18 @@ void CmdBuf::pushData(DkGpuAddr a, const void* data, u32 size) { glFinish(); mem
 void CmdBuf::setScissors(u32, List<DkScissor> l) { auto& s = *l.begin(); glScissor(s.x, s.y, s.width, s.height); }
 void CmdBuf::setViewports(u32, List<DkViewport> l) { auto& v = *l.begin(); glViewport(v.x, v.y, v.width, v.height); }
 }
-GpuMemHeap::GpuMemHeap(dk::Device d, u32 size, u32 flags, u32) { Used = 0; BlockPool = nullptr; MemBlock.b = (new dk::UniqueMemBlock(dk::MemBlockMaker{d, size}.setFlags(flags).create()))->b; }
-GpuMemHeap::~GpuMemHeap() {}
-GpuMemHeap::Allocation GpuMemHeap::Alloc(u32 size, u32 align) { align = std::max<u32>(align, 512); Used = (Used + align - 1) / align * align; Allocation a{0, Used, size}; Used += size; if (Used > MemBlock.b->size) printf("heap of %u: %u asked, %u used\n", MemBlock.b->size, size, Used); CHECK(Used <= MemBlock.b->size); return a; }
-void GpuMemHeap::Free(Allocation) {}
 namespace Gfx
 {
 dk::Device Device; dk::Queue PresentQueue, EmuQueue; dk::CmdBuf PresentCmdBuf, EmuCmdBuf; dk::Swapchain Swapchain;
 std::optional<GpuMemHeap> TextureHeap, ShaderCodeHeap, DataHeap;
 static std::string g_shaders;
+#include "places.inc"
 static std::map<std::string, dk::Shader> g_made;
 void LoadShader(const char* path, dk::Shader& out)
 {
+    // Its place, as on the console: the published ones take 23 KB at most (Prisma HOME
+    // 5.2 closed here, with room for 64 of them; this test did not look at it).
+    ShaderCodeHeap->Alloc(23296, DK_SHADER_CODE_ALIGNMENT);
     std::string name = path; name = name.substr(name.rfind('/') + 1); name.resize(name.size() - 5);
     if (g_made.count(name)) { out = g_made[name]; return; }
     for (auto& [ext, stage] : std::map<std::string, GLenum>{{"vert", GL_VERTEX_SHADER}, {"frag", GL_FRAGMENT_SHADER}, {"comp", GL_COMPUTE_SHADER}})
@@ -158,6 +158,8 @@ void openGpu(const char* shaders)
     EGLContext c = eglCreateContext(d, EGL_NO_CONFIG_KHR, EGL_NO_CONTEXT, a); CHECK(c); CHECK(eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, c));
     printf("GPU: %s\n", glGetString(GL_RENDERER));
     glClipControl(GL_UPPER_LEFT, GL_ZERO_TO_ONE);
-    Gfx::TextureHeap.emplace(Gfx::Device, 1024*1024*120, 0, 0); Gfx::DataHeap.emplace(Gfx::Device, 1024*1024*256, 0, 0);
+    using namespace Gfx;
+#include "heaps.inc" // the console's own sizes, out of Gfx.cpp
+    dk::Shader first; LoadShader("romfs:/shaders/FullscreenQuad_vsh.dksh", first); LoadShader("romfs:/shaders/FullscreenQuad_vsh.dksh", first); // (those of the interface)
 }
 std::vector<u32> readImage(const dk::Image& i) { std::vector<u32> v(i.l.w * i.l.h); const Fmt f = fmt(i.l.format); glGetTextureImage(i.texture, 0, f.format, f.type, v.size() * 4, v.data()); ok("read"); return v; }

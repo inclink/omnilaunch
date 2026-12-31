@@ -7,8 +7,11 @@ set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"; M="$(realpath "$1")"; W=/tmp/ds_gpu; mkdir -p $W/o $W/shaders $W/pictures
 echo "#define MELONDS_VERSION \"x\"" > $W/version.h
 python3 "$HERE/shaders.py" "$M" $W/shaders
-F="-std=c++17 -O1 -g -w -fpermissive -DinVertex=input -DDEKOGPU_ENABLED -include $W/version.h -I$HERE/stubs -I$M/src -I$M/src/frontend -I$M/src/frontend/switch"
-S="$(cd "$M/src"; ls ARCodeFile.cpp AREngine.cpp ARM.cpp ARMInterpreter*.cpp Config.cpp CP15.cpp CRC32.cpp DMA.cpp DSi*.cpp GBACart.cpp GPU.cpp GPU2D.cpp GPU2D_Soft.cpp GPU2D_Deko.cpp GPU3D.cpp GPU3D_Transform.cpp GPU3D_Soft.cpp GPU3D_Deko.cpp NDS.cpp NDSCart*.cpp PrismaZip.cpp RTC.cpp Savestate.cpp SPI.cpp SPU.cpp Wifi*.cpp) frontend/Util_ROM.cpp frontend/Util_Audio.cpp frontend/switch/UploadBuffer.cpp"
+G="$M/src/frontend/switch/Gfx.cpp"
+grep -E '^constexpr u32 ShaderPlaces' "$G" > $W/places.inc || true
+sed -n '/^    TextureHeap.emplace/p;/^    ShaderCodeHeap.emplace/,/;/p;/^    DataHeap.emplace/p' "$G" > $W/heaps.inc
+F="-std=c++17 -O1 -g -w -fpermissive -DinVertex=input -DDEKOGPU_ENABLED -include $W/version.h -I$W -I$HERE/stubs -I$M/src -I$M/src/frontend -I$M/src/frontend/switch"
+S="$(cd "$M/src"; ls ARCodeFile.cpp AREngine.cpp ARM.cpp ARMInterpreter*.cpp Config.cpp CP15.cpp CRC32.cpp DMA.cpp DSi*.cpp GBACart.cpp GPU.cpp GPU2D.cpp GPU2D_Soft.cpp GPU2D_Deko.cpp GPU3D.cpp GPU3D_Transform.cpp GPU3D_Soft.cpp GPU3D_Deko.cpp NDS.cpp NDSCart*.cpp PrismaZip.cpp RTC.cpp Savestate.cpp SPI.cpp SPU.cpp Wifi*.cpp) frontend/Util_ROM.cpp frontend/Util_Audio.cpp frontend/switch/UploadBuffer.cpp frontend/switch/GpuMemHeap.cpp"
 for d in $(cd "$M/src"; find teakra/src fatfs -name '*.c*' 2>/dev/null | grep -v -E 'test|_c.cpp|main.cpp|makedsp|disassembler_c'); do S="$S $d"; done
 for f in $S; do o=$W/o/$(echo $f | tr / _).o; [ $o -nt $M/src/$f ] && [ $o -nt $M/src/GPU3D_Deko.h ] && [ $o -nt $M/src/GPU2D_Deko.h ] && [ $o -nt $HERE/stubs/deko3d.hpp ] && continue
   case $f in *.c) echo "gcc -O1 -w -I$M/src -c $M/src/$f -o $o";; *) echo "g++ $F -I$M/src/teakra/include -I$M/src/teakra/src -c $M/src/$f -o $o";; esac; done | xargs -P "$(nproc)" -I{} sh -c "{}"

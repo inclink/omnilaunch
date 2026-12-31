@@ -92,3 +92,4 @@ int main() {
     Emulation::State = Emulation::emuState_Paused; paper(720, 1280); Prisma::Menu::Paused(); rest(); picture("20-upright"); for (int i = 0; i < 3; i++) key(HidNpadButton_Down); key(HidNpadButton_A); rest(); picture("21-upright-screens"); key(HidNpadButton_B); for (int i = 0; i < 3; i++) key(HidNpadButton_Down); key(HidNpadButton_A); rest(); picture("22-upright-second");
     puts(g_bad ? "FAILED" : "menu of Prisma DS: all well"); return g_bad != 0;
 }
+namespace Prisma { int FinestThatWorks() { return 3; } }

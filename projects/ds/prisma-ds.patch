@@ -3464,7 +3464,7 @@ index 44a3d07..f143b89 100644
              color.A = (float)std::min((Gfx::AnimationTimestamp - StartTimestamp) * 5.0, 0.8);
              Gfx::DrawRectangle(rootFrame.Area.Position, rootFrame.Area.Size, color);
 diff --git a/src/frontend/switch/Gfx.cpp b/src/frontend/switch/Gfx.cpp
-index 56be571..0d626b7 100644
+index 56be571..a875671 100644
 --- a/src/frontend/switch/Gfx.cpp
 +++ b/src/frontend/switch/Gfx.cpp
 @@ -2,6 +2,7 @@
@@ -3475,7 +3475,31 @@ index 56be571..0d626b7 100644
  
  #include <deko3d.hpp>
  
-@@ -694,6 +695,11 @@ void StartFrame()
+@@ -480,6 +481,10 @@ struct DkshHeader
+     uint32_t num_programs;
+ };
+ 
++// One for each shader and one more. There were 64, and with those of 2 and 3 times the
++// resolution they are 122: the program closed with the first picture of a game (5.2).
++constexpr u32 ShaderPlaces = 256;
++
+ void LoadShader(const char* path, dk::Shader& out)
+ {
+     FILE* f = fopen(path, "rb");
+@@ -545,9 +550,10 @@ void Init()
+         .setFlushThreshold(DK_QUEUE_MIN_CMDMEM_SIZE)
+         .create();
+ 
+-    TextureHeap.emplace(Device, 1024*1024*120, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image, 1024*8);
++    // (the finer pictures of Prisma DS take 10 MB of it)
++    TextureHeap.emplace(Device, 1024*1024*132, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image, 1024*8);
+     ShaderCodeHeap.emplace(Device, 1024*1024*12,
+-        DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code, 64);
++        DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code, ShaderPlaces);
+     DataHeap.emplace(Device, 1024*1024*256, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached, 128);
+ 
+     PresentCmdBuf = dk::CmdBufMaker{Device}.create();
+@@ -694,6 +700,11 @@ void StartFrame()
      AnimationLastTimestamp = AnimationTimestamp;
  }
  
@@ -3487,7 +3511,7 @@ index 56be571..0d626b7 100644
  void EndFrame(Color clearColor, int rotation)
  {
      assert(ScissorStack.size() == 0);
-@@ -859,6 +865,15 @@ void EndFrame(Color clearColor, int rotation)
+@@ -859,6 +870,15 @@ void EndFrame(Color clearColor, int rotation)
          }
      }
  
@@ -3503,7 +3527,7 @@ index 56be571..0d626b7 100644
      PresentQueue.submitCommands(CmdMem->End(PresentCmdBuf));
      PresentQueue.presentImage(Swapchain, SwapchainSlot);
  
-@@ -868,6 +883,18 @@ void EndFrame(Color clearColor, int rotation)
+@@ -868,6 +888,18 @@ void EndFrame(Color clearColor, int rotation)
      UsedTextures.clear();
  }
  
@@ -3522,7 +3546,7 @@ index 56be571..0d626b7 100644
  void WaitForFenceReady(dk::Fence& fence)
  {
      DrawCalls.push_back({drawCallDirty_WaitFence, 0, 0, 0, DkScissor(), &fence});
-@@ -883,7 +910,10 @@ void IssueDrawCall(u32 texture, u32 count)
+@@ -883,7 +915,10 @@ void IssueDrawCall(u32 texture, u32 count)
      u32 dirty = 0;
      DkScissor& curScissor = ScissorStack[ScissorStack.size() - 1];
      bool lastWasFence = false;
@@ -3534,7 +3558,7 @@ index 56be571..0d626b7 100644
      {
          DrawCall& prevDrawCall = DrawCalls[DrawCalls.size() - 1];
          if (prevDrawCall.TextureIdx != texture)
-@@ -1020,6 +1050,7 @@ void DrawRectangle(u32 texIdx,
+@@ -1020,6 +1055,7 @@ void DrawRectangle(u32 texIdx,
  
  Vector2f MeasureText(u32 fontIdx, float size, const char* text)
  {
@@ -3542,7 +3566,7 @@ index 56be571..0d626b7 100644
      float scale = FontGetScale(fontIdx, size);
      float lineGap = FontGetLineGap(fontIdx, scale);
      u32 lines = 1;
-@@ -1050,6 +1081,7 @@ Vector2f MeasureText(u32 fontIdx, float size, const char* text)
+@@ -1050,6 +1086,7 @@ Vector2f MeasureText(u32 fontIdx, float size, const char* text)
  
  Vector2f DrawText(u32 fontIdx, Vector2f position, float size, Color color, int horizontalAlign, int verticalAlign, const char* text)
  {
@@ -3755,10 +3779,10 @@ index 2d31df7..264dc4f 100644
  extern int ScreenAspectBot;
 diff --git a/src/frontend/switch/Prisma.cpp b/src/frontend/switch/Prisma.cpp
 new file mode 100644
-index 0000000..40fef77
+index 0000000..e42c608
 --- /dev/null
 +++ b/src/frontend/switch/Prisma.cpp
-@@ -0,0 +1,600 @@
+@@ -0,0 +1,676 @@
 +// Prisma DS: what Prisma HOME adds to melonDS for Switch (GPL-3.0, as melonDS).
 +// - Opens the game HOME asks for, and continues it where it was left.
 +// - Brings the saves RetroArch had.
@@ -3870,6 +3894,82 @@ index 0000000..40fef77
 +    if (out.rfind("sdmc:", 0) == 0) out.erase(0, 5);
 +    return out.empty() || out[0] != '/' ? std::string() : out;
 +}
++}
++
++// ---------------------------------------------------------------- how fine the 3D may be
++// ds/3d.txt: <this build> <the finest that works> <the one being tried, or 0>
++
++namespace
++{
++constexpr const char* kFiner = "/config/OmniLaunch/ds/3d.txt";
++constexpr const char* kBuild = __DATE__ "_" __TIME__; // of this file: every release makes it again
++int Finest = 0, Trying = 0, Worked = 1;
++
++std::string BuildName()
++{
++    std::string name = kBuild;
++    std::replace(name.begin(), name.end(), ' ', '_');
++    return name;
++}
++
++void WriteFiner()
++{
++    if (Finest >= 3 && !Trying) { remove(kFiner); return; }
++    if (FILE* f = fopen(kFiner, "w"))
++    {
++        fprintf(f, "%s %d %d\n", BuildName().c_str(), Finest, Trying);
++        fclose(f);
++    }
++}
++}
++
++int FinestThatWorks()
++{
++    if (Finest) return Finest;
++    Finest = 3;
++    if (FILE* f = fopen(kFiner, "r"))
++    {
++        char build[64] = "";
++        int finest = 0, trying = 0;
++        const bool read = fscanf(f, "%63s %d %d", build, &finest, &trying) == 3;
++        fclose(f);
++        if (read && BuildName() == build)
++        {
++            Finest = std::clamp(finest, 1, 3);
++            if (trying > 1)
++            {
++                Finest = std::clamp(trying - 1, 1, Finest);
++                Log("3D: the program closed at x%d, so up to x%d", trying, Finest);
++            }
++        }
++        if (Finest < 3) WriteFiner(); else remove(kFiner);
++    }
++    return Finest;
++}
++
++bool TryFiner(int scale)
++{
++    FinestThatWorks();
++    if (scale <= Worked || scale == Trying) return false;
++    Trying = scale;
++    WriteFiner();
++    Log("3D: going to x%d", scale);
++    return true;
++}
++
++void FinerWorks()
++{
++    if (!Trying) return;
++    Log("3D: x%d goes on well", Trying);
++    Worked = std::max(Worked, Trying);
++    Trying = 0;
++    WriteFiner();
++}
++
++void ForgetFiner()
++{
++    Finest = 3;
++    WriteFiner();
 +}
 +
 +// ---------------------------------------------------------------- text
@@ -4361,10 +4461,10 @@ index 0000000..40fef77
 +}
 diff --git a/src/frontend/switch/Prisma.h b/src/frontend/switch/Prisma.h
 new file mode 100644
-index 0000000..08860fc
+index 0000000..ce5dde1
 --- /dev/null
 +++ b/src/frontend/switch/Prisma.h
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,42 @@
 +#pragma once
 +// Prisma DS: what Prisma HOME adds to this melonDS (GPL-3.0). See Prisma.cpp.
 +#include <switch.h>
@@ -4388,6 +4488,13 @@ index 0000000..08860fc
 +bool InSpanish();
 +std::string GameTitle();              // of the open game, from the name of its file
 +const char* T(const char* text);      // the menu in the console's language (Spanish or as it is)
++
++// How fine the 3D may be drawn. The first time of each size it is written down, and erased
++// when it has gone well: if the program closed there, that size is not used again by itself.
++int FinestThatWorks();                // 3 unless one closed the program
++bool TryFiner(int scale);             // before going to it: true when it was not known yet
++void FinerWorks();                    // it has been drawn for a while
++void ForgetFiner();                   // the resolution was chosen by hand: every size again
 +
 +void BeforeLoad(const char* rom);     // brings the save RetroArch had, if this game has none here
 +void AfterLoad();                     // back to where it was left, or how to go there (Config::StartMode)
@@ -4659,10 +4766,10 @@ index 0000000..bc2f09d
 +}
 diff --git a/src/frontend/switch/PrismaMenu.cpp b/src/frontend/switch/PrismaMenu.cpp
 new file mode 100644
-index 0000000..8985247
+index 0000000..50c6486
 --- /dev/null
 +++ b/src/frontend/switch/PrismaMenu.cpp
-@@ -0,0 +1,1001 @@
+@@ -0,0 +1,1003 @@
 +#include "PrismaMenu.h"
 +#include "Prisma.h"
 +#include "PrismaQr.h"
@@ -5077,6 +5184,8 @@ index 0000000..8985247
 +        Rows.back().detail = std::to_string(256 * now) + " x " + std::to_string(192 * now) + L(" por pantalla. ", " each screen. ")
 +            + (Config::Resolution3D == 0 ? L("Baja sola si el juego va lento.", "It goes down by itself if the game is slow.")
 +               : Config::Resolution3D == 1 ? L("Como en la consola original.", "As the original console.") : L("Si va lento, bajarla.", "If it is slow, lower it."));
++        if (Prisma::FinestThatWorks() < 3 && Config::Resolution3D != 1)
++            Rows.back().detail += L(" Con más, el juego se cerró en esta consola.", " With more, the game closed on this console.");
 +        Choice(L("Acabado", "Finish"), {L("Píxeles", "Pixels"), L("Suave", "Smooth")}, Config::Filtering,
 +            L("Al ampliar la imagen a la pantalla", "When the picture is made as large as the screen"));
 +        Head(L("Proporción", "Shape"));
@@ -8325,7 +8434,7 @@ index a768d5f..018e7a5 100644
  #endif
 \ No newline at end of file
 diff --git a/src/frontend/switch/main.cpp b/src/frontend/switch/main.cpp
-index b8bdf82..7e20506 100644
+index b8bdf82..8cedaea 100644
 --- a/src/frontend/switch/main.cpp
 +++ b/src/frontend/switch/main.cpp
 @@ -4,6 +4,7 @@
@@ -8524,7 +8633,7 @@ index b8bdf82..7e20506 100644
  }
  
  const u32 KeyMappings[] =
-@@ -369,14 +461,73 @@ const u32 KeyMappings[] =
+@@ -369,14 +461,79 @@ const u32 KeyMappings[] =
      HidNpadButton_Y,
  };
  
@@ -8551,6 +8660,12 @@ index b8bdf82..7e20506 100644
 +    if (dock != f.wasDock) { f = {}; f.wasDock = dock; }
 +    const int most = dock ? 3 : 2;
 +    int want = Config::Resolution3D ? Config::Resolution3D : std::max(1, most - f.down);
++    static int chosen = Config::Resolution3D;
++    if (chosen != Config::Resolution3D) { chosen = Config::Resolution3D; Prisma::ForgetFiner(); }
++    want = std::min(want, Prisma::FinestThatWorks());
++    static int tried = 0; // frames at a size that was not known
++    if (want > 1 && Prisma::TryFiner(want)) tried = 0;
++    else if (++tried == 180 || want == 1) Prisma::FinerWorks();
 +    Renderer3D().SetScale(want);
 +    ((GPU2D::DekoRenderer*)GPU::GPU2D_Renderer.get())->SetScale(Renderer3D().GetScale());
 +    static int sinceGpu = 0;
@@ -8600,7 +8715,7 @@ index b8bdf82..7e20506 100644
          PlatformKeysHeld |= keysDown;
          PlatformKeysHeld &= ~keysUp;
  
-@@ -394,9 +545,9 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
+@@ -394,9 +551,9 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
              Frontend::GetSavestateName(0, filename, 512);
              strcpy(filename + strlen(filename) - 3, "mem"); // replace the extension with "mem" to load from memory (faster)
              if (Frontend::SaveState(filename))
@@ -8612,7 +8727,7 @@ index b8bdf82..7e20506 100644
          }
          else if((PlatformKeysHeld & InputConfig::QuickLoad) == InputConfig::QuickLoad)
          {
-@@ -406,9 +557,9 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
+@@ -406,9 +563,9 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
              Frontend::GetSavestateName(0, filename, 512);
              strcpy(filename + strlen(filename) - 3, "mem"); // replace the extension with "mem" to load from memory (faster)
              if (Frontend::LoadState(filename))
@@ -8624,7 +8739,7 @@ index b8bdf82..7e20506 100644
          }
          else
          {
-@@ -460,6 +611,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
+@@ -460,6 +617,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
                  if (Config::TouchscreenMode < 2)
                  {
                      HidAnalogStickState rstick = padGetStickPos(&Pad, 1);
@@ -8632,7 +8747,7 @@ index b8bdf82..7e20506 100644
  
                      Gfx::Vector2f rstickVec = {(float)rstick.x / JOYSTICK_MAX, -(float)rstick.y / JOYSTICK_MAX};
  
-@@ -526,7 +678,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
+@@ -526,7 +684,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
                      u32 styleSet = padGetStyleSet(&Pad);
  
                      float xAngle, yAngle;
@@ -8641,7 +8756,7 @@ index b8bdf82..7e20506 100644
                      {
                          hidGetSixAxisSensorStates(ConsoleSixAxisHandle, &sixaxisValues, 1);
                          float up[3];
-@@ -621,28 +773,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
+@@ -621,28 +779,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
              bool feedMicNoise = PlatformKeysHeld & InputConfig::MicNoise;
              if (keysDown & InputConfig::changeScreen)
              {
@@ -8671,7 +8786,7 @@ index b8bdf82..7e20506 100644
              }
  
              {
-@@ -697,6 +828,14 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
+@@ -697,6 +834,14 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
                      TouchDown = touchPosition.count > 0 && inside;
                  }
              }
@@ -8686,7 +8801,7 @@ index b8bdf82..7e20506 100644
  
              if (feedMicNoise)
                  Frontend::Mic_FeedNoise();
-@@ -730,6 +869,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
+@@ -730,6 +875,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
              prevKeyPressed = currentKeyPressed;
  
  
@@ -8694,7 +8809,7 @@ index b8bdf82..7e20506 100644
              u64 totalFrameLength = 0;
              do {
                  u64 frameStart = armGetSystemTick();
-@@ -752,10 +892,11 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
+@@ -752,10 +898,11 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
          Gfx::SetSampler((Config::Filtering == 0 ? Gfx::sampler_Nearest : Gfx::sampler_Linear) | Gfx::sampler_ClampToEdge);
          for (int i = 0; i < ScreensVisible; i++)
          {
@@ -8708,7 +8823,7 @@ index b8bdf82..7e20506 100644
          }
          
          Gfx::SignalFence(((GPU2D::DekoRenderer*)GPU::GPU2D_Renderer.get())->FramebufferPresented[GPU::FrontBuffer]);
-@@ -771,7 +912,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
+@@ -771,7 +918,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
                  ? GFX_NINTENDOFONT_WII_HAND_HOLD
                  : GFX_NINTENDOFONT_WII_HAND);
          Gfx::DrawText(Gfx::SystemFontNintendoExt,
@@ -8717,7 +8832,7 @@ index b8bdf82..7e20506 100644
              Gfx::align_Center, Gfx::align_Center,
              TouchDown
                  ? GFX_NINTENDOFONT_WII_HAND_HOLD
-@@ -793,14 +934,14 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
+@@ -793,14 +940,14 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
          for (int i = 0; i < FrametimeHistogramLen; i++)
          {
              float frametime = FrametimeHistogram[idx];
@@ -8734,7 +8849,7 @@ index b8bdf82..7e20506 100644
      }
  
      Profiler::Clear();
-@@ -808,7 +949,6 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
+@@ -808,7 +955,6 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
      if (State == emuState_Paused)
      {
          rc_client_paused();
@@ -8742,7 +8857,7 @@ index b8bdf82..7e20506 100644
      }
  }
  
-@@ -860,12 +1000,21 @@ void LoadROM(const char* file)
+@@ -860,12 +1006,21 @@ void LoadROM(const char* file)
      Overclocking::ApplyOverclock(Config::SwitchOverclock);
  
      assert(State == emuState_Nothing);
@@ -8766,7 +8881,7 @@ index b8bdf82..7e20506 100644
      {
          State = emuState_Running;
          StateAtomic = State;
-@@ -876,6 +1025,13 @@ void LoadROM(const char* file)
+@@ -876,6 +1031,13 @@ void LoadROM(const char* file)
      
      // TODO: add a setting to toggle on/off
      Frontend::EnableCheats(true);
@@ -8780,7 +8895,7 @@ index b8bdf82..7e20506 100644
  }
  
  void LoadBIOS()
-@@ -906,6 +1062,8 @@ void SetPause(bool pause)
+@@ -906,6 +1068,8 @@ void SetPause(bool pause)
      StateAtomic = State;
      
      if (pause) {
@@ -8789,7 +8904,7 @@ index b8bdf82..7e20506 100644
          g_triggerNotifications.DeactivateAll();
      }
      else {
-@@ -925,7 +1083,13 @@ void Stop()
+@@ -925,7 +1089,13 @@ void Stop()
  void Reset()
  {
      assert(State != emuState_Running);
@@ -8804,7 +8919,7 @@ index b8bdf82..7e20506 100644
      State = emuState_Running;
      StateAtomic = State;
  }
-@@ -960,12 +1124,13 @@ void UpdateScreenLayout()
+@@ -960,12 +1130,13 @@ void UpdateScreenLayout()
      const int screengap[] = {0, 1, 8, 16, 32, 64, 90, 128};
      const float aspectratios[] = {1, (16.f/9.f)/(4.f/3.f)};
      Frontend::SetupScreenLayout(screenWidth, screenHeight,
@@ -8821,7 +8936,7 @@ index b8bdf82..7e20506 100644
          aspectratios[Config::ScreenAspectTop], aspectratios[Config::ScreenAspectBot]);
      float matrices[Frontend::MaxScreenTransforms][6];
      ScreensVisible = Frontend::GetScreenTransforms(matrices[0], ScreenKinds);
-@@ -1044,9 +1209,11 @@ int main(int argc, const char* argv[])
+@@ -1044,9 +1215,11 @@ int main(int argc, const char* argv[])
              fclose(f);
      }
  
@@ -8833,7 +8948,7 @@ index b8bdf82..7e20506 100644
  
      Frontend::Init_ROM();
      Emulation::Init();
-@@ -1058,7 +1225,7 @@ int main(int argc, const char* argv[])
+@@ -1058,7 +1231,7 @@ int main(int argc, const char* argv[])
      if (!pad_initialized) {
              padConfigureInput(1, HidNpadStyleSet_NpadStandard);
              padInitializeAny(&pad);
@@ -8842,7 +8957,7 @@ index b8bdf82..7e20506 100644
              pad_initialized = true;
          }
  
-@@ -1069,6 +1236,15 @@ int main(int argc, const char* argv[])
+@@ -1069,6 +1242,15 @@ int main(int argc, const char* argv[])
      {
          Gfx::StartFrame();
  
@@ -8858,7 +8973,7 @@ index b8bdf82..7e20506 100644
          int rotation = Config::GlobalRotation;
          int screenWidth = 1280, screenHeight = 720;
          if ((rotation % 2) == 1)
-@@ -1077,9 +1253,8 @@ int main(int argc, const char* argv[])
+@@ -1077,9 +1259,8 @@ int main(int argc, const char* argv[])
          Gfx::PushScissor(0, 0, screenWidth, screenHeight);
          BoxGui::Frame rootFrame{Gfx::Vector2f{(float)screenWidth, (float)screenHeight}};
  
@@ -8870,7 +8985,7 @@ index b8bdf82..7e20506 100644
  
          u64 logicalKeysDown = InputConfig::GetLogicalKeysDown(rawKeysDown);
          u64 logicalKeysUp = InputConfig::GetLogicalKeysDown(rawKeysUp);
-@@ -1092,24 +1267,22 @@ int main(int argc, const char* argv[])
+@@ -1092,24 +1273,22 @@ int main(int argc, const char* argv[])
          switch (CurrentUiScreen)
          {
          case uiScreen_Start:
@@ -8902,7 +9017,7 @@ index b8bdf82..7e20506 100644
          }
  
          if (!BoxGui::HasModalDialog())
-@@ -1121,6 +1294,7 @@ int main(int argc, const char* argv[])
+@@ -1121,6 +1300,7 @@ int main(int argc, const char* argv[])
  
          g_notification.Render();
          g_triggerNotifications.RenderAll();
@@ -8910,16 +9025,17 @@ index b8bdf82..7e20506 100644
          
          for (auto& [id, tracker] : g_leaderboardTrackers) {
              tracker.Render();
-@@ -1132,6 +1306,8 @@ int main(int argc, const char* argv[])
+@@ -1132,6 +1312,9 @@ int main(int argc, const char* argv[])
              ? Gfx::Color() : WallpaperColor, rotation);
      }
  
 +    Leaving = true;
++    Prisma::FinerWorks(); // it closes because it was asked to
 +    Prisma::SaveOnExit();
      Emulation::DeInit();
      Frontend::DeInit_ROM();
  
-@@ -1142,6 +1318,7 @@ int main(int argc, const char* argv[])
+@@ -1142,6 +1325,7 @@ int main(int argc, const char* argv[])
  
      Overclocking::DeInit();
  

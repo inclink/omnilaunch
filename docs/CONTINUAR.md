@@ -77,6 +77,7 @@ En «Acerca de» se llama **Prisma HOME**. El fork es `inclink/omnilaunch`.
    - **Desde la Ronda 82 al dueño se le habla de versiones («Prisma HOME 1.0»), no de builds.** Ya no copia archivos a mano.
    - **Antes de publicar: subir `version.txt`** (raíz del repositorio): 1.0.1 = arreglos, 1.1 = novedades. El número de build sigue por dentro (`b<N>`, `build.txt`): decide cuál es más nueva.
    - **El mensaje del commit que se publica son las novedades** que lee en la consola: primera línea «Prisma HOME X.Y» y grupos `Nuevo:`, `Mejorado:`, `Corregido:` con puntos `- `, **sin palabras técnicas**.
+   - **Tono de las novedades (pedido del dueño, 2026-12-31): como las notas de actualización de Nintendo**, no como un asistente. Frases impersonales y sobrias: «Se agregó…», «Se modificó…», «Se eliminó…», «Se corrigió un problema por el que…». Un hecho por punto, sin explicar de más, sin tutear, sin «ahora puedes» ni promesas («ya no puede pasar»). Lo mismo en `romfs/notes/novedades.json`. Modelo: las de la 5.3 a la 5.5.2, reescritas en las releases (la consola las lee de ahí: corregir un texto no necesita otro update).
 6. Responder en español con lo que cambió, con viñetas y sin relatar los pasos.
 
 **Compilación en GitHub:**
@@ -102,6 +103,7 @@ Las rondas 40 a 102, con su detalle, están en `docs/HISTORIAL.md` (**buscar ah�
 
 ## Pendientes (en orden)
 
+- **Enviar el reporte por internet, propuesto el 2026-12-31, SIN aprobar.** Quiere que otras personas le manden su reporte a su GitHub. El repositorio es público y una clave de GitHub dentro de Prisma la podría sacar cualquiera: se le propuso un servicio intermedio (Cloudflare Worker) que guarde la clave y lo deje en un repositorio **privado**, con aviso y permiso en cada envío y un número de reporte. Mientras tanto: LocalSend (ya está en el botón Enviar del reporte). Esperar su respuesta.
 - **Mejoras de los juegos de Switch: lo que falta, SIN aprobar** (el orden que se le propuso; aprobó la parte 1, hecha en la 132, y la 3). **Preguntarle antes.**
   - **Parte 3, mods: lo local está hecho en la 133.** Falta **buscar y bajar mods de GameBanana** desde la consola. En la sesión de la 133 `gamebanana.com` estaba bloqueado por la red (403): el dueño puede permitirlo en claude.ai › Configuración › Capacidades; sin eso no hay forma de comprobarlo. **GameBanana no se busca por Title ID:** SimpleModDownloader busca por el nombre del juego y puede equivocarse. Muchos vienen en `.7z` o `.rar`, que Prisma no abre.
     - **Aprobado: es la siguiente ronda.** En la 134 (2026-12-30) la red seguía bloqueada (403): falta que el dueño agregue `*.gamebanana.com`. No escribirlo a ciegas: primero comprobar las respuestas reales.

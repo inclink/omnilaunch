@@ -1,44 +1,44 @@
 {
- "id": 136,
- "version": "5.4",
+ "id": 137,
+ "version": "5.5",
  "es": [
   [
    0,
-   "gamecard",
-   "Nintendo 3DS, sin PC",
-   "Copia tus juegos a roms/Nintendo 3DS, o envíalos con LocalSend. Aparecen en su pestaña, con sus portadas."
+   "hekate",
+   "Iniciar sin Prisma HOME",
+   "Si algo falla, abre Hekate › More Configs › CFW sin Prisma HOME. La consola inicia con el menú de Nintendo."
   ],
   [
    0,
-   "download",
-   "Toronja Loader, cuando haga falta",
-   "Se descarga la primera vez que abres un juego. Prepara cada juego una sola vez: puede tardar hasta un minuto."
+   "restart",
+   "Volver cuando quieras",
+   "Volver a Prisma HOME está en el mismo lugar. Tus juegos, partidas y ajustes no cambian."
   ],
   [
    0,
-   "pad",
-   "Dentro del juego",
-   "+ y - juntos abren el menú: imagen, pantallas y controles. HOME deja el juego en pausa, como cualquier otro."
+   "gear",
+   "Directo a Prisma HOME",
+   "Si la consola espera en Hekate al encender, ahora puede entrar directo. También en Ajustes › Sistema."
   ]
  ],
  "en": [
   [
    0,
-   "gamecard",
-   "Nintendo 3DS, with no PC",
-   "Copy your games to roms/Nintendo 3DS, or send them with LocalSend. They appear in their tab, with their covers."
+   "hekate",
+   "Start without Prisma HOME",
+   "If something goes wrong, open Hekate › More Configs › CFW without Prisma HOME. The console starts with Nintendo's menu."
   ],
   [
    0,
-   "download",
-   "Toronja Loader, when it is needed",
-   "It is downloaded the first time you open a game. It prepares each game only once: this can take up to a minute."
+   "restart",
+   "Come back at any time",
+   "Back to Prisma HOME is in the same place. Your games, saves and settings do not change."
   ],
   [
    0,
-   "pad",
-   "Inside the game",
-   "+ and - together open its menu: picture, screens and controls. HOME leaves the game paused, like any other."
+   "gear",
+   "Straight into Prisma HOME",
+   "If the console waits in Hekate when turned on, it can now go straight in. Also in Settings › System."
   ]
  ]
 }

@@ -84,8 +84,10 @@ bool disableOverride() {
         switchu::FileLog::log("[guard] override not present; nothing to disable");
         return false;
     }
-    if (exists(kDisabled)) {
-        switchu::FileLog::log("[guard] a disabled override already exists; refusing to replace it");
+    // Left from a start without Prisma HOME (5.5) after which the ZIP was copied by
+    // hand: the one in use is the newer, and the console must not stay without a way out.
+    if (exists(kDisabled) && std::remove(kDisabled) != 0) {
+        switchu::FileLog::log("[guard] an older disabled override could not be replaced errno=%d", errno);
         return false;
     }
     if (std::rename(kActive, kDisabled) != 0) {

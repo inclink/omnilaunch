@@ -942,6 +942,7 @@ void CardsHomeActivity::onUpdate(float dt) {
         watchUsbDrive();
         pollUsbModule();
         pollVitaSetup();
+        pollHekate();
     }
     if (m_time > 2.f)
         pumpAutoArt();

@@ -126,6 +126,10 @@ StagedRequestResult applyStagedRequest() {
     (void)switchu::removeRecursive(kNotifierDirectory);
     (void)switchu::removeRecursive(kUltrahandPackageDirectory);
 
+    // 1c. Hekate's entries first, then what they open.
+    (void)switchu::removeRecursive(kHekateEntries);
+    (void)switchu::removeRecursive(kHekatePrograms);
+
     // 2. Purge SwitchU menu directory and any standalone NRO.
     (void)switchu::removeRecursive(kMenuDirectory);
     (void)switchu::removeRecursive(kMenuNro);

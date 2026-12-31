@@ -377,6 +377,28 @@
      "text": "En un juego de Switch: menú + › Mods. Cada mod va en su carpeta, o como .zip, dentro de mods/ en la microSD, en la carpeta del juego que ahí se indica.\nSe activan con el juego cerrado. No usar en juegos en línea."
     }
    ]
+  },
+  {
+   "id": "hekate",
+   "scene": "power",
+   "title": "Si Prisma HOME no inicia",
+   "pages": [
+    {
+     "scene": "power",
+     "title": "Iniciar sin Prisma HOME",
+     "text": "Mantén presionado Volumen − al encender para abrir Hekate. En More Configs, elige CFW sin Prisma HOME. La consola inicia como siempre, con el menú de Nintendo, y así se queda en cada encendido."
+    },
+    {
+     "scene": "power",
+     "title": "Volver a Prisma HOME",
+     "text": "En Hekate › More Configs, elige Volver a Prisma HOME. Si esa versión estaba dañada, copia antes el ZIP de una versión que funcione. Los juegos, las partidas y los ajustes no cambian."
+    },
+    {
+     "scene": "power",
+     "title": "Iniciar directo",
+     "text": "Si la consola espera en Hekate cada vez que se enciende, activa Iniciar directo en Prisma HOME en Ajustes › Sistema."
+    }
+   ]
   }
  ],
  "en": [
@@ -755,6 +777,28 @@
      "scene": "folder",
      "title": "Mods",
      "text": "On a Switch game: + menu › Mods. Each mod goes in its own folder, or as a .zip, inside mods/ on the microSD card, in the folder of the game shown there.\nTurn them on with the game closed. Not for online games."
+    }
+   ]
+  },
+  {
+   "id": "hekate",
+   "scene": "power",
+   "title": "If Prisma HOME does not start",
+   "pages": [
+    {
+     "scene": "power",
+     "title": "Start without Prisma HOME",
+     "text": "Hold Volume − while turning the console on to open Hekate. In More Configs, choose CFW without Prisma HOME. The console starts as always, with Nintendo's menu, and stays that way at every start."
+    },
+    {
+     "scene": "power",
+     "title": "Back to Prisma HOME",
+     "text": "In Hekate › More Configs, choose Back to Prisma HOME. If that version was damaged, first copy the ZIP of one that works. Games, saves and settings do not change."
+    },
+    {
+     "scene": "power",
+     "title": "Start straight in",
+     "text": "If the console waits in Hekate each time it is turned on, turn on Start straight in Prisma HOME in Settings › System."
     }
    ]
   }

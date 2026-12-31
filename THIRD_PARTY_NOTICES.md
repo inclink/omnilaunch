@@ -67,6 +67,12 @@ OmniLaunch combines software licensed under GNU General Public License version 3
 - **Source:** https://github.com/Atmosphere-NX/Atmosphere (adapted from `troposphere/haze`, tag 1.11.2)
 - **Description:** USB MTP responder vendored for in-menu USB file transfer (`projects/sMenu/source/sl/menu/usb`).
 
+### Hekate (`switch/OmniLaunch/bin/prisma-off.bin`, `prisma-on.bin`)
+- **Copyright:** (c) 2018 naehrwert, (c) 2018-2026 CTCaer and contributors
+- **License:** GNU General Public License version 2.0 (GPL-2.0-only)
+- **Source:** https://github.com/CTCaer/hekate (commit 9bd664520bfb9a82c49924168b3120cf83678780), with the files of `projects/rescue` in this repository, also under GPL-2.0
+- **Description:** Start-up, display and card code of two small separate programs that Hekate opens to start the console without Prisma HOME, or to put it back. Not linked with the menu.
+
 ### Atmosphère Libraries (libstratosphere, libvapours)
 - **Copyright:** (c) 2018-2026 Atmosphère-NX (SciresM, TuxSH, and contributors)
 - **License:** GNU General Public License version 2.0 (GPL-2.0-only)

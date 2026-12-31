@@ -26,11 +26,11 @@ using drawings::ramp;
 
 namespace {
 constexpr int kCols = 4;
-constexpr float kW = 276.f, kH = 158.f, kGap = 16.f, kLeft = 64.f, kTop = 134.f, kFootY = 684.f, kMid = 640.f;
+constexpr float kW = 276.f, kH = 122.f, kGap = 16.f, kGapY = 10.f, kLeft = 64.f, kTop = 134.f, kFootY = 684.f, kMid = 640.f;
 constexpr float kRest = 1.7f; // the moment at which a drawing that is not the chosen one stays
 
 nxui::Rect cover(int i) {
-    return {kLeft + (kW + kGap) * static_cast<float>(i % kCols), kTop + (kH + kGap) * static_cast<float>(i / kCols), kW, kH};
+    return {kLeft + (kW + kGap) * static_cast<float>(i % kCols), kTop + (kH + kGapY) * static_cast<float>(i / kCols), kW, kH};
 }
 } // namespace
 
@@ -261,13 +261,13 @@ void CardsHomeActivity::drawGuideCovers(nxui::Renderer& ren, float a) {
         const float cx = r.x + r.width * 0.5f;
         drawings::plate(ren, r, 22.f, on, a);
         const float ink = (on ? 1.f : 0.86f) * a;
-        if (tour) m_chrome.icon(ren, "prisma", cx, r.y + 64.f, 68.f, CardsChrome::kWhite.withAlpha(ink));
+        if (tour) m_chrome.icon(ren, "prisma", cx, r.y + 49.f, 54.f, CardsChrome::kWhite.withAlpha(ink));
         else drawings::draw({ren, m_chrome, on ? kRest + (m_time - std::max(s.at, s.focusAt)) : kRest, ink},
-                            drawings::sceneOf(s.topics[static_cast<std::size_t>(i)].scene), cx, r.y + 64.f, 0.50f);
+                            drawings::sceneOf(s.topics[static_cast<std::size_t>(i)].scene), cx, r.y + 50.f, 0.39f);
         const std::string whole = tour ? t.tr("cards.guide_tour", "Repeat the tour") : s.topics[static_cast<std::size_t>(i)].title;
         auto& nf = lf.measure(whole).x > r.width - 24.f ? m_chrome.smallFont() : lf;
         const std::string name = m_chrome.fit(nf, whole, r.width - 16.f);
-        m_chrome.textMid(ren, nf, name, cx - nf.measure(name).x * 0.5f, r.bottom() - 25.f, CardsChrome::kWhite.withAlpha(ink));
+        m_chrome.textMid(ren, nf, name, cx - nf.measure(name).x * 0.5f, r.bottom() - 20.f, CardsChrome::kWhite.withAlpha(ink));
     }
 }
 

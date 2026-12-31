@@ -23,6 +23,8 @@ jobs:
             file: projects/ds/out/prisma-ds.nro
           - name: tv
             file: projects/tv/out/switch/PrismaTV/PrismaTV.nro
+          - name: rescue
+            file: projects/rescue/out/prisma-o*.bin
     steps:
       - uses: actions/checkout@v5
       - id: made
@@ -33,7 +35,7 @@ jobs:
       - name: Build
         if: steps.made.outputs.cache-hit != 'true'
         run: bash projects/${{ matrix.name }}/build.sh
-      - run: test -s "${{ matrix.file }}"
+      - run: for f in ${{ matrix.file }}; do test -s "$f"; done
       - uses: actions/upload-artifact@v5
         with:
           name: program-${{ matrix.name }}
@@ -192,6 +194,11 @@ jobs:
 
           # Nintendo DS games open with this one; Live TV with the other.
           cp -f programs/prisma-ds.nro "$package_root/switch/OmniLaunch/bin/prisma-ds.nro"
+          # What Hekate opens to start without Prisma HOME, and to put it back (5.5).
+          for f in prisma-off.bin prisma-on.bin; do
+            [ "$(tail -c 8 "programs/$f")" = PRISMFIN ]
+            cp -f "programs/$f" "$package_root/switch/OmniLaunch/bin/$f"
+          done
           mkdir -p "$package_root/switch/PrismaTV"
           cp -f programs/PrismaTV.nro "$package_root/switch/PrismaTV/PrismaTV.nro"
 

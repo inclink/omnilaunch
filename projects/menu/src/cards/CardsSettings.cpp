@@ -293,6 +293,7 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
             {"console", "cards.guide", "Guide"},
             {"console", "cards.check", "Check the console"},
             {"console", "cards.page_ps_vita", "PS Vita"},
+            {"console", "cards.hek_row", "Start straight in Prisma HOME"},
             {"console", "cards.report", "Save report"}}},
         {"about", 10, "cards.set_about", "About", {
             {"about", "*", ""}}}};

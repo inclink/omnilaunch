@@ -174,6 +174,18 @@ private:
     void tryXenosphere();
     bool vistaArrived(bool ok, std::uint64_t card);
     bool vistaThere() const;
+    /// CardsHekate.cpp (5.5): the entries to start without Prisma HOME, and starting straight in.
+    struct HekateJob;
+    std::shared_ptr<HekateJob> m_hekate; // working, or not read yet
+    int m_hekDirect = 0;                 // hekset::Direct::State
+    std::string m_hekEntry;              // the entry it would start
+    bool m_hekLooked = false, m_hekOffer = false;
+    bool m_hekBack = false;              // turned off here: it can go back as it was
+    void runHekate(int what);
+    bool startsDirect() const;
+    void sayHekate(const std::string& title, const std::string& body, const std::string& go = {}, int what = 0);
+    void askHekateDirect();
+    void pollHekate();
     /// CardsTweaks.cpp (5.1): FPS, resolution and graphics of a Switch game.
     struct TweakSheet;
     std::shared_ptr<TweakSheet> m_tweaks; // of the game whose sheet is, or was, open

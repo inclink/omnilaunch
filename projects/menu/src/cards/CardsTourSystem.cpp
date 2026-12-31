@@ -297,6 +297,12 @@ void CardsHomeActivity::addShareRows(CardsSheet::Section& s) {
     vita.opens = true;
     vita.onA = [this]() { askVitaSetup(0); };
     s.rows.push_back(std::move(vita));
+    CardsSheet::Row direct;
+    direct.label = t.tr("cards.hek_row", "Start straight in Prisma HOME");
+    direct.detail = t.tr("cards.hek_row_desc", "Without waiting in Hekate's menu");
+    direct.toggle = [this]() { return startsDirect(); };
+    direct.onA = [this]() { askHekateDirect(); };
+    s.rows.push_back(std::move(direct));
     CardsSheet::Row pack;
     pack.label = t.tr("cards.pack", "Package to share Prisma HOME");
     pack.detail = t.tr("cards.pack_desc", "Everything needed, with your look and nothing personal");

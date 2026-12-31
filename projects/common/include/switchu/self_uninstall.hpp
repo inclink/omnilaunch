@@ -35,6 +35,9 @@ inline constexpr const char* kBackupDirectory =
     "sdmc:/backup/OmniLaunch";
 inline constexpr const char* kLegacyBackupDirectory =
     "sdmc:/backup/SwitchU";
+// What the menu leaves in Hekate (5.5): two entries and the programs they open.
+inline constexpr const char* kHekateEntries = "sdmc:/bootloader/ini/zzz-prisma-hekate.ini";
+inline constexpr const char* kHekatePrograms = "sdmc:/bootloader/prisma";
 // hbmenu.nro swap done by the homebrew launcher (restored, not removed).
 inline constexpr const char* kHbmenu = "sdmc:/hbmenu.nro";
 inline constexpr const char* kHbmenuBackup = "sdmc:/hbmenu.nro.omnilaunch-original";

@@ -132,6 +132,7 @@ struct AppConfig {
         bool tourBuild = false;     // 4.0: the HOME is still to come together (the welcome ended in a restart)
         int tips = -1;              // 4.1: the cards of the first time already seen, a bit each (CardsFirstTime.cpp); -1: none is shown
         int vitaSaid = 0;           // 5.0: PS Vita, already said (a bit each): 1 what it needs, 2 how it opens without Vista's icon
+        bool hekateSaid = false;    // 5.5: starting straight in, already asked
         bool modsSaid = false;      // 5.2: mods, the same
         bool tweaksSaid = false;    // 5.1: graphics tweaks, already told what they are
         int whatsNewSeen = 0;       // 3.2: the last notes shown on starting ("id" of romfs/notes/novedades.json)

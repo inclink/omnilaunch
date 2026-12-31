@@ -1,44 +1,56 @@
 {
- "id": 137,
- "version": "5.5",
+ "id": 140,
+ "version": "5.5.3",
  "es": [
   [
    0,
    "hekate",
-   "Iniciar sin Prisma HOME",
-   "Si algo falla, abre Hekate › More Configs › CFW sin Prisma HOME. La consola inicia con el menú de Nintendo."
-  ],
-  [
-   0,
-   "restart",
-   "Volver cuando quieras",
-   "Volver a Prisma HOME está en el mismo lugar. Tus juegos, partidas y ajustes no cambian."
+   "Entradas nuevas en Hekate",
+   "Se agregaron «CFW sin Prisma HOME» y «Volver a Prisma HOME» a More Configs. Los juegos, los datos guardados y los ajustes se conservan."
   ],
   [
    0,
    "gear",
-   "Directo a Prisma HOME",
-   "Si la consola espera en Hekate al encender, ahora puede entrar directo. También en Ajustes › Sistema."
+   "Iniciar directo",
+   "Se agregó «Iniciar directo en Prisma HOME» a Ajustes › Sistema, para las consolas que se quedan en Hekate al encender."
+  ],
+  [
+   1,
+   "gear",
+   "Diseño de Ajustes",
+   "Se modificó el diseño de Ajustes para mostrar más opciones a la vez."
+  ],
+  [
+   2,
+   "restart",
+   "Inicio de la consola",
+   "Se corrigió un problema por el que la consola no iniciaba si «Volver a Prisma HOME» estaba elegido en Auto Boot de Hekate."
   ]
  ],
  "en": [
   [
    0,
    "hekate",
-   "Start without Prisma HOME",
-   "If something goes wrong, open Hekate › More Configs › CFW without Prisma HOME. The console starts with Nintendo's menu."
-  ],
-  [
-   0,
-   "restart",
-   "Come back at any time",
-   "Back to Prisma HOME is in the same place. Your games, saves and settings do not change."
+   "New entries in Hekate",
+   "\"CFW without Prisma HOME\" and \"Back to Prisma HOME\" were added to More Configs. Games, save data and settings are kept."
   ],
   [
    0,
    "gear",
-   "Straight into Prisma HOME",
-   "If the console waits in Hekate when turned on, it can now go straight in. Also in Settings › System."
+   "Start straight in",
+   "\"Start straight in Prisma HOME\" was added to Settings › System, for consoles that stay in Hekate when turned on."
+  ],
+  [
+   1,
+   "gear",
+   "Settings layout",
+   "The layout of Settings was changed to show more options at once."
+  ],
+  [
+   2,
+   "restart",
+   "Starting the console",
+   "Fixed an issue where the console did not start if \"Back to Prisma HOME\" was selected in Hekate's Auto Boot."
   ]
  ]
 }

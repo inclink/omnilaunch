@@ -249,6 +249,7 @@ bool AppConfig::load() {
         readJsonOpt(c, "showFree", cards.showFree);
         readJsonOpt(c, "showTemp", cards.showTemp);
         readJsonOpt(c, "lockScreen", cards.lockScreen);
+        readJsonOpt(c, "bootIntro", cards.bootIntro);
         readJsonOpt(c, "lockBoot", cards.lockBoot);
         readJsonOpt(c, "wakeToGame", cards.wakeToGame);
         readJsonOpt(c, "lockMusic", cards.lockMusic);
@@ -435,6 +436,7 @@ bool AppConfig::save() const {
         c["showFree"] = cards.showFree;
         c["showTemp"] = cards.showTemp;
         c["lockScreen"] = cards.lockScreen;
+        c["bootIntro"] = cards.bootIntro;
         c["lockBoot"] = cards.lockBoot;
         c["wakeToGame"] = cards.wakeToGame;
         c["lockMusic"] = cards.lockMusic;

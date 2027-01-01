@@ -175,7 +175,7 @@ void prepareFolders() {
         if (fs::is_directory(m.from, ec) && !ec)
             moveInto(m.from, m.to, r);
     }
-    for (const char* dir : {kMusic, kMenuMusic, kSounds, kCartSounds, kStartSounds, kPlaceMusic, kImages, kDownloads}) {
+    for (const char* dir : {kMusic, kMenuMusic, kSounds, kCartSounds, kStartSounds, kBootSound, kPlaceMusic, kImages, kDownloads}) {
         ec.clear();
         fs::create_directories(dir, ec);
         if (ec)
@@ -201,6 +201,25 @@ std::string movedPath(const std::string& path) {
         return fs::exists(now, ec) && !ec ? now : path;
     }
     return path;
+}
+
+std::string bootSound() {
+    for (const std::string& dir : {std::string(kBootSound), included(kBootSound)}) {
+        std::string best;
+        fs::file_time_type when{};
+        std::error_code ec;
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            std::error_code e;
+            const std::string name = it->path().filename().string();
+            if (name.empty() || name[0] == '.' || !isSound(small(it->path().extension().string())) || !it->is_regular_file(e) || e)
+                continue;
+            const auto t = it->last_write_time(e);
+            if (best.empty() || (!e && t > when)) { best = it->path().string(); when = t; }
+        }
+        if (!best.empty())
+            return best;
+    }
+    return {};
 }
 
 std::string noticeSound() {

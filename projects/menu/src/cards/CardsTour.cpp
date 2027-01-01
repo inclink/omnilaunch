@@ -22,6 +22,8 @@ namespace {
 // The build, in seconds from its beginning.
 constexpr float kBarAt = 0.35f, kTabsAt = 0.70f, kTabStep = 0.07f, kCardsAt = 1.20f, kCardStep = 0.11f, kCardFall = 0.36f;
 constexpr int kCardsMost = 9;
+// Turning on (5.7): bigger, one after the other, from where they come to where they stay.
+constexpr float kBootCardsAt = 0.55f, kBootStep = 0.085f, kBootFall = 0.62f;
 float smooth(float t) { t = std::clamp(t, 0.f, 1.f); return t * t * (3.f - 2.f * t); }
 } // namespace
 
@@ -34,12 +36,17 @@ bool CardsHomeActivity::tourNeeded() const {
 // The HOME is not seen: the tour is on it, or about to be, or it has not begun
 // to come together.
 bool CardsHomeActivity::tourCovers() const {
-    return m_tour.open || m_tour.buildWait || (!m_tour.checked && (tourNeeded() || m_core.config().cards.tourBuild));
+    return m_tour.open || m_tour.intro || m_tour.buildWait || (!m_tour.checked && (tourNeeded() || m_core.config().cards.tourBuild));
 }
-bool CardsHomeActivity::tourBuilding() const { return m_tour.buildWait || m_tour.buildAt >= 0.f; }
+bool CardsHomeActivity::tourBuilding() const { return m_tour.intro || m_tour.buildWait || m_tour.buildAt >= 0.f; }
 
 void CardsHomeActivity::pumpTour() {
     auto& s = m_tour;
+    pumpStartWave();
+    if (s.intro) {
+        pumpIntro();
+        return;
+    }
     if (tourBuilding()) {
         pumpBuild();
         return;
@@ -257,6 +264,10 @@ void CardsHomeActivity::handleTourInput(nxui::Input& in) {
             m_waitRelease = false;
         return;
     }
+    if (s.intro) { // any button: the HOME now
+        if (s.introT > 0.4f && (in.isDown(B::A) || in.isDown(B::B) || in.isDown(B::Plus) || in.touchUp())) skipIntro();
+        return;
+    }
     if (tourBuilding()) { // any button: all in its place
         if (s.buildAt >= 0.f && (in.isDown(B::A) || in.isDown(B::B) || in.isDown(B::X) || in.isDown(B::Y) || in.isDown(B::Plus) || in.isDown(B::DLeft) ||
                                  in.isDown(B::DRight) || in.isDown(B::LStickL) || in.isDown(B::LStickR) || in.touchUp())) {
@@ -377,35 +388,41 @@ void CardsHomeActivity::pumpBuild() {
         s.buildWait = false;
         bool games = false;
         for (int i = 0; i < m_catalog.count(); ++i) games |= !m_catalog.at(i).system;
-        if (!games) { // none yet: the console's own icons
+        if (!games && !s.boot) { // none yet: the console's own icons
             m_pageQuiet = true;
             goToPage(AppConfig::CardsPrefs::kNintendo, 1);
             m_pageQuiet = false;
             m_pageIn = 1.f;
             m_rowGhosts.clear();
         }
-        m_selected = 0;
-        m_scroll = 0.f;
+        if (!s.boot) {
+            m_selected = 0;
+            m_scroll = 0.f;
+        }
         m_topZone = m_panelZone = false;
         s.buildCards = std::clamp(m_catalog.count(), 1, kCardsMost);
         s.landed = 0;
         s.buildAt = m_time;
         DebugLog::log("[tour] the HOME comes together: %d of %d after %.1f s", s.buildCards, m_catalog.count(), waited);
-        m_audio.playSfx(Sfx::ModalShow);
+        if (m_time >= m_bootSoundUntil) m_audio.playSfx(s.boot ? Sfx::HomeReturn : Sfx::ModalShow);
         return;
     }
     const float t = m_time - s.buildAt;
-    if (s.landed < s.buildCards && t >= kCardsAt + kCardStep * static_cast<float>(s.landed) + kCardFall) {
+    if (!s.boot && s.landed < s.buildCards && t >= kCardsAt + kCardStep * static_cast<float>(s.landed) + kCardFall) {
         ++s.landed;
         m_audio.playSfx(s.landed == s.buildCards ? Sfx::ConfirmPositive : Sfx::Navigate);
     }
     if (t >= buildFocusAt() + 1.7f) endBuild();
 }
 
-float CardsHomeActivity::buildFocusAt() const { return kCardsAt + kCardStep * static_cast<float>(m_tour.buildCards - 1) + kCardFall + 0.05f; }
+float CardsHomeActivity::buildFocusAt() const {
+    if (m_tour.boot) return kBootCardsAt + kBootStep * static_cast<float>(m_tour.buildCards - 1) + kBootFall - 0.12f;
+    return kCardsAt + kCardStep * static_cast<float>(m_tour.buildCards - 1) + kCardFall + 0.05f;
+}
 
 void CardsHomeActivity::endBuild() {
     m_tour.buildAt = -1.f;
+    m_tour.boot = false;
     m_unlockEnterAt = -10.f;
 }
 
@@ -428,6 +445,20 @@ float CardsHomeActivity::buildK(BuildPart part, int which) const {
 bool CardsHomeActivity::buildCard(int i, nxui::Rect& r, float& ink) const {
     ink = 1.f;
     if (m_tour.buildAt < 0.f) return true;
+    if (m_tour.boot) {
+        // From the one that has the focus outwards: close to the eye and low, it goes back into the
+        // row, a little too far, and settles.
+        const int away = std::min(std::abs(i - m_selected), kCardsMost);
+        const float k = std::clamp((m_time - m_tour.buildAt - kBootCardsAt - kBootStep * static_cast<float>(away)) / kBootFall, 0.f, 1.f);
+        if (k <= 0.f) return false;
+        const float u = k - 1.f, e = 1.f + 2.1f * u * u * u + 1.1f * u * u; // past 1, and back
+        ink = smooth(k * 2.2f);
+        float grown = 1.f + 0.55f * (1.f - e);
+        if (i == m_selected) grown *= 1.f - layout::extra() * (1.f - buildK(BuildPart::Focus)) / std::max(1.f, r.width);
+        const float w = r.width * grown, h = r.height * grown;
+        r = {r.x + (r.width - w) * 0.5f + 120.f * (1.f - e), r.y + (r.height - h) * 0.5f + 90.f * (1.f - e), w, h};
+        return true;
+    }
     const float t = m_time - m_tour.buildAt - kCardsAt - kCardStep * static_cast<float>(std::min(i, kCardsMost));
     if (t <= 0.f) return false;
     const float k = std::min(1.f, t / kCardFall);

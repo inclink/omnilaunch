@@ -835,7 +835,9 @@ void CardsHomeActivity::onRender(nxui::Renderer& ren) {
         return;
     }
     drawHomeBackground(ren);
-    if (const float left = 1.f - buildK(BuildPart::Ground); left > 0.f) // the welcome's shade goes
+    if (m_tour.boot)
+        drawIntroOver(ren);
+    else if (const float left = 1.f - buildK(BuildPart::Ground); left > 0.f) // the welcome's shade goes
         ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.02f, 0.03f, 0.06f, 0.30f * left});
     if (m_framing) {
         // Only the picture and the controls while it is being placed.

@@ -17,6 +17,8 @@ inline constexpr const char* kCartSounds = "sdmc:/Prisma HOME/Sonidos/Cartuchos"
 // One sound for each tab, when a game of it opens: "PlayStation 2.wav" (the
 // names are in kStartSoundsNote, written there).
 inline constexpr const char* kStartSounds = "sdmc:/Prisma HOME/Sonidos/Inicio";
+// 5.7: the sound of the console turning on: the newest one in it, any name.
+inline constexpr const char* kBootSound = "sdmc:/Prisma HOME/Sonidos/Encendido";
 // 3.0: a song of its own for each place of the menu, by name: "Ajustes.mp3"
 // (the names are in the note written there).
 inline constexpr const char* kPlaceMusic = "sdmc:/Prisma HOME/Musica por apartado";
@@ -44,6 +46,8 @@ void prepareFolders();
 /// otherwise the same path.
 std::string movedPath(const std::string& path);
 
+/// The sound of turning on: the newest WAV / OGG / MP3 of kBootSound, or empty.
+std::string bootSound();
 /// The notice sound: the first WAV / OGG / MP3 of kSounds by name, or empty.
 std::string noticeSound();
 

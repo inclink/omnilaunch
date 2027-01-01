@@ -72,6 +72,7 @@ struct State {
     ps3::Backdrop back, backFrom;
     bool music = false, musicFrom = false;
     float change = 1.f;             // 0 to 1, from one look to the next
+    float in = 1.f, rush = 0.f, swell = 0.f; // turning on (5.7)
     std::uint32_t noise = 0;
     float still = 0.f;              // seconds with the same picture (motion off)
     std::uint64_t serial = ~0ull;
@@ -298,7 +299,12 @@ void frame(nxui::Renderer& ren, float dt) {
     const float k = ease(g.change);
     g.now = k < 1.f ? ps3::blend(g.from, want, k) : want;
     const auto before = g.wave.control();
-    g.wave.update(g.now, dt, 16.f / 9.f);
+    g.now.brightness *= 1.f + 0.35f * g.rush;
+    for (int i = 0, n = g.rush > 0.f && dt > 0.f ? 3 : 1; i < n; ++i) // in a rush it goes faster: three small steps
+        g.wave.update(g.now, n == 1 ? dt : dt * (1.f + 4.f * g.rush) / 3.f, 16.f / 9.f);
+    g.swell += dt;
+    auto cloth = g.wave.control();
+    ps3::arrive(cloth, g.in, g.rush, g.swell);
     g.spots = 0;
     if (g.withFlakes) {
         g.flakes.update(g.now, g.wave.control().data(), before.data(), dt, 16.f / 9.f);
@@ -327,7 +333,7 @@ void frame(nxui::Renderer& ren, float dt) {
     p.program(WaveVs, WaveFs);
     p.blend(true);
     WaveBlock wave{};
-    std::memcpy(wave.control, g.wave.control().data(), sizeof(wave.control));
+    std::memcpy(wave.control, cloth.data(), sizeof(wave.control));
     wave.look[0] = g.now.mipmapBias;
     wave.look[1] = g.now.brightness;
     wave.look[2] = g.now.fresnel;
@@ -457,7 +463,7 @@ bool draw(nxui::Renderer& ren, float alpha, bool motion) {
     post.opacity = alpha;
     p.block(DkStage_Fragment, 1, post);
     p.cover();
-    if (g.withFlakes && g.spots > 0) p.flakes(g.spotSlot, g.spots, alpha);
+    if (g.withFlakes && g.spots > 0) p.flakes(g.spotSlot, g.spots, alpha * ease(g.in * 2.f - 1.f));
     ren.endForeign();
     return true;
 }
@@ -501,6 +507,11 @@ void resume(const char* path) {
 }
 
 void hold(bool on) { g.held = on; }
+
+void enter(float in, float rush) {
+    g.in = std::clamp(in, 0.f, 1.f);
+    g.rush = std::clamp(rush, 0.f, 1.f);
+}
 
 void release(GpuDevice& gpu) {
     if (!g.gpu)

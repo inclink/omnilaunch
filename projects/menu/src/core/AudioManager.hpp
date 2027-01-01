@@ -104,6 +104,11 @@ public:
     /// Seconds it lasts, 0 when there is none.
     float playStart(float volume);
     void fadeOutStart(int ms);
+    /// The sound of the console turning on (5.7). Load off the UI thread, once the mixer is ready.
+    void loadBoot(const std::string& path);
+    bool bootLooked() const { return m_bootLooked; } ///< loaded, or there is none
+    void forgetBoot() { m_bootLooked = false; }
+    float playBoot(float volume); ///< seconds it lasts, 0 when there is none
 
     void setShuffle(bool shuffle);
     bool isShuffle() const;
@@ -228,6 +233,8 @@ private:
     Mix_Chunk* m_start = nullptr;  // of the tab on screen; the same mutex
     unsigned m_startLoaded = 0;    // the ticket it was loaded for; the same mutex
     std::atomic<unsigned> m_startTicket{0};
+    Mix_Chunk* m_boot = nullptr;   // the same mutex
+    std::atomic<bool> m_bootLooked{false};
     std::atomic<bool> m_playing{false};
     std::atomic<bool> m_paused{false};
     std::atomic<bool> m_trackFinished{false};

@@ -196,6 +196,7 @@ void CardsHomeActivity::startLaunchHomebrew(const std::string& path) {
 // always.
 void CardsHomeActivity::playStartSound() {
     m_leaveHold = 0.f;
+    if (m_time < m_bootSoundUntil) { m_bootSoundUntil = -1.f; m_audio.fadeOutStart(250); }
     const float length = m_audioStarted && m_startSoundPage == m_page ? m_audio.playStart(m_core.config().sfxVolume) : 0.f;
     m_leaveSound = length > 0.f;
     if (!m_leaveSound) {

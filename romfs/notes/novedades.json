@@ -1,32 +1,44 @@
 {
- "id": 141,
- "version": "5.6",
+ "id": 142,
+ "version": "5.7",
  "es": [
   [
    0,
-   "copy",
-   "Envío de reportes",
-   "Se agregó la opción de enviar el reporte de la consola al desarrollador de Prisma HOME. Está en Ajustes › Sistema › Guardar reporte."
+   "home",
+   "Animación de inicio",
+   "Se agregó una animación al encender la consola: entra la ola y después aparece el menú HOME. Sustituye a la pantalla de bloqueo, excepto si hay un PIN."
+  ],
+  [
+   0,
+   "speaker",
+   "Sonido de inicio",
+   "Se agregó compatibilidad con un sonido propio al encender. Se copia a Prisma HOME/Sonidos/Encendido o se envía con LocalSend con el nombre Startup o Encendido."
   ],
   [
    1,
    "gear",
-   "Privacidad del reporte",
-   "El reporte ya no incluye las direcciones IP públicas completas ni los nombres de los dispositivos usados con LocalSend."
+   "Al encender la consola",
+   "Se agregó la opción de elegir entre la animación de inicio, la pantalla de bloqueo y el menú HOME. Está en Ajustes, en la sección de bloqueo."
   ]
  ],
  "en": [
   [
    0,
-   "copy",
-   "Sending reports",
-   "Added the option to send the console's report to the developer of Prisma HOME. It is in Settings › System › Save report."
+   "home",
+   "Start animation",
+   "Added an animation when the console is turned on: the wave comes in and then the HOME menu appears. It replaces the lock screen, except with a PIN."
+  ],
+  [
+   0,
+   "speaker",
+   "Start sound",
+   "Added support for a sound of your own when turning on. It is copied to Prisma HOME/Sonidos/Encendido or sent with LocalSend with the name Startup or Encendido."
   ],
   [
    1,
    "gear",
-   "Report privacy",
-   "The report no longer includes full public IP addresses or the names of devices used with LocalSend."
+   "When turning on",
+   "Added the option to choose between the start animation, the lock screen and the HOME menu. It is in Settings, in the lock section."
   ]
  ]
 }

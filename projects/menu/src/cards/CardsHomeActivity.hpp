@@ -730,6 +730,10 @@ private:
         bool buildWait = false;
         float buildFrom = 0.f, buildAt = -1.f;
         int buildCards = 1, landed = 0;
+        // The console turning on (5.7, CardsStart.cpp): the wave comes in, and then that.
+        bool intro = false, boot = false; // the wave alone; until the HOME is whole
+        bool asked = false, sounded = false; // its sound: looked for, begun
+        float introT = 0.f, introWait = 0.f, waveIn = 1.f, rush = 0.f;
         std::vector<Fact> facts; // what is wrong
     };
     static constexpr float kTourHello = 5.6f; // what its beginning lasts
@@ -778,6 +782,13 @@ private:
     float buildK(BuildPart part, int which = 0) const;
     bool buildCard(int i, nxui::Rect& r, float& ink) const;
     void drawBuildShine(nxui::Renderer& ren);
+    void startIntro();
+    void pumpIntro();
+    void pumpStartWave();
+    void skipIntro();
+    void drawIntro(nxui::Renderer& ren);
+    void drawIntroOver(nxui::Renderer& ren);
+    float m_bootSoundUntil = -1.f; // the menu's music waits for it
     // Its work, and the package for somebody else (CardsTourSystem.cpp).
     struct PackJob;
     std::shared_ptr<PackJob> m_packJob;

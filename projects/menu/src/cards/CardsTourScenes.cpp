@@ -39,6 +39,7 @@ std::pair<nxui::Rect, nxui::Rect> CardsHomeActivity::tourButtonRects() const {
 // What is behind: the background that the HOME will have, a little darker.
 void CardsHomeActivity::drawTourGround(nxui::Renderer& ren) {
     const auto& s = m_tour;
+    if (s.boot) { drawIntro(ren); return; }
     if (!s.open && !tourBuilding() && !m_core.config().cards.tourBuild) { // about to begin
         ren.drawRect(kAll, {0.f, 0.f, 0.f, 1.f});
         return;

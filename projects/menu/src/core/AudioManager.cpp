@@ -289,6 +289,8 @@ void AudioManager::shutdown() {
         }
         if (m_start) Mix_FreeChunk(m_start);
         m_start = nullptr;
+        if (m_boot) Mix_FreeChunk(m_boot);
+        m_boot = nullptr;
     }
     Mix_CloseAudio();
     m_initialized = false;
@@ -1139,17 +1141,46 @@ void AudioManager::loadStart(unsigned ticket, const std::string& path) {
     m_startLoaded = ticket;
 }
 
-float AudioManager::playStart(float volume) {
-    std::lock_guard<std::mutex> lk(m_noticeMutex);
+namespace {
+// Seconds of a sound already decoded; 0 when the mixer does not say how it is.
+float lengthOf(const Mix_Chunk* chunk) {
     int rate = 0, channels = 0;
     Uint16 format = 0;
-    if (!m_start || m_startLoaded != m_startTicket.load() || !Mix_QuerySpec(&rate, &format, &channels) || rate <= 0 || channels <= 0)
+    if (!chunk || !Mix_QuerySpec(&rate, &format, &channels) || rate <= 0 || channels <= 0)
+        return 0.f;
+    return static_cast<float>(chunk->alen) / (static_cast<float>(rate) * static_cast<float>(channels) * static_cast<float>(SDL_AUDIO_BITSIZE(format) / 8));
+}
+} // namespace
+
+void AudioManager::loadBoot(const std::string& path) {
+    Mix_Chunk* chunk = m_initialized ? decodeOwnSound(path) : nullptr;
+    {
+        std::lock_guard<std::mutex> lk(m_noticeMutex);
+        if (m_boot)
+            Mix_FreeChunk(m_boot);
+        m_boot = chunk;
+    }
+    m_bootLooked = true;
+}
+
+float AudioManager::playBoot(float volume) {
+    std::lock_guard<std::mutex> lk(m_noticeMutex);
+    const float length = lengthOf(m_boot);
+    if (length <= 0.f)
+        return 0.f;
+    Mix_VolumeChunk(m_boot, (int)(std::clamp(volume, 0.f, 1.f) * MIX_MAX_VOLUME));
+    return Mix_PlayChannel(kStartChannel, m_boot, 0) < 0 ? 0.f : length; // the channel of a game's: that one takes its place
+}
+
+float AudioManager::playStart(float volume) {
+    std::lock_guard<std::mutex> lk(m_noticeMutex);
+    const float length = lengthOf(m_start);
+    if (length <= 0.f || m_startLoaded != m_startTicket.load())
         return 0.f;
     Mix_VolumeChunk(m_start, (int)(std::clamp(volume, 0.f, 1.f) * MIX_MAX_VOLUME));
     if (Mix_PlayChannel(kStartChannel, m_start, 0) < 0)
         return 0.f;
-    const float bytes = static_cast<float>(rate) * static_cast<float>(channels) * static_cast<float>(SDL_AUDIO_BITSIZE(format) / 8);
-    return static_cast<float>(m_start->alen) / bytes;
+    return length;
 }
 
 void AudioManager::fadeOutStart(int ms) {

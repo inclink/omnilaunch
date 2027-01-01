@@ -345,6 +345,9 @@ bool CardsHomeActivity::onCreate() {
         m_resumeOnUnlock = true;
         DebugLog::log("[cards] %s lock over suspended %016llX", sleepLock ? "sleep" : "wake",
                       static_cast<unsigned long long>(m_core.launcher().suspendedTitleId()));
+    } else if (why == switchu::smi::MenuTransitionReason::StartupBoot && !isSwitch && m_core.config().cards.bootIntro && !m_lock.pinActive() &&
+               !m_core.safeModeRequested() && !m_core.config().safeMode() && !tourNeeded() && !m_core.config().cards.tourBuild) {
+        startIntro();
     } else if (why == switchu::smi::MenuTransitionReason::StartupBoot && !isSwitch &&
                (m_core.config().cards.lockBoot || m_lock.pinActive()) && !m_core.safeModeRequested()) {
         // Turning the console on lands on the lock screen, not inside the HOME.
@@ -707,6 +710,8 @@ void CardsHomeActivity::finishAudioLoad() {
     m_audio.setSfxVolume(config.cards.sounds ? config.sfxVolume : 0.f);
     m_audio.setShuffle(config.customBgmShuffle); // one setting for both frontends
     m_audio.setRepeat(false); // the menu's list goes round; the player sets its own
+    if (m_tour.intro || m_time < m_bootSoundUntil)
+        return; // the sound of turning on, alone (5.7)
     if (!audio.userSessionReady(config.musicEnabled && !m_lock.isLocked() && !m_audio.isPaused())) // the rest of the menu goes on meanwhile
         return;
     if (m_time < 1.2f)
@@ -759,7 +764,7 @@ void CardsHomeActivity::onUpdate(float dt) {
         m_listSeen && m_selected >= 0 && m_selected < m_catalog.count() ? m_catalog.at(m_selected).app.titleId : 0;
     const std::vector<std::uint64_t> idsBeforePoll = m_catalog.pageIds();
     const float scrollBeforePoll = m_scroll;
-    if (!m_moving && !m_sheet.isOpen() && !m_musicSheet.isOpen() && !m_newsSheet.isOpen() && !overlayActive() &&
+    if (!m_moving && !m_sheet.isOpen() && !m_musicSheet.isOpen() && !m_newsSheet.isOpen() && (!overlayActive() || m_tour.intro || m_tour.buildWait) &&
         m_catalog.poll(m_core.catalog(), m_core.config())) {
         m_listSeen = true;
 #ifdef SWITCHU_MENU
@@ -888,7 +893,7 @@ void CardsHomeActivity::onUpdate(float dt) {
     const auto pageFocus = (m_selected >= 0 && m_selected < m_catalog.count())
         ? m_catalog.at(m_selected).app.titleId : 0;
     // Under the welcome as well: the HOME that comes after it is whole.
-    if (!m_moving && (!overlayActive() || m_tour.open || m_tour.buildWait) && !m_sheet.isOpen() && !m_musicSheet.isOpen() && !m_newsSheet.isOpen() &&
+    if (!m_moving && (!overlayActive() || m_tour.open || m_tour.buildWait || m_tour.intro) && !m_sheet.isOpen() && !m_musicSheet.isOpen() && !m_newsSheet.isOpen() &&
         m_catalog.pollPageFiles(m_core.threadPool(), m_core.config())) {
         const bool other = !idsBeforePoll.empty() && m_catalog.pageIds() != idsBeforePoll;
         resumeLibrary(m_deferredPageFocus ? m_deferredPageFocus : pageFocus);

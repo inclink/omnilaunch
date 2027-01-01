@@ -82,7 +82,7 @@ namespace home { inline bool anyInputHeld(nxui::Input&) { return false; } }
 namespace settings::system_prefs { inline float vibrationVolume() { return 1.f; } }
 namespace bluetooth { inline bool IsAvailable() { return true; } inline bool IsRadioEnabled() { return true; } inline void StartGamepadPairing() {}
 inline void StopGamepadPairing() {} inline void KeepGamepadPairing() {} inline bool GamepadPairingFailed() { return false; } }
-enum class Sfx { ThemeToggle = 99, Navigate, Activate, ModalShow, ModalHide, ToggleOff, ConfirmPositive, PageChange, GiftOpen, ConfirmNegative };
+enum class Sfx { HomeReturn = 900, ThemeToggle = 99, Navigate, Activate, ModalShow, ModalHide, ToggleOff, ConfirmPositive, PageChange, GiftOpen, ConfirmNegative };
 
 namespace cards {
 struct CardsSheet { struct Panel { std::function<void(nxui::Renderer&, const nxui::Rect&, float, bool)> draw; std::function<bool(nxui::Input&)> input; std::function<bool()> busy; };

@@ -27,6 +27,10 @@ void resume(const char* path);
 /// While that picture is what is seen, the wave under it waits.
 void hold(bool on);
 
+/// The console turning on (5.7): how much of the cloth has come and how agitated it is, 0 to 1 each
+/// (ps3::arrive). It stays so until it is said again: 1 and 0, as always.
+void enter(float in, float rush);
+
 /// Gives everything back. With nothing being drawn.
 void release(nxui::GpuDevice& gpu);
 

@@ -85,6 +85,11 @@ private:
     unsigned m_noise = 0;
 };
 
+/// The console turning on (5.7, Prisma's own): the cloth comes in from below, from the left to the
+/// right, and a swell crosses it. `in` 0 to 1: how much of it came. `rush` 0 to 1: how agitated it
+/// is. At 1 and 0 the control points stay as they are. `t`: seconds, for the swell.
+void arrive(std::array<float, Wave::kPoints * 4>& control, float in, float rush, float t);
+
 /// The flakes that the cloth lets go (3.4): particles-reverse.js and particles.js,
 /// at rest: no pad, no icons that blow them. Each one is worked out here whole,
 /// so that the GPU only has to paint a spot.

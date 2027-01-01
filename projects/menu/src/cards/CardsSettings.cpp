@@ -100,18 +100,34 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
         all["lock"] = CardsSheet::Section{};
         auto& rows = all["lock"].rows;
         Row boot;
-        boot.label = i18n.tr("cards.set_lock_boot", "Show when turning on");
-        boot.detail = i18n.tr("cards.set_lock_boot_desc", "With a PIN, always on");
-        boot.value = [this]() { return onOff(m_core.config().cards.lockBoot || m_lock.pinActive()); };
-        boot.toggle = [this]() { return m_core.config().cards.lockBoot || m_lock.pinActive(); };
-        boot.onChange = [this](int) {
+        // 5.7: the start animation, the lock screen or the HOME. With a PIN, always the lock screen.
+        boot.label = i18n.tr("cards.set_lock_boot", "When turning on");
+        boot.detail = i18n.tr("cards.set_lock_boot_desc", "With a PIN, always the lock screen");
+        boot.value = [this]() {
+            auto& t = nxui::I18n::instance();
+            const auto& c = m_core.config().cards;
+            return !m_lock.pinActive() && c.bootIntro ? t.tr("cards.boot_intro", "Start animation")
+                 : m_lock.pinActive() || c.lockBoot   ? t.tr("cards.wake_lock", "Lock screen")
+                                                      : t.tr("cards.boot_home", "HOME menu");
+        };
+        boot.onChange = [this](int dir) {
             if (m_lock.pinActive())
                 return;
             auto& c = m_core.config().cards;
-            c.lockBoot = !c.lockBoot;
-            saveConfig("cards start-up lock");
+            const int now = c.bootIntro ? 0 : c.lockBoot ? 1 : 2, next = (now + (dir < 0 ? 2 : 1)) % 3;
+            c.bootIntro = next == 0;
+            if (next != 0) c.lockBoot = next == 1;
+            saveConfig("cards start-up");
         };
         rows.push_back(std::move(boot));
+        Row see;
+        see.label = i18n.tr("cards.boot_see", "See the start animation");
+        see.detail = i18n.tr("cards.boot_see_desc", "Its sound goes in Prisma HOME/Sonidos/Encendido");
+        see.onA = [this]() {
+            leaveSheetHome();
+            startIntro();
+        };
+        rows.push_back(std::move(see));
         Row wake;
         wake.label = i18n.tr("cards.set_wake_game", "Waking with a game open");
         wake.detail = i18n.tr("cards.set_wake_game_desc", "With a PIN, the lock screen comes first");
@@ -237,7 +253,8 @@ void CardsHomeActivity::arrangeSettings(SettingsMap& all) {
         {"lock", 2, "cards.pg_lock", "Lock", {
             {"lock", "cards.set_pin", "PIN"},
             {"lock", "cards.set_pin_change", "Change PIN"},
-            {"lock", "cards.set_lock_boot", "Show when turning on"},
+            {"lock", "cards.set_lock_boot", "When turning on"},
+            {"lock", "cards.boot_see", "See the start animation"},
             {"lock", "cards.set_wake_game", "Waking with a game open"},
             {"look", "cards.set_lock_bg", "Lock screen background"},
             {"look", "cards.set_lock_dim", "Darken the lock screen"}}},

@@ -180,7 +180,7 @@ std::string Server::destinationFor(const std::string& rawName) {
         return "sdmc:/switch/" + stem + "/" + stem + ".nro"; // a newer copy replaces the old one
     std::string dir = std::string(prisma::kDownloads) + "/";
     if (ext == ".mp3" || ext == ".ogg" || ext == ".wav" || ext == ".flac" || ext == ".m4a")
-        dir = std::string(prisma::kMusic) + "/";
+        dir = std::string(lower(stem) == "startup" || lower(stem) == "encendido" ? prisma::kBootSound : prisma::kMusic) + "/"; // 5.7: the one of turning on
     else if (ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" || ext == ".gif" || ext == ".bmp")
         dir = std::string(prisma::kImages) + "/";
     std::string path = dir + name;

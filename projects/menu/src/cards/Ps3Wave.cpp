@@ -207,6 +207,18 @@ void Wave::step(const Params& s) {
     }
 }
 
+void arrive(std::array<float, Wave::kPoints * 4>& c, float in, float rush, float t) {
+    if (in >= 1.f && rush <= 0.f) return;
+    for (std::size_t i = 0; i < c.size(); i += 4) {
+        const float w = c[i + 3];
+        if (!(w > 0.01f)) continue; // behind the eye
+        const float x = std::clamp(c[i] / w, -1.5f, 1.5f), far = std::clamp(x * 0.5f + 0.5f, 0.f, 1.f);
+        float k = std::clamp(in * 1.9f - far * 0.9f, 0.f, 1.f);
+        k = k * k * (3.f - 2.f * k);
+        c[i + 1] += w * (rush * k * (0.15f * std::sin(x * 2.4f - t * 2.3f) + 0.06f * std::sin(x * 5.3f - t * 3.7f)) - (1.f - k) * 1.5f);
+    }
+}
+
 void Wave::update(const Params& s, float dt, float aspect) {
     const double T = kLatticeTime * m_clock, old = crossFrame(T, dt);
     m_acc = std::min(m_acc + std::max(double(dt), 0.0) * 60, double(kMaxSteps + 1));

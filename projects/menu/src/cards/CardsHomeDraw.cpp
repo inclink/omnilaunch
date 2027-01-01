@@ -530,6 +530,25 @@ float CardsHomeActivity::framedArtFrame(std::uint64_t id, float out[3]) const {
     return m_core.config().cards.artFrame(id, out[0], out[1], out[2]) ? 1.f : 0.f;
 }
 
+// With one background for everything the art of a game is not seen behind the
+// row: while it is being placed it comes over that one, and then it goes (5.7.2).
+void CardsHomeActivity::drawArtBeingPlaced(nxui::Renderer& ren, float dt) {
+    const float before = m_frameShown;
+    m_frameShown = std::clamp(m_frameShown + (m_framing ? dt : -dt) / 0.35f, 0.f, 1.f);
+    if (m_frameShown <= 0.f) {
+        if (before > 0.f) m_art.setPinnedBackgrounds({});
+        return;
+    }
+    m_art.setPinnedBackgrounds({m_frameId});
+    const nxui::Texture* tex = m_art.background(m_frameId);
+    if (!tex) return;
+    const float a = m_frameShown * m_frameShown * (3.f - 2.f * m_frameShown);
+    ren.drawRect({0.f, 0.f, 1280.f, 720.f}, {0.02f, 0.03f, 0.06f, a});
+    float frame[3];
+    const bool framed = framedArtFrame(m_frameId, frame) > 0.f;
+    CardsChrome::drawFramedArt(ren, tex, m_art.backgroundBlur(m_frameId), a, framed ? frame : nullptr, driftTime(), m_core.config().cards.haze, false);
+}
+
 void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
     const auto& cfg = m_core.config();
     const bool motion = !m_framing && cfg.cards.bgMotion;
@@ -541,11 +560,13 @@ void CardsHomeActivity::drawHomeBackground(nxui::Renderer& ren) {
         CardsChrome::drawBlueBackground(ren, driftTime(), false); // under it: the wave would not be seen
         // As it is: "Darken" and "Motion" are for the art of the games (4.5).
         CardsChrome::drawFramedArt(ren, m_wallTex.get(), nullptr, 1.f, nullptr, driftTime(), 0, false);
+        drawArtBeingPlaced(ren, dt);
         CardsChrome::drawBackgroundScrims(ren);
         return;
     }
     if (drawFixedBackground(ren, 1.f)) { // the waves
         m_bgLayers.clear();
+        drawArtBeingPlaced(ren, dt);
         CardsChrome::drawBackgroundScrims(ren);
         return;
     }

@@ -1509,6 +1509,8 @@ private:
     void addDockOption();
     // "Adjust background" (OmniLaunch-Mod): pan and zoom the title's art.
     bool m_framing = false;
+    float m_frameShown = 0.f; // over a background for everything: how much it is there
+    void drawArtBeingPlaced(nxui::Renderer& ren, float dt);
     std::uint64_t m_frameId = 0;
     float m_frame[3] = {0.f, 0.f, 1.f};
     void startFraming(std::uint64_t titleId);

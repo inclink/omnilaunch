@@ -1,32 +1,20 @@
 {
- "id": 143,
- "version": "5.7.1",
+ "id": 144,
+ "version": "5.7.2",
  "es": [
   [
-   0,
-   "home",
-   "Animación de inicio",
-   "Se agregó una animación al encender la consola."
-  ],
-  [
    2,
-   "restart",
-   "Corrección de errores",
-   "Se corrigieron varios errores."
+   "palette",
+   "Fondo de los juegos",
+   "Se corrigió un problema por el que no se mostraba la imagen al acomodar el fondo de un juego."
   ]
  ],
  "en": [
   [
-   0,
-   "home",
-   "Start animation",
-   "Added an animation when the console is turned on."
-  ],
-  [
    2,
-   "restart",
-   "Bug fixes",
-   "Several errors were fixed."
+   "palette",
+   "Game backgrounds",
+   "Fixed an issue where the picture was not shown while placing a game's background."
   ]
  ]
 }

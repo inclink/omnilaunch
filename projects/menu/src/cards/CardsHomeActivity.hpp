@@ -984,6 +984,12 @@ private:
     struct ReportJob;
     std::shared_ptr<ReportJob> m_report;
     void startReport();
+    // The same report to whoever makes Prisma HOME (Ronda 141), always asked first.
+    struct ReportSend;
+    std::shared_ptr<ReportSend> m_reportSend;
+    void askSendReport();
+    void sendReport();
+    void pollReportSend();
     void pollReport();
     void startShareDiscovery();
     // One photo or video, whole screen (CardsViewer.cpp).

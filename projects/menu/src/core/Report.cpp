@@ -143,6 +143,32 @@ void clean(std::string& text, const std::vector<std::string>& secrets) {
             for (std::size_t at = 0; (at = text.find(s, at)) != std::string::npos; at += 3) text.replace(at, s.size(), "***");
 }
 
+// An address on the Internet says where somebody lives: only its first half stays
+// (the reports of other people come too, Ronda 141). The ones of a house stay whole.
+void hideAddresses(std::string& text) {
+    const auto digit = [&](std::size_t i) { return i < text.size() && text[i] >= '0' && text[i] <= '9'; };
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (!digit(i) || (i > 0 && (digit(i - 1) || text[i - 1] == '.'))) continue;
+        int part[4] = {}, n = 0;
+        std::size_t at = i, half = 0;
+        for (; n < 4; ++n) {
+            std::size_t from = at;
+            while (digit(at) && at - from < 4) part[n] = part[n] * 10 + (text[at++] - '0');
+            if (at == from || at - from > 3 || part[n] > 255) break;
+            if (n == 1) half = at;
+            if (n < 3 && (at >= text.size() || text[at++] != '.')) break;
+        }
+        if (n < 4 || digit(at) || (at < text.size() && text[at] == '.' && digit(at + 1))) continue;
+        const int a = part[0], b = part[1];
+        if (a == 0 || a == 10 || a == 127 || a >= 224 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b < 32) || (a == 169 && b == 254)) {
+            i = at - 1;
+            continue;
+        }
+        text.replace(half, at - half, ".*.*");
+        i = half + 3;
+    }
+}
+
 // The newest `most` files of a folder that `wanted` accepts, by name (they
 // begin with their date).
 template <class F> std::vector<std::string> newest(const std::string& dir, std::size_t most, F wanted) {
@@ -292,6 +318,7 @@ Output make(const Input& in) {
         for (const auto& [from, to] : files) {
             if (!read(from, text) || text.empty()) continue;
             clean(text, in.secrets);
+            hideAddresses(text);
             if (to.find("_reports/") == std::string::npos)
                 for (std::size_t at = 0; at < text.size();) {
                     const std::size_t end = std::min(text.find('\n', at), text.size());

@@ -7,16 +7,23 @@
 #include "core/DebugLog.hpp"
 #include "core/PrismaFolder.hpp"
 #include "core/Report.hpp"
+#include "core/ReportServer.hpp"
 #include "home/HomeCore.hpp"
 #include "launcher/AppletLauncher.hpp"
+#include "net/NetService.hpp"
+#include "settings/TextEntryScreen.hpp"
 #include "widgets/OverlayDialog.hpp"
 #include <nxui/Application.hpp>
 #include <nxui/core/Font.hpp>
 #include <nxui/core/I18n.hpp>
+#include <nlohmann/json.hpp>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <thread>
 #ifdef SWITCHU_MENU
 #include <switch.h>
@@ -43,6 +50,13 @@ template <class... A> std::string text(const char* f, A... a) {
 struct CardsHomeActivity::ReportJob {
     std::shared_ptr<report::Output> out = std::make_shared<report::Output>();
     std::future<void> work; // the menu waits for it to end before it closes
+};
+
+struct CardsHomeActivity::ReportSend {
+    std::string path, note;
+    bool ask = true, sending = false;
+    std::atomic<bool> done{false};
+    int status = 0, number = 0; // what the service answered; 0: nothing did
 };
 
 void CardsHomeActivity::startReport() {
@@ -116,7 +130,91 @@ void CardsHomeActivity::startReport() {
     showToast(t.tr("cards.report_making", "Creating the report..."), "copy");
 }
 
+// What goes and to whom, before anything leaves the console.
+void CardsHomeActivity::askSendReport() {
+    auto& t = nxui::I18n::instance();
+    m_reportSend->ask = false;
+    std::string body = t.tr("cards.report_send_body", "The report goes to the developer of Prisma HOME. It has the logs of the console, its version and the names of installed games. It has no passwords, keys or captures.");
+    if (!m_reportSend->note.empty()) body += "\n\n" + t.tr("cards.report_send_said", "What happened:") + " " + m_reportSend->note;
+    m_audio.playSfx(Sfx::ModalShow);
+    m_userSelect->show(t.tr("cards.report_send_title", "Send the report?"), body,
+                       {{t.tr("cards.report_send_no", "Cancel"), [this]() { m_reportSend.reset(); }, true},
+                        {t.tr("cards.report_send_note", "Describe the problem"), [this]() {
+                             auto& tr = nxui::I18n::instance();
+                             requestText(tr.tr("cards.report_send_note", "Describe the problem"),
+                                         tr.tr("cards.report_send_guide", "What was being done and what happened. Do not write personal data."),
+                                         m_reportSend->note, [this](const std::string& v) {
+                                             if (m_reportSend) { m_reportSend->note = v; m_reportSend->ask = true; }
+                                         }, 200);
+                             if (m_text) m_text->onCancel([this]() { if (m_reportSend) m_reportSend->ask = true; });
+                         }, true},
+                        {t.tr("cards.send_go", "Send"), [this]() { sendReport(); }, true}}, 2, [this]() { m_reportSend.reset(); });
+    focusManager().setFocus(m_userSelect.get());
+}
+
+void CardsHomeActivity::sendReport() {
+    auto& t = nxui::I18n::instance();
+    auto job = m_reportSend;
+    if (!job || job->sending) return;
+    job->sending = true;
+    net::NetService* service = &m_core.net();
+    try {
+        (void)m_core.threadPool().submit([job, service]() {
+            try {
+                std::ifstream f(job->path, std::ios::binary);
+                net::Request req;
+                req.method = "POST";
+                req.url = report::kServer;
+                req.body.assign(std::istreambuf_iterator<char>(f), {});
+                req.headers = {"Content-Type: application/zip", "Expect:"};
+                std::string note;
+                for (const char c : job->note) { // a header only takes plain letters
+                    char hex[4];
+                    std::snprintf(hex, sizeof(hex), "%%%02X", static_cast<unsigned>(static_cast<unsigned char>(c)));
+                    note += hex;
+                }
+                if (!note.empty()) req.headers.push_back("X-Prisma-Note: " + note);
+                req.maxBytes = 16u << 10;
+                req.timeoutMs = 180000;
+                req.waitOnlineMs = 8000;
+                if (!req.body.empty()) {
+                    const net::Response res = service->request(req);
+                    job->status = static_cast<int>(res.status);
+                    if (res.ok()) job->number = nlohmann::json::parse(res.body).value("number", 0);
+                    DebugLog::log("[report] sent %zu bytes: HTTP %d %s, number %d", req.body.size(), job->status, res.error.c_str(), job->number);
+                }
+            } catch (const std::exception& e) {
+                DebugLog::log("[report] send: %s", e.what());
+            } catch (...) {
+            }
+            job->done.store(true);
+        });
+    } catch (...) {
+        job->done.store(true);
+    }
+    showToast(t.tr("cards.report_sending", "Sending the report..."), "copy");
+}
+
+void CardsHomeActivity::pollReportSend() {
+    if (!m_reportSend || !m_userSelect || m_userSelect->isActive() || (m_text && m_text->isActive())) return;
+    if (m_reportSend->ask) { askSendReport(); return; }
+    if (!m_reportSend->sending || !m_reportSend->done.load()) return;
+    const auto job = std::exchange(m_reportSend, nullptr);
+    auto& t = nxui::I18n::instance();
+    const bool sent = job->number > 0;
+    std::string body;
+    if (sent) body = t.tr("cards.report_sent_body", "Keep this number to ask about the report:") + " " + std::to_string(job->number);
+    else if (job->status == 413) body = t.tr("cards.report_too_big", "The report is too large. It can be sent with LocalSend.");
+    else if (job->status == 429) body = t.tr("cards.report_later", "Too many reports were sent. Try again later.");
+    else body = t.tr("cards.report_not_sent_body", "The service could not be reached. The report is still saved on the micro SD card.");
+    m_audio.playSfx(sent ? Sfx::ConfirmPositive : Sfx::ToggleOff);
+    m_userSelect->show(sent ? t.tr("cards.report_sent", "Report sent") : t.tr("cards.report_not_sent", "The report was not sent"), body,
+                       {{t.tr("cards.report_close", "Close"), []() {}, true}}, 0, {});
+    focusManager().setFocus(m_userSelect.get());
+}
+
 void CardsHomeActivity::pollReport() {
+    pollReportSend();
     if (!m_report || m_report->work.wait_for(std::chrono::seconds(0)) != std::future_status::ready || !m_userSelect ||
         m_userSelect->isActive())
         return;
@@ -141,12 +239,19 @@ void CardsHomeActivity::pollReport() {
     }
     body += "\n\n" + t.tr("cards.report_where", "Saved in Prisma HOME/Reportes");
     m_audio.playSfx(Sfx::ModalShow);
-    m_userSelect->show(t.tr("cards.report_done", "Report saved"), body,
-                       {{t.tr("cards.report_close", "Close"), []() {}, true},
-                        {t.tr("cards.send_go", "Send"), [this, path = out.path]() {
-                             m_sheet.close();
-                             openMusicShare({path}, true);
-                         }, true}}, 1, {});
+    const bool online = report::kServer[0] != '\0' && !m_reportSend && out.size <= report::kMostToSend;
+    std::vector<OverlayDialog::ButtonDef> buttons{{t.tr("cards.report_close", "Close"), []() {}, true},
+        {online ? t.tr("cards.report_localsend", "To a phone or PC") : t.tr("cards.send_go", "Send"), [this, path = out.path]() {
+             m_sheet.close();
+             openMusicShare({path}, true);
+         }, true}};
+    if (online)
+        buttons.push_back({t.tr("cards.report_send_go", "To Prisma HOME"), [this, path = out.path]() {
+                               m_reportSend = std::make_shared<ReportSend>();
+                               m_reportSend->path = path; // asked when this window is gone
+                           }, true});
+    const int last = static_cast<int>(buttons.size()) - 1;
+    m_userSelect->show(t.tr("cards.report_done", "Report saved"), body, std::move(buttons), last, {});
     focusManager().setFocus(m_userSelect.get());
 }
 

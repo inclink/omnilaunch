@@ -333,7 +333,7 @@ bool Server::start(const std::string& alias) {
     m_tcp = std::thread([this] { tcpLoop(); });
     if (m_udpFd >= 0)
         m_udp = std::thread([this] { udpLoop(); });
-    DebugLog::log("[localsend] receiving as '%s' on %s:%u", alias.c_str(), m_status.ip.c_str(), kPort);
+    DebugLog::log("[localsend] receiving on %s:%u", m_status.ip.c_str(), kPort);
     return true;
 }
 

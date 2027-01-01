@@ -65,7 +65,7 @@ void sendFiles(const Peer& peer, const std::vector<SendFile>& files, const std::
             return fail(job, SendJob::State::Failed, "certificate");
         base.wanted = peer.fingerprint;
         if (base.wanted.empty())
-            DebugLog::log("[localsend] %s announced no fingerprint: sent without checking", peer.alias.c_str());
+            DebugLog::log("[localsend] %s announced no fingerprint: sent without checking", peer.ip.c_str());
     }
     const std::string root = "/api/localsend/v2/";
 
@@ -107,7 +107,7 @@ void sendFiles(const Peer& peer, const std::vector<SendFile>& files, const std::
     const auto j = nlohmann::json::parse(asked.body, nullptr, false);
     if (!j.is_object() || !j.contains("sessionId") || !j["sessionId"].is_string() || !j.contains("files")) {
         // Its shape only: what it holds opens the way to send there.
-        DebugLog::log("[localsend] %s answered %zu bytes, %s", peer.alias.c_str(), asked.body.size(),
+        DebugLog::log("[localsend] %s answered %zu bytes, %s", peer.ip.c_str(), asked.body.size(),
                       j.is_discarded() ? "not JSON" : j.is_object() ? "without a session" : "not an object");
         return fail(job, SendJob::State::Failed, "bad answer");
     }
@@ -158,7 +158,7 @@ void sendFiles(const Peer& peer, const std::vector<SendFile>& files, const std::
         job.done.store(sent);
     }
     job.state.store(SendJob::State::Done);
-    DebugLog::log("[localsend] sent %zu files to %s", files.size(), peer.alias.c_str());
+    DebugLog::log("[localsend] sent %zu files to %s", files.size(), peer.ip.c_str());
 }
 
 } // namespace localsend

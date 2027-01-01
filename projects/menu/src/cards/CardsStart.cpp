@@ -1,13 +1,13 @@
-// The console turning on (5.7): from black, the wave comes in agitated with the
-// name of Prisma HOME; it calms down while the HOME comes together (pumpBuild, as
-// after the welcome). The sound is the owner's (Prisma HOME/Sonidos/Encendido).
+// The console turning on (5.7): from black, the wave comes in agitated, alone, with
+// no words nor logo (the owner's wish); it calms down while the HOME comes together
+// (pumpBuild, as after the welcome). Its sound: the person's own in Prisma
+// HOME/Sonidos/Encendido, or the one that comes with Prisma (romfs/sounds/incluidos).
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsHomeShared.hpp"
 #include "cards/Ps3Background.hpp"
 #include "core/DebugLog.hpp"
 #include "core/PrismaFolder.hpp"
 #include "home/HomeCore.hpp"
-#include <nxui/core/I18n.hpp>
 #include <algorithm>
 #include <cmath>
 
@@ -15,7 +15,7 @@ namespace cards {
 
 namespace {
 // Seconds, from when it begins to be seen.
-constexpr float kWaveAt = 0.45f, kWaveFor = 2.6f, kNameAt = 1.55f, kNameOut = 3.55f, kIntroFor = 4.0f;
+constexpr float kWaveAt = 0.45f, kWaveFor = 2.6f, kIntroFor = 4.0f;
 constexpr float kCalmFor = 3.2f;   // from agitated to as always, while the HOME comes
 constexpr float kSoundWait = 3.f;  // black until its sound is ready, no more than this
 constexpr float kSoundLate = 1.5f; // after this it would not go with what is seen
@@ -27,7 +27,6 @@ float ramp(float t, float from, float over) { t = std::clamp((t - from) / over, 
 void CardsHomeActivity::startIntro() {
     auto& s = m_tour;
     if (tourBuilding() || s.open) return;
-    ensureClockFont();
     s.intro = s.boot = true;
     s.asked = s.sounded = false;
     s.introT = s.introWait = s.waveIn = 0.f;
@@ -110,21 +109,6 @@ void CardsHomeActivity::drawIntro(nxui::Renderer& ren) {
     if (!ps3bg::draw(ren, light, true)) {
         CardsChrome::drawBlueBackground(ren, driftTime(), true);
         if (light < 1.f) ren.drawRect(kScreen, {0.f, 0.f, 0.f, 1.f - light});
-    }
-    const float in = ramp(s.introT, kNameAt, 0.8f), a = in * (1.f - ramp(s.introT, kNameOut, 0.45f));
-    if (a <= 0.f || !s.intro) return;
-    // Over the cloth, where it is darker. Its letters come closer to each other as they light up.
-    const std::string name = "Prisma HOME";
-    const float gap = 2.f + 9.f * (1.f - in), icon = 92.f * (1.08f - 0.08f * in);
-    float wide = -gap;
-    for (const char c : name) wide += m_fontLockText.measure(std::string(1, c)).x + gap;
-    ren.drawCircle({640.f, 112.f}, 84.f, nxui::Color{1.f, 1.f, 1.f, 0.05f * a}, 64);
-    m_chrome.icon(ren, "prisma", 640.f, 112.f, icon, CardsChrome::kWhite.withAlpha(a));
-    float x = 640.f - wide * 0.5f;
-    for (const char c : name) {
-        const std::string one(1, c);
-        m_chrome.textMid(ren, m_fontLockText, one, x, 202.f, CardsChrome::kWhite.withAlpha(a));
-        x += m_fontLockText.measure(one).x + gap;
     }
 }
 

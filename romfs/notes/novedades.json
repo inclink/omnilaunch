@@ -1,24 +1,18 @@
 {
- "id": 142,
- "version": "5.7",
+ "id": 143,
+ "version": "5.7.1",
  "es": [
   [
    0,
    "home",
    "Animación de inicio",
-   "Se agregó una animación al encender la consola: entra la ola y después aparece el menú HOME. Sustituye a la pantalla de bloqueo, excepto si hay un PIN."
+   "Se agregó una animación al encender la consola."
   ],
   [
-   0,
-   "speaker",
-   "Sonido de inicio",
-   "Se agregó compatibilidad con un sonido propio al encender. Se copia a Prisma HOME/Sonidos/Encendido o se envía con LocalSend con el nombre Startup o Encendido."
-  ],
-  [
-   1,
-   "gear",
-   "Al encender la consola",
-   "Se agregó la opción de elegir entre la animación de inicio, la pantalla de bloqueo y el menú HOME. Está en Ajustes, en la sección de bloqueo."
+   2,
+   "restart",
+   "Corrección de errores",
+   "Se corrigieron varios errores."
   ]
  ],
  "en": [
@@ -26,19 +20,13 @@
    0,
    "home",
    "Start animation",
-   "Added an animation when the console is turned on: the wave comes in and then the HOME menu appears. It replaces the lock screen, except with a PIN."
+   "Added an animation when the console is turned on."
   ],
   [
-   0,
-   "speaker",
-   "Start sound",
-   "Added support for a sound of your own when turning on. It is copied to Prisma HOME/Sonidos/Encendido or sent with LocalSend with the name Startup or Encendido."
-  ],
-  [
-   1,
-   "gear",
-   "When turning on",
-   "Added the option to choose between the start animation, the lock screen and the HOME menu. It is in Settings, in the lock section."
+   2,
+   "restart",
+   "Bug fixes",
+   "Several errors were fixed."
   ]
  ]
 }

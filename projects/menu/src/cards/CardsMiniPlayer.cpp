@@ -289,7 +289,7 @@ void CardsHomeActivity::drawMiniPlayer(nxui::Renderer& ren) {
     const float cs = 60.f;
     const nxui::Rect cover{x + 14.f, y + (H - cs) * 0.5f, cs, cs};
     float coverIn = 0.f;
-    const nxui::Texture* small = local && !path.empty() ? m_songs.cover(path, m_time, &coverIn) : nullptr;
+    const nxui::Texture* small = local && !path.empty() ? m_songs.cover(path, &coverIn) : nullptr;
     if (small) {
         ren.drawRoundedRect(cover, {0.16f, 0.18f, 0.24f, a}, 10.f);
         CardsChrome::drawCover(ren, small, cover, 10.f, CardsChrome::kWhite.withAlpha(a * coverIn));

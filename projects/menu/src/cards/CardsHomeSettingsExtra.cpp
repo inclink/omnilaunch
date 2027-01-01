@@ -92,10 +92,10 @@ void CardsHomeActivity::openMenuMusicSheet() {
         r.pictureIcon = "music";
         {
             auto info = m_songs.get(path);
-            r.picture = [this, path]() -> const nxui::Texture* { return m_songs.cover(path, m_time); };
+            r.picture = [this, path]() -> const nxui::Texture* { return m_songs.cover(path); };
             r.pictureK = [this, path]() {
                 float k = 0.f;
-                m_songs.cover(path, m_time, &k);
+                m_songs.cover(path, &k);
                 return k;
             };
             r.subline = [info]() {

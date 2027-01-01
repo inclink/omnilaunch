@@ -6,8 +6,9 @@
 // Settings lists, so a song is read once.
 //
 // - get(path): the tags and length (read once, in the background).
-// - cover(path, now, fade, large): the cover, asked for only when something
-//   shows it. Two sizes (Ronda 79): small for rows (kSmallSide) and large
+// - cover(path, fade, large): the cover, asked for only when something
+//   shows it. Its time is the one of pump(): the Music app gave its own, far
+//   behind, and its covers were taken for ones no longer on screen (5.7.3). Two sizes (Ronda 79): small for rows (kSmallSide) and large
 //   for the album grid (kLargeSide), each shrunk smoothly (decodeCover) so
 //   it is not jagged. Only the most recently drawn ones keep a texture; one
 //   dropped is read again the next time it is drawn.
@@ -78,7 +79,7 @@ public:
     std::shared_ptr<Entry> get(const std::string& path);
     // Its cover, or null while it loads or when the song has none. `fadeK`
     // (optional) gets 0..1 for its fade-in. `large` for the album grid.
-    const nxui::Texture* cover(const std::string& path, float now, float* fadeK = nullptr, bool large = false);
+    const nxui::Texture* cover(const std::string& path, float* fadeK = nullptr, bool large = false);
     // Whether the cover of that size was already looked for (found or not).
     bool coverSettled(const std::string& path, bool large = false);
     // Grows each time new tags arrive: lists grouped by artist or album are

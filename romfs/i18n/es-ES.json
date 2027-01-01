@@ -1843,7 +1843,10 @@
     "hek_on_done": "La consola iniciará directo en Prisma HOME",
     "hek_off_done": "La consola esperará en Hekate",
     "hek_row": "Iniciar directo en Prisma HOME",
-    "hek_row_desc": "Sin esperar en el menú de Hekate"
+    "hek_row_desc": "Sin esperar en el menú de Hekate",
+    "music_group_hint": "Y: opciones",
+    "music_action_share_album": "Enviar álbum",
+    "music_action_share_artist": "Enviar canciones del artista"
   },
   "suspended": {
     "active": "Programa suspendido: ",

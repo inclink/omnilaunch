@@ -3,8 +3,8 @@
 // - Now playing: an animated scene behind (CardsScenes), or the song's
 //   colours drifting; the cover on the left (a little smaller while paused);
 //   name, artist, a progress bar that seeks, the controls and the volume.
-// - Library: Songs, Albums (a grid of covers), Artists, Favourites and Most
-//   played, each song with its small cover, artist and length; a bar at the
+// - Library: Albums (a grid of covers), Songs, Most played, Favourites and
+//   Artists, each song with its small cover, artist and length; a bar at the
 //   bottom with the song that plays.
 // Names, artists and albums come from the files' tags (SongLibrary); a song
 // without them uses its file name and folder, as before.
@@ -70,7 +70,7 @@ public:
 private:
     // The owner's songs, five ways (Ronda 78): all, albums (a grid; A opens
     // one, B goes back), artists (the same), favourites and most played.
-    enum class List { Songs, Albums, Artists, Favorites, Top };
+    enum class List { Albums, Songs, Top, Favorites, Artists }; // the order of the tabs (the owner's, 5.7.3)
     static constexpr int kLists = 5;
     std::string m_album;                  // the open album or artist ("" = the grid / list of them)
     mutable std::string m_listCacheAlbum;
@@ -78,6 +78,8 @@ private:
     std::string artistOf(const std::string& path) const; // tag, or "Unknown artist"
     std::string titleOf(const TrackInfo& t) const;       // tag, or the file's name
     static bool isAlbumRow(const TrackInfo& t) { return t.path.rfind("album:", 0) == 0 || t.path.rfind("artist:", 0) == 0; }
+    /// The songs of an album or artist of the list, to send them together.
+    std::vector<std::string> songsOfGroup(const TrackInfo& t) const;
     bool gridShown() const { return m_list == List::Albums && m_album.empty(); }
     mutable std::map<std::string, std::vector<std::string>> m_groupPaths; // the songs of each album / artist
     mutable unsigned m_listCacheTags = 0;
@@ -165,7 +167,7 @@ private:
     bool m_confirmDelete = false; // X pressed once on a downloaded song
     float m_toastTime = 0.f;
     std::string m_toast;
-    List m_list = List::Songs;
+    List m_list = List::Albums;
     AppConfig* m_cfg = nullptr;
     bool m_dirty = false;
     std::string m_lastPlayed;      // to count plays

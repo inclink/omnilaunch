@@ -92,11 +92,11 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
     const float done = length > 0.0 ? std::clamp(static_cast<float>(at / length), 0.f, 1.f) : 0.f;
 
     const std::string tabNames[kLists] = {
-        i18n.tr("cards.music_songs", "Songs"),
         i18n.tr("cards.music_albums", "Albums"),
-        i18n.tr("cards.music_artists", "Artists"),
-        i18n.tr("cards.music_favs", "Favourites"),
+        i18n.tr("cards.music_songs", "Songs"),
         i18n.tr("cards.music_top", "Most played"),
+        i18n.tr("cards.music_favs", "Favourites"),
+        i18n.tr("cards.music_artists", "Artists"),
     };
     auto tabs = [&](float al) {
         // One capsule, the chosen list lit inside it (iOS segmented control);
@@ -283,7 +283,7 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
             int tries = 0;
             for (const auto& p : it->second) {
                 if (++tries > 4) break;
-                const nxui::Texture* tex = m_lib->cover(p, m_time, fade, large);
+                const nxui::Texture* tex = m_lib->cover(p, fade, large);
                 if (tex) return tex;
                 if (!m_lib->coverSettled(p, large)) return nullptr; // still loading
             }
@@ -323,6 +323,8 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
                 right = n;
             } else if (!grid && items > 0 && m_list != List::Artists) {
                 right = i18n.tr("cards.music_list_hint", "Y: options  ·  X: favourite");
+            } else if (items > 0) {
+                right = i18n.tr("cards.music_group_hint", "Y: options");
             }
             if (!right.empty()) {
                 const std::string fitR = chrome.fit(sf, right, kLibW * 0.36f);
@@ -371,7 +373,7 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
                     ren.drawCircle({cr.right() - 22.f, cr.bottom() - 22.f}, 16.f, {0.f, 0.f, 0.f, 0.55f * al}, 24);
                     bars(cr.right() - 22.f, cr.bottom() - 22.f, 14.f, al);
                 }
-                const float ny = r.bottom() + 22.f;
+                const float ny = r.bottom() + kTileText;
                 if (chosen)
                     drawMarquee(ren, pf, t.title, r.x, ny, r.width, white.withAlpha(al), m_time - m_rowSince);
                 else
@@ -414,7 +416,7 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
                     if (fade < 1.f) placeholder(art, 24.f, al, true);
                     if (tex) CardsChrome::drawCover(ren, tex, art, 24.f, white.withAlpha(al * fade));
                 } else {
-                    if (m_lib) tex = m_lib->cover(t.path, m_time, &fade);
+                    if (m_lib) tex = m_lib->cover(t.path, &fade);
                     if (fade < 1.f) placeholder(art, 7.f, al, false);
                     if (tex) CardsChrome::drawCover(ren, tex, art, 7.f, white.withAlpha(al * fade));
                     if (isCurrent) { // the song that plays: bars over its cover
@@ -483,7 +485,7 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
             const home::HomeAudio::Song s = service.song();
             const nxui::Rect art{bar.x + 12.f, bar.y + 10.f, 52.f, 52.f};
             float fade = 0.f;
-            const nxui::Texture* tex = s.any && m_lib ? m_lib->cover(s.path, m_time, &fade) : nullptr;
+            const nxui::Texture* tex = s.any && m_lib ? m_lib->cover(s.path, &fade) : nullptr;
             if (fade < 1.f) placeholder(art, 8.f, al, false);
             if (tex) CardsChrome::drawCover(ren, tex, art, 8.f, white.withAlpha(al * fade));
             const float tx = art.right() + 14.f, tw = barButton(1).x - 36.f - tx;
@@ -518,14 +520,17 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
             }
         }
 
-        if (m_trackMenuK > 0.02f && m_row >= 0 && m_row < items &&
-            !isAlbumRow(tracks[static_cast<std::size_t>(m_row)])) {
+        if (m_trackMenuK > 0.02f && m_row >= 0 && m_row < items) {
+            const bool whole = isAlbumRow(tracks[static_cast<std::size_t>(m_row)]); // an album or artist: only to send it
             const float menuK = easeOut(m_trackMenuK);
             const float scale = 0.94f + 0.06f * menuK;
-            const float menuW = 380.f * scale, menuH = 292.f * scale;
+            const float menuW = 380.f * scale, menuH = (whole ? 66.f : 231.f) * scale;
             const nxui::Rect menu{640.f - menuW * 0.5f, 380.f - menuH * 0.5f + 20.f * (1.f - menuK), menuW, menuH};
             const auto& songPath = tracks[static_cast<std::size_t>(m_row)].path;
-            const std::string actions[] = {
+            const std::vector<std::string> actions = whole ? std::vector<std::string>{
+                m_list == List::Albums ? i18n.tr("cards.music_action_share_album", "Send album")
+                                       : i18n.tr("cards.music_action_share_artist", "Send the artist's songs"),
+            } : std::vector<std::string>{
                 i18n.tr(isFavorite(songPath) ? "cards.music_action_unfavorite" : "cards.music_action_favorite",
                         isFavorite(songPath) ? "Remove from favourites" : "Add to favourites"),
                 i18n.tr("cards.music_action_share", "Share this song"),
@@ -535,7 +540,7 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
             ren.drawRect(kCard, {0.f, 0.f, 0.f, 0.35f * al * menuK});
             ren.drawRoundedRect(menu, {0.10f, 0.11f, 0.14f, 0.97f * al * menuK}, 20.f);
             ren.drawRoundedRectOutline(menu, {1.f, 1.f, 1.f, 0.14f * al * menuK}, 20.f, 1.f);
-            for (int i = 0; i < 4; ++i) {
+            for (int i = 0; i < static_cast<int>(actions.size()); ++i) {
                 const nxui::Rect item{menu.x + 10.f * scale, menu.y + 8.f * scale + 55.f * scale * i,
                                       menu.width - 20.f * scale, 50.f * scale};
                 if (i == m_trackAction)
@@ -545,7 +550,7 @@ void CardsMusicSheet::render(nxui::Renderer& ren, CardsChrome& chrome, const hom
                 const bool disabled = i == 3 && !home::HomeAudio::isCustomTrack(songPath);
                 const nxui::Color ink = disabled ? muted.withAlpha(0.45f * al * menuK)
                                       : i == 3 ? nxui::Color{1.f, 0.42f, 0.42f, al * menuK} : white.withAlpha(al * menuK);
-                chrome.textMarquee(ren, sf, actions[i], item.x + 16.f, item.y + item.height * 0.5f, item.width - 32.f, ink);
+                chrome.textMarquee(ren, sf, actions[static_cast<std::size_t>(i)], item.x + 16.f, item.y + item.height * 0.5f, item.width - 32.f, ink);
             }
         }
     }

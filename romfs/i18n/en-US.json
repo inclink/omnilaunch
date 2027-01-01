@@ -1849,6 +1849,9 @@
     "hek_on_done": "The console will start straight in Prisma HOME",
     "hek_off_done": "The console will wait in Hekate",
     "hek_row": "Start straight in Prisma HOME",
-    "hek_row_desc": "Without waiting in Hekate's menu"
+    "hek_row_desc": "Without waiting in Hekate's menu",
+    "music_group_hint": "Y: options",
+    "music_action_share_album": "Send album",
+    "music_action_share_artist": "Send the artist's songs"
   }
 }

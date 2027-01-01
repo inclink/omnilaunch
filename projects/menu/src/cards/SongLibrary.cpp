@@ -191,7 +191,8 @@ std::shared_ptr<SongLibrary::Entry> SongLibrary::get(const std::string& path) {
     return e;
 }
 
-const nxui::Texture* SongLibrary::cover(const std::string& path, float now, float* fadeK, bool large) {
+const nxui::Texture* SongLibrary::cover(const std::string& path, float* fadeK, bool large) {
+    const float now = m_now;
     auto e = get(path);
     const int size = large ? 1 : 0;
     Entry::Pic& p = e->pic[size];

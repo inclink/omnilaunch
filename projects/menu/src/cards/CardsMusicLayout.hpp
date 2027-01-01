@@ -71,7 +71,8 @@ inline constexpr float kListTop = 148.f, kListBottom = 612.f; // songs and grid
 inline constexpr float kRowH = 64.f;
 inline constexpr float kScrollSnap = -1.0e6f; // "go straight to the chosen row" (the list itself may sit a little below 0)
 inline constexpr int kCols = 6;                               // albums grid
-inline constexpr float kTile = 164.f, kTileH = 222.f;
+inline constexpr float kTile = 164.f, kTileH = 236.f;
+inline constexpr float kTileText = 34.f; // from the cover to the middle of its name: clear of the chosen one's ring
 inline constexpr float kTileGap = (kLibW - kCols * kTile) / (kCols - 1);
 // The song that plays, in a compact bar at the bottom (Ronda 79: it was as
 // wide as the screen, with only "next").

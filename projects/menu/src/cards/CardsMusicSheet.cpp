@@ -46,7 +46,7 @@ void CardsMusicSheet::open(home::HomeAudio& service, AppConfig& config, nxui::Th
     m_toast.clear();
     m_cfg = &config;
     m_dirty = false;
-    m_list = List::Songs;
+    m_list = List::Albums;
     m_album.clear();
     m_scrub = -1.0;
     m_scrubDrag = false;
@@ -164,6 +164,11 @@ const std::vector<TrackInfo>& CardsMusicSheet::listTracks(const home::HomeAudio&
     m_listCacheAlbum = m_album;
     m_listCacheTags = tags;
     return m_listCache;
+}
+
+std::vector<std::string> CardsMusicSheet::songsOfGroup(const TrackInfo& t) const {
+    const auto it = isAlbumRow(t) ? m_groupPaths.find(t.title) : m_groupPaths.end();
+    return it == m_groupPaths.end() ? std::vector<std::string>() : it->second;
 }
 
 // The album of a song: the album in its tags, or else the folder it is in.

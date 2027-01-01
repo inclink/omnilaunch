@@ -90,7 +90,7 @@ int main(int argc, char** argv) {
 
     cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1280, 720);
     nxui::Renderer ren; ren.c = cairo_create(surf);
-    float t = 0.f;
+    float t = 300.f; // the menu has been on for a while: its clock is not the one of the Music app
     auto frame = [&](nxui::Input in = {}) {
         lib.pump(ren, *reinterpret_cast<nxui::ThreadPool*>(&pool), t);
         sheet.handleInput(in, svc, cfg);
@@ -107,11 +107,11 @@ int main(int argc, char** argv) {
     shot("01-nada-sonando");
     // Play the first song: down to the Library button, open it (Songs), A on the first.
     press(B::DDown); press(B::DDown);
-    CHECK(true);
     { nxui::Input in; in.down = static_cast<std::uint64_t>(B::A); frame(in); }
     settle(9);
     cairo_surface_write_to_png(surf, (out + "/01b-biblioteca-entrando.png").c_str());
     std::printf("  -> 01b-biblioteca-entrando.png\n");
+    press(B::R); // Albums are first
     shot("02-canciones");
     press(B::DDown); press(B::A); // play the second
     CHECK(svc.queue == home::HomeAudio::Queue::User && svc.audio.cur == 1);
@@ -160,22 +160,33 @@ int main(int argc, char** argv) {
     CHECK(std::abs(svc.audio.pos - 82.0) < 0.5);
     // Library: Albums (grid), open one, Artists, Favourites, Most played.
     press(B::DDown); press(B::DDown); press(B::DDown);
-    press(B::A); press(B::R); // the library, then Albums
+    press(B::A); press(B::L); // the library, from Songs to Albums
     settle(80);
     shot("07-albumes");
+    CHECK(nxui::g_textures.load() >= 3); // the covers are there
+    std::vector<std::string> sent;
+    sheet.onShare([&](const std::vector<std::string>& p) { sent = p; });
+    press(B::DRight); press(B::Y);
+    shot("07b-enviar-album");
+    press(B::DDown); press(B::A);
+    std::printf("  album sent: %zu songs\n", sent.size());
+    CHECK(sent.size() == 2);
+    settle(40);
+    press(B::DLeft);
     press(B::A);
     shot("08-album-abierto");
-    press(B::B); press(B::R);
-    shot("09-artistas");
-    press(B::A);
-    shot("10-artista-abierto");
-    press(B::B); press(B::R);
+    press(B::B); press(B::R); press(B::R);
+    shot("12-mas-escuchadas");
+    press(B::R);
     shot("11-favoritas");
     press(B::R);
-    shot("12-mas-escuchadas");
-    press(B::R); press(B::DDown); press(B::DDown); press(B::Y);
+    shot("09-artistas");
+    sent.clear(); press(B::Y); shot("09b-enviar-artista"); press(B::A); CHECK(!sent.empty()); settle(40);
+    press(B::A);
+    shot("10-artista-abierto");
+    press(B::B); press(B::R); press(B::R); press(B::DDown); press(B::DDown); press(B::Y);
     shot("13-opciones");
-    press(B::B);
+    sent.clear(); press(B::DDown); press(B::A); CHECK(sent.size() == 1); settle(40);
     // A flick of the finger up the Songs list: it keeps going, then rests
     // inside the list (no gap past the end).
     settle(40); // the options menu is gone
@@ -203,15 +214,15 @@ int main(int argc, char** argv) {
         cards::SongLibrary next; float n = 0.f; const std::string song = sd + "/Viaje/01 primera.mp3", none = sd + "/Sueltas/vieja.mp3";
         auto run = [&](int k) { for (int i = 0; i < k; ++i) { next.pump(ren, *reinterpret_cast<nxui::ThreadPool*>(&pool), n); n += 1 / 60.f; std::this_thread::sleep_for(std::chrono::milliseconds(4)); } };
         const auto e = next.get(song); run(6); CHECK(e->ready.load() && e->album == "Viaje al norte" && e->coverId > 1 && next.tagsGen() == 1);
-        CHECK(!next.cover(none, n) && next.coverSettled(none)); // known to have none: not looked for
-        next.cover(song, n, nullptr, true); int took = 0; while (!next.cover(song, n, nullptr, true) && took < 100) { run(1); ++took; } std::printf("  cover from the card: %d frames\n", took); CHECK(took <= 4);
+        CHECK(!next.cover(none) && next.coverSettled(none)); // known to have none: not looked for
+        next.cover(song, nullptr, true); int took = 0; while (!next.cover(song, nullptr, true) && took < 100) { run(1); ++took; } std::printf("  cover from the card: %d frames\n", took); CHECK(took <= 4);
         // Another file under the same name: read again, cover too.
         std::filesystem::copy_file(sd + "/Noche/a.mp3", song, std::filesystem::copy_options::overwrite_existing);
-        cards::SongLibrary third; const auto f = third.get(song); float m = 0; auto run3 = [&](int k) { for (int i = 0; i < k; ++i) { third.cover(song, m); third.pump(ren, *reinterpret_cast<nxui::ThreadPool*>(&pool), m); m += 1 / 60.f; std::this_thread::sleep_for(std::chrono::milliseconds(4)); } };
-        run3(60); CHECK(f->title == "Medianoche" && f->coverId != e->coverId && third.cover(song, m));
+        cards::SongLibrary third; const auto f = third.get(song); float m = 0; auto run3 = [&](int k) { for (int i = 0; i < k; ++i) { third.cover(song); third.pump(ren, *reinterpret_cast<nxui::ThreadPool*>(&pool), m); m += 1 / 60.f; std::this_thread::sleep_for(std::chrono::milliseconds(4)); } };
+        run3(60); CHECK(f->title == "Medianoche" && f->coverId != e->coverId && third.cover(song));
         // A cut file is not used.
         std::filesystem::resize_file(out + "/cache/songs.txt", 40); for (const auto& c : std::filesystem::directory_iterator(out + "/cache/covers")) std::filesystem::resize_file(c.path(), 100);
-        cards::SongLibrary fourth; const auto g = fourth.get(song); m = 0; for (int i = 0; i < 100; ++i) { fourth.cover(song, m); fourth.pump(ren, *reinterpret_cast<nxui::ThreadPool*>(&pool), m); m += 1 / 60.f; std::this_thread::sleep_for(std::chrono::milliseconds(4)); } CHECK(g->title == "Medianoche" && fourth.cover(song, m));
+        cards::SongLibrary fourth; const auto g = fourth.get(song); m = 0; for (int i = 0; i < 100; ++i) { fourth.cover(song); fourth.pump(ren, *reinterpret_cast<nxui::ThreadPool*>(&pool), m); m += 1 / 60.f; std::this_thread::sleep_for(std::chrono::milliseconds(4)); } CHECK(g->title == "Medianoche" && fourth.cover(song));
     }
     cfg.cards.bgMotion = true;
     std::printf("textures alive: %d\n", nxui::g_textures.load());

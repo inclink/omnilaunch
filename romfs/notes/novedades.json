@@ -1,20 +1,20 @@
 {
- "id": 144,
- "version": "5.7.2",
+ "id": 145,
+ "version": "5.7.3",
  "es": [
   [
    2,
-   "palette",
-   "Fondo de los juegos",
-   "Se corrigió un problema por el que no se mostraba la imagen al acomodar el fondo de un juego."
+   "music",
+   "Música",
+   "Se corrigió un problema por el que no se mostraban las portadas en la biblioteca. Se modificó el orden de las pestañas y se agregó la opción de enviar un álbum o las canciones de un artista con Y."
   ]
  ],
  "en": [
   [
    2,
-   "palette",
-   "Game backgrounds",
-   "Fixed an issue where the picture was not shown while placing a game's background."
+   "music",
+   "Music",
+   "Fixed an issue where covers were not shown in the library. The order of the tabs was changed, and an album or an artist's songs can be sent with Y."
   ]
  ]
 }

@@ -125,6 +125,9 @@ bool CardsMusicSheet::handleInput(const nxui::Input& in, home::HomeAudio& servic
     if (m_trackMenuOpen || m_trackMenuK > 0.02f) {
         if (!m_trackMenuOpen)
             return true;
+        const auto& rows = listTracks(service);
+        const bool whole = m_row >= 0 && m_row < static_cast<int>(rows.size()) && isAlbumRow(rows[static_cast<std::size_t>(m_row)]);
+        const int last = whole ? 0 : 3; // an album or artist can only be sent
         if (in.isDown(B::B)) {
             m_trackMenuOpen = false;
             sfx(Sfx::ModalHide);
@@ -132,13 +135,16 @@ bool CardsMusicSheet::handleInput(const nxui::Input& in, home::HomeAudio& servic
             m_trackAction = std::max(0, m_trackAction - 1);
             sfx(Sfx::Navigate);
         } else if (in.isStep(B::DDown) || in.isStep(B::LStickD)) {
-            m_trackAction = std::min(3, m_trackAction + 1);
+            m_trackAction = std::min(last, m_trackAction + 1);
             sfx(Sfx::Navigate);
         } else if (in.isDown(B::A)) {
             const auto& tracks = listTracks(service);
             const bool validRow = m_row >= 0 && m_row < static_cast<int>(tracks.size());
             const bool albumRow = validRow && isAlbumRow(tracks[static_cast<std::size_t>(m_row)]);
-            if (validRow && !albumRow) {
+            if (albumRow) {
+                if (const auto paths = songsOfGroup(tracks[static_cast<std::size_t>(m_row)]); !paths.empty() && m_onShare)
+                    m_onShare(paths);
+            } else if (validRow) {
                 if (m_trackAction == 0) {
                     toggleFavorite(m_row, service);
                 } else if (m_trackAction == 1) {
@@ -261,7 +267,7 @@ bool CardsMusicSheet::handleInput(const nxui::Input& in, home::HomeAudio& servic
 
     const bool local = service.queue != home::HomeAudio::Queue::Home;
     auto openLibrary = [&]() {
-        // The library opens on the tab it was left on (Songs the first time).
+        // The library opens on the tab it was left on (Albums the first time).
         m_listOpen = true;
         m_zone = 2;
         const int now = playingRow(service);
@@ -352,13 +358,14 @@ bool CardsMusicSheet::handleInput(const nxui::Input& in, home::HomeAudio& servic
         if (in.isDown(B::A) && m_row >= 0 && m_row < songs)
             playRow(m_row, service, config);
         const bool albumRow = m_row >= 0 && m_row < songs && isAlbumRow(tracks[static_cast<std::size_t>(m_row)]);
+        if (songs > 0 && in.isDown(B::Y)) {
+            m_trackAction = 0;
+            m_trackMenuOpen = true;
+            sfx(Sfx::ModalShow);
+            return true;
+        }
         if (!albumRow && songs > 0) {
             if (in.isDown(B::X)) toggleFavorite(m_row, service);
-            if (in.isDown(B::Y)) {
-                m_trackAction = 0;
-                m_trackMenuOpen = true;
-                sfx(Sfx::ModalShow);
-            }
             if (in.isDown(B::Minus)) deleteRow(m_row, service, config);
         }
         return true;

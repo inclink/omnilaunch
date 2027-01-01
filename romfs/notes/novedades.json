@@ -1,20 +1,20 @@
 {
- "id": 145,
- "version": "5.7.3",
+ "id": 146,
+ "version": "5.7.4",
  "es": [
   [
    2,
-   "music",
-   "Música",
-   "Se corrigió un problema por el que no se mostraban las portadas en la biblioteca. Se modificó el orden de las pestañas y se agregó la opción de enviar un álbum o las canciones de un artista con Y."
+   "arrows",
+   "Actualizaciones",
+   "Se modificó la forma de recibir las actualizaciones. Se necesita un código de acceso, que se escribe una sola vez."
   ]
  ],
  "en": [
   [
    2,
-   "music",
-   "Music",
-   "Fixed an issue where covers were not shown in the library. The order of the tabs was changed, and an album or an artist's songs can be sent with Y."
+   "arrows",
+   "Updates",
+   "Updates are now received in a different way. An access code is needed, and it is entered only once."
   ]
  ]
 }

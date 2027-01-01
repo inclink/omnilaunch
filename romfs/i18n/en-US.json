@@ -1852,6 +1852,15 @@
     "hek_row_desc": "Without waiting in Hekate's menu",
     "music_group_hint": "Y: options",
     "music_action_share_album": "Send album",
-    "music_action_share_artist": "Send the artist's songs"
+    "music_action_share_artist": "Send the artist's songs",
+    "sysupd_code": "Access code",
+    "sysupd_code_guide": "Capital letters, spaces and dashes make no difference",
+    "sysupd_code_bad": "That code is not valid",
+    "sysupd_code_title": "Access code for updates",
+    "sysupd_code_body": "An access code is needed to receive new versions of Prisma HOME. It is typed only once.\n\nIt can also be entered in Settings › Updates.",
+    "sysupd_code_enter": "Enter access code",
+    "sysupd_code_wrong": "Incorrect access code",
+    "sysupd_code_no": "Incorrect code",
+    "sysupd_code_missing": "Code needed"
   }
 }

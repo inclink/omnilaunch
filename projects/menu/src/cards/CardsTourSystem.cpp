@@ -11,6 +11,7 @@
 #include "cards/RetroSystems.hpp"
 #include "core/DebugLog.hpp"
 #include "core/SharePack.hpp"
+#include "core/UpdateSource.hpp"
 #include "core/SystemCheck.hpp"
 #include "home/HomeCore.hpp"
 #include "net/NetService.hpp"
@@ -37,7 +38,6 @@ namespace cards {
 namespace fs = std::filesystem;
 
 namespace {
-constexpr const char* kPackage = "https://github.com/inclink/omnilaunch/releases/latest/download/OmniLaunch.zip";
 constexpr const char* kPackFolder = "sdmc:/Prisma HOME/Compartir";
 
 bool isFile(const std::string& p) {
@@ -204,8 +204,9 @@ void CardsHomeActivity::startPack() {
             fs::create_directories(kPackFolder, ec);
             const std::string part = std::string(kPackFolder) + "/paquete.part", unpacked = std::string(kPackFolder) + "/paquete.tmp";
             try {
+                const auto found = updates::latest(updateAsker(service), updates::readCode(), 0);
                 net::Download dl;
-                dl.url = kPackage;
+                dl.url = found.url; // none: it fails, and says so
                 dl.path = part;
                 dl.maxBytes = 200ULL << 20;
                 dl.cancel = &j.stop;

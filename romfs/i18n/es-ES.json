@@ -1846,7 +1846,16 @@
     "hek_row_desc": "Sin esperar en el menú de Hekate",
     "music_group_hint": "Y: opciones",
     "music_action_share_album": "Enviar álbum",
-    "music_action_share_artist": "Enviar canciones del artista"
+    "music_action_share_artist": "Enviar canciones del artista",
+    "sysupd_code": "Código de acceso",
+    "sysupd_code_guide": "No importan las mayúsculas, los espacios ni los guiones",
+    "sysupd_code_bad": "Código no válido",
+    "sysupd_code_title": "Código de acceso para actualizaciones",
+    "sysupd_code_body": "Se necesita un código de acceso para recibir las versiones nuevas de Prisma HOME. Se escribe una sola vez.\n\nTambién se puede escribir en Ajustes › Actualizaciones.",
+    "sysupd_code_enter": "Escribir código de acceso",
+    "sysupd_code_wrong": "Código de acceso incorrecto",
+    "sysupd_code_no": "Código incorrecto",
+    "sysupd_code_missing": "Falta el código"
   },
   "suspended": {
     "active": "Programa suspendido: ",

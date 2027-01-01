@@ -340,13 +340,18 @@ private:
     void askCartInstall(std::uint64_t titleId, const std::string& title, bool fromUsb = false, bool warned = false);
     // Prisma HOME updates from the mod's GitHub releases (OmniLaunch-Mod,
     // CardsSystemUpdate.cpp).
-    enum class SysUpdateState { Idle, Checking, Checked, Downloading, Ready, Failed };
+    enum class SysUpdateState { Idle, Checking, Checked, NeedsCode, Downloading, Ready, Failed };
     struct SysUpdate;
     std::shared_ptr<SysUpdate> m_sysUpd;
     std::future<void> m_sysUpdJob;
     SysUpdateState m_sysUpdSeen = SysUpdateState::Idle;
     bool m_sysUpdManual = false, m_sysUpdAutoDone = false;
     float m_sysUpdRebootAt = -1.f;
+    bool m_codeAsked = false;              // the access code: the keyboard opens next
+    bool sysUpdateWrongCode() const;       // NeedsCode: the one it has was refused
+    void typeUpdateCode();
+    void offerUpdateCode();
+    void refreshReleaseNotes();            // CardsSettingsUpdates.cpp
     int m_localBuild = -1;
     int localBuild();
     // Ronda 82: what the owner sees instead of the build number.

@@ -1,9 +1,12 @@
 #pragma once
 // Small pieces that more than one CardsHome*.cpp / CardsSettings*.cpp needs.
 // Only for the CardsHomeActivity sources; whatever a single file uses stays there.
+#include "core/UpdateSource.hpp"
 #include <nxui/core/I18n.hpp>
 #include <string>
 #include <vector>
+
+namespace net { class NetService; }
 
 namespace cards {
 
@@ -72,5 +75,8 @@ inline std::string versionOfTitle(const std::string& title) {
     const bool plain = !v.empty() && v.size() <= 12 && v.find_first_not_of("0123456789.") == std::string::npos;
     return plain && v.find('.') != std::string::npos && v.front() != '.' && v.back() != '.' ? v : std::string();
 }
+
+// How core/UpdateSource asks from a worker (CardsSystemUpdate.cpp).
+updates::Get updateAsker(net::NetService* service);
 
 } // namespace cards

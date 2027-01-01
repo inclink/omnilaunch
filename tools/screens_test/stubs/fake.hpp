@@ -125,7 +125,7 @@ struct CardsHomeActivity {
     static UsbDrive s_drive; static inline bool s_usb3 = false;
     static UsbDrive usbDrive() { return s_drive; }
     static bool usb3Enabled() { return s_usb3; }
-    enum class SysUpdateState { Idle, Checking, Checked, Downloading, Ready, Failed };
+    enum class SysUpdateState { Idle, Checking, Checked, NeedsCode, Downloading, Ready, Failed };
     enum class SubScreenKind { Storage, SteamGridDb, LocalSend, Nfc, TvSize, Faces };
     std::shared_ptr<int> m_faces; void openFaces() {} void stopFaces() {} void updateFaces() {} void handleFacesInput(nxui::Input&) {} void drawFaces(nxui::Renderer&, float) {}
     struct SubScreen; struct ScreenItem; std::shared_ptr<SubScreen> m_screen;
@@ -171,6 +171,7 @@ struct CardsHomeActivity {
     std::string sysUpdateVersion() const { return newVersion; }
     std::uint64_t sysUpdateSize() const { return 30312448; }
     void checkSystemUpdate(bool) { asked.push_back("check"); upd = SysUpdateState::Checking; }
+    bool wrongCode = false; bool sysUpdateWrongCode() const { return wrongCode; } void typeUpdateCode() { asked.push_back("code"); } void refreshReleaseNotes();
     void startSystemUpdate() { asked.push_back("download"); upd = SysUpdateState::Downloading; }
     struct HbApp { std::string path, name, version; }; struct HbOffer { std::string latest, source; };
     struct HbPending { HbApp app; HbOffer offer; }; std::vector<HbPending> m_hbPending;

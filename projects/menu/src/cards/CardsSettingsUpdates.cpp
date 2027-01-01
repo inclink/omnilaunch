@@ -8,6 +8,7 @@
 #include "cards/TouchScroll.hpp"
 #include "core/ButtonGlyph.hpp"
 #include "core/DebugLog.hpp"
+#include "core/UpdateSource.hpp"
 #include "home/HomeCore.hpp"
 #include "net/NetService.hpp"
 #include <nlohmann/json.hpp>
@@ -24,7 +25,6 @@ namespace cards {
 
 namespace {
 
-constexpr const char* kReleasesUrl = "https://api.github.com/repos/inclink/omnilaunch/releases?per_page=6";
 constexpr float kAgain = 600.f;     // looked at less than this ago: not asked again by itself
 constexpr float kSettle = 0.6f;     // only passing by the section asks for nothing
 constexpr float kLeftW = 396.f, kHeadH = 132.f, kItemH = 56.f, kItemStep = 64.f;
@@ -41,14 +41,6 @@ nxui::Rect cardRect(const nxui::Rect& a) { return {a.x + kLeftW + 16.f, a.y, a.w
 nxui::Rect listRect(const nxui::Rect& a) {
     const nxui::Rect c = cardRect(a);
     return {c.x + 12.f, c.y + kCardHead + 8.f, c.width - 24.f, c.height - kCardHead - 20.f};
-}
-
-int buildOfTag(const std::string& tag) {
-    int n = 0;
-    for (char c : tag)
-        if (c >= '0' && c <= '9')
-            n = std::min(100000000, n * 10 + (c - '0'));
-    return n;
 }
 
 std::string mbText(std::uint64_t bytes) {
@@ -124,14 +116,8 @@ void CardsHomeActivity::loadReleaseNotes() {
             std::vector<Updates::Release> got;
             bool failed = true;
             try {
-                net::Request req;
-                req.url = kReleasesUrl;
-                req.headers = {"Accept: application/vnd.github+json", "X-GitHub-Api-Version: 2022-11-28",
-                               "User-Agent: Prisma-HOME"};
-                req.maxBytes = 1u << 20;
-                req.waitOnlineMs = 8000;
-                const net::Response res = service->request(req);
-                if (res.ok()) {
+                const updates::Reply res = updates::releases(updateAsker(service), updates::readCode());
+                if (res.error.empty() && res.status == 200) {
                     const auto json = nlohmann::json::parse(res.body);
                     if (json.is_array()) {
                         for (const auto& r : json) {
@@ -139,7 +125,7 @@ void CardsHomeActivity::loadReleaseNotes() {
                             const auto text = [&r](const char* key) {
                                 return r.contains(key) && r[key].is_string() ? r[key].get<std::string>() : std::string();
                             };
-                            const int build = buildOfTag(text("tag_name"));
+                            const int build = updates::buildOfTag(text("tag_name"));
                             if (build <= 0) continue;
                             const std::string when = text("published_at");
                             const std::string date = when.size() >= 10 ? when.substr(8, 2) + "/" + when.substr(5, 2) : std::string();
@@ -168,6 +154,13 @@ void CardsHomeActivity::loadReleaseNotes() {
         shared->done = true;
         shared->failed = shared->releases.empty();
     }
+}
+
+void CardsHomeActivity::refreshReleaseNotes() {
+    if (!m_updates) return;
+    m_updates->askedAt = m_time;
+    m_updates->laidOut = false;
+    loadReleaseNotes();
 }
 
 void CardsHomeActivity::updateUpdates(float dt) {
@@ -242,11 +235,11 @@ void CardsHomeActivity::pressUpdatesItem(int item) {
         m_audio.playSfx(Sfx::Activate);
         if (st == SysUpdateState::Checked && sysUpdateLatest() > localBuild()) {
             startSystemUpdate();
+        } else if (st == SysUpdateState::NeedsCode) {
+            typeUpdateCode();
         } else {
-            u.askedAt = m_time;
-            u.laidOut = false;
             checkSystemUpdate(true);
-            loadReleaseNotes();
+            refreshReleaseNotes();
         }
     } else if (item == kHomebrew) {
         u.inCard = true;
@@ -389,6 +382,9 @@ void CardsHomeActivity::drawUpdates(nxui::Renderer& ren, const nxui::Rect& area,
         } else if (st == SysUpdateState::Ready) {
             sub = t.tr("cards.sysupd_ready", "Ready: restarting");
             sc = CardsChrome::kGreen;
+        } else if (st == SysUpdateState::NeedsCode) {
+            sub = sysUpdateWrongCode() ? t.tr("cards.sysupd_code_no", "Incorrect code") : t.tr("cards.sysupd_code_missing", "Code needed");
+            sc = kWarn;
         } else if (st == SysUpdateState::Failed) {
             sub = newer ? t.tr("cards.sysupd_failed_short", "The download did not finish")
                         : t.tr("cards.sysupd_unknown", "Could not be checked");
@@ -429,6 +425,7 @@ void CardsHomeActivity::drawUpdates(nxui::Renderer& ren, const nxui::Rect& area,
             const bool busy = st == SysUpdateState::Checking || st == SysUpdateState::Downloading || st == SysUpdateState::Ready;
             label = st == SysUpdateState::Downloading || st == SysUpdateState::Ready
                         ? t.tr("cards.sysupd_downloading", "Downloading update...")
+                  : st == SysUpdateState::NeedsCode ? t.tr("cards.sysupd_code_enter", "Enter code")
                   : st == SysUpdateState::Checked && newer ? t.tr("cards.sysupd_install", "Download and install")
                                                            : t.tr("cards.sysupd_check", "Check for updates");
             if (busy) ia *= 0.45f;

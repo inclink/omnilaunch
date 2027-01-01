@@ -1,8 +1,9 @@
-// OmniLaunch-Mod: Prisma HOME updates itself from the mod's GitHub releases.
+// OmniLaunch-Mod: Prisma HOME updates itself from its GitHub releases, which a
+// service hands to the consoles that have the access code (core/UpdateSource).
 //
 // Every build of the mod's master branch is published as a release tagged
 // "b<build number>" with the install ZIP (atmosphere/ + switch/). The menu
-// asks GitHub for the latest one, compares its number with the build it
+// asks for the latest one, compares its number with the build it
 // runs (switch/OmniLaunch/build.txt, written into each ZIP by the build), and
 // offers it. The owner sees versions ("1.0", from version.txt of the
 // repository: the ZIP carries it and the release has it in its title); the
@@ -18,6 +19,7 @@
 #include "cards/CardsHomeActivity.hpp"
 #include "cards/CardsHomeShared.hpp"
 #include "core/DebugLog.hpp"
+#include "core/UpdateSource.hpp"
 #include "home/HomeCore.hpp"
 #include "launcher/AppletLauncher.hpp"
 #include "net/NetService.hpp"
@@ -25,7 +27,6 @@
 #include "smi_commands.hpp"
 #include "themeshop/ZipReader.hpp"
 #include "widgets/OverlayDialog.hpp"
-#include <nlohmann/json.hpp>
 #include <nxui/core/I18n.hpp>
 #include <nxui/core/ThreadPool.hpp>
 #include <algorithm>
@@ -46,38 +47,16 @@
 namespace cards {
 
 namespace {
-constexpr const char* kLatestUrl = "https://api.github.com/repos/inclink/omnilaunch/releases/latest";
 constexpr const char* kBuildFile = "sdmc:/switch/OmniLaunch/build.txt";
 constexpr const char* kVersionFile = "sdmc:/switch/OmniLaunch/version.txt";
 constexpr const char* kDir = "sdmc:/config/OmniLaunch/update";
 constexpr const char* kPart = "sdmc:/config/OmniLaunch/update/update.zip.part";
-constexpr const char* kAsset = "OmniLaunch.zip"; // what switch.yml publishes
 constexpr const char* kZip = "sdmc:/config/OmniLaunch/update/update.zip";
 constexpr const char* kReady = "sdmc:/config/OmniLaunch/update/ready";
 // "The daemon that starts is already the archive's" (update_apply.cpp).
 constexpr const char* kDaemonPlaced = "sdmc:/config/OmniLaunch/update/daemon";
 constexpr const char* kDaemonFolder = "atmosphere/contents/0100000000001000/";
 constexpr std::uint64_t kMaxBytes = 200ULL << 20;
-
-int buildOfTag(const std::string& tag) {
-    // "b123" (or "build-123"): the digits.
-    int n = 0;
-    bool any = false;
-    for (char c : tag) {
-        if (c >= '0' && c <= '9') {
-            n = std::min(100000000, n * 10 + (c - '0'));
-            any = true;
-        } else if (any) {
-            break;
-        }
-    }
-    return any ? n : 0;
-}
-
-std::string lower(std::string s) {
-    for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
 
 bool isSha256(const std::string& s) {
     return s.size() == 64 && s.find_first_not_of("0123456789abcdef") == std::string::npos;
@@ -107,6 +86,20 @@ std::string sha256Of(const char* path) {
 #endif
 } // namespace
 
+// Blocking, for a worker.
+updates::Get updateAsker(net::NetService* service) {
+    return [service](const std::string& url, const std::vector<std::string>& headers) {
+        net::Request req;
+        req.url = url;
+        req.headers = headers;
+        req.maxBytes = 1u << 20;
+        req.waitOnlineMs = 8000;
+        net::Response res = service->request(req);
+        if (!res.ok()) DebugLog::log("[sysupd] %s: HTTP %ld %s", url.c_str(), res.status, res.error.c_str());
+        return updates::Reply{static_cast<int>(res.status), std::move(res.body), std::move(res.error)};
+    };
+}
+
 struct CardsHomeActivity::SysUpdate {
     std::mutex mutex;
     SysUpdateState state = SysUpdateState::Idle;
@@ -114,6 +107,7 @@ struct CardsHomeActivity::SysUpdate {
     std::string url, sha, version;
     std::uint64_t size = 0;
     std::string error;
+    bool wrongCode = false; // NeedsCode: there is one, and it was refused
     std::atomic<float> progress{0.f};
     std::atomic<bool> stop{false};
 };
@@ -201,41 +195,25 @@ void CardsHomeActivity::checkSystemUpdate(bool manual) {
     auto job = m_sysUpd;
     net::NetService* service = &m_core.net();
     try {
-        m_sysUpdJob = m_core.threadPool().submit([job, service]() {
+        m_sysUpdJob = m_core.threadPool().submit([job, service, installed = localBuild()]() {
             SysUpdateState result = SysUpdateState::Failed;
+            bool wrong = false;
             int latest = 0;
             std::string url, sha, version, error;
             std::uint64_t size = 0;
             try {
-                net::Request req;
-                req.url = kLatestUrl;
-                req.headers = {"Accept: application/vnd.github+json", "X-GitHub-Api-Version: 2022-11-28",
-                               "User-Agent: Prisma-HOME"};
-                req.maxBytes = 1u << 20;
-                req.waitOnlineMs = 8000;
-                const net::Response res = service->request(req);
-                if (!res.ok()) {
-                    error = !res.error.empty() ? res.error : "HTTP " + std::to_string(res.status);
-                } else {
-                    const auto json = nlohmann::json::parse(res.body);
-                    latest = buildOfTag(json.value("tag_name", ""));
-                    if (json.contains("name") && json["name"].is_string())
-                        version = versionOfTitle(json["name"].get<std::string>());
-                    if (json.contains("assets") && json["assets"].is_array())
-                        for (const auto& asset : json["assets"]) {
-                            if (asset.value("name", "") != kAsset) continue; // no other file will do
-                            url = asset.value("browser_download_url", "");
-                            size = asset.value("size", 0ULL);
-                            sha = asset.value("digest", "");
-                            if (sha.rfind("sha256:", 0) == 0) sha.erase(0, 7);
-                            break;
-                        }
-                    if (latest <= 0 || url.empty())
-                        error = "no build in the latest release";
-                    else if (!isSha256(lower(sha)))
-                        error = "the latest release has no checksum"; // nothing to check the download against
-                    else
-                        result = SysUpdateState::Checked;
+                const auto found = updates::latest(updateAsker(service), updates::readCode(), installed);
+                error = found.error;
+                if (found.state == updates::Latest::State::Found) {
+                    result = SysUpdateState::Checked;
+                    latest = found.build;
+                    version = versionOfTitle(found.title);
+                    url = found.url;
+                    sha = found.sha;
+                    size = found.size;
+                } else if (found.state != updates::Latest::State::Failed) {
+                    result = SysUpdateState::NeedsCode;
+                    wrong = found.state == updates::Latest::State::WrongCode;
                 }
             } catch (const std::exception& e) {
                 error = e.what();
@@ -247,7 +225,8 @@ void CardsHomeActivity::checkSystemUpdate(bool manual) {
             job->latest = latest;
             job->url = url;
             job->version = version;
-            job->sha = lower(sha);
+            job->sha = sha;
+            job->wrongCode = wrong;
             job->size = size;
             job->error = error;
         });
@@ -338,6 +317,52 @@ void CardsHomeActivity::startSystemUpdate() {
         std::lock_guard<std::mutex> lock(m_sysUpd->mutex);
         m_sysUpd->state = SysUpdateState::Failed;
     }
+}
+
+bool CardsHomeActivity::sysUpdateWrongCode() const {
+    if (!m_sysUpd) return false;
+    std::lock_guard<std::mutex> lock(m_sysUpd->mutex);
+    return m_sysUpd->wrongCode;
+}
+
+void CardsHomeActivity::typeUpdateCode() {
+    auto& t = nxui::I18n::instance();
+    requestText(t.tr("cards.sysupd_code", "Access code"), t.tr("cards.sysupd_code_guide", "Capital letters, spaces and dashes make no difference"),
+                std::string(), [this](const std::string& typed) {
+                    auto& i = nxui::I18n::instance();
+                    if (typed.empty())
+                        return;
+                    const std::string code = updates::cleanCode(typed);
+                    if (code.size() < updates::kCodeLeast) {
+                        showToast(i.tr("cards.sysupd_code_bad", "That code is not valid"));
+                        return;
+                    }
+                    const bool kept = updates::writeCode(code);
+#ifdef SWITCHU_MENU
+                    switchu::commitSdCard("update code");
+#endif
+                    if (!kept) {
+                        showToast(i.tr("cards.save_failed", "The change could not be saved"));
+                        return;
+                    }
+                    checkSystemUpdate(true);
+                    refreshReleaseNotes();
+                }, 60);
+}
+
+// Once, by itself: the one who says later finds it in Settings › Updates.
+void CardsHomeActivity::offerUpdateCode() {
+    std::error_code ec;
+    if (!m_userSelect || AppConfig::rehearsing() || std::filesystem::exists(updates::kCodeFile, ec) || !updates::writeCode({}))
+        return;
+    auto& t = nxui::I18n::instance();
+    m_audio.playSfx(Sfx::ModalShow);
+    m_userSelect->show(t.tr("cards.sysupd_code_title", "Access code for updates"),
+                       t.tr("cards.sysupd_code_body", "An access code is needed to receive new versions of Prisma HOME. It is typed only once.\n\nIt can also be entered in Settings, Updates."),
+                       {{t.tr("cards.sysupd_later", "Later"), []() {}, false},
+                        {t.tr("cards.sysupd_code_enter", "Enter code"), [this]() { m_codeAsked = true; }, true}},
+                       1, {});
+    focusManager().setFocus(m_userSelect.get());
 }
 
 void CardsHomeActivity::askSystemUpdate() {
@@ -432,6 +457,11 @@ void CardsHomeActivity::pollSystemUpdate() {
             m_sysUpdAutoDone = true; // offline this time
         }
     }
+    // The keyboard opens once the window that offered it has closed.
+    if (m_codeAsked && !overlayActive() && !m_launching && !m_leaving) {
+        m_codeAsked = false;
+        typeUpdateCode();
+    }
     if (!m_sysUpd)
         return;
     const SysUpdateState st = sysUpdateState();
@@ -475,6 +505,12 @@ void CardsHomeActivity::pollSystemUpdate() {
         if (m_sysUpdManual || err != "check failed")
             showToast(clockWrong() ? i18n.tr("cards.clock_title", "The date of the console is wrong")
                                     : i18n.tr("cards.sysupd_failed", "The update could not be downloaded")); // why: in the log
+    } else if (st == SysUpdateState::NeedsCode) {
+        DebugLog::log("[sysupd] access code: %s", sysUpdateWrongCode() ? "refused" : "none");
+        if (sysUpdateWrongCode())
+            showToast(i18n.tr("cards.sysupd_code_wrong", "The access code is not correct"));
+        else
+            offerUpdateCode();
     } else if (st == SysUpdateState::Ready) {
         DebugLog::log("[sysupd] update downloaded; restarting to install");
         m_audio.playSfx(Sfx::ConfirmPositive);

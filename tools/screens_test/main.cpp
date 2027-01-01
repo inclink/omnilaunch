@@ -44,6 +44,9 @@ Result nfpGetModelInfo(const NfcDeviceHandle*, NfpModelInfo* m) { const u8 id[8]
 
 using cards::CardsHomeActivity;
 using Kind = CardsHomeActivity::SubScreenKind;
+updates::Get cards::updateAsker(net::NetService* n) {
+    return [n](const std::string& url, const std::vector<std::string>& headers) { net::Request r; r.url = url; r.headers = headers; auto got = n->request(r); return updates::Reply{static_cast<int>(got.status), got.body, got.error}; };
+}
 using St = CardsHomeActivity::SysUpdateState;
 static CardsHomeActivity h;
 static std::string out;
@@ -136,6 +139,7 @@ int main(int, char** v) {
     upd(B::DDown); upd(B::A); CHECK(!h.m_core.c.cards.autoUpdateCheck);
     std::printf("14. up to date; two versions behind; offline\n");
     h.upd = St::Checked; h.latest = 117; h.build = 117; upd(B::DUp); upd(B::DUp); upd(B::A); idle(300); h.upd = St::Checked; run(0.2f); shot("16-updates-current");
+    h.upd = St::NeedsCode; h.asked.clear(); run(0.2f); shot("16d-updates-code"); upd(B::A); CHECK(askedFor("code") && !askedFor("check")); h.wrongCode = true; run(0.2f); shot("16e-updates-wrong-code"); h.upd = St::Checked;
     g_two = true; h.build = 115; h.upd = St::Failed; upd(B::A); idle(300); h.upd = St::Checked; run(0.2f); shot("16b-updates-two"); upd(B::DRight); upd(B::DDown); upd(B::DDown); run(0.5f); shot("16c-updates-scrolled"); upd(B::B);
     h.m_updates.reset(); h.m_core.n.answer = [](const net::Request&) { net::Response r; r.status = 0; r.error = "offline"; return r; };
     run(1.f); idle(300); h.upd = St::Failed; h.latest = 0; run(0.2f); shot("17-updates-offline");
